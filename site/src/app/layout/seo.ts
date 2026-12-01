@@ -37,12 +37,17 @@ export class Seo {
     } else {
       this.meta.removeTag('name="robots"');
     }
-    let canonical = this.document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (!canonical) {
-      canonical = this.document.createElement('link');
-      canonical.rel = 'canonical';
-      this.document.head.appendChild(canonical);
+    const canonical = this.document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (page.noindex) {
+      canonical?.remove();
+    } else {
+      let link = canonical;
+      if (!link) {
+        link = this.document.createElement('link');
+        link.rel = 'canonical';
+        this.document.head.appendChild(link);
+      }
+      link.href = url;
     }
-    canonical.href = url;
   }
 }
