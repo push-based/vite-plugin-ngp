@@ -50,6 +50,11 @@ jobs:
       - run: pnpm toolchain
 
       - run: pnpm site:build
+        env:
+          # The tokens that verify the site in Search Console and Bing Webmaster Tools, as repo
+          # variables (Settings → Secrets and variables → Actions → Variables). Unset, no tag.
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+          BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
 
       - uses: actions/configure-pages@v5
 
