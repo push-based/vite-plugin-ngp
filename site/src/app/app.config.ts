@@ -1,3 +1,4 @@
+import {LocationStrategy, TrailingSlashPathLocationStrategy} from '@angular/common';
 import type {ApplicationConfig} from '@angular/core';
 import {provideClientHydration, withEventReplay} from '@angular/platform-browser';
 import {provideRouter, withComponentInputBinding, withInMemoryScrolling} from '@angular/router';
@@ -11,5 +12,8 @@ export const appConfig: ApplicationConfig = {
       withInMemoryScrolling({anchorScrolling: 'enabled', scrollPositionRestoration: 'top'}),
     ),
     provideClientHydration(withEventReplay()),
+    // GitHub Pages serves each page from a folder and redirects /configuration to /configuration/.
+    // Links that already end in the slash save crawlers that redirect, and match the canonical URLs.
+    {provide: LocationStrategy, useClass: TrailingSlashPathLocationStrategy},
   ],
 };

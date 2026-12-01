@@ -1,6 +1,6 @@
 ---
 title: Performance
-description: How fast vite-plugin-ngp starts, updates and builds next to ng serve, Analog and @oxc-angular/vite, and how much memory each holds, measured end to end on apps of 100 to 5,000 components.
+description: How fast vite-plugin-ngp starts, updates and builds Angular apps of 100 to 5,000 components next to ng serve, Analog and @oxc-angular/vite, and the memory used.
 ---
 
 # Performance

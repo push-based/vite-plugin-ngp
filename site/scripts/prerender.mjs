@@ -3,6 +3,7 @@
 // Run after `vite build`, which with the plugin's `ssr` option writes dist/client (browser) and
 // dist/server (server entry).
 
+import {execFileSync} from 'node:child_process';
 import {copyFile, cp, mkdir, readFile, writeFile} from 'node:fs/promises';
 import * as path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -38,8 +39,11 @@ await cp(path.join(site, 'content/charts'), path.join(client, 'charts'), {recurs
 
 // 3. sitemap.xml and robots.txt.
 const today = new Date().toISOString().slice(0, 10);
+// The home page's date is the last commit to its files, not the build's: Google stops trusting
+// lastmod when it changes on every deploy without the page changing.
+const homeUpdated = lastCommit('src/app/pages/home.ts', 'src/app/pages/home.html', 'content/_home-snippet.md');
 const urls = [
-  {loc: siteUrl, lastmod: today},
+  {loc: siteUrl, lastmod: homeUpdated || today},
   ...docs.map((d) => ({loc: `${siteUrl}${d.path}/`, lastmod: d.doc.updated || today})),
 ];
 await writeFile(
@@ -71,6 +75,15 @@ await writeFile(path.join(client, 'llms.txt'), llms);
 const full = await Promise.all(docs.map((d) => readFile(path.join(site, 'content', `${d.path}.md`), 'utf8')));
 await writeFile(path.join(client, 'llms-full.txt'), full.join('\n\n---\n\n'));
 console.log(`wrote sitemap.xml (${urls.length} URLs), robots.txt, llms.txt, llms-full.txt and ${docs.length} markdown pages`);
+
+/** The date of the last commit that touched any of `files` (relative to site/), or '' outside git. */
+function lastCommit(...files) {
+  try {
+    return execFileSync('git', ['log', '-1', '--format=%cs', '--', ...files], {cwd: site, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}).trim();
+  } catch {
+    return '';
+  }
+}
 
 // GitHub Pages runs Jekyll unless this file exists, and Jekyll hides files that start with "_".
 await writeFile(path.join(client, '.nojekyll'), '');

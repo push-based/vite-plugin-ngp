@@ -4,7 +4,8 @@
 //   - every option in the plugin's NgpPluginOptions has a row in content/configuration.md, with
 //     the type the source declares;
 //   - every page in content/ is in DOCS in src/app/docs.ts, and every DOCS entry has a page;
-//   - every page has a title and a description in its front matter;
+//   - every page has a title and a description in its front matter, and the description, like the
+//     home page's, fits in the 160 characters a search result shows;
 //   - every link between pages, in the markdown and on the home page, points at a page and a
 //     heading that exist;
 //   - every figure a page embeds exists next to it;
@@ -23,6 +24,8 @@ import {renderMarkdown} from './markdown.ts';
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repo = path.dirname(site);
 const problems: string[] = [];
+/** Search results cut a description off around here. */
+const MAX_DESCRIPTION = 160;
 
 // 1. Plugin options against the Configuration table.
 const pluginSource = path.join(repo, 'packages/vite-plugin-ngp/src/index.ts');
@@ -97,6 +100,8 @@ for (const file of files) {
   const doc = await renderMarkdown(source, page);
   if (!/^---\n[\s\S]*?\btitle:\s*\S/.test(source)) problems.push(`site/content/${file} has no title in its front matter`);
   if (!/^---\n[\s\S]*?\bdescription:\s*\S/.test(source)) problems.push(`site/content/${file} has no description in its front matter`);
+  const description = /^description:\s*(.*)$/m.exec(source)?.[1] ?? '';
+  if (description.length > MAX_DESCRIPTION) problems.push(`site/content/${file}'s description is ${description.length} characters: search results cut it off after ${MAX_DESCRIPTION}`);
   ids.set(page, new Set([...doc.html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])));
   // Figures: ![caption](charts/name.svg) inlines a file next to the page, which has to exist.
   for (const m of source.matchAll(/!\[[^\]]*\]\(([^)\s]+\.svg)\)/g)) {
@@ -106,6 +111,10 @@ for (const file of files) {
     links.push({from: `site/content/${file}`, href: m[1]});
   }
 }
+
+// The home page's description, set in home.ts.
+const homeDescription = /description:\s*"([^"]*)"/.exec(await readFile(path.join(site, 'src/app/pages/home.ts'), 'utf8'))?.[1] ?? '';
+if (homeDescription.length > MAX_DESCRIPTION) problems.push(`the home page's description in site/src/app/pages/home.ts is ${homeDescription.length} characters: search results cut it off after ${MAX_DESCRIPTION}`);
 
 // 4. Links between pages: bare paths in markdown, routerLink (+ fragment) on the home page.
 const home = await readFile(path.join(site, 'src/app/pages/home.html'), 'utf8');
@@ -119,7 +128,8 @@ for (const {from, href} of links) {
     }
     continue;
   }
-  const [page, fragment] = href.split('#');
+  const [withSlash, fragment] = href.split('#');
+  const page = withSlash.replace(/\/$/, '');
   if (page === '') {
     continue; // the home page
   }

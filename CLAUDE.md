@@ -39,7 +39,7 @@ pnpm docs:check
 pnpm site:build
 ```
 
-`pnpm docs:check` (also part of `pnpm test`, and of CI) fails when a plugin option has no row in the Configuration table, when the Compatibility page doesn't give a range the plugin's `package.json` declares, when a page isn't in the sidebar or a sidebar entry has no page, when a page has no title or description, and when a link between pages points at a page or heading that doesn't exist. It can't tell whether what a page *says* is still true. That part is on you: reread the pages your change touches.
+`pnpm docs:check` (also part of `pnpm test`, and of CI) fails when a plugin option has no row in the Configuration table, when the Compatibility page doesn't give a range the plugin's `package.json` declares, when a page isn't in the sidebar or a sidebar entry has no page, when a page has no title or description, when a description runs over the 160 characters a search result shows, and when a link between pages points at a page or heading that doesn't exist. It can't tell whether what a page *says* is still true. That part is on you: reread the pages your change touches.
 
 ```bash
 git push

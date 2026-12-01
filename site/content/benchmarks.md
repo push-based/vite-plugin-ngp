@@ -1,6 +1,6 @@
 ---
 title: Benchmarks on real apps
-description: vite-plugin-ngp against the Angular CLI on Super Productivity and against Nx on Ghostfolio, two open-source Angular apps, measured for time and memory on GitHub's runners and on a laptop.
+description: vite-plugin-ngp against the Angular CLI on Super Productivity and Nx on Ghostfolio, two open-source apps: time and memory, on GitHub's runners and a laptop.
 ---
 
 # Benchmarks on real apps

@@ -37,6 +37,15 @@ export default defineConfig({
   plugins: [
     markdown(),
     {name: 'site:base-href', transformIndexHtml: (html) => html.replace('%SITE_BASE%', base)},
+    // Search Console's and Bing Webmaster Tools' proof that we own the site, from the repo's
+    // GOOGLE_SITE_VERIFICATION and BING_SITE_VERIFICATION variables. site/README.md says why.
+    {
+      name: 'site:verification',
+      transformIndexHtml: () =>
+        Object.entries({'google-site-verification': process.env.GOOGLE_SITE_VERIFICATION, 'msvalidate.01': process.env.BING_SITE_VERIFICATION})
+          .filter(([, content]) => content)
+          .map(([name, content]) => ({tag: 'meta', attrs: {name, content}, injectTo: 'head' as const})),
+    },
     ngp({
       // ngp isn't on npm: `pnpm toolchain` in the repo root builds it into toolchain/out.
       toolchain: process.env.NGP_TOOLCHAIN ?? resolve(import.meta.dirname, '../toolchain/out'),

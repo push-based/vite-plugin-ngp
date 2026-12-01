@@ -77,6 +77,15 @@ function lastUpdated(file: string | undefined): string {
 }
 
 /**
+ * A link to another page, `configuration#options`, as `configuration/#options`. GitHub Pages serves
+ * each page from a folder and redirects the address without the slash, so a crawler following the
+ * bare path would hit a 301 for every link. Other relative links, like `llms.txt`, stay as written.
+ */
+function pageHref(href: string): string {
+  return href.replace(/^[a-z0-9-]+(?=#|$)/, '$&/');
+}
+
+/**
  * @param page the page's route, such as 'configuration', so heading links point at it. Links are
  *   relative to the site's base, like every other link between pages.
  * @param file the markdown file, for its last-updated date.
@@ -98,7 +107,7 @@ export async function renderMarkdown(source: string, page = '', file?: string) {
           return `<h1 id="${id}">${inner}</h1>\n`;
         }
         const label = escapeHtml(`Link to this section: ${token.text.replace(/[`*_]/g, '')}`);
-        return `<h${token.depth} id="${id}">${inner}<a class="heading-anchor" href="${page}#${id}" aria-label="${label}">#</a></h${token.depth}>\n`;
+        return `<h${token.depth} id="${id}">${inner}<a class="heading-anchor" href="${page ? `${page}/` : ''}#${id}" aria-label="${label}">#</a></h${token.depth}>\n`;
       },
       // A local SVG becomes an inline figure. Inlined, its `var(--color-...)` fills resolve against
       // the page, so the chart follows the dark theme; as an <img> it couldn't. Anything else
@@ -115,7 +124,7 @@ export async function renderMarkdown(source: string, page = '', file?: string) {
         const inner = this.parser.parseInline(token.tokens);
         const external = /^https?:\/\//.test(token.href);
         const attrs = external ? ' target="_blank" rel="noopener"' : '';
-        return `<a href="${token.href}"${attrs}>${inner}</a>`;
+        return `<a href="${external ? token.href : pageHref(token.href)}"${attrs}>${inner}</a>`;
       },
       // Each body cell carries its column's header, so on a phone the stylesheet can stack a row
       // into labeled lines instead of scrolling the table sideways. data-cols lets it leave

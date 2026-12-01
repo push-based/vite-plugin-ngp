@@ -1,6 +1,6 @@
 ---
 title: Server rendering
-description: Render Angular on the server with vite-plugin-ngp, with @angular/ssr as the Angular CLI sets it up or with a render function of your own, in the dev server and in builds.
+description: Render Angular on the server with vite-plugin-ngp, with @angular/ssr as the Angular CLI sets it up or a render function of your own, in dev and in builds.
 ---
 
 # Server rendering

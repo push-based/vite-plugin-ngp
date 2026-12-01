@@ -1,6 +1,6 @@
 ---
 title: Testing with Vitest
-description: Run Angular TestBed specs under Vitest, compiled AOT by vite-plugin-ngp one spec and its imports at a time, in Node on the server platform's DOM, on jsdom, or in a real browser.
+description: Run Angular TestBed specs under Vitest, compiled AOT by vite-plugin-ngp one spec at a time: in Node on the server platform's DOM, on jsdom, or in a browser.
 ---
 
 # Testing with Vitest

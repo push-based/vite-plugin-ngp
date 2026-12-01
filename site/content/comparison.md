@@ -1,6 +1,6 @@
 ---
 title: Compared with alternatives
-description: How vite-plugin-ngp differs from ng serve, Analog and @oxc-angular/vite in when it compiles, whose compiler it uses, type-checking, HMR, SSR, linking and how far along it is.
+description: How vite-plugin-ngp differs from ng serve, Analog and @oxc-angular/vite: when it compiles, whose compiler, type-checking, HMR, SSR, and how far along it is.
 ---
 
 # Compared with alternatives

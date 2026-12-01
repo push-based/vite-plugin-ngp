@@ -13,8 +13,11 @@ const serverConfig = mergeApplicationConfig(appConfig, {providers: [provideServe
 /** Every path to prerender, relative to the site's base. */
 export const routes = ['', ...DOCS.map((d) => d.path)];
 
-/** The docs pages, for the sitemap and llms.txt that scripts/prerender.mjs writes. */
+/** The docs pages, for the sitemap and llms.txt that scripts/prerender.mjs writes, and the social cards. */
 export const docs = DOCS;
+
+/** The home page's title and description, for its social card. */
+export {HOME_PAGE as home} from './app/pages/home';
 
 /** Renders one page: vite-plugin-ngp's `ssr` contract, (url, index.html) → HTML. */
 export default function render(url: string, document: string): Promise<string> {
