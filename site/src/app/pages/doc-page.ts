@@ -53,7 +53,8 @@ export class DocPage {
     const seo = inject(Seo);
     effect(() => {
       const doc = this.doc();
-      seo.set({title: `${doc.title} · vite-plugin-ngp`, description: doc.description, path: this.path()});
+      // "Angular" is the word people search for, and the plugin's name doesn't say it.
+      seo.set({title: `${doc.title} · vite-plugin-ngp for Angular`, description: doc.description, path: this.path()});
     });
 
     // Rendering the article replaces its content, which undoes the router's scroll to a #fragment:

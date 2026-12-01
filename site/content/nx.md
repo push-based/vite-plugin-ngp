@@ -1,6 +1,6 @@
 ---
 title: Migrating inside an Nx workspace
-description: How to move one Angular app of an Nx workspace to vite-plugin-ngp while the rest stays on Nx, with its libraries compiled from source, and why buildable libraries stay on ng-packagr.
+description: Move one Angular app of an Nx workspace to vite-plugin-ngp while the rest stays on Nx, its libraries compiled from source; buildable ones stay on ng-packagr.
 ---
 
 # Migrating inside an Nx workspace

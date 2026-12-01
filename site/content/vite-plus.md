@@ -1,6 +1,6 @@
 ---
 title: Using Vite+
-description: Start an Angular app on vite-plugin-ngp with vp create @push-based/ngp, move an existing one with vp migrate, and what vp check, vp test and the rest do with Angular.
+description: Start an Angular app on vite-plugin-ngp with vp create @push-based/ngp, move one with vp migrate, and what vp check, vp test and the rest do with Angular.
 ---
 
 # Using Vite+

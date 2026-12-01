@@ -20,7 +20,7 @@ export class Home {
     inject(Seo).set({
       title: 'vite-plugin-ngp: Angular on Vite, one module at a time',
       description:
-        "A Vite plugin that compiles Angular one module at a time with ngp, Angular's Rust-and-TypeScript preprocessor. Vite owns the module graph; nothing compiles the whole program first.",
+        "A Vite plugin that compiles Angular one module at a time with ngp, Angular's Rust-and-TypeScript preprocessor, so nothing compiles the whole program first.",
       path: '',
     });
   }
