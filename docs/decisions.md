@@ -991,16 +991,16 @@ The nonce: the CLI's `addNoncePlugin` runs after the contract is added and copie
 
 **Decision.** The docs site serves Geist and Geist Mono itself, from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` (5.3.0), declared in `site/src/styles/fonts.css` under the family names the tokens use. It ships the variable Latin and Latin Extended files only. A plugin in `site/vite.config.ts` preloads the two Latin files on every page. The Google Fonts `@import` and its two preconnects are gone.
 
-**Why.** The font came at the end of a chain: page, then our CSS, then Google's CSS, then the font file. Google's CSS blocked rendering, and on pages with code the code blocks reflowed when Geist Mono swapped in. Lighthouse 12.8.2 (mobile preset, simulated throttling, the built site on a local static server, median of three runs) measured this before and after:
+**Why.** The font came at the end of a chain: page, then our CSS, then Google's CSS, then the font file. Google's CSS blocked rendering, and on pages with code the code blocks reflowed when Geist Mono swapped in. Lighthouse 12.8.2 measured this before and after: mobile preset, simulated throttling, the built site on a local static server that gzips and caches as GitHub Pages does (`content-encoding: gzip`, `cache-control: max-age=600`), median of three runs:
 
 | Page | Score | First contentful paint | Largest contentful paint | Layout shift |
 |---|---|---|---|---|
-| Home, before | 80 | 3.78 s | 3.78 s | 0 |
-| Home, after | 89 | 2.70 s | 3.18 s | 0 |
-| Configuration, before | 75 | 3.50 s | 3.69 s | 0.160 |
-| Configuration, after | 83 | 3.00 s | 3.80 s | 0 |
+| Home, before | 92 | 2.65 s | 2.65 s | 0 |
+| Home, after | 99 | 1.36 s | 2.00 s | 0 |
+| Configuration, before | 84 | 2.80 s | 2.80 s | 0.160 |
+| Configuration, after | 98 | 1.61 s | 2.31 s | 0 |
 
-0.160 is above the 0.1 Google counts as good, and the whole of it was one code block reflowing on "Web font loaded". Configuration's largest paint is that code block, which now waits for Geist Mono instead of painting in a fallback first, so its time stayed where it was. Serving the font ourselves also stops sending every visitor's IP address to Google.
+0.160 is above the 0.1 Google counts as good, and the whole of it was one code block reflowing on "Web font loaded". After the change, one run on each of the 18 pages scored 96 to 99, with no layout shift on any page and the largest paint between 1.91 s and 2.50 s. Google counts 2.5 s as good, so the four longest pages (How it works, Nx, Server rendering, Testing) sit at its edge. A first measurement on a server without compression put every time about 1 s higher; Lighthouse's own advice there was dominated by compression and caching that Pages already does, so measure with both. Serving the font ourselves also stops sending every visitor's IP address to Google.
 
 **Cost.** Two more dependencies, and the font files are ours to update. Preloading costs about 50 kB of fonts on every first visit, Geist Mono included on the pages that have no code. Characters outside Latin and Latin Extended fall back to the system font, as they did with Google's subsets. The social cards still read the static `@fontsource/geist-sans` files, because Satori can't read variable WOFF2.
 
