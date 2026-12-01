@@ -24,6 +24,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      changed: ${{ steps.changed.outputs.urls }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,6 +58,10 @@ jobs:
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
           BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
 
+      # The pages this commit's date changed, for the indexnow job.
+      - id: changed
+        run: node site/scripts/indexnow.mjs list site/dist/client/sitemap.xml "$(git log -1 --format=%cs)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
@@ -71,3 +77,21 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # Tells Bing, Yandex and the other IndexNow engines which pages changed, once they're live.
+  # A failed submission shows on the run but never fails the deploy.
+  indexnow:
+    needs: [build, deploy]
+    if: needs.build.outputs.changed != '[]'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            site/scripts
+            site/public
+
+      - run: node site/scripts/indexnow.mjs submit
+        env:
+          URLS: ${{ needs.build.outputs.changed }}

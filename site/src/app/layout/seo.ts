@@ -22,8 +22,8 @@ const PUSHBASED = {'@type': 'Organization', '@id': 'https://push-based.io/#organ
 const WEBSITE_ID = `${SITE_URL}#website`;
 
 /**
- * Sets a page's title, description, canonical URL, social-card tags with the card image, and its
- * structured data. Runs on the server too, so the prerendered HTML carries them: link previews in
+ * Sets a page's title, description, canonical URL, link to its markdown, social-card tags with the
+ * card image, and its structured data. Runs on the server too, so the prerendered HTML carries them: link previews in
  * Slack or on X never run JS.
  */
 @Injectable({providedIn: 'root'})
@@ -59,14 +59,29 @@ export class Seo {
     } else {
       this.meta.removeTag('name="robots"');
     }
-    let canonical = this.document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (!canonical) {
-      canonical = this.document.createElement('link');
-      canonical.rel = 'canonical';
-      this.document.head.appendChild(canonical);
-    }
-    canonical.href = url;
+    // A page kept out of search has no address to prefer: the 404 page's would be /404/, which
+    // doesn't exist.
+    this.setLink('canonical', page.noindex ? null : url);
+    // Each docs page's markdown copy, which prerender.mjs writes next to it, for AI crawlers and tools.
+    this.setLink('alternate', page.path && !page.noindex ? `${SITE_URL}${page.path}.md` : null, 'text/markdown');
     this.setStructuredData(page.noindex ? null : structuredData(page, url, image));
+  }
+
+  /** The head's `<link rel="...">` (of one type, if given), pointed at `href`, or removed for null. */
+  private setLink(rel: string, href: string | null, type?: string): void {
+    const selector = `link[rel="${rel}"]${type ? `[type="${type}"]` : ''}`;
+    let link = this.document.head.querySelector<HTMLLinkElement>(selector);
+    if (!href) {
+      link?.remove();
+      return;
+    }
+    if (!link) {
+      link = this.document.createElement('link');
+      link.rel = rel;
+      if (type) link.type = type;
+      this.document.head.appendChild(link);
+    }
+    link.href = href;
   }
 
   /** One `<script type="application/ld+json">` in the head, replaced on every navigation. */

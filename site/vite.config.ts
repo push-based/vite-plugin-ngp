@@ -37,6 +37,19 @@ export default defineConfig({
   plugins: [
     markdown(),
     {name: 'site:base-href', transformIndexHtml: (html) => html.replace('%SITE_BASE%', base)},
+    // Preload the Latin files of Geist and Geist Mono (src/styles/fonts.css): every page's first
+    // paint uses Geist, and most have code in Geist Mono. Without it the browser finds them only
+    // after the CSS, and the code blocks reflow when the font swaps in.
+    {
+      name: 'site:preload-fonts',
+      transformIndexHtml: {
+        order: 'post',
+        handler: (_html, {bundle}) =>
+          Object.keys(bundle ?? {})
+            .filter((file) => /\/geist(-mono)?-latin-wght-normal-[\w-]+\.woff2$/.test(file))
+            .map((file) => ({tag: 'link', attrs: {rel: 'preload', href: base + file, as: 'font', type: 'font/woff2', crossorigin: ''}, injectTo: 'head' as const})),
+      },
+    },
     // Search Console's and Bing Webmaster Tools' proof that we own the site, from the repo's
     // GOOGLE_SITE_VERIFICATION and BING_SITE_VERIFICATION variables. site/README.md says why.
     {
