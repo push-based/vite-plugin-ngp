@@ -82,6 +82,7 @@ export class DocPage {
       return;
     }
     event.preventDefault();
-    this.router.navigateByUrl('/' + url.pathname.slice(SITE_BASE.length) + url.hash);
+    // Links end in a slash (configuration/#options); the router's own URLs don't.
+    this.router.navigateByUrl('/' + url.pathname.slice(SITE_BASE.length).replace(/\/$/, '') + url.hash);
   }
 }

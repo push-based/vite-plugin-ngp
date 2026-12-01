@@ -119,7 +119,8 @@ for (const {from, href} of links) {
     }
     continue;
   }
-  const [page, fragment] = href.split('#');
+  const [withSlash, fragment] = href.split('#');
+  const page = withSlash.replace(/\/$/, '');
   if (page === '') {
     continue; // the home page
   }
