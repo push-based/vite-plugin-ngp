@@ -7,6 +7,8 @@ export interface PageMeta {
   description: string;
   /** The route, relative to the site's base: '' for the home page, 'configuration' for a page. */
   path: string;
+  /** A docs page's own title, without the site's name: the article's headline and its breadcrumb. */
+  heading?: string;
   /** Keep the page out of search results, such as the 404 page. */
   noindex?: boolean;
   /** The date of the page's last change, as YYYY-MM-DD, for `article:modified_time`. */
@@ -15,10 +17,14 @@ export interface PageMeta {
 
 /** The size scripts/cards.mjs draws every social card at. */
 const CARD = {width: 1200, height: 630};
+const REPOSITORY = 'https://github.com/push-based/vite-plugin-ngp';
+const PUSHBASED = {'@type': 'Organization', '@id': 'https://push-based.io/#organization', name: 'PushBased', url: 'https://push-based.io/'};
+const WEBSITE_ID = `${SITE_URL}#website`;
 
 /**
- * Sets a page's title, description, canonical URL and social-card tags, with the card image. Runs on the server
- * too, so the prerendered HTML carries them: link previews in Slack or on X never run JS.
+ * Sets a page's title, description, canonical URL, social-card tags with the card image, and its
+ * structured data. Runs on the server too, so the prerendered HTML carries them: link previews in
+ * Slack or on X never run JS.
  */
 @Injectable({providedIn: 'root'})
 export class Seo {
@@ -29,6 +35,8 @@ export class Seo {
   set(page: PageMeta): void {
     // GitHub Pages serves each page from a folder, so its address ends in a slash.
     const url = SITE_URL + (page.path ? `${page.path}/` : '');
+    // The card scripts/cards.mjs drew for this page; the 404 page shows the home page's.
+    const image = `${SITE_URL}og/${page.path && !page.noindex ? page.path : 'index'}.png`;
     this.title.setTitle(page.title);
     this.meta.updateTag({name: 'description', content: page.description});
     this.meta.updateTag({property: 'og:type', content: page.path ? 'article' : 'website'});
@@ -36,8 +44,7 @@ export class Seo {
     this.meta.updateTag({property: 'og:title', content: page.title});
     this.meta.updateTag({property: 'og:description', content: page.description});
     this.meta.updateTag({property: 'og:url', content: url});
-    // The card scripts/cards.mjs drew for this page; the 404 page shows the home page's.
-    this.meta.updateTag({property: 'og:image', content: `${SITE_URL}og/${page.path && !page.noindex ? page.path : 'index'}.png`});
+    this.meta.updateTag({property: 'og:image', content: image});
     this.meta.updateTag({property: 'og:image:width', content: String(CARD.width)});
     this.meta.updateTag({property: 'og:image:height', content: String(CARD.height)});
     this.meta.updateTag({property: 'og:image:alt', content: page.title});
@@ -59,5 +66,78 @@ export class Seo {
       this.document.head.appendChild(canonical);
     }
     canonical.href = url;
+    this.setStructuredData(page.noindex ? null : structuredData(page, url, image));
   }
+
+  /** One `<script type="application/ld+json">` in the head, replaced on every navigation. */
+  private setStructuredData(data: object | null): void {
+    let script = this.document.head.querySelector<HTMLScriptElement>('script#structured-data');
+    if (!data) {
+      script?.remove();
+      return;
+    }
+    if (!script) {
+      script = this.document.createElement('script');
+      script.type = 'application/ld+json';
+      script.id = 'structured-data';
+      this.document.head.appendChild(script);
+    }
+    // A "</script>" inside a string would end the element early.
+    script.textContent = JSON.stringify(data).replace(/</g, '\\u003c');
+  }
+}
+
+/**
+ * schema.org data: the site and the plugin on the home page; an article and its breadcrumb trail on
+ * a docs page. Google shows the breadcrumbs in place of the URL in its results.
+ */
+function structuredData(page: PageMeta, url: string, image: string): object {
+  const website = {'@type': 'WebSite', '@id': WEBSITE_ID, url: SITE_URL, name: 'vite-plugin-ngp', publisher: {'@id': PUSHBASED['@id']}};
+  if (!page.path) {
+    return {
+      '@context': 'https://schema.org',
+      '@graph': [
+        PUSHBASED,
+        {...website, description: page.description},
+        {
+          '@type': 'SoftwareSourceCode',
+          name: 'vite-plugin-ngp',
+          description: page.description,
+          url: SITE_URL,
+          codeRepository: REPOSITORY,
+          programmingLanguage: 'TypeScript',
+          runtimePlatform: 'Node.js',
+          license: 'https://opensource.org/licenses/MIT',
+          image,
+          publisher: {'@id': PUSHBASED['@id']},
+        },
+      ],
+    };
+  }
+  const heading = page.heading ?? page.title;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      PUSHBASED,
+      website,
+      {
+        '@type': 'TechArticle',
+        headline: heading,
+        description: page.description,
+        url,
+        image,
+        inLanguage: 'en',
+        ...(page.modified ? {dateModified: page.modified} : {}),
+        isPartOf: {'@id': WEBSITE_ID},
+        publisher: {'@id': PUSHBASED['@id']},
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          {'@type': 'ListItem', position: 1, name: 'vite-plugin-ngp', item: SITE_URL},
+          {'@type': 'ListItem', position: 2, name: heading, item: url},
+        ],
+      },
+    ],
+  };
 }
