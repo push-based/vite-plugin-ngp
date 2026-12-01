@@ -984,3 +984,24 @@ The nonce: the CLI's `addNoncePlugin` runs after the contract is added and copie
 **Cost.** Two build-time dependencies, one with a native binary per platform. The 18 cards add about 2–3 s to `pnpm site:build` and about 1 MB to the deploy. Satori supports a subset of CSS, so the card's layout is written for Satori, not with the site's classes. Scrapers cache an image by its URL, so a page whose title changes keeps its old card in previews already cached.
 
 **Revisit when** a page needs a card the front matter can't describe, such as a figure; or when the cache problem matters enough to put a content hash in the card's file name.
+
+## 79. Serve the site's fonts from the site, and preload the Latin files
+
+*1 December 2026*
+
+**Decision.** The docs site serves Geist and Geist Mono itself, from `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` (5.3.0), declared in `site/src/styles/fonts.css` under the family names the tokens use. It ships the variable Latin and Latin Extended files only. A plugin in `site/vite.config.ts` preloads the two Latin files on every page. The Google Fonts `@import` and its two preconnects are gone.
+
+**Why.** The font came at the end of a chain: page, then our CSS, then Google's CSS, then the font file. Google's CSS blocked rendering, and on pages with code the code blocks reflowed when Geist Mono swapped in. Lighthouse 12.8.2 (mobile preset, simulated throttling, the built site on a local static server, median of three runs) measured this before and after:
+
+| Page | Score | First contentful paint | Largest contentful paint | Layout shift |
+|---|---|---|---|---|
+| Home, before | 80 | 3.78 s | 3.78 s | 0 |
+| Home, after | 89 | 2.70 s | 3.18 s | 0 |
+| Configuration, before | 75 | 3.50 s | 3.69 s | 0.160 |
+| Configuration, after | 83 | 3.00 s | 3.80 s | 0 |
+
+0.160 is above the 0.1 Google counts as good, and the whole of it was one code block reflowing on "Web font loaded". Configuration's largest paint is that code block, which now waits for Geist Mono instead of painting in a fallback first, so its time stayed where it was. Serving the font ourselves also stops sending every visitor's IP address to Google.
+
+**Cost.** Two more dependencies, and the font files are ours to update. Preloading costs about 50 kB of fonts on every first visit, Geist Mono included on the pages that have no code. Characters outside Latin and Latin Extended fall back to the system font, as they did with Google's subsets. The social cards still read the static `@fontsource/geist-sans` files, because Satori can't read variable WOFF2.
+
+**Revisit when** a page's largest paint is text in a font that isn't preloaded, or when the site needs another script.

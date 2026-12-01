@@ -1,6 +1,6 @@
 # Docs site
 
-The public docs for vite-plugin-ngp, at https://push-based.github.io/vite-plugin-ngp/. It's an Angular app compiled by the plugin itself, rendered to static HTML with Angular SSR, and hydrated in the browser. The look comes from the PushBased design system in `src/styles/tokens.css` and `src/styles/components.css`.
+The public docs for vite-plugin-ngp, at https://push-based.github.io/vite-plugin-ngp/. It's an Angular app compiled by the plugin itself, rendered to static HTML with Angular SSR, and hydrated in the browser. The look comes from the PushBased design system in `src/styles/tokens.css` and `src/styles/components.css`. Geist and Geist Mono are served from the site, not Google Fonts (`src/styles/fonts.css`, [decision 79](../docs/decisions.md)).
 
 | Path | What it is |
 |---|---|
