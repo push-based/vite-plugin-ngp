@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/prerender.mjs && node scripts/search-index.mjs",
+    "build": "vite build && node scripts/prerender.mjs && node scripts/cards.mjs && node scripts/search-index.mjs",
     "preview": "vite preview --outDir dist/client"
   },
   "dependencies": {
@@ -19,11 +19,14 @@
   },
   "devDependencies": {
     "@angular/compiler-cli": "22.3.0-rc.0",
+    "@fontsource/geist-sans": "5.2.5",
+    "@push-based/vite-plugin-ngp": "workspace:*",
+    "@resvg/resvg-js": "2.6.2",
     "marked": "18.0.14",
     "pagefind": "1.5.2",
+    "satori": "0.18.3",
     "shiki": "4.4.3",
     "typescript": "6.0.3",
-    "vite": "8.3.4",
-    "@push-based/vite-plugin-ngp": "workspace:*"
+    "vite": "8.3.4"
   }
 }

@@ -6,6 +6,13 @@ import {Logo} from '../layout/logo';
 import {Seo} from '../layout/seo';
 import snippet from '../../../content/_home-snippet.md';
 
+/** The home page's title and description, for its meta tags and, in scripts/cards.mjs, its social card. */
+export const HOME_PAGE = {
+  title: 'Angular on Vite, one module at a time',
+  description:
+    "A Vite plugin that compiles Angular one module at a time with ngp, Angular's Rust-and-TypeScript preprocessor, so nothing compiles the whole program first.",
+};
+
 @Component({
   selector: 'app-home',
   imports: [Logo, RouterLink],
@@ -17,12 +24,7 @@ export class Home {
   protected readonly copyCode = copyCodeOnClick;
 
   constructor() {
-    inject(Seo).set({
-      title: 'vite-plugin-ngp: Angular on Vite, one module at a time',
-      description:
-        "A Vite plugin that compiles Angular one module at a time with ngp, Angular's Rust-and-TypeScript preprocessor, so nothing compiles the whole program first.",
-      path: '',
-    });
+    inject(Seo).set({...HOME_PAGE, title: `vite-plugin-ngp: ${HOME_PAGE.title}`, path: ''});
   }
 
   protected readonly facts = [

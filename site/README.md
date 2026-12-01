@@ -9,6 +9,7 @@ The public docs for vite-plugin-ngp, at https://push-based.github.io/vite-plugin
 | `src/app/pages/` | The home page, the docs page layout and the 404 page |
 | `src/main.server.ts` | The server entry: `render(url, document)` and the routes to prerender |
 | `scripts/prerender.mjs` | Renders every route from the server bundle into `dist/client`, and writes `404.html`, `sitemap.xml`, `robots.txt`, `llms.txt` and each page's markdown next to it |
+| `scripts/cards.mjs` | Draws each page's social card, the image a link preview shows, into `dist/client/og/<path>.png`, and `apple-touch-icon.png`, with Satori and resvg ([decision 78](../docs/decisions.md)). `src/app/layout/seo.ts` names the card in `og:image` |
 | `scripts/search-index.mjs` | Builds the search index with [Pagefind](https://pagefind.app) from the prerendered pages, into `dist/client/pagefind`. Only each page's article (`data-pagefind-body`) is indexed |
 | `src/app/search/` | The search dialog. The app imports it on the first ⌘K or click, and it loads Pagefind when it opens |
 | `scripts/check-docs.ts` | `pnpm docs:check`: fails when the Configuration table, the sidebar, a page's front matter or a link between pages has drifted from the code |

@@ -9,10 +9,15 @@ export interface PageMeta {
   path: string;
   /** Keep the page out of search results, such as the 404 page. */
   noindex?: boolean;
+  /** The date of the page's last change, as YYYY-MM-DD, for `article:modified_time`. */
+  modified?: string;
 }
 
+/** The size scripts/cards.mjs draws every social card at. */
+const CARD = {width: 1200, height: 630};
+
 /**
- * Sets a page's title, description, canonical URL and social-card tags. Runs on the server
+ * Sets a page's title, description, canonical URL and social-card tags, with the card image. Runs on the server
  * too, so the prerendered HTML carries them: link previews in Slack or on X never run JS.
  */
 @Injectable({providedIn: 'root'})
@@ -31,7 +36,17 @@ export class Seo {
     this.meta.updateTag({property: 'og:title', content: page.title});
     this.meta.updateTag({property: 'og:description', content: page.description});
     this.meta.updateTag({property: 'og:url', content: url});
-    this.meta.updateTag({name: 'twitter:card', content: 'summary'});
+    // The card scripts/cards.mjs drew for this page; the 404 page shows the home page's.
+    this.meta.updateTag({property: 'og:image', content: `${SITE_URL}og/${page.path && !page.noindex ? page.path : 'index'}.png`});
+    this.meta.updateTag({property: 'og:image:width', content: String(CARD.width)});
+    this.meta.updateTag({property: 'og:image:height', content: String(CARD.height)});
+    this.meta.updateTag({property: 'og:image:alt', content: page.title});
+    this.meta.updateTag({name: 'twitter:card', content: 'summary_large_image'});
+    if (page.modified) {
+      this.meta.updateTag({property: 'article:modified_time', content: page.modified});
+    } else {
+      this.meta.removeTag('property="article:modified_time"');
+    }
     if (page.noindex) {
       this.meta.updateTag({name: 'robots', content: 'noindex'});
     } else {
