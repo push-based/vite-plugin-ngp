@@ -22,8 +22,8 @@ const PUSHBASED = {'@type': 'Organization', '@id': 'https://push-based.io/#organ
 const WEBSITE_ID = `${SITE_URL}#website`;
 
 /**
- * Sets a page's title, description, canonical URL, social-card tags with the card image, and its
- * structured data. Runs on the server too, so the prerendered HTML carries them: link previews in
+ * Sets a page's title, description, canonical URL, link to its markdown, social-card tags with the
+ * card image, and its structured data. Runs on the server too, so the prerendered HTML carries them: link previews in
  * Slack or on X never run JS.
  */
 @Injectable({providedIn: 'root'})
@@ -62,6 +62,8 @@ export class Seo {
     // A page kept out of search has no address to prefer: the 404 page's would be /404/, which
     // doesn't exist.
     this.setLink('canonical', page.noindex ? null : url);
+    // Each docs page's markdown copy, which prerender.mjs writes next to it, for AI crawlers and tools.
+    this.setLink('alternate', page.path && !page.noindex ? `${SITE_URL}${page.path}.md` : null, 'text/markdown');
     this.setStructuredData(page.noindex ? null : structuredData(page, url, image));
   }
 
