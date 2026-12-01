@@ -5,7 +5,7 @@
 // dist/server (server entry).
 
 import {execFileSync} from 'node:child_process';
-import {copyFile, cp, mkdir, readFile, writeFile} from 'node:fs/promises';
+import {copyFile, cp, mkdir, readdir, readFile, writeFile} from 'node:fs/promises';
 import * as path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {renderMarkdown} from './markdown.ts';
@@ -21,11 +21,23 @@ const entry = await import(pathToFileURL(path.join(site, 'dist/server/main.serve
 const {default: render, routes} = entry;
 const docs = await Promise.all(entry.docs.map(async (d) => ({...d, doc: await d.load()})));
 
+// Geist Mono's Latin Extended file, which the Latin preloads in vite.config.ts leave out. A page
+// whose code has a character only it covers, like Angular's ɵ, preloads it too: otherwise the
+// browser finds it only once that code is laid out.
+const monoExtended = (await readdir(path.join(client, 'assets'))).find((f) => /^geist-mono-latin-ext-wght-normal-[\w-]+\.woff2$/.test(f));
+const LATIN_EXTENDED = /[\u0100-\u02BA\u02BD-\u02C5\u02C7-\u02CC\u02CE-\u02D7\u02DD-\u02FF\u1D00-\u1DBF\u1E00-\u1E9F\u1EF2-\u1EFF\u2020\u20A0-\u20AB\u20AD-\u20C0\u2113\u2C60-\u2C7F\uA720-\uA7FF]/;
+function preloadMonoExtended(html) {
+  const code = [...html.matchAll(/<(?:pre|code)[\s>][\s\S]*?<\/(?:pre|code)>/g)].map((m) => m[0]).join('');
+  if (!monoExtended || !LATIN_EXTENDED.test(code.replace(/<[^>]*>/g, ''))) return html;
+  const link = `<link rel="preload" href="${base}assets/${monoExtended}" as="font" type="font/woff2" crossorigin="">`;
+  return html.replace(/(<link rel="preload"[^>]*geist-mono-latin-wght[^>]*>)/, `$1${link}`);
+}
+
 // 1. HTML for every route, and the 404 page GitHub Pages serves for unknown paths.
 const pages = [...routes.map((route) => ({route, file: path.join(route, 'index.html')})), {route: '404', file: '404.html'}];
 for (const {route, file} of pages) {
   const started = performance.now();
-  const html = await render(`http://localhost${base}${route}`, template);
+  const html = preloadMonoExtended(await render(`http://localhost${base}${route}`, template));
   const out = path.join(client, file);
   await mkdir(path.dirname(out), {recursive: true});
   await writeFile(out, html);
