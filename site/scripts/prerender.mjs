@@ -1,5 +1,6 @@
 // Renders every route of the built site to static HTML, for GitHub Pages, and writes the files
-// around it: 404.html, sitemap.xml, robots.txt, llms.txt, llms-full.txt, and each page's markdown.
+// around it: 404.html, sitemap.xml, robots.txt, llms.txt, llms-full.txt, changelog.xml, and each
+// page's markdown.
 // Run after `vite build`, which with the plugin's `ssr` option writes dist/client (browser) and
 // dist/server (server entry).
 
@@ -7,6 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {copyFile, cp, mkdir, readFile, writeFile} from 'node:fs/promises';
 import * as path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {renderMarkdown} from './markdown.ts';
 
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const client = path.join(site, 'dist/client');
@@ -75,6 +77,56 @@ await writeFile(path.join(client, 'llms.txt'), llms);
 const full = await Promise.all(docs.map((d) => readFile(path.join(site, 'content', `${d.path}.md`), 'utf8')));
 await writeFile(path.join(client, 'llms-full.txt'), full.join('\n\n---\n\n'));
 console.log(`wrote sitemap.xml (${urls.length} URLs), robots.txt, llms.txt, llms-full.txt and ${docs.length} markdown pages`);
+
+// 5. changelog.xml: the Changelog page as an Atom feed, one entry per date section, newest first.
+const changelog = await readFile(path.join(site, 'content/changelog.md'), 'utf8');
+const sectionIds = (await renderMarkdown(changelog, 'changelog')).headings.filter((h) => h.depth === 2).map((h) => h.id);
+const releases = changelog.split(/^## /m).slice(1);
+const entries = await Promise.all(
+  releases.map(async (release, i) => {
+    const [date, ...body] = release.split('\n');
+    const {html} = await renderMarkdown(body.join('\n'), 'changelog');
+    const content = html
+      .replace(/<a class="heading-anchor"[^>]*>#<\/a>/g, '')
+      // Links between pages are relative to the site's base; a feed reader needs them whole.
+      .replace(/(href|src)="(?![a-z]+:|#)([^"]*)"/g, `$1="${siteUrl}$2"`);
+    const updated = new Date(`${date.trim()} UTC`);
+    if (Number.isNaN(updated.getTime())) throw new Error(`changelog.md: "## ${date}" isn't a date`);
+    return {title: date.trim(), id: `${siteUrl}changelog/#${sectionIds[i]}`, updated: updated.toISOString(), content};
+  }),
+);
+await writeFile(
+  path.join(client, 'changelog.xml'),
+  [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<feed xmlns="http://www.w3.org/2005/Atom">',
+    '  <title>vite-plugin-ngp changelog</title>',
+    '  <subtitle>What changed in vite-plugin-ngp, newest first.</subtitle>',
+    `  <id>${siteUrl}changelog/</id>`,
+    `  <link rel="alternate" type="text/html" href="${siteUrl}changelog/"/>`,
+    `  <link rel="self" type="application/atom+xml" href="${siteUrl}changelog.xml"/>`,
+    `  <updated>${entries[0].updated}</updated>`,
+    '  <author><name>PushBased</name><uri>https://push-based.io/</uri></author>',
+    ...entries.map((e) =>
+      [
+        '  <entry>',
+        `    <title>${escapeXml(e.title)}</title>`,
+        `    <id>${e.id}</id>`,
+        `    <link rel="alternate" type="text/html" href="${e.id}"/>`,
+        `    <updated>${e.updated}</updated>`,
+        `    <content type="html">${escapeXml(e.content)}</content>`,
+        '  </entry>',
+      ].join('\n'),
+    ),
+    '</feed>',
+    '',
+  ].join('\n'),
+);
+console.log(`wrote changelog.xml (${entries.length} entries)`);
+
+function escapeXml(text) {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 
 /** The date of the last commit that touched any of `files` (relative to site/), or '' outside git. */
 function lastCommit(...files) {
