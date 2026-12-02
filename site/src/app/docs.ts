@@ -33,6 +33,7 @@ export interface DocEntry {
  */
 export const DOCS: DocEntry[] = [
   {path: 'getting-started', label: 'Getting started', section: 'Guide', load: () => import('../../content/getting-started.md').then((m) => m.default)},
+  {path: 'creating-an-app', label: 'Creating an app', section: 'Guide', load: () => import('../../content/creating-an-app.md').then((m) => m.default)},
   {path: 'vite-plus', label: 'Using Vite+', section: 'Guide', load: () => import('../../content/vite-plus.md').then((m) => m.default)},
   {path: 'how-it-works', label: 'How it works', section: 'Guide', load: () => import('../../content/how-it-works.md').then((m) => m.default)},
   {path: 'comparison', label: 'Compared with alternatives', section: 'Guide', load: () => import('../../content/comparison.md').then((m) => m.default)},

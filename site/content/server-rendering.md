@@ -7,7 +7,7 @@ description: Render Angular on the server with vite-plugin-ngp, with @angular/ss
 
 With `ssr: true`, the plugin renders every page on the server in the dev server, and `vite build` builds a server bundle next to the browser one. There are two ways to write the server side, and the plugin picks by what your app depends on:
 
-- **With `@angular/ssr`**, the way `ng new --ssr` sets it up: an Express `server.ts` on `AngularNodeAppEngine`, server routes that choose each route's render mode, HTTP status codes and redirects, and prerendering in `vite build`. The `app-ssr` template of [`create-ngp`](vite-plus#create-a-new-app) scaffolds this. Use it unless you have a reason not to.
+- **With `@angular/ssr`**, the way `ng new --ssr` sets it up: an Express `server.ts` on `AngularNodeAppEngine`, server routes that choose each route's render mode, HTTP status codes and redirects, and prerendering in `vite build`. The `app-ssr` template of [`create-ngp`](creating-an-app) scaffolds this. Use it unless you have a reason not to.
 - **Without it**, a [`render(url, document)` function](server-rendering#the-server-entry) of your own, and a server you write. It's smaller and has no Express, but no status codes and no prerendering: you write that loop yourself. This site uses it, to prerender every page for GitHub Pages.
 
 ## Turn it on
