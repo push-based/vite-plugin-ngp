@@ -67,7 +67,7 @@ This starts Vite on the playground at http://localhost:5173. For a production bu
 | You changed | Run |
 |---|---|
 | The plugin's source | nothing: `pnpm dev` and `pnpm test` rebuild it |
-| `toolchain/versions.env`, to move to a newer Angular commit | update every `@angular/*` pin to the matching `ANGULAR_NPM_VERSION`, then `pnpm install` and `pnpm toolchain` |
+| `toolchain/versions.env`, to move to a newer Angular commit | update every `@angular/*` pin to the matching `ANGULAR_NPM_VERSION`, then `pnpm install` and `pnpm toolchain`. `@angular/ssr` is the exception: the Angular CLI releases it, so pin its newest release of that minor ([decision 81](decisions.md#81-pin-the-latest-stable-angular-patch-and-give-angularssr-its-own-version)) |
 | Only one engine | `bash toolchain/build-engines.sh native` (or `wasm`) |
 
 To start over, delete `toolchain/.cache` and `toolchain/out`.

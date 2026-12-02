@@ -1414,7 +1414,8 @@ async function diagnosticLog(
   root: string,
   read: (file: string) => Promise<string | undefined>,
 ): Promise<{message: string; id: string; pos?: number}> {
-  // Extended diagnostics (NG81xx) already name their code in the message; the rest don't.
+  // ngp leaves the code out of every message. Built from Angular 22.3.0-rc.0 or older, its
+  // extended diagnostics (NG81xx) started with it, and `toolchain` can still load such a build.
   const message = d.messageText.startsWith(`NG${d.code}:`) ? d.messageText : `NG${d.code}: ${d.messageText}`;
   if (!d.filePath || d.filePath === file) {
     return {message, id: file, pos: d.span?.start};

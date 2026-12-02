@@ -84,15 +84,17 @@ Each entry records one choice: what we decided, why, what it costs, and when to 
 
 ## 8. Pin Angular to one exact prerelease
 
-*16 October 2026, moved to 22.3.0-next.4 on 6 November 2026 and to 22.3.0-rc.0 on 17 November 2026*
+*16 October 2026, moved to 22.3.0-next.4 on 6 November 2026, to 22.3.0-rc.0 on 17 November 2026 and to 22.3.2 on 2 December 2026*
 
-**Decision.** Every `@angular/*` dependency is pinned to the exact release built from the Angular commit ngp is built from. Today that's `22.3.0-rc.0`, commit `9f2e1aa`; [toolchain/versions.env](../toolchain/versions.env) holds both, and nothing that describes the current setup may name a different Angular version. A measured number keeps the version it was measured on, and says so, until it's measured again.
+**Decision.** Every `@angular/*` dependency is pinned to the exact release built from the Angular commit ngp is built from. Today that's `22.3.2`, commit `a16abcc`; [toolchain/versions.env](../toolchain/versions.env) holds both, and nothing that describes the current setup may name a different Angular version. A measured number keeps the version it was measured on, and says so, until it's measured again.
 
 **Why.** ngp's backend imports compiler-cli's private `hybrid_analysis` API, which has to come from the same commit.
 
 **Cost.** Moving to a newer Angular means rebuilding ngp at that commit and updating every pin together. It isn't mechanical: the three weeks between `22.3.0-next.2` and `22.3.0-next.4` changed how the analyzer treats a file that comes back after a delete, which the plugin had to answer (decision 25), and gave ngp Angular's extended diagnostics, which the plugin now reports. The move from `22.3.0-next.4` to `22.3.0-rc.0` broke three things. ngp's HMR helpers moved into `@angular/compiler`, which next.4 doesn't export, so ngp from that commit doesn't build against older packages. `getTcbForFile` became async when upstream dropped the synchronous APIs. And `HybridCompiler` started keeping each file's analyzer metadata in a second cache, so clearing `fileCache` alone left type-check blocks built from the file as it was before the edit. Pinning ngp and the packages to the same release keeps all three from reaching users.
 
 **Update, 25 November 2026.** This now holds for the repo only: its own `@angular/*` versions, create-ngp's templates and `toolchain/versions.env`. The package's peers are a range ([decision 72](#72-accept-a-range-of-angular-in-the-package-and-keep-the-repos-own-versions-exact)). The reason above is also out of date. At `9f2e1aa`, `hybrid_analysis` is imported only by ngp's `language-service/` folder, which [tsconfig.backend.json](../toolchain/tsconfig.backend.json) doesn't compile. The backend the package ships imports `@angular/compiler` and `typescript`. The repo stays exact because the backend is compiled against the installed `@angular/compiler` and needs the names that commit exports.
+
+**Update, 2 December 2026.** The pin is a stable release now, `22.3.2`, and one package is off it: `@angular/ssr`, which the Angular CLI releases, stays on `22.3.0` ([decision 81](#81-pin-the-latest-stable-angular-patch-and-give-angularssr-its-own-version)).
 
 ## 9. JIT fallback in the playground until there's a linker
 
@@ -1017,3 +1019,28 @@ The nonce: the CLI's `addNoncePlugin` runs after the contract is added and copie
 **Cost.** One more file in every new app that npm, pnpm and bun users don't need. Plug'n'Play stays unsupported, and an app someone sets up with Yarn by hand still has to set the linker itself; the Getting started and Status pages say so. The copy reads every file into memory, which for two templates of about twenty small files costs nothing measurable.
 
 **Revisit when** ngp's analyzer resolves packages through Node's resolution rather than the file system, or someone needs Plug'n'Play.
+
+## 81. Pin the latest stable Angular patch, and give `@angular/ssr` its own version
+
+*2 December 2026*
+
+**Decision.** The repo pins the newest stable Angular patch and builds ngp from its commit: `22.3.2`, commit `a16abcc`, in place of the release candidate `22.3.0-rc.0`. It moves again with each stable patch of the minor it's on. `@angular/ssr` gets a version of its own, the Angular CLI's newest release of that minor, `22.3.0` today. [toolchain/versions.env](../toolchain/versions.env) holds the framework's version, the plugin's `devDependencies` hold `@angular/ssr`'s, and [check-pins.mjs](../packages/create-ngp/scripts/check-pins.mjs) holds create-ngp's templates to both. [use-angular.mjs](../packages/vite-plugin-ngp/scripts/use-angular.mjs) follows the same rule when it moves the workspace for a test run: the framework's packages go to the release asked for, and `@angular/ssr` to the CLI's newest release of that minor up to it. 22.4 stays out until it has a release candidate.
+
+**Why.** The package carries its own ngp ([decision 60](#60-ngp-ships-inside-the-plugins-package-with-a-native-engine-for-four-platforms)), so an app on `22.3.2` compiled with the ngp from `22.3.0-rc.0` whatever it installed. Nothing Angular fixes in ngp reaches a user until the repo rebuilds. Between the two tags there are 122 commits, and 16 of them touch `packages/compiler-cli/preprocessor`. The ones a user of the plugin can meet, by their own subjects:
+
+- `e11dea8` handle typeof when analyzing imports in preprocessor: `typeof import('…').Name` in a `.d.ts`, which TypeScript writes for a re-exported `as const` array
+- `6a654fc` do not report `prefetch when` with a different expression than the main trigger
+- `cb7b7a4` avoid repeating the error code in preprocessor extended diagnostics
+- `749cc3f` cache module resolutions and track unresolved imports in preprocessor
+
+That's a shorter list than the move looked like from outside. Two fixes to generated imports in the same range (`1c53143`, `61ecb08`) are in ngtsc's import manager, which ngp doesn't use. And the fixes in `@angular/compiler` (`378299c`, `257bce9`, `1cb211e`) never waited for a rebuild: ngp's backend imports the `@angular/compiler` the app installs, so an app on `22.3.2` already had them.
+
+The second reason is the scaffolder. It pins what the repo pins, so two weeks after `22.3.0` shipped, `npm create @push-based/ngp` still wrote a release candidate into a new app.
+
+`@angular/ssr` can't follow, because there is no `@angular/ssr@22.3.2`. The CLI is released from another repo and doesn't publish every framework patch. With every `@angular/*` name set to one version, `pnpm install` stops with `ERR_PNPM_NO_MATCHING_VERSION`, which is what CI's newest-Angular steps were about to do on the first push after `22.3.2` came out. `@angular/ssr@22.3.0` declares `@angular/core: ^22.0.0`, so it installs next to `22.3.2` with no peer warning.
+
+The move itself was small on the plugin's side. Of the 52 JavaScript files `tsc` writes for ngp's backend, five differ from the `9f2e1aa` build and one is gone, and `api.js`, which the plugin's hand-written types follow, is byte for byte the same. One test changed: ngp's extended diagnostics no longer start with their code (`NG8109: …`), and the test said they did. The plugin already wrote the code in front of any message that didn't start with it, so what a user reads is the same. The rest of ngp's change is in the Rust analyzer, which now caches module resolutions (`749cc3f`). An entry is dropped when its importer is invalidated, and the whole cache stops being served when the analyzer is told a file was created or deleted, which the plugin already tells it for every file Vite's watcher reports ([decision 25](#25-tell-the-analyzer-about-deleted-files-with-invalidatefiles)). The tests that add, delete and rename files pass unchanged.
+
+**Cost.** Each stable patch means a rebuild, a run across the range and a release, whether or not the patch touched ngp. Two Angular versions side by side in a manifest look like drift, so `versions.env`, `check-pins.mjs` and the [Creating an app](../site/content/creating-an-app.md) page each say why. The rule for `@angular/ssr` names one package: a second package from the CLI in the workspace has to be added to `use-angular.mjs` and `check-pins.mjs` by hand. The resolution cache is covered only through the file-change tests, on a three-component app; a file that appears or disappears without Vite's watcher saying so, such as a package installed while the dev server runs, was already invisible to the analyzer and still is. And `bench/` stays on `22.3.0-rc.0`, so the published numbers and the build the package ships now come from different commits. The pages that publish them name the release.
+
+**Revisit when** Angular 22.4 has a release candidate: `22.4.0-next.0` shipped the same evening as `22.3.2` and wasn't looked at here. Also when the benchmarks are run again, which is when `bench/` moves, and when Angular publishes ngp, which ends the rebuilds.

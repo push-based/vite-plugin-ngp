@@ -1,7 +1,9 @@
 // Checks that every version a template pins is the one the repo builds and tests the plugin with:
 // Angular from toolchain/versions.env, the rest from the playground, and the server packages of
-// app-ssr from the plugin's devDependencies, which its @angular/ssr tests run with. The plugin's own version isn't
-// in the templates; create-ngp writes its own version there, and Nx releases both packages together.
+// app-ssr from the plugin's devDependencies, which its @angular/ssr tests run with. @angular/ssr is
+// one of those and not an Angular pin: angular-cli releases it, without a release for every
+// framework patch. The plugin's own version isn't in the templates; create-ngp writes its own
+// version there, and Nx releases both packages together.
 // `node scripts/check-pins.mjs` exits 1 and lists the differences; prepack runs it.
 import {readFileSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
@@ -10,7 +12,7 @@ const pkgDir = join(import.meta.dirname, '..');
 const root = join(pkgDir, '..', '..');
 const PLUGIN = '@push-based/vite-plugin-ngp';
 
-/** The version each dependency must have, by name; Angular packages by prefix. */
+/** The version each dependency must have, by name; the framework's Angular packages by prefix. */
 export function expectedPins() {
   const env = readFileSync(join(root, 'toolchain', 'versions.env'), 'utf8');
   const angular = /^ANGULAR_NPM_VERSION=(.+)$/m.exec(env)?.[1]?.trim();
@@ -24,7 +26,7 @@ export function expectedPins() {
     angular,
     others: {
       ...Object.fromEntries(['rxjs', 'tslib', 'typescript', 'vite', 'vitest'].map((name) => [name, all[name]])),
-      ...Object.fromEntries(['express', '@types/express', '@types/node'].map((name) => [name, plugin[name]])),
+      ...Object.fromEntries(['@angular/ssr', 'express', '@types/express', '@types/node'].map((name) => [name, plugin[name]])),
     },
   };
 }
@@ -40,7 +42,7 @@ export function pinMismatches() {
       if (name === PLUGIN) {
         continue;
       }
-      const expected = name.startsWith('@angular/') ? angular : others[name];
+      const expected = others[name] ?? (name.startsWith('@angular/') ? angular : undefined);
       if (expected === undefined) {
         problems.push(`templates/${template}: ${name} has no source of truth; add it to scripts/check-pins.mjs`);
       } else if (version !== expected) {

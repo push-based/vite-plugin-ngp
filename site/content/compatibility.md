@@ -13,7 +13,7 @@ These are the plugin's peer dependencies and its `engines` field, as its `packag
 
 | | Accepts | The repo runs on |
 |---|---|---|
-| Angular (`@angular/compiler`, `@angular/compiler-cli`, and `@angular/localize` if you use [i18n](i18n)) | `>=22.3.0-rc.0 <22.4.0` | `22.3.0-rc.0`, and the newest release in the range on every CI run |
+| Angular (`@angular/compiler`, `@angular/compiler-cli`, and `@angular/localize` if you use [i18n](i18n)) | `>=22.3.0-rc.0 <22.4.0` | `22.3.2`, the release its ngp build is made from, and the newest release in the range on every CI run |
 | Vite | `^8.3.0` | 8.3.4 |
 | TypeScript | `>=6.0 <6.1` | 6.0.3 |
 | Node | `>=26.0.0` | 26 |
@@ -27,12 +27,15 @@ Each plugin release carries one ngp build, made from one Angular commit. The mid
 
 | Plugin | Angular it accepts | ngp built from |
 |---|---|---|
-| Later than 0.4.1 | `22.3.0-rc.0` up to, not including, `22.4.0` | `22.3.0-rc.0` |
+| Later than 0.4.3 | `22.3.0-rc.0` up to, not including, `22.4.0` | `22.3.2` |
+| 0.4.2, 0.4.3 | `22.3.0-rc.0` up to, not including, `22.4.0` | `22.3.0-rc.0` |
 | 0.4.0, 0.4.1 | exactly `22.3.0-rc.0` | `22.3.0-rc.0` |
 | 0.3.0 | exactly `22.3.0-next.4` | `22.3.0-next.4` |
 | 0.2.0 | exactly `22.3.0-next.2` | `22.3.0-next.2` |
 
 ## How the Angular range was checked
+
+The runs below used the ngp build from `22.3.0-rc.0`, the one in 0.4.3 and earlier. The build from `22.3.2` has only run on `22.3.2` so far, where the repo's tests use it; its run across the range comes before the release that carries it.
 
 On 25 November 2026 the plugin was built once, and then run with the ngp build from the `22.3.0-rc.0` commit against each Angular release below: the plugin's own tests, the playground's specs under Vitest, and the playground's production build with server rendering and two locales.
 
@@ -53,5 +56,4 @@ On 2 December 2026, the day after `22.3.2` came out, the same ngp build ran on i
 - **One test failed in 3 of 25 runs on `22.3.0`.** The test starts a dev server in middleware mode and asks for a page, and it got a 404. It passed in all 11 runs on `22.3.0-rc.0`, and in 12 runs on its own on `22.3.0`. The cause isn't found, so it isn't known whether `22.3.0` or the load of the full test run is behind it. If your own server hosts Vite in middleware mode, try it before you rely on it.
 - **A 22.3 patch can still break it.** CI runs the plugin's tests, the playground's specs and its build on the newest release in the range, on every change to the repo. Between an Angular patch and the next CI run, nobody has run that patch. If one fails for you, pin the last Angular this page lists as run, and [open an issue](https://github.com/push-based/vite-plugin-ngp/issues).
 - **Three releases were run, on one app.** The playground is small. The [real apps in the benchmarks](benchmarks) ran on an exact prerelease, not across the range.
-- **The scaffolder still writes `22.3.0-rc.0`.** `@push-based/create-ngp` pins the release the ngp build came from. A scaffolded app can move to any release in the range.
 - **Vite, TypeScript and Node are ranges nobody swept.** The repo runs one version of each, the one in the table.

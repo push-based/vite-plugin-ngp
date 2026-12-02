@@ -9,10 +9,15 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 2 December 2026
 
+### Angular
+
+- The ngp build the plugin carries is now made from Angular `22.3.2`, the latest stable release, in place of `22.3.0-rc.0`. The package brings its own ngp, so an app on `22.3.2` was still compiled by the release candidate's. The rebuild brings what Angular changed in ngp since then. It's a short list: ngp resolves `typeof import('…').Name` in a library's `.d.ts`, which TypeScript writes for a re-exported `as const` array; `@defer` no longer gets a warning for `prefetch when` with another expression than its main `when`; and the analyzer caches module resolutions. Diagnostics read as before, with their code once. Fixes in `@angular/compiler` itself were never held back: ngp loads the one your app installs. The Angular releases the plugin accepts haven't changed. [Compatibility](compatibility#angular-by-plugin-version)
+
 ### New apps
 
 - Apps from `create-ngp` now set the two size budgets `ng new` sets: `vite build` warns when the initial bundle passes 500 kB or a component stylesheet passes 4 kB, and fails past 1 MB and 8 kB. Before, the templates set none, so an app could outgrow `ng new`'s limits without a word. They're in `vite.config.ts`, to change or delete. [Creating an app](creating-an-app#the-templates)
 - `yarn create @push-based/ngp` works with Yarn 2 and later. It stopped with `ENOTDIR` before writing the app, because Yarn runs the scaffolder from a zip file and the scaffolder copied its templates in a way Yarn's zip support doesn't cover. Apps it writes also carry a `.yarnrc.yml` with `nodeLinker: node-modules`: under Yarn's default, Plug'n'Play, the first build failed with `'router-outlet' is not a known element`, because ngp's analyzer can't read Angular's packages from zip files. Plug'n'Play stays unsupported for apps you set up yourself. [Status](status#what-doesnt-work-yet)
+- `npm create @push-based/ngp` now writes an app on Angular `22.3.2` instead of the release candidate. The `app-ssr` template pins `@angular/ssr` to `22.3.0`, on purpose: the Angular CLI releases that package, and `22.3.0` is its newest 22.3 release. [Creating an app](creating-an-app#what-the-scaffolder-changes)
 
 ### Docs
 

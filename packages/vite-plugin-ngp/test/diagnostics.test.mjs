@@ -1,6 +1,7 @@
 // What the compiler reports about a template beyond type errors. Since Angular 22.3.0-next.3 ngp
-// runs Angular's extended diagnostics, the NG81xx checks `ng build` reports, and names their code
-// in the message itself. Run `pnpm build` first; needs an ngp toolchain build.
+// runs Angular's extended diagnostics, the NG81xx checks `ng build` reports. Up to 22.3.0-rc.0 it
+// named their code in the message itself; now the code is only in `code`, and the plugin writes it.
+// Run `pnpm build` first; needs an ngp toolchain build.
 
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -59,15 +60,17 @@ export class Greeting {
 }
 `;
 
-test('reports Angular\'s extended diagnostics as warnings, each naming its code once', async () => {
+test('reports Angular\'s extended diagnostics as warnings, with the code left to the plugin', async () => {
   const diagnostics = await diagnose(uninvokedSignal);
   // NG8109: an interpolated signal that isn't invoked. NG8119: a number bound to a CSS length.
   assert.deepEqual(diagnostics.map((d) => d.code).sort(), [8109, 8119]);
   for (const d of diagnostics) {
     // ts.DiagnosticCategory.Warning, so the plugin warns instead of failing the build.
     assert.equal(d.category, 0, `NG${d.code} should be a warning`);
-    // The plugin only prefixes a message that doesn't already carry its code.
-    assert.ok(d.messageText.startsWith(`NG${d.code}: `), `NG${d.code} should name its code: ${d.messageText}`);
+    // The plugin prefixes a message that doesn't start with its code, so a message that started
+    // with it in another form would show the code twice. The link at the end still names it.
+    assert.doesNotMatch(d.messageText, /^NG\d/, `NG${d.code} should leave its code to the plugin: ${d.messageText}`);
+    assert.ok(d.messageText.endsWith(`/extended-diagnostics/NG${d.code}`), `NG${d.code} should link to its page: ${d.messageText}`);
   }
 });
 
