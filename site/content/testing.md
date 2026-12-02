@@ -38,7 +38,7 @@ export default defineConfig({
 });
 ```
 
-Leave out `ssr`: the plugin ignores it under Vitest anyway.
+Leave out `ssr`: the plugin ignores it under Vitest anyway. Vitest reads this file instead of `vite.config.ts`, so options you set there, such as `fileReplacements`, don't reach specs from here. Merge the two to share them, as [One config or two](configuration#one-config-or-two) shows.
 
 `src/test-setup.ts` installs Domino's DOM as globals, starts TestBed on the server platform once per test file, and resets it after every test:
 

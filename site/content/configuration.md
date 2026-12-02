@@ -5,7 +5,7 @@ description: Every option vite-plugin-ngp accepts, its default, and when to chan
 
 # Configuration
 
-`ngp()` takes one options object. The package from npm needs none of them, because it carries its own ngp build ([Getting started](getting-started)).
+`ngp()` takes one options object. The package from npm needs none of them, because it carries its own ngp build ([Getting started](getting-started)). Here is every option with what you get when you leave it out. Where a default depends on the project, the comment says how; the literal shown is what an app laid out like `ng new`'s gets in the dev server and `vite build`:
 
 ```ts
 import {defineConfig} from 'vite';
@@ -14,22 +14,28 @@ import {ngp} from '@push-based/vite-plugin-ngp';
 export default defineConfig({
   plugins: [
     ngp({
+      toolchain: undefined, // NGP_TOOLCHAIN, else the ngp build inside the package
       engine: 'native',
-      tsconfig: 'tsconfig.app.json',
-      entries: ['src/main.ts'],
+      tsconfig: 'tsconfig.app.json', // else tsconfig.json; under Vitest, tsconfig.spec.json first
+      entries: ['src/main.ts'], // plus src/main.server.ts and the ssr entry, if they exist; none under Vitest
       entryOnlyTsconfig: true,
       hmr: true,
+      i18n: undefined, // off
       ssr: false,
-      typeCheck: true,
+      typeCheck: true, // false under Vitest
+      typeChecker: 'tsgo',
       fileReplacements: [],
       budgets: [],
       polyfills: [],
       cache: true,
-      test: {jitCompat: false},
+      workspaceRoot: undefined, // the folder of your tsconfig
+      test: {}, // every switch off
     }),
   ],
 });
 ```
+
+If you have a `vitest.config.ts` as well, Vitest reads it instead of this file: see [One config or two](configuration#one-config-or-two).
 
 ## Options
 
@@ -41,7 +47,7 @@ export default defineConfig({
 | `entries` | `string[]`<br>Default `src/main.ts`, `src/main.server.ts` and the `ssr` entry, each if it exists. Under Vitest, none | The modules the analyzer starts from, and the ones `polyfills` and `i18n` are imported into. It finds every other file by following imports. Setting it replaces the default. |
 | `entryOnlyTsconfig` | `boolean`<br>Default `true` | Give the analyzer a generated tsconfig that lists only `entries`. |
 | `hmr` | `boolean`<br>Default `true` | Component HMR in the dev server, for external templates and for inline `template` and `styles` edits. Builds and Vitest ignore it. |
-| `i18n` | `I18nOptions`<br>Off by default | Angular i18n: `sourceLocale`, `locales`, `devLocale` and `missingTranslation`. `vite build` writes one translated folder per locale, and the dev server serves `devLocale`. See [Internationalization](i18n). |
+| `i18n` | `I18nOptions`<br>Off by default | Angular i18n: `sourceLocale`, `locales`, `devLocale` and `missingTranslation`. `vite build` writes one translated folder per locale, and the dev server serves `devLocale`. Not with `@angular/ssr` yet: the two together stop the build. See [Internationalization](i18n). |
 | `ssr` | `boolean \| SsrOptions`<br>Default `false` | Server rendering. `true` uses `src/main.server.ts` as the server entry, and `{entry: 'path'}` names another. With `@angular/ssr` in your `package.json`, it renders the Angular CLI's way: `server` is the Express server, default `src/server.ts` when it exists, and `allowedHosts` the hosts the built server renders for, default `['localhost']`. Vitest ignores it. See [Server rendering](server-rendering). |
 | `typeCheck` | `boolean`<br>Default `true`, except under Vitest | Type-check templates and TypeScript with TypeScript 7, in a separate process. The dev server reports errors in the terminal and the overlay, and `vite build` fails on them. See [Type-checking](type-checking). |
 | `typeChecker` | `'tsgo' \| 'tsrs'`<br>Default `'tsgo'` | Which TypeScript 7 runs the check: `tsgo`, Microsoft's Go port, which the plugin installs, or `tsrs`, Oxc's Rust port, which you install yourself. See [Checking with tsrs](type-checking#checking-with-tsrs). |
@@ -129,9 +135,41 @@ ngp({polyfills: ['zone.js']});
 
 On the server, `zone.js` becomes `zone.js/node`. A zoneless app, which is what `ng new` creates since Angular 21, leaves this empty. See [Polyfills and zone.js](migrating-from-ng-build#polyfills-and-zone-js).
 
-**`i18n`** is for apps with translated text. `locales` maps each locale code to its translation file, for example `{de: 'src/locale/messages.de.xlf'}`. Leave it out while the app has a single language: without it, a `$localize` message needs `@angular/localize/init` imported by the app, as with the CLI.
+**`i18n`** is for apps with translated text. `locales` maps each locale code to its translation file, for example `{de: 'src/locale/messages.de.xlf'}`. Leave it out while the app has a single language: without it, a `$localize` message needs `@angular/localize/init` imported by the app, as with the CLI. It doesn't work with `@angular/ssr` yet, so not in an app from the `app-ssr` template: the build stops with "i18n with @angular/ssr is not supported yet". A server entry that exports `render(url, document)` does work with it ([Status](status#what-doesnt-work-yet)).
 
 **`hmr: false`** makes every edit reload the page. Use it if an in-place update ever leaves a component in a broken state, and tell the maintainers at [PushBased](https://push-based.io/) what you edited, so the rule that let it through can be fixed.
+
+## One config or two
+
+When a project has both a `vite.config.ts` and a `vitest.config.ts`, Vitest reads only `vitest.config.ts`. Apps from [`create-ngp`](vite-plus#create-a-new-app), and the setup on [Testing with Vitest](testing#setup-node-on-the-server-platform), have both files, each with its own `ngp()`. So an option you add to `vite.config.ts` doesn't reach your specs. On an app from `create-ngp` 0.4.3, with `fileReplacements` set in `vite.config.ts` only, a spec that imported the replaced file got the original under Vitest 5.0.4: `expected 'original' to be 'replaced'`.
+
+To share the options, merge `vite.config.ts` into `vitest.config.ts`, and keep only Vitest's settings there:
+
+```ts title="vitest.config.ts"
+import {defineConfig, mergeConfig} from 'vitest/config';
+import viteConfig from './vite.config';
+
+export default mergeConfig(
+  viteConfig,
+  defineConfig({
+    test: {
+      environment: 'node',
+      setupFiles: ['src/test-setup.ts'],
+    },
+  }),
+);
+```
+
+Don't call `ngp()` in this file too: the merged config already has the plugin, and a second call adds it twice. If `vite.config.ts` exports a function, as it does when you pick options by `mode`, call it: `defineConfig((env) => mergeConfig(viteConfig(env), defineConfig({test: {...}})))`.
+
+The other way is one file: move the `test` block into `vite.config.ts`, add `/// <reference types="vitest/config" />` at its top so TypeScript knows the block, and delete `vitest.config.ts`. Both ways made the spec above pass.
+
+Sharing is safe for most options, because the plugin knows when it runs under Vitest:
+
+- **Ignored under Vitest:** `ssr`, `hmr` and `budgets`. Keep them in the shared file.
+- **Ignored outside Vitest:** `test`. It can sit in the shared file too.
+- **Applied to both:** `fileReplacements`, `engine`, `toolchain`, `cache` and `workspaceRoot`, which is what you want.
+- **A different default under Vitest:** `tsconfig`, where Vitest looks for `tsconfig.spec.json` first; `entries`, none; and `typeCheck`, off. Setting one of these in the shared file sets it for specs too. `tsconfig: 'tsconfig.app.json'` hands specs a tsconfig that leaves them out, and `typeCheck: true` runs the type-check under Vitest too. Set them where they apply, or leave them out.
 
 ## What the plugin sets for you
 
