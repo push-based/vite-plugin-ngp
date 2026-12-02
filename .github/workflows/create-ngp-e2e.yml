@@ -53,14 +53,21 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
 
-      # Right after a publish, the registry can take a minute to serve the new version.
+      # Right after a publish, the registry can take a minute to serve the new version, and it
+      # doesn't serve both packages at once. For 0.4.4 npm's timestamps put create-ngp 88 seconds
+      # ahead of the plugin, this step only waited for create-ngp, and `vp create` then stopped
+      # with ERR_PNPM_NO_MATCHING_VERSION on the plugin version the template pins. So wait for
+      # both: the two are released at one version, so the plugin's is the scaffolder's.
       - name: Wait for npm
         run: |
           for attempt in $(seq 1 30); do
-            npm view "@push-based/create-ngp@$VERSION" version && exit 0
+            scaffolder=$(npm view "@push-based/create-ngp@$VERSION" version 2>/dev/null || true)
+            if [ -n "$scaffolder" ] && npm view "@push-based/vite-plugin-ngp@$scaffolder" version; then
+              exit 0
+            fi
             sleep 20
           done
-          echo "@push-based/create-ngp@$VERSION never showed up on npm" >&2
+          echo "@push-based/create-ngp@$VERSION and the plugin at its version never showed up on npm" >&2
           exit 1
         env:
           VERSION: ${{ steps.version.outputs.version }}
