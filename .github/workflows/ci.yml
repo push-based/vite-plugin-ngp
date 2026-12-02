@@ -70,7 +70,9 @@ jobs:
       # (site/content/compatibility.md), so the last steps move the workspace to the newest release
       # in it and run the plugin's tests, the specs and the build again, with the plugin and the ngp
       # build made above. toolchain/out sits in the workspace, so ngp loads the @angular/compiler
-      # installed here, as it does from an app's node_modules.
+      # installed here, as it does from an app's node_modules. @angular/ssr comes from angular-cli,
+      # which doesn't publish every framework patch, so it moves to the CLI's newest release of that
+      # minor up to the framework's.
       - run: node packages/vite-plugin-ngp/scripts/use-angular.mjs newest
 
       - run: pnpm install --no-frozen-lockfile
