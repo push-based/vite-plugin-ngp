@@ -7,7 +7,7 @@
   "description": "Scaffold an Angular app built by vite-plugin-ngp: npm create @push-based/ngp, or vp create @push-based/ngp",
   "license": "MIT",
   "author": "PushBased",
-  "homepage": "https://push-based.github.io/vite-plugin-ngp/vite-plus/",
+  "homepage": "https://push-based.github.io/vite-plugin-ngp/creating-an-app/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/push-based/vite-plugin-ngp.git",

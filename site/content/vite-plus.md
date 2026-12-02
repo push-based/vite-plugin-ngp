@@ -23,13 +23,7 @@ cd ngp-app
 vp dev
 ```
 
-Without Vite+, the same scaffolder runs through npm, pnpm, yarn or bun:
-
-```bash
-npm create @push-based/ngp@latest
-```
-
-That writes the files and stops: no install, no `git init`. It prints the commands to run next. The app is a plain Vite project, the one [Getting started](getting-started) describes, with a spec and the [server-platform test setup](testing#setup-node-on-the-server-platform).
+Without Vite+, the same scaffolder runs through npm, pnpm, Yarn or bun, and stops once the files are written. [Creating an app](creating-an-app) has those commands, every option, and what each file the templates write is for.
 
 ### Pass the directory and the template
 
@@ -45,29 +39,13 @@ To run without a single prompt, in CI say, both need telling. vp's `--no-interac
 vp create @push-based/ngp --no-interactive -- my-app --no-interactive --template app
 ```
 
-| Option | What it does |
-|---|---|
-| `[directory]` | Where to write the app. Asked for when missing, `ngp-app` without a prompt. The package name comes from its last segment |
-| `-t, --template <name>` | `app` or `app-ssr`. Asked for when missing, `app` without a prompt |
-| `--overwrite` | Empties a directory that isn't empty. Without it, the scaffolder asks, or stops when it can't ask. A `.git` folder is kept either way |
-| `--interactive`, `--no-interactive` | Whether to ask. The default is to ask when run in a terminal |
-| `-h, --help` | Lists the options |
+[Creating an app](creating-an-app#options) lists every option the scaffolder takes.
 
 ## The templates
 
-Both start from what `ng new` writes, on Vite: standalone components, zoneless, strict templates, one lazy route, `ng new`'s tsconfig files, and its two size [budgets](configuration#when-to-change-them), which `vite build` checks. They leave out what only the Angular CLI uses: `angular.json`, `.editorconfig` and `.vscode/`.
+`vp create` writes the same two templates, `app` and `app-ssr`, as `npm create`. [Creating an app](creating-an-app#the-templates) describes both, file by file.
 
-| | `app` | `app-ssr` |
-|---|---|---|
-| Renders | In the browser | On the server, then hydrates in the browser |
-| Plugin options | `ngp({ budgets })` | `ngp({ ssr: true, budgets })` |
-| Extra files | | `ng new --ssr`'s files, as [Server rendering](server-rendering#with-angular-ssr) describes them: `src/server.ts`, an Express server on `@angular/ssr`, `src/main.server.ts`, `app.config.server.ts` and `app.routes.server.ts` |
-| Scripts | `dev`, `build`, `preview`, `test` | `dev`, `build`, `start`, `test` |
-| Spec | `src/app/app.spec.ts`, under Vitest in Node on Domino | The same |
-
-Every `@angular/*` package is pinned to `22.3.0-rc.0`, the release the plugin's ngp build was made from, and the plugin to the scaffolder's own version: `@push-based/create-ngp` and the plugin are released together, at the same version. You can move Angular to any release the plugin accepts, all `@angular/*` packages together: [Compatibility](compatibility) lists them.
-
-Each template also has a `pnpm-workspace.yaml` that only pnpm reads. The plugin depends on esbuild, which has an install script it doesn't need, and pnpm 11 and later stop the install over a build script nobody approved or denied; Vite+ 1.6.0 installs with pnpm 12. The file denies the script, so the install goes through. npm, yarn and bun ignore the file, and you can delete it if you don't use pnpm. A `.yarnrc.yml` does the same for Yarn 2 and later: it sets `nodeLinker: node-modules`, because the plugin can't run under Yarn's default, Plug'n'Play.
+One of their files matters more under Vite+: `pnpm-workspace.yaml`. The plugin depends on esbuild, which has an install script it doesn't need, and pnpm 11 and later stop the install over a build script nobody approved or denied. Vite+ 1.6.0 installs with pnpm 12, so without the file, which denies the script, `vp create` would stop at the install. Keep it.
 
 ## What vp changes after the template
 

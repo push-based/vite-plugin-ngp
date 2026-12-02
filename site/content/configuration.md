@@ -141,7 +141,7 @@ On the server, `zone.js` becomes `zone.js/node`. A zoneless app, which is what `
 
 ## One config or two
 
-When a project has both a `vite.config.ts` and a `vitest.config.ts`, Vitest reads only `vitest.config.ts`. Apps from [`create-ngp`](vite-plus#create-a-new-app), and the setup on [Testing with Vitest](testing#setup-node-on-the-server-platform), have both files, each with its own `ngp()`. So an option you add to `vite.config.ts` doesn't reach your specs. On an app from `create-ngp` 0.4.3, with `fileReplacements` set in `vite.config.ts` only, a spec that imported the replaced file got the original under Vitest 5.0.4: `expected 'original' to be 'replaced'`.
+When a project has both a `vite.config.ts` and a `vitest.config.ts`, Vitest reads only `vitest.config.ts`. Apps from [`create-ngp`](creating-an-app), and the setup on [Testing with Vitest](testing#setup-node-on-the-server-platform), have both files, each with its own `ngp()`. So an option you add to `vite.config.ts` doesn't reach your specs. On an app from `create-ngp` 0.4.3, with `fileReplacements` set in `vite.config.ts` only, a spec that imported the replaced file got the original under Vitest 5.0.4: `expected 'original' to be 'replaced'`.
 
 To share the options, merge `vite.config.ts` into `vitest.config.ts`, and keep only Vitest's settings there:
 

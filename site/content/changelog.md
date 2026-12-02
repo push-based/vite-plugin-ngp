@@ -11,11 +11,12 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### New apps
 
-- Apps from `create-ngp` now set the two size budgets `ng new` sets: `vite build` warns when the initial bundle passes 500 kB or a component stylesheet passes 4 kB, and fails past 1 MB and 8 kB. Before, the templates set none, so an app could outgrow `ng new`'s limits without a word. They're in `vite.config.ts`, to change or delete. [Using Vite+](vite-plus#the-templates)
+- Apps from `create-ngp` now set the two size budgets `ng new` sets: `vite build` warns when the initial bundle passes 500 kB or a component stylesheet passes 4 kB, and fails past 1 MB and 8 kB. Before, the templates set none, so an app could outgrow `ng new`'s limits without a word. They're in `vite.config.ts`, to change or delete. [Creating an app](creating-an-app#the-templates)
 - `yarn create @push-based/ngp` works with Yarn 2 and later. It stopped with `ENOTDIR` before writing the app, because Yarn runs the scaffolder from a zip file and the scaffolder copied its templates in a way Yarn's zip support doesn't cover. Apps it writes also carry a `.yarnrc.yml` with `nodeLinker: node-modules`: under Yarn's default, Plug'n'Play, the first build failed with `'router-outlet' is not a known element`, because ngp's analyzer can't read Angular's packages from zip files. Plug'n'Play stays unsupported for apps you set up yourself. [Status](status#what-doesnt-work-yet)
 
 ### Docs
 
+- A new page, [Creating an app](creating-an-app), covers `create-ngp` on its own: the command for npm, pnpm, Yarn, bun and Vite+, every option, what the scaffolder changes in the template, each file both templates write and why, and how to upgrade the plugin and Angular afterwards. Using Vite+ keeps what's particular to `vp create`.
 - Vitest reads `vitest.config.ts` instead of `vite.config.ts`, so an option you set only in `vite.config.ts`, such as `fileReplacements`, doesn't reach your specs. Apps from `create-ngp` have both files. Configuration now says how to share the options with `mergeConfig` or one file, and which options behave differently under Vitest. Its first example now lists every option with its real default. [Configuration](configuration#one-config-or-two)
 
 ## 27 November 2026
