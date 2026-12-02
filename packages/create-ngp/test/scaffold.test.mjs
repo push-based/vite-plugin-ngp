@@ -91,6 +91,8 @@ describe('scaffold', () => {
 
       assert.ok(existsSync(join(dir, '.gitignore')), '_gitignore is renamed');
       assert.ok(!existsSync(join(dir, '_gitignore')));
+      assert.match(readFileSync(join(dir, '.yarnrc.yml'), 'utf8'), /^nodeLinker: node-modules$/m, '_yarnrc.yml is renamed');
+      assert.ok(!existsSync(join(dir, '_yarnrc.yml')));
       const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
       assert.equal(pkg.name, 'shop');
       assert.equal(pkg.devDependencies['@push-based/vite-plugin-ngp'], '9.8.7');

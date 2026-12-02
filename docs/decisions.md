@@ -1005,3 +1005,15 @@ The nonce: the CLI's `addNoncePlugin` runs after the contract is added and copie
 **Cost.** Two more dependencies, and the font files are ours to update. Preloading costs about 50 kB of fonts on every first visit, Geist Mono included on the pages that have no code, and 15 kB more on the six pages with `ɵ`. The check for those is a regular expression over the prerendered code, with the Latin Extended ranges copied from fontsource's CSS. Characters outside Latin and Latin Extended fall back to the system font, as they did with Google's subsets. The social cards still read the static `@fontsource/geist-sans` files, because Satori can't read variable WOFF2.
 
 **Revisit when** a page's largest paint is text in a font that isn't preloaded, or when the site needs another script.
+
+## 80. Copy create-ngp's templates with plain reads, and give Yarn apps the node_modules linker
+
+*2 December 2026*
+
+**Decision.** create-ngp copies a template file by file with `readdirSync`, `readFileSync` and `writeFileSync`, not `fs.cpSync`. Each template carries `_yarnrc.yml`, renamed to `.yarnrc.yml` like `_gitignore`, with `nodeLinker: node-modules`. A test runs the packed scaffolder through `yarn dlx` and then installs, builds and tests the app with Yarn; CI installs Yarn 4.19.0 for it, since the runner's own Yarn is 1.
+
+**Why.** `yarn create` with Yarn 2 and later runs the scaffolder from its zip in Yarn's cache. Yarn patches `fs` so reads reach into the zip, but the patch doesn't cover `cpSync`, which failed with `ENOTDIR` on the template folder. With that fixed, the app still didn't build under Plug'n'Play, Yarn's default: ngp's analyzer reads Angular's type declarations from disk and found none, so the first build stopped at `'router-outlet' is not a known element`. With the `node-modules` linker, `app-ssr` installed, built, prerendered and passed its spec under Yarn 4.19.0. Teaching the plugin, and ngp's Rust analyzer, to read from Plug'n'Play's zips is a much larger job than one line of config, and the `pnpm-workspace.yaml` the templates already carry set the pattern of a file only one package manager reads.
+
+**Cost.** One more file in every new app that npm, pnpm and bun users don't need. Plug'n'Play stays unsupported, and an app someone sets up with Yarn by hand still has to set the linker itself; the Getting started and Status pages say so. The copy reads every file into memory, which for two templates of about twenty small files costs nothing measurable.
+
+**Revisit when** ngp's analyzer resolves packages through Node's resolution rather than the file system, or someone needs Plug'n'Play.
