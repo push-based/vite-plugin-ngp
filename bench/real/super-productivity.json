@@ -4,12 +4,13 @@
   "repo": "https://github.com/johannesjo/super-productivity.git",
   "homepage": "https://github.com/johannesjo/super-productivity",
   "sha": "65145cdceec75286a32215fc519b5e8e6bb89a70",
-  "angularVersion": "22.3.0-rc.0",
+  "angularVersion": "22.3.2",
+  "angularCliVersion": "22.3.0",
   "install": [
     "npm install --legacy-peer-deps --min-release-age=0 --no-audit --no-fund",
     "node ./packages/build-packages.js"
   ],
-  "installNotes": "--legacy-peer-deps because libraries declare peer ranges like ^22.0.0 that npm says a prerelease doesn't satisfy; --min-release-age=0 overrides the repo's .npmrc, which refuses packages younger than three days, and the pinned Angular prerelease is newer than that. build-packages.js is the app's own prebuild step: it bundles the plugins under packages/plugin-dev into src/assets/bundled-plugins, which the app loads at startup; without them every tool logs a 404 per plugin.",
+  "installNotes": "--legacy-peer-deps because npm can't fit the moved Angular into the app's lockfile: without it the install stops with ERESOLVE, on a stable release too (tried on 2 December 2026 with 22.3.2); --min-release-age=0 overrides the repo's .npmrc, which refuses packages younger than three days, and a new Angular patch can be newer than that. build-packages.js is the app's own prebuild step: it bundles the plugins under packages/plugin-dev into src/assets/bundled-plugins, which the app loads at startup; without them every tool logs a 404 per plugin.",
   "notes": "Angular CLI app on the application builder, npm workspaces. Its development configuration is a JIT build (aot: false), which is what ng serve runs; its production build is AOT with a service worker.",
   "tsconfigApp": "src/tsconfig.app.json",
   "sourceDirs": [

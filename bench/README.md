@@ -66,7 +66,7 @@ That draws the figures on the docs site's Performance and Benchmarks pages into 
 
 ## The tools, and how each is set up
 
-Every tool runs from `bench/node_modules` with Angular 22.3.0-rc.0, the version ngp is built from, and the three Vite plugins with Vite 8.3.4. Each one gets its README's setup and nothing else, written into the app by [lib/tools.mjs](lib/tools.mjs). The only additions are a separate `cacheDir` and `build.outDir` per tool, so no tool reuses another's dependency cache or output.
+Every tool runs from `bench/node_modules` with Angular 22.3.2, the version ngp is built from, and the three Vite plugins with Vite 8.3.4. The Angular CLI's own packages, `@angular/cli` and `@angular/build`, are 22.3.0: the CLI is released from another repo and has no 22.3.2, so 22.3.0 is its newest 22.3 release. Each one gets its README's setup and nothing else, written into the app by [lib/tools.mjs](lib/tools.mjs). The only additions are a separate `cacheDir` and `build.outDir` per tool, so no tool reuses another's dependency cache or output.
 
 | Tool | Dev | Build | Type-checks? |
 |---|---|---|---|
@@ -92,7 +92,7 @@ Two open-source Angular apps run against their own CLI, with the plugin set up o
 | App | Built with | Components | What the plugin's setup needed |
 |---|---|---:|---|
 | [Super Productivity](https://github.com/johannesjo/super-productivity) `65145cd` | Angular CLI, `ng serve` and `ng build --configuration production` | 252 | tsconfig paths as Vite aliases, angular.json's `assets` list, Sass `loadPaths`, a stub for an uninstalled external dependency, typia's compile-time transform ([bench-typia.mjs](real/super-productivity/bench-typia.mjs)), esbuild's CSS minifier, decorator metadata off, the service worker ([shared/bench-ngsw.mjs](real/shared/bench-ngsw.mjs)) |
-| [Ghostfolio](https://github.com/ghostfolio/ghostfolio) `204f0d8` | Nx, `nx run client:serve:development-en` and `nx run client:build:production` | 157 | tsconfig paths as Vite aliases, 13 locales as the `i18n` option, a stub API ([api-stub.mjs](real/ghostfolio/api-stub.mjs)) that both tools talk to, decorator metadata off, the service worker |
+| [Ghostfolio](https://github.com/ghostfolio/ghostfolio) `204f0d8` | Nx 23.3.3, `nx run client:serve:development-en` and `nx run client:build:production` | 157 | tsconfig paths as Vite aliases, 13 locales as the `i18n` option, a stub API ([api-stub.mjs](real/ghostfolio/api-stub.mjs)) that both tools talk to, decorator metadata off, the service worker |
 
 ```bash
 node real.mjs super-productivity
@@ -102,7 +102,7 @@ node real.mjs super-productivity
 node real.mjs ghostfolio
 ```
 
-That clones each app at its commit into `.work/real.noindex/`, pins every `@angular/*` package to `22.3.0-rc.0`, runs the app's own install, applies the patch, writes a root `index.html` from the app's own plus the stylesheet links and entry script its CLI injects, and copies `vite.config.ngp.mjs` and its helpers in. Then:
+That clones each app at its commit into `.work/real.noindex/`, pins every `@angular/*` package to `22.3.2` and the ones the Angular CLI releases (`@angular/cli`, `@angular/build`, `@angular/pwa`, `@angular/ssr`, `@angular-devkit/build-angular`) to `22.3.0`, runs the app's own install, applies the patch, writes a root `index.html` from the app's own plus the stylesheet links and entry script its CLI injects, and copies `vite.config.ngp.mjs` and its helpers in. Then:
 
 ```bash
 NGP_TOOLCHAIN="$PWD/../toolchain/out" node run.mjs --apps super-productivity,ghostfolio --tools ngp,cli,nx
@@ -112,6 +112,7 @@ A real app runs under two tools: the plugin, and the one CLI it's built with (`c
 
 What each app needed, and why it's fair:
 
+- **Ghostfolio runs on Nx 23.3.3, not the 23.2.1 its commit has.** Nx 23.2.1 can't run Angular CLI 22.3.0: its adapter imports `@angular-devkit/architect/node/index.js`, and architect 0.2203.0 has an `exports` map without that path, so every `nx run` stops with `ERR_PACKAGE_PATH_NOT_EXPORTED`. Nx 23.3.3 imports `@angular-devkit/architect/node`. The pin's `nxVersion` moves `nx` and the `@nx/*` packages; nothing else in the app moves. It didn't show while the CLI was pinned to a prerelease, because npm then kept the lockfile's architect 0.2201.4 at the root and nested the prerelease.
 - **Both tools get the same sources, patches included.** The patches are small and mechanical. Super Productivity: `export type` on 7 re-export statements that TypeScript's `isolatedModules` check flags (TS1205), written by TypeScript's own quick fix through [real/isolated-modules-fix.mjs](real/isolated-modules-fix.mjs), because a per-file compiler can't tell a re-exported interface from a value and the browser refuses to link the module; plus two casts TypeScript 7 needs. Ghostfolio: one such `export type`, and `$any()` on two expressions where ngp's type-check blocks report a TS2774 that ngc's don't. `ng build` and `nx build` compile the patched files too.
 - **Both tools do the same job.** Where the plugin has no option for something the app's CLI does, the bench adds it next to the plugin, in the app's `vite.config.ngp.mjs`, as a Vite user would: a Vite plugin that runs typia's TypeScript transformer over a TypeScript program (Super Productivity validates with typia, and `ts-patch` gives `ng build` that for free), and Angular's `ngsw-config` after the build for the service worker both apps register. These cost the plugin time that `ng build` also spends; they're in its numbers.
 - **The CLIs run as the apps configure them.** `ng serve` on Super Productivity is a JIT development build, because its `development` configuration says `aot: false`. `nx` runs with its daemon off (`NX_DAEMON=false`) and `--skip-nx-cache`, so every start and build is its own process and no build is a cache hit; the Nx project graph is a second or so of each.

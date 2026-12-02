@@ -4,11 +4,14 @@
   "repo": "https://github.com/ghostfolio/ghostfolio.git",
   "homepage": "https://github.com/ghostfolio/ghostfolio",
   "sha": "204f0d857ef258a2c090780bce8b69429a094f95",
-  "angularVersion": "22.3.0-rc.0",
+  "angularVersion": "22.3.2",
+  "angularCliVersion": "22.3.0",
+  "nxVersion": "23.3.3",
+  "nxNotes": "The commit's own Nx is 23.2.1, which can't run Angular CLI 22.3.0: its adapter imports @angular-devkit/architect/node/index.js, and architect 0.2203.0 has an exports map without that path (ERR_PACKAGE_PATH_NOT_EXPORTED on every nx run). 23.3.3 imports @angular-devkit/architect/node. With a CLI prerelease pinned this didn't show, because npm kept the lockfile's architect 0.2201.4 at the root.",
   "install": [
     "npm install --legacy-peer-deps --min-release-age=0 --no-audit --no-fund"
   ],
-  "installNotes": "--legacy-peer-deps because libraries declare peer ranges like ^22.0.0 that npm says a prerelease doesn't satisfy; --min-release-age=0 overrides the repo's .npmrc, which refuses packages younger than three days, and the pinned Angular prerelease is newer than that.",
+  "installNotes": "--legacy-peer-deps because npm can't fit the moved Angular into the app's lockfile: without it the install stops with ERESOLVE, on a stable release too (tried on 2 December 2026 with 22.3.2); --min-release-age=0 overrides the repo's .npmrc, which refuses packages younger than seven days, and a new Angular patch can be newer than that.",
   "notes": "Nx monorepo. The Angular client is apps/client, importing libs/ through tsconfig path aliases, with 13 locales built from XLIFF files. The client needs the API's /api/v1/info answer before it bootstraps, so the harness runs a stub API from a saved response.",
   "tsconfigApp": "apps/client/tsconfig.app.json",
   "sourceDirs": [

@@ -2,8 +2,12 @@
 // $REAL_DIR/<name>). It does what a developer trying the plugin on that app would do:
 //
 // 1. Fetches the commit pinned in real/<name>.json, shallow.
-// 2. Pins every @angular/* framework and CLI package to that file's `angularVersion`, the version
-//    the ngp toolchain is built from, so the app's own CLI and the plugin see the same Angular.
+// 2. Pins every @angular/* package to that file's `angularVersion`, the version the ngp toolchain
+//    is built from, so the app's own CLI and the plugin see the same Angular. The packages
+//    angular-cli releases go to `angularCliVersion` instead: the CLI doesn't publish every
+//    framework patch, so its newest release can be older than the framework's. A pin with an
+//    `nxVersion` moves `nx` and every `@nx/*` package there too, for an app whose own Nx can't
+//    run that CLI; `nxNotes` says why.
 // 3. Runs the app's install command, with its own lockfile and prepare scripts.
 // 4. Applies real/<name>.patch if there is one, then writes a root index.html and copies the files
 //    in real/shared/ and real/<name>/ into the app: vite.config.ngp.mjs for the plugin, the helpers
@@ -24,6 +28,11 @@ const {values: args, positionals} = parseArgs({allowPositionals: true, options: 
 const name = positionals[0];
 if (!name) throw new Error('Usage: node real.mjs <name> [--skip-install]');
 
+// The packages under @angular/ and @angular-devkit/ that an app can depend on and angular-cli
+// releases. Everything else under @angular/ comes from angular/angular or angular/components,
+// which publish each framework patch.
+const FROM_ANGULAR_CLI = ['@angular/build', '@angular/cli', '@angular/pwa', '@angular/ssr', '@angular-devkit/build-angular'];
+
 const pinFile = path.join(BENCH, 'real', `${name}.json`);
 const pin = JSON.parse(fs.readFileSync(pinFile, 'utf8'));
 const dest = path.join(REAL_DIR, name);
@@ -42,17 +51,25 @@ if (!args['skip-install']) {
 
   const pkgPath = path.join(dest, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-  const pinned = [];
+  const pinned = {};
   for (const field of ['dependencies', 'devDependencies']) {
     for (const dep of Object.keys(pkg[field] ?? {})) {
+      let version;
       if (/^@angular\/(?!.*eslint)/.test(dep) || dep === '@angular-devkit/build-angular') {
-        pkg[field][dep] = pin.angularVersion;
-        pinned.push(dep);
+        version = FROM_ANGULAR_CLI.includes(dep) ? pin.angularCliVersion : pin.angularVersion;
+      } else if (pin.nxVersion && (dep === 'nx' || dep.startsWith('@nx/'))) {
+        version = pin.nxVersion;
+      }
+      if (version) {
+        pkg[field][dep] = version;
+        (pinned[version] ??= []).push(dep);
       }
     }
   }
   fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
-  console.log(`pinned ${pinned.length} packages to ${pin.angularVersion}: ${pinned.join(', ')}`);
+  for (const [version, deps] of Object.entries(pinned)) {
+    console.log(`pinned ${deps.length} packages to ${version}: ${deps.join(', ')}`);
+  }
   for (const cmd of pin.install) sh(cmd);
 }
 
