@@ -18,8 +18,8 @@
     "node": ">=26.0.0"
   },
   "devDependencies": {
-    "@angular/compiler": "22.3.0-rc.0",
-    "@angular/compiler-cli": "22.3.0-rc.0",
+    "@angular/compiler": "22.3.2",
+    "@angular/compiler-cli": "22.3.2",
     "@commitlint/cli": "21.2.4",
     "@commitlint/config-conventional": "21.2.4",
     "@commitlint/config-nx-scopes": "21.2.3",

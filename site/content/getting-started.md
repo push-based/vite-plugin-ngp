@@ -19,7 +19,7 @@ This page takes you from an Angular app to the same app served by Vite through v
 | Package manager | npm, pnpm, bun, or Yarn with `nodeLinker: node-modules`. Yarn's default, Plug'n'Play, [isn't supported](status#what-doesnt-work-yet) |
 | Angular | 22.3: `22.3.0-rc.0` or later, below `22.4.0`. [Compatibility](compatibility) has the range for each plugin version and how it was checked |
 
-You don't need Rust or a clone of the repo. Angular hasn't published ngp, so the package carries its own build of it, made from Angular's source at the commit behind `22.3.0-rc.0`, with a native engine for each platform above.
+You don't need Rust or a clone of the repo. Angular hasn't published ngp, so the package carries its own build of it, made from Angular's source at the commit behind `22.3.2`, with a native engine for each platform above.
 
 ## 1. Install the plugin
 

@@ -18,7 +18,11 @@ const pluginDir = join(repo, 'packages', 'vite-plugin-ngp');
 const yarn = spawnSync('yarn', ['--version'], {encoding: 'utf8'});
 const major = yarn.status === 0 ? Number(yarn.stdout.trim().split('.')[0]) : 0;
 const toolchain = process.env.NGP_TOOLCHAIN ?? (existsSync(join(repo, 'toolchain', 'out')) ? join(repo, 'toolchain', 'out') : undefined);
-const env = {...process.env, ...(toolchain ? {NGP_TOOLCHAIN: toolchain} : {}), CI: 'true'};
+// Yarn 4.19 refuses a version npm has had for less than a day (npmMinimalAgeGate, 1440 minutes by
+// default), and the templates pin the newest Angular patch, which can be younger than that: the
+// install stopped at `@angular/common@npm:22.3.2: All versions satisfying "22.3.2" are quarantined`
+// the day after 22.3.2 came out. This test is about the scaffolder, so the gate is off here.
+const env = {...process.env, ...(toolchain ? {NGP_TOOLCHAIN: toolchain} : {}), CI: 'true', YARN_NPM_MINIMAL_AGE_GATE: '0'};
 
 /** Runs a command to completion and fails the test with its output if it fails. */
 function sh(cwd, command, args) {

@@ -59,7 +59,7 @@ The package name comes from the directory's last segment. It's lowercased, space
 
 It copies the template and changes four things in it: the `name` in `package.json`, the plugin's version in `package.json`, the `<title>` in `index.html`, and the heading of `README.md`. Two files are stored under other names and renamed on the way: `_gitignore` becomes `.gitignore`, because npm drops a published `.gitignore`, and `_yarnrc.yml` becomes `.yarnrc.yml` the same way, so no package manager's packer can leave it out. Nothing else in the template is generated, so what you read in the [templates' folder](https://github.com/push-based/vite-plugin-ngp/tree/main/packages/create-ngp/templates) is what you get.
 
-The plugin's version is the scaffolder's own. The two packages are released together, at the same version, so `create-ngp` 0.4.3 writes `@push-based/vite-plugin-ngp` 0.4.3. Every `@angular/*` package is pinned to the release the plugin's ngp build was made from, `22.3.0-rc.0` today. Every version is exact: nothing moves until you move it.
+The plugin's version is the scaffolder's own. The two packages are released together, at the same version, so `create-ngp` 0.4.3 writes `@push-based/vite-plugin-ngp` 0.4.3. Every `@angular/*` package of the framework is pinned to the release the plugin's ngp build was made from, `22.3.2` today. `app-ssr` pins `@angular/ssr` to `22.3.0`, and that isn't a mistake: the Angular CLI releases `@angular/ssr`, it doesn't publish every framework patch, and `22.3.0` is its newest 22.3 release. Every version is exact: nothing moves until you move it.
 
 ## The templates
 
@@ -157,7 +157,7 @@ With pnpm, `pnpm add -D -E` takes the same package. Before you do, look the new 
 
 ### Move Angular
 
-Change every `@angular/*` version in `package.json` to one release the plugin accepts, then install. Keep them all on the same release: `@angular/compiler` writes code for the `@angular/core` of its own release.
+Change every `@angular/*` version in `package.json` to one release the plugin accepts, then install. Keep them all on the same release: `@angular/compiler` writes code for the `@angular/core` of its own release. `@angular/ssr` in `app-ssr` is the one exception. It takes the Angular CLI's newest release of the same minor, which can be behind the framework's: `22.3.0` next to `22.3.2` today.
 
 ### Add what the templates don't set
 
@@ -176,5 +176,6 @@ Every option is on [Configuration](configuration). Remember that an option meant
 ## Where this is weak
 
 - **Two templates.** Both are standalone and zoneless, and the server is Express. There's no zone.js or NgModule app, no library (the plugin [compiles apps only](status)), no Nx workspace (see [Migrating inside Nx](nx)), and no other server, such as Cloudflare Workers.
-- **What's been run.** CI scaffolds both templates, installs them with pnpm, builds them, runs their spec and renders a page from the dev server and the build, as a Vite project and again after `vp migrate`. It also runs `app-ssr` through `yarn create` and builds it with Yarn 4.19.0. npm 11.21.3 and bun 1.4.5 were run by hand once, on 2 December 2026, with the published 0.4.3: each scaffolded `app`, installed it, built it and passed its spec. Nothing runs them since. Windows hasn't been tried.
+- **What's been run.** CI scaffolds both templates, installs them with pnpm, builds them, runs their spec and renders a page from the dev server and the build, as a Vite project and again after `vp migrate`. It also runs `app-ssr` through `yarn create` and builds it with Yarn 4.19.0, with Yarn's release-age gate off (below). npm 11.21.3 and bun 1.4.5 were run by hand once, on 2 December 2026, with the published 0.4.3: each scaffolded `app`, installed it, built it and passed its spec. Nothing runs them since. Windows hasn't been tried.
+- **Yarn refuses a version from the last day.** Yarn 4.19.0 doesn't install a version npm has had for less than 24 hours: its `npmMinimalAgeGate` is 1440 minutes unless you set it. On 2 December 2026, 15 hours after Angular published `22.3.2`, `yarn install` in a new `app-ssr` stopped with `@angular/common@npm:22.3.2: All versions satisfying "22.3.2" are quarantined`. The templates pin exact versions, the plugin's own among them, so expect the same for a day after each plugin release. That part is reasoning from the one failure, not something that was run. Wait a day, or install once with `YARN_NPM_MINIMAL_AGE_GATE=0 yarn install`, which is what CI's Yarn run does.
 - **The Angular pin lags.** The templates pin the release the ngp build came from, which can be older than the newest release the plugin accepts. Move Angular yourself if you want the newest.
