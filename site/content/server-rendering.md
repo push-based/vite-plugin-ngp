@@ -125,7 +125,7 @@ provideClientHydration(withEventReplay())
 
 ## Event replay
 
-`withEventReplay()` queues the clicks a user makes before the app has hydrated, and replays them once it has. It depends on a script at the top of the page, Angular's event dispatch contract, 476 bytes in Angular 22.3.0-rc.0. Angular's server renderer doesn't add that script. It looks for it in the document it renders into: when it's there, the renderer adds a `window.__jsaction_bootstrap(...)` call after it, or takes the script out again if hydration is off or the page has no listeners. When it isn't there, the renderer does nothing and says nothing, and early clicks are lost.
+`withEventReplay()` queues the clicks a user makes before the app has hydrated, and replays them once it has. It depends on a script at the top of the page, Angular's event dispatch contract, 476 bytes in Angular 22.3.2. Angular's server renderer doesn't add that script. It looks for it in the document it renders into: when it's there, the renderer adds a `window.__jsaction_bootstrap(...)` call after it, or takes the script out again if hydration is off or the page has no listeners. When it isn't there, the renderer does nothing and says nothing, and early clicks are lost.
 
 The Angular CLI puts the script in at build time, and so does the plugin: right after `<body>`, read from your app's `@angular/core`, into the document the server renders into. A page nobody rendered has nothing to replay, so the document a browser gets unrendered stays without it: the built `index.html`, and what a `Client` route answers with.
 

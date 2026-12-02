@@ -882,6 +882,19 @@ On `22.2.7` and on `22.3.0-next.0` to `next.4`, ngp doesn't load: `@angular/comp
 
 **Revisit when** Angular 22.4 has a prerelease: the ceiling moves only with a run, and probably an ngp build from that commit. Also when Angular publishes ngp, which would bring its own peer range, and when the ngp build moves to the `22.3.0` commit, so the templates can scaffold on the stable release.
 
+**Update, 2 December 2026.** The ngp build moved to `22.3.2` ([decision 81](#81-pin-the-latest-stable-angular-patch-and-give-angularssr-its-own-version)), and the range was measured again with it, the same way:
+
+| Angular | Plugin tests | Playground specs | Playground build |
+|---|---|---|---|
+| `22.2.7` | 95 of 177 pass | fail | fails |
+| `22.3.0-rc.0` | 177 of 177 | 33 of 33 | builds |
+| `22.3.0` | 177 of 177 | 33 of 33 | builds |
+| `22.3.2` | 177 of 177 in 26 of 26 runs | 33 of 33 | builds |
+
+The range stays `>=22.3.0-rc.0 <22.4.0`. The new build imports one more name from `@angular/compiler` than the old one, `TmplAstBoundDeferredTrigger`, which `22.3.0-rc.0` already exports, and `22.2.7` fails on the same missing `PotentialTopLevelReadsVisitor`. So the move breaks nobody's install. Ghostfolio and Super Productivity, set up as `bench/real` sets them up and moved to `22.3.2`, each built once with no type errors. The run was on one laptop, an Apple M4 Max on macOS.
+
+Two things above no longer hold. "Patches of 22.3 are fixes only" isn't true of ngp: 16 of the 122 commits between `22.3.0-rc.0` and `22.3.2` changed its source. That doesn't weaken the ceiling, because ngp's own changes arrive in a plugin release, not in a patch. What a patch can break is the names ngp imports from the app's `@angular/compiler`, and two builds have now each run on three releases without that happening. And `middleware-mode.test.mjs` passed in all 26 runs on `22.3.2`. Its 404 was never explained, so that's a run without the failure, not a fix. The first "revisit when" above has come due, since `22.4.0-next.0` is out, and the answer for now is to wait for its release candidate.
+
 ## 73. Run `@angular/ssr` when the app depends on it, by writing the CLI's manifests
 
 *26 November 2026. Revisits [19](#19-render-pages-in-the-plugin-behind-a-renderurl-document-contract).*
