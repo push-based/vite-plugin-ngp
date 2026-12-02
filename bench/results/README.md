@@ -1,6 +1,6 @@
 # Results
 
-The files here are the measurements behind the docs site's [Performance page](../../site/content/performance.md) (generated apps, one laptop) and [Benchmarks page](../../site/content/benchmarks.md) (real apps, GitHub's runners and the laptop). `node report.mjs <files>` prints the tables and `node charts.mjs` draws the site's figures from them. What the numbers mean, and their caveats, are on those pages.
+The files here are the measurements behind the docs site's [Performance page](../../site/content/performance.md) (generated apps, one laptop) and [Benchmarks page](../../site/content/benchmarks.md) (real apps, GitHub's runners and a laptop). `node report.mjs <files>` prints the tables and `node charts.mjs` draws the site's figures from them. What the numbers mean, and their caveats, are on those pages.
 
 | File | What it is |
 |---|---|
@@ -10,9 +10,12 @@ The files here are the measurements behind the docs site's [Performance page](..
 | `2026-10-17-generated.json` | The Performance page's numbers from the afternoon of 17 October until the rerun: four tools, four apps, every metric including `typecheck`, 20 edits per series, plugin at `92efd3a`. Its 100-component build rounds overlapped a load spike from runaway processes another session left behind, so the next file replaces that series |
 | `2026-10-17-generated-build-100.json` | The 100-component builds, rerun once the machine was quiet |
 | `2026-10-17-generated-ngp-notc.json` | The plugin's builds with `typeCheck: false`, same day |
-| `ci-super-productivity.json`, `ci-ghostfolio.json` | The Benchmarks page's published numbers, from the `bench-real` workflow's artifacts: run 39066812590 on the evening of 17 October, plugin at `e401c10`. The morning run's files, from run 39017944058 and the plugin at `92efd3a`, are in git history before 18 October |
-| `2026-10-18-rerun-real-apps.json` | The real apps on the laptop, just after midnight on 18 October, plugin at `e401c10`, for the Benchmarks page's laptop columns |
-| `2026-10-17-real-apps.json` | The real apps on the laptop on the morning of 17 October, plugin at `e49fedc`: the laptop columns until the rerun |
+| `ci-super-productivity.json`, `ci-ghostfolio.json` | The Benchmarks page's published numbers, from the `bench-real` workflow's artifacts: run 46858457522 on 2 December 2026, repo at `fde397d`, Angular 22.3.2 with the CLI's packages on 22.3.0, Ghostfolio on Nx 23.3.3. October's files, from run 39066812590 on Angular 22.3.0-next.2 and the plugin at `e401c10`, are in git history before 2 December |
+| `2026-12-02-real-apps.json` | The real apps on a laptop the same morning, an Apple M4 Max, for the Benchmarks page's laptop columns. One of the plugin's five cold starts of Ghostfolio had no first-contentful-paint entry, which fails that series |
+| `2026-12-02-real-apps-ghostfolio-cold.json` | Ghostfolio's cold starts again, both tools, 35 minutes later: all ten samples passed. Listed after the file above, it replaces that series, and the page's laptop cold-start columns for Ghostfolio are from it |
+| `2026-12-02-ngp-build-ab-*.json` | Super Productivity under the same plugin with the ngp build from Angular 22.3.0-rc.0 (`rc0`) and from 22.3.2 (`2232`), in turn, two rounds of three runs each, on the same laptop: whether the rebuild changed the plugin's speed |
+| `2026-10-18-rerun-real-apps.json` | The real apps on another laptop, an Apple M2 Max, just after midnight on 18 October, plugin at `e401c10`: the Benchmarks page's laptop columns until 2 December |
+| `2026-10-17-real-apps.json` | The real apps on that laptop on the morning of 17 October, plugin at `e49fedc`: the laptop columns until the rerun |
 | `2026-10-16-standalone-*.json`, `2026-10-16-playground.json`, `2026-10-16-ngp-notc.json` | The first full run, plugin at `33b8ecd`, 10 edits per series; the Performance page's numbers until 17 October |
 | `2026-10-16-typecheck-cost.json` | The plugin with and without its type-check at 5,000 components, back to back: the 150 ms the check costs a cold start |
 | `2026-10-16-analog-hmr.json` | Analog with `liveReload: true`: its component HMR failed the gates on the generated apps |

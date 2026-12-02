@@ -81,7 +81,7 @@ const result = {
   // What ran: for a real app, the commit, the patch and the files the bench added.
   apps: apps.map((a) =>
     a.kind === 'real'
-      ? {id: a.id, label: a.label, kind: a.kind, components: a.components, repo: a.pin.repo, sha: a.pin.sha, angularVersion: a.pin.angularVersion, cli: a.ownTool.label, patch: fs.existsSync(path.join(BENCH, 'real', `${a.id}.patch`)) ? `real/${a.id}.patch` : null, added: a.pin.added, install: a.pin.install}
+      ? {id: a.id, label: a.label, kind: a.kind, components: a.components, repo: a.pin.repo, sha: a.pin.sha, angularVersion: a.pin.angularVersion, angularCliVersion: a.pin.angularCliVersion, nxVersion: a.pin.nxVersion, cli: a.ownTool.label, patch: fs.existsSync(path.join(BENCH, 'real', `${a.id}.patch`)) ? `real/${a.id}.patch` : null, added: a.pin.added, install: a.pin.install}
       : {id: a.id, label: a.label, kind: a.kind, components: a.components},
   ),
   results: [],

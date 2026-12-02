@@ -116,7 +116,7 @@ const realApps = new Map();
 for (const f of files) for (const a of f.apps ?? []) if (a.kind === 'real') realApps.set(a.id, a);
 if (realApps.size) {
   out += '\n### Real apps\n\n| App | Commit | Components | Built with | Angular pinned to | Patch |\n|---|---|---:|---|---|---|\n';
-  for (const a of realApps.values()) out += `| [${a.label}](${a.repo.replace(/\.git$/, '')}) | \`${a.sha.slice(0, 7)}\` | ${a.components} | ${a.cli} | ${a.angularVersion} | ${a.patch ? `\`${a.patch}\`` : 'none'} |\n`;
+  for (const a of realApps.values()) out += `| [${a.label}](${a.repo.replace(/\.git$/, '')}) | \`${a.sha.slice(0, 7)}\` | ${a.components} | ${a.cli}${a.nxVersion ? ` ${a.nxVersion}` : ''} | ${a.angularVersion}${a.angularCliVersion && a.angularCliVersion !== a.angularVersion ? `, CLI packages ${a.angularCliVersion}` : ''} | ${a.patch ? `\`${a.patch}\`` : 'none'} |\n`;
 }
 
 // Where the numbers came from.
