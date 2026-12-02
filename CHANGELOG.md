@@ -1,3 +1,15 @@
+## 0.4.4 (2026-12-02)
+
+### 🩹 Fixes
+
+- **create-ngp:** set the size budgets ng new sets in both templates ([#102](https://github.com/push-based/vite-plugin-ngp/pull/102), [#98](https://github.com/push-based/vite-plugin-ngp/issues/98))
+- **create-ngp:** support yarn create under yarn 2 and later ([#106](https://github.com/push-based/vite-plugin-ngp/pull/106), [#101](https://github.com/push-based/vite-plugin-ngp/issues/101))
+- **vite-plugin-ngp:** build ngp from angular 22.3.2 ([#105](https://github.com/push-based/vite-plugin-ngp/pull/105), [#93](https://github.com/push-based/vite-plugin-ngp/issues/93))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
 ## 0.4.3 (2026-11-27)
 
 ### 🩹 Fixes
