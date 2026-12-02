@@ -67,7 +67,7 @@ Both start from what `ng new` writes, on Vite: standalone components, zoneless, 
 
 Every `@angular/*` package is pinned to `22.3.0-rc.0`, the release the plugin's ngp build was made from, and the plugin to the scaffolder's own version: `@push-based/create-ngp` and the plugin are released together, at the same version. You can move Angular to any release the plugin accepts, all `@angular/*` packages together: [Compatibility](compatibility) lists them.
 
-Each template also has a `pnpm-workspace.yaml` that only pnpm reads. The plugin depends on esbuild, which has an install script it doesn't need, and pnpm 11 and later stop the install over a build script nobody approved or denied; Vite+ 1.6.0 installs with pnpm 12. The file denies the script, so the install goes through. npm, yarn and bun ignore the file, and you can delete it if you don't use pnpm.
+Each template also has a `pnpm-workspace.yaml` that only pnpm reads. The plugin depends on esbuild, which has an install script it doesn't need, and pnpm 11 and later stop the install over a build script nobody approved or denied; Vite+ 1.6.0 installs with pnpm 12. The file denies the script, so the install goes through. npm, yarn and bun ignore the file, and you can delete it if you don't use pnpm. A `.yarnrc.yml` does the same for Yarn 2 and later: it sets `nodeLinker: node-modules`, because the plugin can't run under Yarn's default, Plug'n'Play.
 
 ## What vp changes after the template
 

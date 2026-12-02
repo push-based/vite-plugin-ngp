@@ -53,6 +53,10 @@ jobs:
           run-install: false
           node-manager: false
 
+      # Yarn 4, for create-ngp's yarn test: `yarn create` runs the scaffolder from a zip under
+      # Plug'n'Play, which only Yarn 2 and later do. The runner's own Yarn is 1, and the test skips it.
+      - run: npm install -g @yarnpkg/cli-dist@4.19.0 && yarn --version
+
       # The plugin's own tests, create-ngp's, then the playground's specs under Vitest, three ways.
       - run: pnpm test
 

@@ -1,5 +1,5 @@
 // What create-ngp does, without prompts or output, so the tests can call each step.
-import {cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {basename, join, resolve} from 'node:path';
 import mri from 'mri';
 
@@ -15,8 +15,11 @@ export const DEFAULT_DIR = 'ngp-app';
 export const DEFAULT_TEMPLATE = 'app';
 export const PLUGIN = '@push-based/vite-plugin-ngp';
 
-/** npm drops a published `.gitignore`, so the templates carry these names and the copy restores them. */
-export const RENAMES = {_gitignore: '.gitignore'};
+/**
+ * npm drops a published `.gitignore`, so the templates carry these names and the copy restores
+ * them. `.yarnrc.yml` goes the same way so no packer can leave it out.
+ */
+export const RENAMES = {_gitignore: '.gitignore', '_yarnrc.yml': '.yarnrc.yml'};
 
 /**
  * @typedef {object} Options
@@ -123,7 +126,7 @@ export function scaffold({targetDir, template, packageName, pluginVersion}) {
   mkdirSync(targetDir, {recursive: true});
   for (const layer of [chosen.extends, chosen.name]) {
     if (layer) {
-      cpSync(join(TEMPLATES_DIR, layer), targetDir, {recursive: true});
+      copyDir(join(TEMPLATES_DIR, layer), targetDir);
     }
   }
   for (const [from, to] of Object.entries(RENAMES)) {
@@ -140,6 +143,26 @@ export function scaffold({targetDir, template, packageName, pluginVersion}) {
 
   replaceIn(join(targetDir, 'index.html'), '<title>ngp-app</title>', `<title>${escapeHtml(packageName)}</title>`);
   replaceIn(join(targetDir, 'README.md'), '# ngp-app', `# ${packageName}`);
+}
+
+/**
+ * Copies `from` into `to`, overwriting files that are already there. Not `fs.cpSync`: under
+ * `yarn create`, Yarn 4 runs this package from a zip and serves reads of it through its own `fs`
+ * patch, which covers `readdirSync` and `readFileSync` but not `cpSync`.
+ * @param {string} from
+ * @param {string} to
+ */
+export function copyDir(from, to) {
+  mkdirSync(to, {recursive: true});
+  for (const entry of readdirSync(from, {withFileTypes: true})) {
+    const source = join(from, entry.name);
+    const target = join(to, entry.name);
+    if (entry.isDirectory()) {
+      copyDir(source, target);
+    } else {
+      writeFileSync(target, readFileSync(source));
+    }
+  }
 }
 
 /**

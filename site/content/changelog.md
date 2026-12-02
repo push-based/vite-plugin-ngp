@@ -12,6 +12,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### New apps
 
 - Apps from `create-ngp` now set the two size budgets `ng new` sets: `vite build` warns when the initial bundle passes 500 kB or a component stylesheet passes 4 kB, and fails past 1 MB and 8 kB. Before, the templates set none, so an app could outgrow `ng new`'s limits without a word. They're in `vite.config.ts`, to change or delete. [Using Vite+](vite-plus#the-templates)
+- `yarn create @push-based/ngp` works with Yarn 2 and later. It stopped with `ENOTDIR` before writing the app, because Yarn runs the scaffolder from a zip file and the scaffolder copied its templates in a way Yarn's zip support doesn't cover. Apps it writes also carry a `.yarnrc.yml` with `nodeLinker: node-modules`: under Yarn's default, Plug'n'Play, the first build failed with `'router-outlet' is not a known element`, because ngp's analyzer can't read Angular's packages from zip files. Plug'n'Play stays unsupported for apps you set up yourself. [Status](status#what-doesnt-work-yet)
 
 ## 27 November 2026
 
