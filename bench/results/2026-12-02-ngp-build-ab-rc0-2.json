@@ -1,0 +1,370 @@
+{
+  "environment": {
+    "date": "2026-12-02T10:55:36.412Z",
+    "commit": "fde397d",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "Apple M4 Max",
+      "cores": 16,
+      "memoryGB": 64,
+      "os": "Darwin 25.6.0 arm64",
+      "power": "Now drawing from 'AC Power'"
+    },
+    "node": "v26.14.0",
+    "chrome": "Chrome/158.0.8127.91",
+    "versions": {
+      "@angular/core": "22.3.2",
+      "@angular/compiler-cli": "22.3.2",
+      "@angular/build": "22.3.0",
+      "@angular/cli": "22.3.0",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.3.1",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/ghostfolio.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": null,
+    "ngp": {
+      "toolchain": "toolchain/.cache/out-rc0",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from. a16abcc is the commit the 22.3.2 release was cut at.\nANGULAR_SHA=a16abcc45717019eeac3dbac099ed79a5fc5847d\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.3.2, so it stays on the CLI's\n# newest 22.3 release (packages/vite-plugin-ngp/package.json holds that version). The plugin's\n# peer range is wider: site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.3.2\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "ae613df"
+    }
+  },
+  "settings": {
+    "runs": 3,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": 6
+  },
+  "apps": [
+    {
+      "id": "super-productivity",
+      "label": "Super Productivity",
+      "kind": "real",
+      "components": 252,
+      "repo": "https://github.com/johannesjo/super-productivity.git",
+      "sha": "65145cdceec75286a32215fc519b5e8e6bb89a70",
+      "angularVersion": "22.3.2",
+      "angularCliVersion": "22.3.0",
+      "cli": "Angular CLI",
+      "patch": "real/super-productivity.patch",
+      "added": [
+        "index.html",
+        "bench-ngsw.mjs",
+        "bench-stubs",
+        "bench-typia.mjs",
+        "vite.config.ngp.mjs"
+      ],
+      "install": [
+        "npm install --legacy-peer-deps --min-release-age=0 --no-audit --no-fund",
+        "node ./packages/build-packages.js"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "super-productivity",
+      "label": "Super Productivity",
+      "kind": "real",
+      "components": 252,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 7158.5,
+          "firstPaint": 7158.5,
+          "rendered": 8399,
+          "answered": 454,
+          "documents": 1,
+          "memory": {
+            "peak": 2839674880,
+            "peakProcesses": 3,
+            "settled": 2814672896,
+            "settledProcesses": 3
+          },
+          "load": [
+            5.23,
+            5.83,
+            6.24
+          ]
+        },
+        {
+          "fcp": 7178.199951171875,
+          "firstPaint": 7178.199951171875,
+          "rendered": 8491,
+          "answered": 442,
+          "documents": 1,
+          "memory": {
+            "peak": 2875375616,
+            "peakProcesses": 3,
+            "settled": 2831302656,
+            "settledProcesses": 3
+          },
+          "load": [
+            5.3,
+            5.82,
+            6.22
+          ]
+        },
+        {
+          "fcp": 7304,
+          "firstPaint": 7304,
+          "rendered": 8549,
+          "answered": 481,
+          "documents": 1,
+          "memory": {
+            "peak": 2916188160,
+            "peakProcesses": 3,
+            "settled": 2916188160,
+            "settledProcesses": 3
+          },
+          "load": [
+            5.96,
+            5.97,
+            6.27
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 3,
+        "median": 7178.199951171875,
+        "min": 7158.5,
+        "max": 7304,
+        "madPct": 0.27444138232258203
+      },
+      "rendered": {
+        "n": 3,
+        "median": 8491,
+        "min": 8399,
+        "max": 8549,
+        "madPct": 0.683076198327641
+      },
+      "answered": {
+        "n": 3,
+        "median": 454,
+        "min": 442,
+        "max": 481,
+        "madPct": 2.643171806167401
+      },
+      "memoryPeak": {
+        "n": 3,
+        "median": 2875375616,
+        "min": 2839674880,
+        "max": 2916188160,
+        "madPct": 1.241602516253654
+      },
+      "memorySettled": {
+        "n": 3,
+        "median": 2831302656,
+        "min": 2814672896,
+        "max": 2916188160,
+        "madPct": 0.5873536679223883
+      }
+    },
+    {
+      "app": "super-productivity",
+      "label": "Super Productivity",
+      "kind": "real",
+      "components": 252,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 6843.699951171875,
+          "firstPaint": 6843.699951171875,
+          "rendered": 7273,
+          "answered": 546,
+          "documents": 1,
+          "memory": {
+            "peak": 1994244096,
+            "peakProcesses": 3,
+            "settled": 1972273152,
+            "settledProcesses": 3
+          },
+          "load": [
+            5.45,
+            6.01,
+            6.26
+          ]
+        },
+        {
+          "fcp": 6940.300048828125,
+          "firstPaint": 6940.300048828125,
+          "rendered": 7350,
+          "answered": 515,
+          "documents": 1,
+          "memory": {
+            "peak": 2109440000,
+            "peakProcesses": 3,
+            "settled": 2070069248,
+            "settledProcesses": 3
+          },
+          "load": [
+            5.93,
+            6.09,
+            6.29
+          ]
+        },
+        {
+          "fcp": 6960.89990234375,
+          "firstPaint": 6960.89990234375,
+          "rendered": 7475,
+          "answered": 555,
+          "documents": 1,
+          "memory": {
+            "peak": 2087370752,
+            "peakProcesses": 3,
+            "settled": 2072100864,
+            "settledProcesses": 3
+          },
+          "load": [
+            5.63,
+            6.02,
+            6.26
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 3,
+        "median": 6940.300048828125,
+        "min": 6843.699951171875,
+        "max": 6960.89990234375,
+        "madPct": 0.2968150277465785
+      },
+      "rendered": {
+        "n": 3,
+        "median": 7350,
+        "min": 7273,
+        "max": 7475,
+        "madPct": 1.0476190476190477
+      },
+      "answered": {
+        "n": 3,
+        "median": 546,
+        "min": 515,
+        "max": 555,
+        "madPct": 1.6483516483516483
+      },
+      "memoryPeak": {
+        "n": 3,
+        "median": 2087370752,
+        "min": 1994244096,
+        "max": 2109440000,
+        "madPct": 1.057274946429833
+      },
+      "memorySettled": {
+        "n": 3,
+        "median": 2070069248,
+        "min": 1972273152,
+        "max": 2072100864,
+        "madPct": 0.09814241731105607
+      }
+    },
+    {
+      "app": "super-productivity",
+      "label": "Super Productivity",
+      "kind": "real",
+      "components": 252,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 11710.394582999987,
+          "load": [
+            5.37,
+            5.92,
+            6.22
+          ],
+          "memory": {
+            "peak": 4508696576,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 11879.890041999985,
+          "load": [
+            5.24,
+            5.86,
+            6.19
+          ],
+          "memory": {
+            "peak": 4452466688,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 12387.573375000007,
+          "load": [
+            5.34,
+            5.87,
+            6.19
+          ],
+          "memory": {
+            "peak": 4351361024,
+            "peakProcesses": 4
+          }
+        }
+      ],
+      "time": {
+        "n": 3,
+        "median": 11879.890041999985,
+        "min": 11710.394582999987,
+        "max": 12387.573375000007,
+        "madPct": 1.426742658398068
+      },
+      "memoryPeak": {
+        "n": 3,
+        "median": 4452466688,
+        "min": 4351361024,
+        "max": 4508696576,
+        "madPct": 1.262892952159466
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "config"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 343,
+            "raw": 8722865,
+            "gzip": 2390963
+          },
+          "css": {
+            "files": 19,
+            "raw": 542685,
+            "gzip": 112235
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 191,
+            "raw": 4696950,
+            "gzip": 1291524
+          },
+          "css": {
+            "files": 1,
+            "raw": 329205,
+            "gzip": 54495
+          }
+        }
+      }
+    }
+  ]
+}
