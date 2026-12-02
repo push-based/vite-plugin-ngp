@@ -17,6 +17,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Docs
 
 - A new page, [Creating an app](creating-an-app), covers `create-ngp` on its own: the command for npm, pnpm, Yarn, bun and Vite+, every option, what the scaffolder changes in the template, each file both templates write and why, and how to upgrade the plugin and Angular afterwards. Using Vite+ keeps what's particular to `vp create`.
+- Configuration now covers what you'd look up: a table for each nested option (`ssr`, `i18n`, `test` and `budgets`), what the package exports, `extractMessages()` included, the environment variables the plugin reads, the Vite settings it reads, and every message it stops with when an option is wrong. [Configuration](configuration#nested-options)
 - Vitest reads `vitest.config.ts` instead of `vite.config.ts`, so an option you set only in `vite.config.ts`, such as `fileReplacements`, doesn't reach your specs. Apps from `create-ngp` have both files. Configuration now says how to share the options with `mergeConfig` or one file, and which options behave differently under Vitest. Its first example now lists every option with its real default. [Configuration](configuration#one-config-or-two)
 
 ## 27 November 2026

@@ -56,7 +56,74 @@ If you have a `vitest.config.ts` as well, Vitest reads it instead of this file: 
 | `polyfills` | `string[]`<br>Default `[]` | angular.json's `polyfills`: packages or files imported before your app. `zone.js` also makes the plugin rewrite `async`/`await` so zone.js can track it. |
 | `cache` | `boolean \| {dir?: string}`<br>Default `true` | Keep compiled output between runs. `vite build` and Vitest then skip ngp's code generation, the linker and the build optimizer for every module whose inputs are unchanged. `true` keeps it under Vite's `cacheDir`, and `{dir: 'path'}` in a directory you name, which the projects of a workspace can share. The dev server never uses it. See [Reusing output between builds](how-it-works#reusing-output-between-builds). |
 | `workspaceRoot` | `string`<br>Default: the folder of your tsconfig | The root of the workspace this project is one of, absolute or relative to Vite's root. ngp then writes paths in compiled code from there, so a module compiles to the same code in every project, and projects on one `cache.dir` with the same compiler options compile it once between them. See [Sharing one directory between projects](how-it-works#sharing-one-directory-between-projects). |
-| `test` | `TestOptions`<br>Default: every switch off | Switches for specs written for TestBed under JIT. They apply under Vitest only, so the option can sit in a Vite config your builds share. `jitCompat` makes specs see what JIT TestBed saw: NgModule scopes for `TestBed.override*`, and `@defer` dependencies as static imports, so class metadata is there without `compileComponents()`. `extendedDiagnostics: 'warning'` reports Angular's extended diagnostics as warnings in specs, whatever your tsconfig sets. `runtimeScopes` drops the template scope errors TestBed resolves at runtime, for non-standalone and spec-declared components only. See [Specs written for JIT](testing#specs-written-for-jit). `externalLibraries` is for a workspace with many Vitest projects: Node loads Angular's libraries and a hook links them as they load, so Vitest doesn't transform them once per project. See [Libraries left to Node](testing#libraries-left-to-node). |
+| `test` | `TestOptions`<br>Default: every switch off | Switches for specs written for TestBed under JIT, and for workspaces with many Vitest projects. They apply under Vitest only, so the option can sit in a Vite config your builds share. [`test`](configuration#test) below lists them. |
+
+## Nested options
+
+Four options take an object or a list of objects. Every type here is exported from the package, as [below](configuration#what-the-package-exports).
+
+### ssr
+
+`ssr: true` is `ssr: {}`: every field at its default.
+
+| Field | Type, default | What it does |
+|---|---|---|
+| `entry` | `string`<br>Default `src/main.server.ts` | The server entry, relative to Vite's root. It joins the default `entries` |
+| `server` | `string`<br>Default `src/server.ts`, if it exists | With `@angular/ssr` only: the Node server, built into `<outDir>/server/server.js`. The dev server hands page requests to its `reqHandler` export. A path you name that doesn't exist stops the plugin; without the default file, `vite build` builds `main.server.js` alone, for a server you bring |
+| `allowedHosts` | `string[]`<br>Default `['localhost']` | With `@angular/ssr` only: the hosts the built server renders for, written into its manifest like angular.json's `security.allowedHosts`. Any other `Host` gets a 400. `NG_ALLOWED_HOSTS` adds to the list when the server starts. The dev server leaves the check to Vite's `server.allowedHosts` |
+
+[Server rendering](server-rendering) has both ways to render, with and without `@angular/ssr`.
+
+### i18n
+
+| Field | Type, default | What it does |
+|---|---|---|
+| `sourceLocale` | `string \| {code: string; subPath?: string}`<br>Default `'en-US'` | The language your templates are written in. It's built into a folder of its own, like every other locale, untranslated |
+| `locales` | `Record<string, string \| string[] \| {translation: string \| string[]; subPath?: string}>`<br>Default: none | Each translated locale's code, and its translation file or files, relative to Vite's root. XLIFF 1.2 and 2.0, XMB/XTB, JSON and ARB are read, as with the Angular CLI |
+| `devLocale` | `string`<br>Default: the source locale | The locale the dev server serves |
+| `missingTranslation` | `'error' \| 'warning' \| 'ignore'`<br>Default `'warning'` | What to do with a message a translation file lacks |
+
+`subPath` is the locale's output folder and URL segment, and defaults to its code:
+
+```ts
+ngp({
+  i18n: {
+    sourceLocale: 'en-US',
+    locales: {
+      de: 'src/locale/messages.de.xlf',
+      'fr-CA': {translation: 'src/locale/messages.fr-CA.xlf', subPath: 'fr'},
+    },
+  },
+});
+```
+
+[Internationalization](i18n) walks through marking, extracting and serving.
+
+### test
+
+Every switch applies under Vitest only, and is off by default.
+
+| Field | Type | What it does |
+|---|---|---|
+| `jitCompat` | `boolean` | Specs see what JIT TestBed saw. Libraries are linked for JIT and `ngJitMode` is `true`, so NgModules keep their scopes and `TestBed.overrideComponent`, `overrideModule` and `overrideTemplate` work on components that import one. `@defer` dependencies stay static imports, so class metadata is set without `compileComponents()`, and ng-mocks' `MockComponent()` works with such components. See [Specs written for JIT](testing#specs-written-for-jit) |
+| `runtimeScopes` | `boolean` | Drop the template scope errors TestBed resolves at runtime: NG8001 to NG8004 (unknown element, property, reference and pipe) in non-standalone components and in components a spec file declares, and NG8008 (missing required input) in components a spec file declares. They're real errors elsewhere, so leave it off unless specs need it |
+| `extendedDiagnostics` | `'warning'` | Report Angular's extended diagnostics (NG81xx, NG8011 and NG8021) as warnings in specs, whatever category your tsconfig gives them. A check the tsconfig suppresses stays suppressed. Any other value stops the plugin |
+| `externalLibraries` | `boolean` | Leave Angular's libraries to Node and link each as it loads, from the output cache, so Vitest doesn't transform them once per project. For a workspace with many Vitest projects. `vi.mock` then reaches a library only where your own code imports it. Needs pool `forks` or `threads`; browser mode ignores it. See [Libraries left to Node](testing#libraries-left-to-node) |
+
+### budgets
+
+Each entry is one of angular.json's budgets, with the same fields:
+
+| Field | What it does |
+|---|---|
+| `type` | What's measured. `initial`: what `index.html` loads before your app runs. `all`: every `.js` and `.css` file together. `allScript`: every `.js` file together. `any`: each file on its own. `anyScript`: each `.js` file on its own. `anyComponentStyle`: each component stylesheet. `bundle`: the chunk named `name` |
+| `name` | For `bundle`: the chunk's Rolldown name. Lazy chunks are named after their file; the chunk that holds `src/main.ts` also answers to `main` |
+| `maximumWarning`, `maximumError` | Warn, or fail the build, above this size |
+| `minimumWarning`, `minimumError` | Warn, or fail the build, below this size |
+| `baseline` | A size every other one is counted from: maximums are added to it, minimums subtracted. `{baseline: '500kB', maximumError: '50kB'}` fails above 550 kB |
+| `warning`, `error` | With `baseline`: warn, or fail, when the size is this far from the baseline in either direction |
+
+A size is a number with `b`, `kb`, `mb` or `gb`, in any case, in powers of 1,000 as the CLI counts them: `'500kB'`, `'1MB'`. A plain number is bytes, and `'10%'` is a share of `baseline`. Only the browser build is measured, after `vite build`. [Budgets](migrating-from-ng-build#budgets) says where the sizes differ from `ng build`'s.
 
 ## When to change them
 
@@ -170,6 +237,108 @@ Sharing is safe for most options, because the plugin knows when it runs under Vi
 - **Ignored outside Vitest:** `test`. It can sit in the shared file too.
 - **Applied to both:** `fileReplacements`, `engine`, `toolchain`, `cache` and `workspaceRoot`, which is what you want.
 - **A different default under Vitest:** `tsconfig`, where Vitest looks for `tsconfig.spec.json` first; `entries`, none; and `typeCheck`, off. Setting one of these in the shared file sets it for specs too. `tsconfig: 'tsconfig.app.json'` hands specs a tsconfig that leaves them out, and `typeCheck: true` runs the type-check under Vitest too. Set them where they apply, or leave them out.
+
+## What the package exports
+
+```ts
+import {
+  ngp,
+  extractMessages,
+  type NgpPluginOptions,
+  type SsrOptions,
+  type I18nOptions,
+  type TestOptions,
+  type Budget,
+  type ExtractOptions,
+} from '@push-based/vite-plugin-ngp';
+```
+
+| Export | What it is |
+|---|---|
+| `ngp(options?)` | The plugin. It returns an array of Vite plugins, which goes in `plugins` as it is |
+| `NgpPluginOptions` | The options object. Type a config you share between files or projects with it |
+| `SsrOptions`, `I18nOptions`, `TestOptions`, `Budget` | The [nested options](configuration#nested-options) |
+| `extractMessages(options?)` | What the `ngp-extract-i18n` command runs, for a script of your own. It resolves to `{outFile, messages}`: the file it wrote and how many messages are in it |
+| `ExtractOptions` | `extractMessages`'s options, below |
+
+A workspace whose projects share their cache settings can keep them in one typed file:
+
+```ts title="ngp.shared.ts"
+import * as path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import type {NgpPluginOptions} from '@push-based/vite-plugin-ngp';
+
+const workspaceRoot = path.dirname(fileURLToPath(import.meta.url));
+
+export const shared: NgpPluginOptions = {
+  workspaceRoot,
+  cache: {dir: path.join(workspaceRoot, 'node_modules/.cache/vite-plugin-ngp')},
+};
+```
+
+`extractMessages` takes the command's options as an object:
+
+| Field | Default | What it does |
+|---|---|---|
+| `root` | The current directory | The Vite project root |
+| `configFile` | Vite's own lookup in `root` | The Vite config to build with |
+| `format` | `'xlf'` | `'xlf'` (XLIFF 1.2), `'xlf2'`, `'xmb'`, `'json'` or `'arb'` |
+| `outFile` | `src/locale/messages.<extension>` | Where to write, relative to `root` |
+| `duplicates` | `'warning'` | `'error'`, `'warning'` or `'ignore'`, for two messages with one id and different text |
+
+```ts
+import {extractMessages} from '@push-based/vite-plugin-ngp';
+
+const {outFile, messages} = await extractMessages({format: 'xlf2'});
+console.log(`${messages} messages in ${outFile}`);
+```
+
+## Environment variables
+
+| Variable | Read by | What it does |
+|---|---|---|
+| `NGP_TOOLCHAIN` | The plugin | A directory holding an ngp build, used when the `toolchain` option isn't set, ahead of the build inside the package |
+| `DEBUG` | The plugin | `DEBUG=vite-plugin-ngp`, alone or in a comma-separated list, logs every module ngp compiles and each template update's timings to stderr. See [below](configuration#what-the-plugin-sets-for-you) |
+| `NG_ALLOWED_HOSTS` | The server `@angular/ssr` builds, when it starts | A comma-separated list of hosts, added to [`ssr.allowedHosts`](configuration#ssr) |
+| `VITEST` | The plugin | Vitest sets it in its own process and every worker, and the plugin takes it to mean it runs under Vitest: no HMR, no `ssr`, the `test` switches on, and the [different defaults](configuration#one-config-or-two). Don't set it yourself |
+
+`NGP_I18N_EXTRACT` is the plugin's own: `extractMessages` sets it while it builds, so the build keeps every message untranslated. Don't set it either.
+
+## Vite settings the plugin reads
+
+The plugin takes these from your Vite config. None of them needs a value for the plugin's sake.
+
+| Setting | What the plugin does with it |
+|---|---|
+| `root` | Resolves every relative path in its options from it, and looks for your tsconfig there |
+| `cacheDir` | Keeps three things below `vite-plugin-ngp/` in it: the output cache, the tsconfig the analyzer reads, and the type-check's tsconfig and build info. TypeScript resolves the check's `types` entries, such as `vite/client`, from there, so a `cacheDir` outside your project breaks the check for an app that lists `types` |
+| `command` | `serve` gets HMR and stylesheets as `<link>`s. `build` gets the output cache, the budgets and the inlined styles. Vitest counts as `serve`, with the cache on, and HMR and `<link>`s off |
+| `build.outDir` | With `ssr`, the parent of `client/` and `server/`. With `i18n`, the parent of one folder per locale, below each of those |
+| `environments.client.build.outDir`, `environments.ssr.build.outDir` | Win over the folders the plugin picks, when you set them |
+| `base` | With `@angular/ssr`, the app's base href in the server's manifest. With `i18n`, the plugin sets it to `'./'` for `vite build` and `vite preview` |
+| `server.hmr` | `false`, or `{overlay: false}`, keeps type errors out of the browser's overlay: the plugin leaves its overlay script out of `index.html` |
+| `server.allowedHosts` | With `@angular/ssr`, the dev server's `Host` check. `ssr.allowedHosts` only goes into the build |
+
+The plugin doesn't read `mode`. Pick options by it yourself, as [`fileReplacements`](configuration#when-to-change-them) does.
+
+## When the plugin stops
+
+When an option can't work, the plugin stops Vite as it starts, or as the build starts, with one of these messages. Each names what to fix:
+
+| The message says | Because |
+|---|---|
+| `engine must be 'native' or 'wasm'` | `engine` has another value |
+| `typeChecker must be 'tsgo' or 'tsrs'` | `typeChecker` has another value |
+| `test.extendedDiagnostics must be 'warning'` | `test.extendedDiagnostics` has another value |
+| `cache.dir must be a path`, `workspaceRoot must be a path` | The option isn't a string |
+| `cache.dir is ..., which holds Vite's root` | The cache would land among your sources. Name a folder for the cache alone |
+| `no tsconfig found in ...` | None of the files `tsconfig` defaults to exists, and you didn't name one |
+| `has no native ngp engine for ...` | The package has no native engine for this platform. Set `engine: 'wasm'` |
+| `no ngp build found` | This copy of the plugin carries no ngp build: a clone of the repo, say. Set `toolchain` or `NGP_TOOLCHAIN` |
+| `ssr.server is ..., and ... does not exist` | `ssr.server` names a missing file |
+| `i18n with @angular/ssr is not supported yet` | Both are on. Use a `render(url, document)` server entry, or drop one |
+| `test.externalLibraries needs pool 'forks' or 'threads'` | The Vitest project runs in another pool, such as `vmThreads` or `vmForks` |
+| `The ... path in file replacements does not exist.` | A `fileReplacements` entry's `with` file is missing. The message is the Angular CLI's |
 
 ## What the plugin sets for you
 
