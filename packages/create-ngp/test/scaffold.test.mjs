@@ -101,6 +101,14 @@ describe('scaffold', () => {
         assert.ok(existsSync(join(dir, file)), file);
       }
     });
+
+    it(`${name}: sets the budgets ng new sets`, () => {
+      const dir = tmp();
+      scaffold({targetDir: dir, template: name, packageName: 'x', pluginVersion: '1.0.0'});
+      const config = readFileSync(join(dir, 'vite.config.ts'), 'utf8');
+      assert.match(config, /\{ type: 'initial', maximumWarning: '500kB', maximumError: '1MB' \}/);
+      assert.match(config, /\{ type: 'anyComponentStyle', maximumWarning: '4kB', maximumError: '8kB' \}/);
+    });
   }
 
   it('adds the server entry, the server and hydration only for app-ssr', () => {
@@ -111,7 +119,8 @@ describe('scaffold', () => {
 
     const extra = files(ssr).filter((f) => !files(app).includes(f));
     assert.deepEqual(extra, ['src/app/app.config.server.ts', 'src/app/app.routes.server.ts', 'src/main.server.ts', 'src/server.ts']);
-    assert.match(readFileSync(join(ssr, 'vite.config.ts'), 'utf8'), /ngp\(\{ ssr: true \}\)/);
+    assert.match(readFileSync(join(ssr, 'vite.config.ts'), 'utf8'), /^\s+ssr: true,$/m);
+    assert.doesNotMatch(readFileSync(join(app, 'vite.config.ts'), 'utf8'), /ssr:/);
     assert.match(readFileSync(join(ssr, 'src/app/app.config.ts'), 'utf8'), /provideClientHydration\(withEventReplay\(\)\)/);
     assert.doesNotMatch(readFileSync(join(app, 'src/app/app.config.ts'), 'utf8'), /provideClientHydration/);
     assert.equal(JSON.parse(readFileSync(join(ssr, 'package.json'), 'utf8')).scripts.start, 'node dist/server/server.js');

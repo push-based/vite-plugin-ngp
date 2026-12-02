@@ -55,12 +55,12 @@ vp create @push-based/ngp --no-interactive -- my-app --no-interactive --template
 
 ## The templates
 
-Both are what `ng new` would give you, on Vite: standalone components, zoneless, strict templates, one lazy route, and `ng new`'s tsconfig files.
+Both start from what `ng new` writes, on Vite: standalone components, zoneless, strict templates, one lazy route, `ng new`'s tsconfig files, and its two size [budgets](configuration#when-to-change-them), which `vite build` checks. They leave out what only the Angular CLI uses: `angular.json`, `.editorconfig` and `.vscode/`.
 
 | | `app` | `app-ssr` |
 |---|---|---|
 | Renders | In the browser | On the server, then hydrates in the browser |
-| Plugin options | `ngp()` | `ngp({ ssr: true })` |
+| Plugin options | `ngp({ budgets })` | `ngp({ ssr: true, budgets })` |
 | Extra files | | `ng new --ssr`'s files, as [Server rendering](server-rendering#with-angular-ssr) describes them: `src/server.ts`, an Express server on `@angular/ssr`, `src/main.server.ts`, `app.config.server.ts` and `app.routes.server.ts` |
 | Scripts | `dev`, `build`, `preview`, `test` | `dev`, `build`, `start`, `test` |
 | Spec | `src/app/app.spec.ts`, under Vitest in Node on Domino | The same |
