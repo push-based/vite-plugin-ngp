@@ -1,3 +1,7 @@
+```bash
+npm install -D @push-based/vite-plugin-ngp vite@8.3.4
+```
+
 ```ts
 // vite.config.ts
 import {defineConfig} from 'vite';

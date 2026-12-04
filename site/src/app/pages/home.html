@@ -53,9 +53,12 @@
       <p class="text-subtitle eyebrow">Setup</p>
       <h2 class="text-section-title">One plugin in your Vite config</h2>
       <p>
-        Point the plugin at your ngp build, keep your usual <code>index.html</code> and <code>main.ts</code>, and
-        run <code>vite</code>. The same transform runs in production builds and in server rendering: this site is
-        an Angular app compiled by the plugin and prerendered with Angular SSR.
+        Install the package and Vite. The package carries its own ngp, built from Angular's source, so there's nothing else
+        to build or point it at. Add <code>ngp()</code> to <code>vite.config.ts</code>, put your
+        <code>index.html</code> in the project root with a script tag for <code>src/main.ts</code>, keep
+        <code>main.ts</code> as <code>ng new</code> wrote it, and run <code>npx vite</code>. The same transform runs
+        in production builds and in server rendering: this site is an Angular app compiled by the plugin and
+        prerendered with Angular SSR.
       </p>
       <a class="pb-btn pb-btn-tertiary" routerLink="/getting-started">Read the setup guide <span class="pb-arrow" aria-hidden="true">→</span></a>
     </div>
