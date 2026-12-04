@@ -31,7 +31,7 @@ A first version on top of a prototype compiler. Everything below was checked in 
 - Builds and test runs reuse compiled output from the last run, for every module whose inputs haven't changed.
 - Vite+: `vp create @push-based/ngp` for a new app, `vp migrate` for an existing one, then `vp dev`, `vp build`, `vp test` and `vp check`.
 
-**Not yet:** preprocessors in inline `styles`, `@angular/ssr` with i18n, the service worker, library builds, and Windows outside WSL 2, which is untested.
+**Not yet:** preprocessors in inline `styles`, `@angular/ssr` with i18n, the service worker, library builds, and Windows outside WSL 2: CI runs it there with the wasm engine, and the build fails ([#148](https://github.com/push-based/vite-plugin-ngp/issues/148)).
 
 **The catch.** It's on npm as [`@push-based/vite-plugin-ngp`](https://www.npmjs.com/package/@push-based/vite-plugin-ngp), but ngp isn't published, so the package carries its own build of it, made from Angular's source at `22.3.2`, and it runs on Angular 22.3 only, from `22.3.0-rc.0` on. The plugin also uses ngp below its intended surface, so any Angular commit can break it. The [status page](https://push-based.github.io/vite-plugin-ngp/status/) lists every limit.
 

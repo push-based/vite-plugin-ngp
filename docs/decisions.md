@@ -1122,3 +1122,22 @@ The move itself was small on the plugin's side. Of the 52 JavaScript files `tsc`
 **Cost.** The plugin now repeats what TypeScript's launcher does to find the binary (`lib/getExePath.js`): the package name, `lib/tsc`, `.exe` and the `\\?\` prefix for Windows paths of 248 characters or more. The Windows half is untested, with no Windows CI yet. If a later TypeScript 7 moves the binary or adds a platform, the launcher would follow and the plugin won't until someone moves its pins; the test compares the pins with a list written into it, not with npm, so it can't notice a new platform. When bumping, copy the list from `npm view typescript@<version> optionalDependencies`. An install without optional dependencies (`--no-optional`, `--omit=optional`) gets an error from the check instead of a checker, as it did with the launcher, whose platform packages were optional too; the error now says so.
 
 **Revisit when** TypeScript 7 publishes its CLI under a name other than `typescript`, or pnpm stops linking aliases under their real names, so a launcher dependency stops counting as the plugin's TypeScript. Or when the plugin moves to TypeScript 7's API, as decision 29's revisit hopes.
+
+## 87. Run Windows in CI with the wasm engine, non-blocking, and send Windows users to WSL 2
+
+*4 December 2026*
+
+**Decision.** A `windows` job in `ci.yml` runs the plugin on `windows-latest` with `engine: 'wasm'`. It builds nothing: the `build` job packs the plugin, with the ngp bundle `toolchain/bundle.mjs --host-only` made (so the wasm engine is in it), and packs create-ngp, then uploads both. The Windows job scaffolds `app` and `app-ssr` with the packed scaffolder, installs the packed plugin, and runs `vite build`, the spec and the servers ([windows-app.mjs](../.github/scripts/windows-app.mjs)). It is `continue-on-error: true` until it passes. When the package has no native engine and the platform is Windows, the plugin's error no longer says to set `engine: 'wasm'`. It says the plugin doesn't run on Windows yet, and to use WSL 2.
+
+**Why.** Status said "untested", and the only way to say more was to run it. The job sits in `ci.yml` rather than a workflow of its own, because the packed plugin is an artifact of the `build` job. A separate workflow would build ngp again, or wire itself to `ci` through `workflow_run`. Building ngp on Windows isn't possible: `toolchain/` is bash with Darwin and Linux branches. Wasm is the only engine the package can offer Windows.
+
+The first run answered the question. The scaffold and the install pass, and `vite build` stops before compiling with `TsconfigNotFound("D:\\a\\_temp\\app\\tsconfig.app.json")`. The wasm engine is built for `wasm32-unknown-unknown`, so its Rust code reads paths by Unix rules, where `D:\…` and `D:/…` are relative. A probe on the runner loaded the engine with the tsconfig path written three ways:
+- `D:\…` resolved only because the working directory was the app, and wrote import specifiers like `./D:/a/_temp/app/src/app/app`.
+- `D:/…` joined `include` onto itself and walked the whole folder: 12,401 filesystem calls.
+- `/D:/…`, with a host filesystem that drops the slash, came back right.
+
+A fix in the plugin would wrap every path that goes into or comes out of ngp's analyzer, whose API isn't public. That is a design of its own, not a small fix, so it's written up in [#148](https://github.com/push-based/vite-plugin-ngp/issues/148) next to the other way out, a native `win32-x64` engine. Until one of them lands, a Windows user who followed the old message to `engine: 'wasm'` got the engine's error with no hint that the platform was the problem, so the message changed.
+
+**Cost.** A job whose failure doesn't fail the workflow is easy to stop reading. The comment above it in `ci.yml` and the Status page say what it fails on today, and a different failure there is news. It adds a Windows runner after `build` on every CI run: 40 seconds while it stops at `vite build` (CI run 47261854821), more once it gets further. It doesn't hold up the workflow's other work, since `build` has finished by then. Nothing past `vite build` has run on Windows, so the plugin's own Windows bugs, if any, are still unknown.
+
+**Revisit when** either fix in #148 lands. Then drop `continue-on-error`, and switch the job to the native engine if that's the fix.

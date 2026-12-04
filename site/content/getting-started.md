@@ -14,7 +14,7 @@ This page takes you from an Angular app to the same app served by Vite through v
 
 | | |
 |---|---|
-| Operating system | macOS (arm64 or x64) or Linux with glibc (x64 or arm64), WSL 2 included. Anywhere else, Alpine included, set `engine: 'wasm'` ([Configuration](configuration)). Windows itself is untested |
+| Operating system | macOS (arm64 or x64) or Linux with glibc (x64 or arm64), WSL 2 included. Other Linux, Alpine included, needs `engine: 'wasm'` ([Configuration](configuration)). Windows itself doesn't work yet, not even with `engine: 'wasm'`: use WSL 2 ([Status](status#what-doesnt-work-yet)) |
 | Node | 26 |
 | Package manager | npm, pnpm, bun, or Yarn with `nodeLinker: node-modules`. Yarn's default, Plug'n'Play, [isn't supported](status#what-doesnt-work-yet) |
 | Angular | 22.3: `22.3.0-rc.0` or later, below `22.4.0`. [Compatibility](compatibility) has the range for each plugin version and how it was checked |
