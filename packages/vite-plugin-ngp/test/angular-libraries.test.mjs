@@ -6,7 +6,8 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
-import {findAngularLibraries, packagePathPattern, packagePattern} from '../dist/angular-libraries.js';
+import {appPackageJson, findAngularLibraries, packagePathPattern, packagePattern} from '../dist/angular-libraries.js';
+import {usesAngularSsr} from '../dist/angular-ssr.js';
 
 async function writePackage(dir, pkg) {
   await fs.mkdir(dir, {recursive: true});
@@ -28,6 +29,22 @@ test('finds Angular libraries, directly and through other Angular libraries', as
   await writePackage(path.join(modules, 'tslib'), {});
 
   assert.deepEqual(findAngularLibraries(root), ['@ngrx/store', 'ui-icons', 'ui-kit']);
+});
+
+test("an app without a package.json of its own takes the nearest one above, as in a monorepo's apps/web", async () => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-libs-'));
+  const root = path.join(workspace, 'apps/web');
+  await fs.mkdir(root, {recursive: true});
+  await writePackage(workspace, {dependencies: {'ui-kit': '*', '@angular/ssr': '*'}});
+  await writePackage(path.join(workspace, 'node_modules/ui-kit'), {peerDependencies: {'@angular/core': '*'}});
+
+  assert.equal(appPackageJson(root), path.join(workspace, 'package.json'));
+  assert.deepEqual(findAngularLibraries(root), ['ui-kit']);
+  assert.equal(usesAngularSsr(root), true);
+  // Its own wins, when it has one.
+  await writePackage(root, {dependencies: {}});
+  assert.deepEqual(findAngularLibraries(root), []);
+  assert.equal(usesAngularSsr(root), false);
 });
 
 test('packagePattern matches a package and its subpaths only', () => {
