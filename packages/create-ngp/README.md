@@ -3,14 +3,16 @@
 Scaffolds an Angular app built by [vite-plugin-ngp](https://push-based.github.io/vite-plugin-ngp/), which lets Vite compile Angular one module at a time with ngp.
 
 ```bash
-npm create @push-based/ngp@latest
+npm create ngp@latest
 ```
 
-`pnpm create @push-based/ngp`, `yarn create @push-based/ngp` and `bun create @push-based/ngp` work too, and with [Vite+](https://viteplus.dev):
+`pnpm create ngp`, `yarn create ngp` and `bun create ngp` work too, and with [Vite+](https://viteplus.dev):
 
 ```bash
-vp create @push-based/ngp
+vp create ngp
 ```
+
+Those expand `ngp` to [`create-ngp`](https://www.npmjs.com/package/create-ngp), a short name that runs this package at exactly its version. The scoped commands, `npm create @push-based/ngp@latest` or `vp create @push-based/ngp`, run it directly and write the same app.
 
 It asks for a directory and a template, writes the app, and prints what to run next. It doesn't install anything or run `git init`; under Vite+, `vp create` does both afterwards. You need Node 26 or later.
 
@@ -23,7 +25,7 @@ It asks for a directory and a template, writes the app, and prints what to run n
 create-ngp [directory] [--template app|app-ssr] [--overwrite] [--no-interactive]
 ```
 
-[Creating an app](https://push-based.github.io/vite-plugin-ngp/creating-an-app/) has every option, each file the templates write and what it's for, and how to upgrade afterwards. Under Vite+, put the scaffolder's options after `--`: `vp create @push-based/ngp -- my-app --template app-ssr`, as [Using Vite+](https://push-based.github.io/vite-plugin-ngp/vite-plus/) explains. The [status page](https://push-based.github.io/vite-plugin-ngp/status/) says what the plugin does and doesn't do yet.
+[Creating an app](https://push-based.github.io/vite-plugin-ngp/creating-an-app/) has every option, each file the templates write and what it's for, and how to upgrade afterwards. Under Vite+, put the scaffolder's options after `--`: `vp create ngp -- my-app --template app-ssr`, as [Using Vite+](https://push-based.github.io/vite-plugin-ngp/vite-plus/) explains. The [status page](https://push-based.github.io/vite-plugin-ngp/status/) says what the plugin does and doesn't do yet.
 
 The app pins `@push-based/vite-plugin-ngp` at this package's version, which is released together with it, and every `@angular/*` package at the Angular release the plugin's ngp build came from. The app can move to any Angular the plugin accepts: see the [compatibility page](https://push-based.github.io/vite-plugin-ngp/compatibility/).
 

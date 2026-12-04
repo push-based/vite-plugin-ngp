@@ -1,6 +1,6 @@
 ---
 title: Using Vite+
-description: Start an Angular app on vite-plugin-ngp with vp create @push-based/ngp, move one with vp migrate, and what vp check, vp test and the rest do with Angular.
+description: Start an Angular app on vite-plugin-ngp with vp create ngp, move one with vp migrate, and what vp check, vp test and the rest do with Angular.
 ---
 
 # Using Vite+
@@ -10,10 +10,10 @@ description: Start an Angular app on vite-plugin-ngp with vp create @push-based/
 ## Create a new app
 
 ```bash
-vp create @push-based/ngp
+vp create ngp
 ```
 
-vp downloads `@push-based/create-ngp` from npm and runs it. It asks for a directory and a template, and writes the app. Then vp does its own setup: `git init`, an `AGENTS.md`, pre-commit hooks, the install, and a format pass. When it's done:
+vp expands `ngp` to `create-ngp`, downloads it from npm and runs it. `create-ngp` is a short name for the scaffolder, `@push-based/create-ngp`, at the same version, so `vp create @push-based/ngp` does exactly the same. It asks for a directory and a template, and writes the app. Then vp does its own setup: `git init`, an `AGENTS.md`, pre-commit hooks, the install, and a format pass. When it's done:
 
 ```bash
 cd ngp-app
@@ -30,13 +30,13 @@ Without Vite+, the same scaffolder runs through npm, pnpm, Yarn or bun, and stop
 vp passes the scaffolder only what comes after `--`. A directory written before it is an error in 1.6.0:
 
 ```bash
-vp create @push-based/ngp -- my-app --template app-ssr
+vp create ngp -- my-app --template app-ssr
 ```
 
 To run without a single prompt, in CI say, both need telling. vp's `--no-interactive` goes before `--` and the scaffolder's after, because vp doesn't pass its own on:
 
 ```bash
-vp create @push-based/ngp --no-interactive -- my-app --no-interactive --template app
+vp create ngp --no-interactive -- my-app --no-interactive --template app
 ```
 
 [Creating an app](creating-an-app#options) lists every option the scaffolder takes.
@@ -118,7 +118,7 @@ Nothing changes. With `ngp({ ssr: true })`, `vp dev` renders every page on the s
 
 ## Limits
 
-- **The command is `vp create @push-based/ngp`.** A bare `vp create ngp` resolves to another package name, and the template isn't in `vp create --list`. Both need a change in Vite+ itself.
+- **The template isn't in `vp create --list`.** `vp create ngp` runs it, but the list only shows templates Vite+ knows about, and adding one needs a change in Vite+ itself ([issue #19](https://github.com/push-based/vite-plugin-ngp/issues/19)).
 - **pnpm 11 and later report an unmet `typescript` peer.** The plugin depends on TypeScript 7 for its type-check, as an alias, and pnpm counts that as the plugin's TypeScript. The plugin parses with the TypeScript `@angular/compiler-cli` uses, your TypeScript 6, so the warning is harmless. In 0.4.0 and earlier it wasn't: under pnpm 11 and later the plugin loaded TypeScript 7 there, so a template error made `vp build` fail with "Cannot read properties of undefined (reading 'Latest')" instead of the error, and so did a `.ts` edit in `vp dev`.
 - **Not tried under Vite+:** Nx workspaces, Vitest's browser mode and jsdom, and `vp pack`, which builds libraries; the plugin [compiles apps only](status).
 - **Windows is untested,** with Vite+ as without it.

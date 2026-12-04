@@ -195,6 +195,6 @@ describe('the command', () => {
     const result = run(['--help'], tmp());
     assert.equal(result.status, 0);
     assert.match(result.stdout, /Usage: create-ngp \[directory\] \[options\]/);
-    assert.match(result.stdout, /vp create @push-based\/ngp -- my-app --no-interactive --template app-ssr/);
+    assert.match(result.stdout, /vp create ngp -- my-app --no-interactive --template app-ssr/);
   });
 });

@@ -29,7 +29,7 @@ A first version on top of a prototype compiler. Everything below was checked in 
 - Vitest with TestBed, compiling only the specs a run asks for.
 - `fileReplacements`, `budgets` and `polyfills` from angular.json, and one app at a time in an Nx workspace.
 - Builds and test runs reuse compiled output from the last run, for every module whose inputs haven't changed.
-- Vite+: `vp create @push-based/ngp` for a new app, `vp migrate` for an existing one, then `vp dev`, `vp build`, `vp test` and `vp check`.
+- Vite+: `vp create ngp` for a new app, `vp migrate` for an existing one, then `vp dev`, `vp build`, `vp test` and `vp check`.
 
 **Not yet:** preprocessors in inline `styles`, `@angular/ssr` with i18n, the service worker, library builds, and Windows outside WSL 2, which is untested.
 
@@ -40,10 +40,10 @@ A first version on top of a prototype compiler. Everything below was checked in 
 You need macOS or Linux, Node 26, and Angular 22.3 ([which releases](https://push-based.github.io/vite-plugin-ngp/compatibility/)). To start a new app, let the scaffolder write it:
 
 ```bash
-npm create @push-based/ngp@latest
+npm create ngp@latest
 ```
 
-With [Vite+](https://viteplus.dev), that's `vp create @push-based/ngp`; [Using Vite+](https://push-based.github.io/vite-plugin-ngp/vite-plus/) has the options. To add the plugin to an app you already have:
+With [Vite+](https://viteplus.dev), that's `vp create ngp`; [Using Vite+](https://push-based.github.io/vite-plugin-ngp/vite-plus/) has the options. To add the plugin to an app you already have:
 
 ```bash
 npm install -D @push-based/vite-plugin-ngp vite@8.3.4
@@ -77,7 +77,8 @@ To run the playground in this repo, or to work on the plugin, [docs/building.md]
 | Path | What it is |
 |---|---|
 | [packages/vite-plugin-ngp](packages/vite-plugin-ngp) | The plugin and its tests |
-| [packages/create-ngp](packages/create-ngp) | `@push-based/create-ngp`, the scaffolder behind `npm create @push-based/ngp`, and its two templates |
+| [packages/create-ngp](packages/create-ngp) | `@push-based/create-ngp`, the scaffolder behind `npm create ngp`, and its two templates |
+| [packages/create-ngp-unscoped](packages/create-ngp-unscoped) | `create-ngp`, the unscoped name `npm create ngp` and `vp create ngp` expand to. It runs `@push-based/create-ngp` |
 | [playground](playground) | A demo app with one page per Angular feature area. Its [README](playground/README.md) says what each page exercises |
 | [site](site) | The docs site, an Angular app built with the plugin. Its pages are Markdown in [site/content](site/content) |
 | [bench](bench) | The benchmark behind the Performance and Benchmarks pages |

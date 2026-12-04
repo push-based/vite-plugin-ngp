@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // create-ngp: scaffolds an Angular app built by vite-plugin-ngp. Run by `npm create @push-based/ngp`,
-// `pnpm create @push-based/ngp` and `vp create @push-based/ngp`. It writes files and nothing else:
+// `pnpm create @push-based/ngp` and `vp create @push-based/ngp`, and through the unscoped create-ngp
+// (packages/create-ngp-unscoped), which imports this file, by `npm create ngp` and `vp create ngp`. It writes files and nothing else:
 // no install, no git init. Vite+ does both after the template exits, and npm users run the
 // commands printed at the end.
 import {relative, resolve} from 'node:path';
@@ -35,7 +36,7 @@ Templates:
 ${TEMPLATES.map((t) => `  ${t.name.padEnd(9)} ${t.hint}`).join('\n')}
 
 Under Vite+, put the options after --, which vp passes on:
-  vp create @push-based/ngp -- my-app --no-interactive --template app-ssr`;
+  vp create ngp -- my-app --no-interactive --template app-ssr`;
 
 /** @param {string} message */
 function fail(message) {

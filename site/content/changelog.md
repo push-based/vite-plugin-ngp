@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 4 December 2026
 
+### New apps
+
+- `vp create ngp` and `npm create ngp` start a new app. They run `create-ngp`, a new short name for `@push-based/create-ngp` released at the same version, which asks the same questions and writes the same app; `pnpm`, `yarn` and `bun create ngp` work too, and the scoped commands still do. The Vite+ page said `vp create ngp` needed a change in Vite+. It didn't: only listing the template in `vp create --list` does. [Using Vite+](vite-plus#create-a-new-app)
+
 ### Docs
 
 - The home page no longer opens with "a prototype on a prototype" or tells you not to ship with it. It keeps the two facts that still hold: the plugin accepts Angular 22.3 only, and carries its own ngp build made from Angular's source. The Comparison page no longer says the plugin works with one Angular prerelease or that you build ngp yourself. [Status and limits](status)
