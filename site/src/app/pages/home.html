@@ -53,13 +53,41 @@
       <p class="text-subtitle eyebrow">Setup</p>
       <h2 class="text-section-title">One plugin in your Vite config</h2>
       <p>
-        Point the plugin at your ngp build, keep your usual <code>index.html</code> and <code>main.ts</code>, and
-        run <code>vite</code>. The same transform runs in production builds and in server rendering: this site is
-        an Angular app compiled by the plugin and prerendered with Angular SSR.
+        Install the package and Vite. The package carries its own ngp, built from Angular's source, so there's nothing else
+        to build or point it at. Add <code>ngp()</code> to <code>vite.config.ts</code>, put your
+        <code>index.html</code> in the project root with a script tag for <code>src/main.ts</code>, keep
+        <code>main.ts</code> as <code>ng new</code> wrote it, and run <code>npx vite</code>. The same transform runs
+        in production builds and in server rendering: this site is an Angular app compiled by the plugin and
+        prerendered with Angular SSR.
       </p>
       <a class="pb-btn pb-btn-tertiary" routerLink="/getting-started">Read the setup guide <span class="pb-arrow" aria-hidden="true">→</span></a>
     </div>
     <div class="prose" (click)="copyCode($event)" [innerHTML]="snippet"></div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <p class="text-subtitle eyebrow">What works</p>
+    <h2 class="text-section-title">Checks, tests, server rendering and translations too</h2>
+    <p class="features__lead">
+      The plugin does more than serve. Each of these works today, and its page says how it was checked.
+    </p>
+    <ul class="features">
+      @for (feature of features; track feature.path) {
+        <li>
+          <a class="pb-card feature" [routerLink]="'/' + feature.path">
+            <h3 class="pb-card-title">{{ feature.title }} <span class="pb-arrow" aria-hidden="true">→</span></h3>
+            <p class="pb-card-body">{{ feature.body }}</p>
+          </a>
+        </li>
+      }
+    </ul>
+    <p class="text-caption muted">
+      Not everything an <code>ng build</code> app uses has moved: inline styles are plain CSS, there's no service worker
+      or critical CSS inlining, and libraries you publish stay on ng-packagr.
+      <a routerLink="/status">Status and limits</a> lists what doesn't work yet.
+    </p>
   </div>
 </section>
 
