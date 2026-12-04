@@ -41,7 +41,8 @@ jobs:
       # so toolchain/bundle.mjs can't break between releases. The tests below still use toolchain/out.
       - run: node toolchain/bundle.mjs --host-only
 
-      # The playground's browser-mode project runs its specs in headless Chromium.
+      # The playground's browser-mode project runs its specs in headless Chromium, and so does
+      # create-ngp's Vite+ test, with the same Playwright version.
       - run: pnpm --filter playground exec playwright install --with-deps chromium
 
       # Vite+, for create-ngp's tests: they run each scaffolded app again after `vp migrate`, which

@@ -1,12 +1,15 @@
 // Scaffolds each template, installs it with the plugin packed from this repo, and checks that the
 // app builds, passes its spec and serves pages, first as a plain Vite project, then migrated to
 // Vite+ when `vp` is on PATH. The rewrite `vp migrate` makes is the one `vp create` makes after a
-// template exits, so this is what `vp create @push-based/ngp` produces, minus the download.
+// template exits, so this is what `vp create @push-based/ngp` produces, minus the download. Under
+// Vite+, `app` also runs its spec on jsdom and in Chromium, with the Chromium the playground's
+// browser project uses.
 //
 // Needs the network for the install, and an ngp build: NGP_TOOLCHAIN, or the bundle that
 // `node toolchain/bundle.mjs --host-only` puts in the plugin, or the repo's toolchain/out.
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
+import {createRequire} from 'node:module';
 import {existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -202,6 +205,9 @@ describe('scaffolded apps', {skip: noNgp}, () => {
   });
 
   describe('with Vite+, after vp migrate', {skip: !hasVp && '`vp` is not on PATH'}, () => {
+    /** The `app` template, migrated, for the next test to add to. */
+    let vpApp = '';
+
     for (const [template, port] of [
       ['app', 5284],
       ['app-ssr', 5285],
@@ -231,9 +237,68 @@ describe('scaffolded apps', {skip: noNgp}, () => {
           assert.match(await fetchFrom(dir, process.execPath, ['dist/server/server.js'], port + 10, '/', html), /Clicks: 0/);
         } else {
           assert.match(await fetchFrom(dir, 'vp', ['dev', '--port', String(port), '--strictPort'], port, '/src/app/app.ts'), /ɵɵdefineComponent/);
+          vpApp = dir;
         }
       });
     }
+
+    // The Testing page's jsdom and browser-mode setups, added to a Vite+ app as its user would:
+    // with `vp add`, the provider imported from `vite-plus/test/browser-playwright`, and at the
+    // version of the Vitest Vite+ bundles.
+    it('app: passes its spec on jsdom and in Chromium under vp test', () => {
+      assert.ok(vpApp, 'the app test above failed');
+      const dir = vpApp;
+      // The playground's Playwright, so the app drives the Chromium CI downloads for the
+      // playground's browser project, and the playground's jsdom.
+      const playground = createRequire(join(repo, 'playground', 'package.json'));
+      const playwrightVersion = playground('playwright/package.json').version;
+      const jsdomVersion = playground('jsdom/package.json').version;
+      const vitest = JSON.parse(readFileSync(join(dir, 'node_modules', 'vite-plus', 'package.json'), 'utf8')).dependencies.vitest;
+      sh(dir, 'vp', ['add', '-D', `jsdom@${jsdomVersion}`, `@vitest/browser-playwright@${vitest}`, `playwright@${playwrightVersion}`]);
+      writeFileSync(
+        join(dir, 'src', 'test-setup.browser.ts'),
+        `import { getTestBed } from '@angular/core/testing';
+import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
+import { afterEach } from 'vite-plus/test';
+
+getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
+afterEach(() => getTestBed().resetTestingModule());
+`,
+      );
+      writeFileSync(
+        join(dir, 'vitest.config.ts'),
+        `import { defineConfig } from 'vite-plus';
+import { playwright } from 'vite-plus/test/browser-playwright';
+import { ngp } from '@push-based/vite-plugin-ngp';
+
+export default defineConfig({
+  plugins: [ngp()],
+  test: {
+    projects: [
+      { extends: true, test: { name: 'jsdom', environment: 'jsdom', setupFiles: ['src/test-setup.browser.ts'] } },
+      {
+        extends: true,
+        test: {
+          name: 'browser',
+          setupFiles: ['src/test-setup.browser.ts'],
+          browser: { enabled: true, headless: true, provider: playwright(), instances: [{ browser: 'chromium' }] },
+        },
+      },
+    ],
+  },
+});
+`,
+      );
+      // CI forces colour, and then Vitest prints the project as a coloured badge, not `|jsdom|`.
+      const output = sh(dir, 'vp', ['test', 'run', '--reporter', 'verbose']).replace(/\x1b\[[0-9;]*m/g, '');
+      assert.match(output, /✓ [| ]jsdom[| ] src\/app\/app\.spec\.ts > App > counts clicks/);
+      assert.match(output, /✓ [| ]browser \(chromium\)[| ] src\/app\/app\.spec\.ts > App > counts clicks/);
+      // Specs ngp-generate wrote earlier run too, so count failures, not passes.
+      assert.doesNotMatch(output, /\bfailed\b/);
+      // vp check type-checks the config and setup file against Vite+'s types.
+      sh(dir, 'vp', ['check', '--fix']);
+      sh(dir, 'vp', ['check']);
+    });
   });
 
   after(() => {
