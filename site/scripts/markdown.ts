@@ -32,6 +32,9 @@ const CALLOUTS: Record<string, string> = {
 
 let highlighter: Promise<Highlighter> | null = null;
 
+/** A heading's own id, written after it: `### Heading {#id}`. */
+const HEADING_ID = /\s*\{#([a-z0-9-]+)\}\s*$/;
+
 function slugify(text: string): string {
   return text
     .toLowerCase()
@@ -157,8 +160,18 @@ export async function renderMarkdown(source: string, page = '', file?: string) {
   marked.walkTokens(tokens, (token: Token) => {
     if (token.type === 'heading') {
       const heading = token as Tokens.Heading;
-      let id = slugify(heading.text);
-      for (let n = 2; used.has(id); n++) id = `${slugify(heading.text)}-${n}`;
+      // `### Heading {#id}` names the id, so a link from outside, like the plugin's messages to
+      // Troubleshooting, survives rewording the heading.
+      const named = HEADING_ID.exec(heading.text)?.[1];
+      if (named) {
+        heading.text = heading.text.replace(HEADING_ID, '');
+        const last = heading.tokens.at(-1) as Tokens.Text | undefined;
+        const text = last?.type === 'text' ? last.text.replace(HEADING_ID, '') : undefined;
+        if (text) Object.assign(last!, {text, raw: text});
+        else if (text === '') heading.tokens.pop();
+      }
+      let id = named ?? slugify(heading.text);
+      for (let n = 2; used.has(id); n++) id = `${named ?? slugify(heading.text)}-${n}`;
       used.add(id);
       ids.set(heading, id);
       if (heading.depth === 2 || heading.depth === 3) {
