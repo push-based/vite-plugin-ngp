@@ -386,6 +386,9 @@ function compilerPlugin(
   }
   let checker: TypeChecker | null = null;
   let devCheck: ReturnType<typeof startDevTypeCheck> | null = null;
+  /** The dev server's watcher, and the templates outside Vite's root it has been told about. */
+  let watcher: ViteDevServer['watcher'] | null = null;
+  const watchedTemplates = new Set<string>();
   /** Requests and compiles in flight: the first type-check waits until there are none. */
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
   let typeCheckOverlay = false;
@@ -841,6 +844,7 @@ function compilerPlugin(
     },
 
     configureServer(server) {
+      watcher = server.watcher;
       if (testing) {
         server.watcher.on('change', (file) => {
           onTestEdit(server, file).catch((error) => {
@@ -1023,6 +1027,16 @@ function compilerPlugin(
         if (!result) {
           failed.delete(file);
           return null;
+        }
+        // Vite watches its root, and a module outside it once it loads it. ngp reads templates
+        // itself, so a library's template, next to the app rather than in it, would never reach
+        // hotUpdate. Not `this.addWatchFile`: that makes the template an import of the component,
+        // and an edit would then reload the page instead of updating it in place.
+        for (const template of result.templates ?? []) {
+          if (watcher && !watchedTemplates.has(template) && path.relative(config.root, template).startsWith('..')) {
+            watchedTemplates.add(template);
+            watcher.add(template);
+          }
         }
         const read = readEachOnce();
         for (const d of result.diagnostics) {

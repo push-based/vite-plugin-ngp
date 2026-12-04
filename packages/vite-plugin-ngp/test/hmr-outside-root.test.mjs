@@ -61,9 +61,6 @@ async function start(options = () => ({})) {
     // removes it. Nothing here runs in a browser, so nothing needs a pre-bundle.
     optimizeDeps: {noDiscovery: true},
   });
-  // Vite only watches its root. An app with a library outside it adds the folder itself.
-  server.watcher.add(lib);
-  await until(() => server.watcher.getWatched()[lib]?.includes('button.html'));
   const sent = [];
   const hot = server.environments.client.hot;
   const send = hot.send.bind(hot);
@@ -88,6 +85,10 @@ async function editTemplate({server, button, sent}) {
   // The HMR initializer: `const id = "<encoded id>"`, then a listener for `d.id === id`.
   const listened = /const id = "([^"]+)";\s*function Button_HmrLoad/.exec(compiled.code)?.[1];
   assert.ok(listened, `no HMR initializer in the compiled component:\n${compiled.code}`);
+  // Vite only watches its root. The plugin adds the template of a component compiled from outside.
+  const lib = path.dirname(button);
+  await until(() => server.watcher.getWatched()[lib]?.includes('button.html'));
+  assert.ok(server.watcher.getWatched()[lib]?.includes('button.html'), 'the template outside the root is watched');
 
   sent.length = 0;
   await fs.writeFile(path.join(path.dirname(button), 'button.html'), '<span>after</span>\n');
