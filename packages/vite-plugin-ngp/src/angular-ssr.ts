@@ -10,6 +10,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {Worker} from 'node:worker_threads';
 import {isRunnableDevEnvironment, type Connect, type Plugin, type ResolvedConfig, type ViteDevServer} from 'vite';
+import {appPackageJson} from './angular-libraries.js';
 import {addEventDispatchContract} from './event-dispatch.js';
 import {polyfillImports} from './polyfills.js';
 
@@ -80,8 +81,12 @@ interface ServerExports {
 
 /** Whether the app depends on `@angular/ssr`, which switches the `ssr` option to Angular's engine. */
 export function usesAngularSsr(root: string): boolean {
+  const manifest = appPackageJson(root);
+  if (!manifest) {
+    return false;
+  }
   try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as Record<string, Record<string, string> | undefined>;
+    const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8')) as Record<string, Record<string, string> | undefined>;
     return '@angular/ssr' in {...pkg['dependencies'], ...pkg['devDependencies']};
   } catch {
     return false;

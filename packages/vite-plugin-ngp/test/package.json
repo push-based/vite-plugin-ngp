@@ -1,0 +1,5 @@
+{
+  "//": "The nearest package.json for the fixtures and the apps the tests write under test/. The plugin reads an app's dependencies from there, and without this file it would find the plugin's own, which lists @angular/ssr.",
+  "private": true,
+  "type": "module"
+}

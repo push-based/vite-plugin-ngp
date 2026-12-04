@@ -9,9 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 4 December 2026
 
-### Dev server
+### Fixes
 
 - Editing the template of a component outside Vite's root, like a library's in `libs/` next to the app in `apps/web`, now updates the page in place. Before, the edit did nothing: Vite only watches its root, and the plugin never told it about the template. A `server.watcher.add()` you added for this can go. [How it works](how-it-works#component-hmr)
+- An app whose `package.json` sits above Vite's root, like `apps/web` in a monorepo with one `package.json` at the top, now gets `@angular/ssr`'s rendering and prerendering, and has its Angular libraries bundled and linked on the server and under Vitest. Before, the plugin read only a `package.json` in the root itself, found none, and fell back to the `render` contract with no libraries. It now takes the nearest one, as Node does. [Server rendering](server-rendering#with-angular-ssr)
 
 ### Generating code
 

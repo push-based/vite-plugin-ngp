@@ -25,7 +25,7 @@ With [Vite+](vite-plus#server-rendering-under-vite), the same config works under
 
 ## With @angular/ssr
 
-When `@angular/ssr` is in your `package.json`, under `dependencies` or `devDependencies`, `ssr: true` means the Angular CLI's setup. Four files make it up, the same four `ng new --ssr` writes. The entry bootstraps the app and nothing more:
+When `@angular/ssr` is in your `package.json`, under `dependencies` or `devDependencies`, `ssr: true` means the Angular CLI's setup. That's the `package.json` in Vite's root, or, when the root has none, the nearest one above it, as in a monorepo whose app sits in `apps/web` under one `package.json` at the top. Four files make it up, the same four `ng new --ssr` writes. The entry bootstraps the app and nothing more:
 
 ```ts title="src/main.server.ts"
 import {bootstrapApplication, type BootstrapContext} from '@angular/platform-browser';

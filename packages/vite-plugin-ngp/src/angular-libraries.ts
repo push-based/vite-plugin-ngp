@@ -16,7 +16,8 @@ interface PackageJson {
  * instead. `devDependencies` count only when asked for: tests use them, the app doesn't.
  */
 export function findAngularLibraries(root: string, options: {devDependencies?: boolean} = {}): string[] {
-  const app = readPackageJson(path.join(root, 'package.json'));
+  const manifest = appPackageJson(root);
+  const app = manifest ? readPackageJson(manifest) : null;
   const direct = {...app?.dependencies, ...(options.devDependencies ? app?.devDependencies : {})};
   const queue: {name: string; from: string}[] = Object.keys(direct).map((name) => ({name, from: root}));
   const seen = new Set<string>();
@@ -89,6 +90,23 @@ function escapeRegExp(text: string): string {
 
 function dependsOnAngular(pkg: PackageJson): boolean {
   return '@angular/core' in {...pkg.dependencies, ...pkg.peerDependencies};
+}
+
+/**
+ * The app's `package.json`: the one in Vite's root, or the nearest above it, as Node finds a
+ * package's own. In a monorepo with one `package.json` at the top, the app in `apps/web` has
+ * none of its own, and its dependencies are the top one's.
+ */
+export function appPackageJson(root: string): string | null {
+  for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, 'package.json');
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+    if (path.dirname(dir) === dir) {
+      return null;
+    }
+  }
 }
 
 /** Node's lookup: `node_modules/<name>` in `from` and each directory above it. */
