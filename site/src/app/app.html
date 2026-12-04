@@ -66,25 +66,45 @@
 </main>
 
 <footer class="site-footer">
-  <div class="container site-footer__inner">
+  <div class="container">
     <div class="site-footer__top">
-      <a class="site-footer__by" href="https://push-based.io/" target="_blank" rel="noopener">
-        <span>Built by</span>
-        <app-pushbased-logo />
-      </a>
-      <nav class="site-footer__links" aria-label="Footer">
-        <a routerLink="/getting-started">Docs</a>
-        <a routerLink="/changelog">Changelog</a>
-        <a href="changelog.xml">RSS</a>
-        <a href="llms.txt">llms.txt</a>
-        <a href="https://github.com/push-based/vite-plugin-ngp" target="_blank" rel="noopener">GitHub</a>
+      <div class="site-footer__about">
+        <a class="brand" routerLink="/" aria-label="vite-plugin-ngp home">
+          <app-logo [size]="28" />
+          <span class="brand__name">vite-plugin-ngp</span>
+        </a>
+        <p>Compile Angular per module in Vite, with ngp.</p>
+        <p class="site-footer__note">
+          An independent project. It builds on ngp, a prototype from the Angular team, and isn't affiliated with Google or the Angular project.
+        </p>
+      </div>
+      <nav class="site-footer__columns" aria-label="Footer">
+        @for (column of footerColumns; track column.title) {
+          <div class="site-footer__column">
+            <p class="site-footer__heading">{{ column.title }}</p>
+            <ul>
+              @for (link of column.links; track link.label) {
+                <li>
+                  @if (link.route) {
+                    <a [routerLink]="link.route">{{ link.label }}</a>
+                  } @else if (link.external) {
+                    <a [href]="link.href" target="_blank" rel="noopener">{{ link.label }}<span class="site-footer__external" aria-hidden="true">↗</span></a>
+                  } @else {
+                    <a [href]="link.href">{{ link.label }}</a>
+                  }
+                </li>
+              }
+            </ul>
+          </div>
+        }
       </nav>
     </div>
     <div class="site-footer__bottom">
-      <p class="site-footer__note">
-        vite-plugin-ngp is an independent project. It builds on ngp, a prototype from the Angular team, and isn't affiliated with Google or the Angular project.
-      </p>
       <dl class="site-footer__build" aria-label="Build">
+        <div>
+          <dt>License</dt>
+          <dd>MIT</dd>
+        </div>
         @if (build.commit) {
           <div>
             <dt>Commit</dt>
@@ -97,9 +117,13 @@
         </div>
         <div>
           <dt>ngp</dt>
-          <dd><a [href]="'https://github.com/angular/angular/commit/' + build.ngpCommit" target="_blank" rel="noopener"><code>angular/angular&#64;{{ build.ngpCommit.slice(0, 7) }}</code></a></dd>
+          <dd><a [href]="'https://github.com/angular/angular/commit/' + build.ngpCommit" target="_blank" rel="noopener"><code>{{ build.ngpCommit.slice(0, 7) }}</code></a></dd>
         </div>
       </dl>
+      <a class="site-footer__by" href="https://push-based.io/" target="_blank" rel="noopener">
+        <span>Built by</span>
+        <app-pushbased-logo />
+      </a>
     </div>
   </div>
 </footer>

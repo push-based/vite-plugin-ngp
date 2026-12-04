@@ -7,6 +7,49 @@ import type {SearchDialog} from './search/search-dialog';
 
 type Theme = 'light' | 'dark';
 
+interface FooterLink {
+  label: string;
+  /** A page of this site. */
+  route?: string;
+  /** A file this site serves, or another site's page when `external` is set. */
+  href?: string;
+  external?: boolean;
+}
+
+const REPO = 'https://github.com/push-based/vite-plugin-ngp';
+
+const FOOTER_COLUMNS: {title: string; links: FooterLink[]}[] = [
+  {
+    title: 'Docs',
+    links: [
+      {label: 'Getting started', route: '/getting-started'},
+      {label: 'How it works', route: '/how-it-works'},
+      {label: 'Configuration', route: '/configuration'},
+      {label: 'Compatibility', route: '/compatibility'},
+      {label: 'Status and limits', route: '/status'},
+    ],
+  },
+  {
+    title: 'Project',
+    links: [
+      {label: 'Changelog', route: '/changelog'},
+      {label: 'RSS feed', href: 'changelog.xml'},
+      {label: 'GitHub', href: REPO, external: true},
+      {label: 'Releases', href: `${REPO}/releases`, external: true},
+      {label: 'Report an issue', href: `${REPO}/issues/new`, external: true},
+    ],
+  },
+  {
+    title: 'Resources',
+    links: [
+      {label: 'vite-plugin-ngp on npm', href: 'https://www.npmjs.com/package/@push-based/vite-plugin-ngp', external: true},
+      {label: 'create-ngp on npm', href: 'https://www.npmjs.com/package/@push-based/create-ngp', external: true},
+      {label: 'llms.txt', href: 'llms.txt'},
+      {label: 'PushBased', href: 'https://push-based.io/', external: true},
+    ],
+  },
+];
+
 @Component({
   selector: 'app-root',
   imports: [Logo, PushbasedLogo, RouterLink, RouterLinkActive, RouterOutlet],
@@ -22,6 +65,7 @@ export class App {
    */
   protected readonly theme = signal<Theme | null>(null);
   protected readonly build = SITE_BUILD;
+  protected readonly footerColumns = FOOTER_COLUMNS;
   /** The search shortcut as the visitor's keyboard labels it. The server can't know, so it says Ctrl K. */
   protected readonly shortcut = signal('Ctrl K');
 

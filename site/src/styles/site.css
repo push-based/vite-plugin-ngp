@@ -547,57 +547,88 @@ code {
   color: var(--color-text-muted);
 }
 
-.site-footer__inner {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-  padding-block: var(--space-10);
+/* Top: the brand with a line about the project, then the link columns. */
+.site-footer__top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-10);
+  padding-block: var(--space-12) var(--space-10);
 }
 
-.site-footer__top,
+@media (min-width: 56rem) {
+  .site-footer__top {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+}
+
+.site-footer__about {
+  max-width: 22rem;
+}
+
+.site-footer__about p {
+  margin: var(--space-3) 0 0;
+}
+
+/* The header hides the name on phones; the footer has the room. */
+.site-footer .brand__name {
+  display: inline;
+}
+
+.site-footer__note {
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.site-footer__columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-8) var(--space-6);
+}
+
+.site-footer__heading {
+  margin: 0 0 var(--space-3);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-heading);
+}
+
+.site-footer__column ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-footer__column a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  text-decoration: none;
+}
+
+.site-footer__column a:hover {
+  color: var(--color-brand-hover);
+}
+
+.site-footer__external {
+  font-size: 0.75em;
+}
+
+/* Bottom: license and build on one side, the credit on the other. */
 .site-footer__bottom {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4) var(--space-8);
-}
-
-.site-footer__bottom {
-  align-items: flex-start;
-  padding-top: var(--space-6);
+  padding-block: var(--space-6);
   border-top: 1px solid var(--color-border);
-}
-
-.site-footer__by {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  color: inherit;
-  text-decoration: none;
-}
-
-.site-footer__links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
-}
-
-.site-footer__links a {
-  color: var(--color-neutral-600);
-  text-decoration: none;
-}
-
-.site-footer__links a:hover {
-  color: var(--color-brand-hover);
-}
-
-.site-footer__note {
-  flex: 1 1 20rem;
-  max-width: 34rem;
-  margin: 0;
-  font-size: 0.75rem;
-  line-height: 1rem;
 }
 
 .site-footer__build {
@@ -631,6 +662,21 @@ code {
 
 .site-footer__build a:hover code {
   color: var(--color-brand-hover);
+}
+
+.site-footer__by {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.site-footer__by svg {
+  display: block;
+  width: auto;
+  height: 1.25rem;
 }
 
 /* Home */
