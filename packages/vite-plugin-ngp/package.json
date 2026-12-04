@@ -32,7 +32,8 @@
     }
   },
   "bin": {
-    "ngp-extract-i18n": "./bin/ngp-extract-i18n.js"
+    "ngp-extract-i18n": "./bin/ngp-extract-i18n.js",
+    "ngp-generate": "./bin/ngp-generate.js"
   },
   "files": [
     "bin",
