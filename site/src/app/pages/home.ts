@@ -37,7 +37,7 @@ export class Home {
   protected readonly restartChart = inject(DomSanitizer).bypassSecurityTrustHtml(restartChart);
 
   /** What works beyond the dev server, each claim from status.md and the page it links. */
-  protected readonly features = [
+  protected readonly features: {path: string; fragment?: string; title: string; body: string}[] = [
     {
       path: 'type-checking',
       title: 'Type-checking',
@@ -62,6 +62,17 @@ export class Home {
       path: 'i18n',
       title: 'Internationalization',
       body: 'i18n attributes and $localize, extraction with ngp-extract-i18n, and one translated folder per locale from a single build.',
+    },
+    {
+      path: 'generating-code',
+      title: 'Generating code',
+      body: "ngp-generate writes components, services, pipes, guards and the rest as ng generate names them, with Vitest specs. A test builds and runs one of each.",
+    },
+    {
+      path: 'creating-an-app',
+      fragment: 'the-monorepo-layout',
+      title: 'A monorepo',
+      body: 'create-ngp --monorepo puts the app in apps/web next to a library in libs/ui, compiled from source through tsconfig paths. Built, prerendered and tested in CI.',
     },
     {
       path: 'nx',

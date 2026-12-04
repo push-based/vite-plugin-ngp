@@ -154,9 +154,9 @@
       The plugin does more than serve. Each of these works today, and its page says how it was checked.
     </p>
     <ul class="features">
-      @for (feature of features; track feature.path) {
+      @for (feature of features; track feature.title) {
         <li>
-          <a class="pb-card feature" [routerLink]="'/' + feature.path">
+          <a class="pb-card feature" [routerLink]="'/' + feature.path" [fragment]="feature.fragment">
             <h3 class="pb-card-title">{{ feature.title }} <span class="pb-arrow" aria-hidden="true">→</span></h3>
             <p class="pb-card-body">{{ feature.body }}</p>
           </a>
