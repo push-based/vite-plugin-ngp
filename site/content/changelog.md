@@ -28,6 +28,9 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Docs
 
+- The Comparison page gave the plugin's version as 0.2.0. It now says 0.4.4 and the whole range it accepts, Angular `22.3.0-rc.0` up to, not including, `22.4.0`. [Compared with alternatives](comparison#maturity-and-installing-it)
+- Getting started installs with npm and now runs with `npx vite` to match, where it said `pnpm vite`. Its `index.html` links your global stylesheet, so a moved app keeps its global styles. [Getting started](getting-started#3-point-vite-at-your-app)
+- The Performance page now says up front that its figures are from 17 October 2026 and predate the oxc linker and the ngp built from 22.3.2, and points to the newer run on real apps. [Performance](performance)
 - The home page no longer opens with "a prototype on a prototype" or tells you not to ship with it. It keeps the two facts that still hold: the plugin accepts Angular 22.3 only, and carries its own ngp build made from Angular's source. The Comparison page no longer says the plugin works with one Angular prerelease or that you build ngp yourself. [Status and limits](status)
 - The home page's Setup section said to point the plugin at your ngp build. The package carries its own, so it now says what you do: install the package, add `ngp()`, put `index.html` in the project root, keep `main.ts`, and run `npx vite`. The snippet beside it starts with the install command. [Getting started](getting-started)
 - The home page's What works section has two more cards: Generating code, for `ngp-generate`, and A monorepo, for `create-ngp --monorepo`. [Generating code](generating-code)

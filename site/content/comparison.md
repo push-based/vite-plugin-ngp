@@ -22,7 +22,7 @@ Analog and `@oxc-angular/vite` were checked in their source and docs on 17 Octob
 | Component HMR | On by default | Off by default | Off by default | On by default | On by default, with the CLI's rules |
 | SSR | `@angular/ssr`, with prerendering | `@analogjs/platform`, on by default | Same as default | An `ssrEntry` option; not tried here | `@angular/ssr`, with prerendering; or a `render(url, document)` contract |
 | Linking libraries | The CLI's oxc linker | Angular's linker | Angular's linker | Its own Rust linker | A port of the CLI's oxc linker |
-| How you get it | `npm install` | `npm install`, 2.8.1 | `npm install`, opt-in flag | `npm install`, 0.0.41, "experimental" | `npm install`, 0.2.0; one Angular prerelease |
+| How you get it | `npm install` | `npm install`, 2.8.1 | `npm install`, opt-in flag | `npm install`, 0.0.41, "experimental" | `npm install`, 0.4.4; Angular 22.3 only |
 
 Each row is explained below, with its source.
 
@@ -36,7 +36,7 @@ This is the difference the others follow from. ngc, the compiler behind `ng buil
 - **`@oxc-angular/vite`** compiles each file in its `transform` hook. It reads your tsconfig "for file discovery, not TypeScript compilation", in its own words, and reads imported files when a decorator's metadata comes from them.
 - **vite-plugin-ngp** compiles each file in its `transform` hook from the code Vite hands over. ngp's analyzer resolves references across files on demand, so the first module needs no whole-program pass. An edit recompiles only the modules the page still uses ([How it works](how-it-works#handling-an-edit)).
 
-So `ng serve` and Analog's default path take longer to start the bigger your app is, and the per-file tools mostly don't. On a generated 5,000-component app, from a cold start to the first paint, `ng serve` took 28.3 s, Analog 6.46 s, vite-plugin-ngp 1.74 s and `@oxc-angular/vite` 1.11 s, on one laptop on 17 October 2026 ([Performance](performance#starting-the-dev-server)).
+So `ng serve` and Analog's default path take longer to start the bigger your app is, and the per-file tools mostly don't. On a generated 5,000-component app, from a cold start to the first paint, `ng serve` took 28.4 s, Analog 6.43 s, vite-plugin-ngp 1.64 s and `@oxc-angular/vite` 1.09 s, on one laptop on 17 October 2026 ([Performance](performance#starting-the-dev-server)).
 
 ## Whose compiler produces the output
 
@@ -95,7 +95,7 @@ This is where vite-plugin-ngp loses, plainly.
 - **The Angular CLI** is Angular's official toolchain.
 - **Analog** 2.8.1 is on npm and is a released, maintained project; 3.0 is in alpha. Its default path imports private `@angular/build` APIs, and Angular 22.2 broke it in three reported issues ([the bench's audit](https://github.com/push-based/ng-hybrid-preprocessor-bench/blob/main/docs/vite-plugin-analog-audit.md)).
 - **`@oxc-angular/vite`** 0.0.41 is on npm, with prebuilt binaries for macOS, Linux and Windows. Its README says it's "in an experimental stage and is actively seeking maintainers", and the launch post called it "an experiment for research purposes". Commits are still landing: the last on 16 October 2026.
-- **vite-plugin-ngp** 0.2.0 is on npm as `@push-based/vite-plugin-ngp`, first published on 21 October 2026. ngp isn't published, so the package carries its own build of it, made from Angular's source, with native engines for macOS and glibc Linux ([Getting started](getting-started)). It accepts Angular 22.3 only, from `22.3.0-rc.0` on ([Compatibility](compatibility)), because ngp's API isn't public and the plugin reaches below it in two places ([Status and limits](status#where-its-weakest)). It runs on macOS and Linux, and elsewhere with the slower wasm engine; Windows is untested.
+- **vite-plugin-ngp** 0.4.4 is on npm as `@push-based/vite-plugin-ngp`, released on 2 December 2026; 0.2.0 was the first, on 21 October 2026. ngp isn't published, so the package carries its own build of it, made from Angular's source, with native engines for macOS and glibc Linux ([Getting started](getting-started)). It accepts Angular 22.3 only, from `22.3.0-rc.0` up to, not including, `22.4.0` ([Compatibility](compatibility)), because ngp's API isn't public and the plugin reaches below it in two places ([Status and limits](status#where-its-weakest)). It runs on macOS and Linux, and elsewhere with the slower wasm engine; Windows is untested.
 
 ## Which one to pick
 

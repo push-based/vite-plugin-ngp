@@ -70,6 +70,7 @@ Vite starts from `index.html`, not from `angular.json`. Put one in your project 
   <head>
     <meta charset="utf-8" />
     <title>My app</title>
+    <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
     <app-root></app-root>
@@ -77,6 +78,8 @@ Vite starts from `index.html`, not from `angular.json`. Put one in your project 
   </body>
 </html>
 ```
+
+The `<link>` brings in your global stylesheet, which `angular.json` listed under `styles`. Point it at your file, `.scss` included once `sass` is installed, or import the file from `main.ts` instead ([Migrating from ng build](migrating-from-ng-build#where-every-option-goes)).
 
 Keep `main.ts` as `ng new` wrote it:
 
@@ -94,10 +97,10 @@ bootstrapApplication(App, appConfig).catch((err) => console.error(err));
 The plugin reads `tsconfig.app.json`, or `tsconfig.json` if that doesn't exist, for your Angular compiler options. Then run:
 
 ```bash
-pnpm vite
+npx vite
 ```
 
-For a production build, run `pnpm vite build`. The output in `dist/` is a static site you can serve from any file host.
+For a production build, run `npx vite build`. With pnpm, `pnpm vite` and `pnpm vite build` do the same. The output in `dist/` is a static site you can serve from any file host.
 
 ## Next
 
