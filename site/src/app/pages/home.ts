@@ -5,6 +5,7 @@ import {copyCodeOnClick} from '../layout/copy-code';
 import {Logo} from '../layout/logo';
 import {Seo} from '../layout/seo';
 import snippet from '../../../content/_home-snippet.md';
+import restartChart from '../../../content/charts/dev-warm.svg?raw';
 
 /** The home page's title and description, for its meta tags and, in scripts/cards.mjs, its social card. */
 export const HOME_PAGE = {
@@ -27,12 +28,12 @@ export class Home {
     inject(Seo).set({...HOME_PAGE, title: `vite-plugin-ngp: ${HOME_PAGE.title}`, path: ''});
   }
 
-  protected readonly facts = [
-    {value: '1.6 s', label: 'from starting the dev server to the first page of a 5,000-component app, where ng serve takes 28.4 s'},
-    {value: '~110 ms', label: 'from saving a template to the update in the page, at any app size, where ng serve takes 1.8 s at 5,000 components'},
-    {value: 'Identical', label: 'output, byte for byte, to a full ngp build of the same app'},
-    {value: 'In place', label: 'template edits swap into the running component, so its state survives'},
-  ];
+  /**
+   * The Performance page's restart chart, drawn by bench/charts.mjs. Inlined like the docs pages'
+   * figures, so its `var(--color-...)` fills follow the theme. The cards beside it are written out
+   * in home.html, so `pnpm docs:check` checks every source link.
+   */
+  protected readonly restartChart = inject(DomSanitizer).bypassSecurityTrustHtml(restartChart);
 
   /** What works beyond the dev server, each claim from status.md and the page it links. */
   protected readonly features = [
