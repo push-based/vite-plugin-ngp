@@ -14,7 +14,6 @@ Read [Migrating from ng build](migrating-from-ng-build) first. `@nx/angular:appl
 Vite starts from `index.html`. In a workspace with several apps, that file can't sit at the workspace root, so put it in the app's folder and make that folder Vite's root. The config lives next to it:
 
 ```ts title="apps/client/vite.config.mts"
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {defineConfig} from 'vite';
@@ -27,7 +26,7 @@ export default defineConfig(({mode}) => ({
   root: app,
   cacheDir: path.join(workspace, 'node_modules/.vite/client'),
   build: {outDir: path.join(workspace, 'dist/apps/client')},
-  resolve: {alias: tsconfigPathsAlias(path.join(workspace, 'tsconfig.base.json'))},
+  resolve: {tsconfigPaths: true},
   oxc: {decorator: {legacy: true, emitDecoratorMetadata: false}},
   plugins: [
     ngp({
@@ -41,17 +40,21 @@ export default defineConfig(({mode}) => ({
 }));
 ```
 
-Every path the plugin takes is relative to Vite's root, so `tsconfig`, `entries`, `polyfills` and `fileReplacements` are the app's own paths, without `apps/client/`. The workspace root appears only for the cache and output directories, so two apps never share them, and for the aliases, which the next section explains. `toolchain` is left out because the npm package carries its own ngp build ([Getting started](getting-started#2-add-the-plugin-to-vite)). `oxc.decorator` is explained under [Libraries compile with the app](nx#libraries-compile-with-the-app).
+Every path the plugin takes is relative to Vite's root, so `tsconfig`, `entries`, `polyfills` and `fileReplacements` are the app's own paths, without `apps/client/`. The workspace root appears only for the cache and output directories, so two apps never share them. `resolve.tsconfigPaths` is the next section's. `toolchain` is left out because the npm package carries its own ngp build ([Getting started](getting-started#2-add-the-plugin-to-vite)). `oxc.decorator` is explained under [Libraries compile with the app](nx#libraries-compile-with-the-app).
 
 `index.html` is the app's own, with the `styles` list from `project.json` as `<link>` tags and the entry as a module script, the way [Getting started](getting-started#3-point-vite-at-your-app) describes. A stylesheet from a package, like Ghostfolio's `node_modules/open-color/open-color.css`, is simpler as an `import 'open-color/open-color.css'` in `main.ts`, where Vite resolves the package.
 
 The dev server serves `libs/` and `node_modules` from above its root. On Ghostfolio it did that without configuration; if yours answers a file under `libs/` with a 403, Vite didn't recognize the workspace, and `server.fs.allow: [workspace]` tells it.
 
-The bench runs Ghostfolio the other way, with `index.html` and Vite's root at the workspace root and `apps/client/src/main.ts` in every path, because the bench's harness wants one layout for every app. Both layouts were checked on the same app, the dev server and `vite build`: with the root at `apps/client`, the entry, an app component and a component from `libs/ui` all came back compiled, and the build wrote the app in 5.5 seconds with type-checking and i18n off.
+The bench runs Ghostfolio the other way, with `index.html` and Vite's root at the workspace root and `apps/client/src/main.ts` in every path, because the bench's harness wants one layout for every app. Both layouts were checked on the same app, the dev server and `vite build`. With the root at `apps/client` and the config above, run again on 4 December 2026, the entry, an app component and a component from `libs/ui` came back compiled from the dev server, `vite build` passed its type-check, and with type-checking and i18n off it wrote the app in 5.9 seconds, one run on an Apple M4 Max. The app's folder has no `package.json`, so the plugin reads the workspace's, the nearest one above, for the Angular libraries it links.
 
-## tsconfig paths become aliases
+## tsconfig paths resolve through Vite
 
-`tsconfig.base.json` maps `@myorg/ui` or `@myorg/ui/*` to folders under `libs/`. ngp's analyzer honours those, because it reads your tsconfig. Vite doesn't read tsconfig: it resolves imports as Node does, so it would look for `@myorg/ui` in `node_modules` and fail. Turn `paths` into `resolve.alias`. This is the function the bench uses:
+`tsconfig.base.json` maps `@myorg/ui` or `@myorg/ui/*` to folders under `libs/`. ngp's analyzer honours those, because it reads your tsconfig. Vite resolves imports as Node does unless told otherwise, so it would look for `@myorg/ui` in `node_modules` and fail. Vite 8, which the plugin requires, reads them itself with `resolve: {tsconfigPaths: true}`: for each import it takes the `tsconfig.json` nearest the importing file, follows its `extends` to `tsconfig.base.json`, and resolves through that file's `paths`. In an Nx workspace every project's `tsconfig.json` extends the base, so every file in the app and in `libs/` sees the same aliases.
+
+On Ghostfolio, with the root at `apps/client`, `vite build` with `tsconfigPaths` wrote the same files, byte for byte, as with the alias function below, which the bench uses and this page used to recommend. The monorepo from [`create-ngp --monorepo`](creating-an-app#the-monorepo-layout) uses it too, and its tests run it. TypeScript 7, which the plugin's type-check runs, refuses a `paths` target that doesn't start with `./` when there's no `baseUrl` (TS5090); Nx writes them with `./`.
+
+If an import resolves wrong, say a file that no `tsconfig.json` extending the base covers, turning `paths` into `resolve.alias` yourself does the same job for every file at once:
 
 ```ts
 /** tsconfig `paths` as Vite aliases: `@x/*` becomes a regex alias, an exact name a plain one. */
@@ -67,7 +70,7 @@ function tsconfigPathsAlias(tsconfigFile: string) {
 }
 ```
 
-It takes each path's first target only, which is all an Nx workspace writes, and it ignores `baseUrl`. A package like `vite-tsconfig-paths` does the same job from npm; it hasn't been tried with the plugin. Vite 8 also has its own, `resolve: {tsconfigPaths: true}`, which the monorepo from [`create-ngp --monorepo`](creating-an-app#the-monorepo-layout) uses and its tests run. It hasn't been tried on Ghostfolio. One thing to know if you try it: TypeScript 7, which the plugin's type-check runs, refuses a `paths` target that doesn't start with `./` when there's no `baseUrl` (TS5090).
+It takes each path's first target only, which is all an Nx workspace writes, and it ignores `baseUrl`. The bench keeps it, with the root at the workspace root, because its numbers were measured with it. The `vite-tsconfig-paths` package hasn't been tried with the plugin, and with Vite's own option there's no reason to add it.
 
 ## Libraries compile with the app
 
@@ -84,7 +87,7 @@ Nx can also build a library on its own: `@nx/angular:package` runs ng-packagr an
 What to do depends on why the library is buildable:
 
 - **To publish it.** Keep `nx build my-lib`. ng-packagr's patch releases don't line up with Angular's: `22.3.0` is on npm, and there is no `22.3.2`. Use the newest ng-packagr of your Angular minor. `ng-packagr@22.3.0` asks for `@angular/compiler-cli` `^22.0.0`, so it installs next to Angular `22.3.2`. That's as far as it was checked: nobody has run it in this repo.
-- **For incremental builds, so the app doesn't recompile it.** Point the alias at the library's source, `libs/<name>/src/index.ts`, instead of `dist/libs/<name>`. The plugin compiles a file when it's asked for, so there's nothing to gain from building the library ahead of the app, and an edit in the library updates the page in place instead of waiting for `nx build my-lib`.
+- **For incremental builds, so the app doesn't recompile it.** Point its path in `tsconfig.base.json`, or its alias, at the library's source, `libs/<name>/src/index.ts`, instead of `dist/libs/<name>`. The plugin compiles a file when it's asked for, so there's nothing to gain from building the library ahead of the app, and an edit in the library updates the page in place instead of waiting for `nx build my-lib`.
 - **To consume it built, from `dist/`.** Untested. It should work: the plugin's linker runs on any JavaScript module that contains partially compiled declarations, wherever it lives, in builds and in the dev server's transform. What's untested is whether Vite's dependency pre-bundling in the dev server sees an aliased `dist/` folder, which decides whether the library is linked once at startup or per module.
 
 ## Nx targets
@@ -153,13 +156,13 @@ The whole list, from `project.json` to the bench's config:
 | `i18n` block with 13 locales, `localize: true`, and one `development-<locale>` configuration per locale | The plugin's `i18n` option, with `sourceLocale`, `locales` mapping each code to its XLIFF file, and `devLocale` for the dev server. See [Internationalization](i18n) |
 | `proxy.conf.json` on the serve target | `server.proxy` and `preview.proxy` |
 | `serviceWorker: true`, `ngswConfigPath` | No option. The bench runs Angular's `ngsw-config` after the build; see [Migrating from ng build](migrating-from-ng-build#cant-move-yet) |
-| `tsconfig.base.json`'s six `paths` | `resolve.alias`, from the function above |
+| `tsconfig.base.json`'s six `paths` | `resolve: {tsconfigPaths: true}`. The bench turns them into `resolve.alias` with the function above |
 | `emitDecoratorMetadata: true` | `oxc.decorator.emitDecoratorMetadata: false` |
 
 Plus the two source patches the Benchmarks page describes: one `export type`, and `$any()` on two template expressions where ngp's type-check reports an error ngc's doesn't.
 
 ## Where it's weak
 
-- **One workspace, two libraries, 157 components.** A workspace with fifty libraries, or one where apps import each other's code through aliases, hasn't been tried. The alias function handles what Nx writes and nothing more.
+- **One workspace, two libraries, 157 components.** A workspace with fifty libraries, or one where apps import each other's code through aliases, hasn't been tried. `tsconfigPaths` and the alias function were each run on its six `paths` and nothing larger.
 - **Nx's own Vite integration is barely tested.** `@nx/vite`'s inferred targets ran one app without libraries; its executors haven't been run at all. Nx's cache needs `outputs` and `inputs` that the example above only starts on.
 - **Libraries built with ng-packagr are out of scope.** A workspace that publishes libraries runs two toolchains, and ng-packagr hasn't been run here.
