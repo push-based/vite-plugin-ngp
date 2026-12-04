@@ -190,6 +190,8 @@ To add a library, run [`ngp-generate library`](generating-code#libraries) from a
 
 ## After you scaffold
 
+If you haven't used the plugin before, the [Tutorial](tutorial) takes the `app` template through a template edit, a type error, its spec and a build, with what you should see at each step.
+
 ### Upgrade the plugin
 
 The plugin is pinned exactly, so it only moves when you move it:

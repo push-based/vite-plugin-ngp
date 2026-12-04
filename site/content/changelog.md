@@ -28,6 +28,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Docs
 
+- A new Tutorial walks you through the plugin on a fresh app: a template edit that keeps the page's state, a class edit that reloads, a planted type error in the terminal and the overlay, then the spec and the build, with what you should see after each step. [Tutorial](tutorial)
 - The Comparison page gave the plugin's version as 0.2.0. It now says 0.4.4 and the whole range it accepts, Angular `22.3.0-rc.0` up to, not including, `22.4.0`. [Compared with alternatives](comparison#maturity-and-installing-it)
 - Getting started installs with npm and now runs with `npx vite` to match, where it said `pnpm vite`. Its `index.html` links your global stylesheet, so a moved app keeps its global styles. [Getting started](getting-started#3-point-vite-at-your-app)
 - The Performance page now says up front that its figures are from 17 October 2026 and predate the oxc linker and the ngp built from 22.3.2, and points to the newer run on real apps. [Performance](performance)
