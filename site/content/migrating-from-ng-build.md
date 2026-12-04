@@ -5,9 +5,15 @@ description: Where each angular.json build option goes when an app moves from ng
 
 # Migrating from ng build
 
-You have an app that `ng build` builds from angular.json, with the `@angular/build:application` builder, and you want to know whether it can move to Vite with this plugin. Most of angular.json's build options become Vite config you'd write for any Vite app. Three have no Vite equivalent, so the plugin takes them, under the same names and in the same shapes: `fileReplacements`, `budgets` and `polyfills`. The project's `i18n` block and the `localize` option become the plugin's `i18n` option. A handful of options can't move at all yet.
+You have an app that `ng build` builds from angular.json, with the `@angular/build:application` builder, and you want to know whether it can move to Vite with this plugin. Most of angular.json's build options become Vite config you'd write for any Vite app. Three have no Vite equivalent, so the plugin takes them, under the same names and in the same shapes: `fileReplacements`, `budgets` and `polyfills`. The project's `i18n` block and the `localize` option become the plugin's `i18n` option. A handful of options can't move at all yet. `ng serve`'s options become Vite's `server` options, and the scripts in `package.json` call Vite and Vitest. Then there's your code: `ng build` compiles the app as one program and Vite one file at a time, and a few patterns only the first can compile.
 
-Check [Can't move yet](migrating-from-ng-build#cant-move-yet) first. If your production build depends on any of those, stay on `ng build` for now. Then follow [Getting started](getting-started) for the toolchain, the Angular version and `index.html`, and come back here for the rest. If the app lives in an Nx workspace, [Migrating inside an Nx workspace](nx) adds what the workspace needs: Vite's root, tsconfig paths and the libraries the app imports.
+Read in this order:
+
+1. [Can't move yet](migrating-from-ng-build#cant-move-yet), at the end of this page. If your production build depends on anything there, stay on `ng build` for now.
+2. [Getting started](getting-started), for the toolchain, the Angular version and `index.html`. Its last step has `vite` serving your app. Come back here after it.
+3. The rest of this page, top to bottom: the build options, [`ng serve` and the scripts](migrating-from-ng-build#moving-ng-serve), then [what your sources may need](migrating-from-ng-build#what-your-sources-may-need) if the app compiles but won't load.
+
+If the app lives in an Nx workspace, [Migrating inside an Nx workspace](nx) adds what the workspace needs: Vite's root, tsconfig paths and the libraries the app imports.
 
 ## Configurations become modes
 
@@ -129,6 +135,125 @@ Every option of `@angular/build:application`, as of Angular 22.3:
 | `security` (`autoCsp`) | Not supported |
 
 The CLI also reads `.browserslistrc` for its syntax target. Vite doesn't: set `build.target` yourself if you support older browsers than Vite's default, which is the "widely available" Baseline.
+
+## Moving ng serve
+
+`ng serve` runs `@angular/build:dev-server` with the options under the `serve` target in angular.json. That builder runs Vite too, so most of its options are a Vite option under another name. Vite's dev server reads them from `server` in `vite.config.ts`, and `vite preview`, which serves what `vite build` wrote, from `preview`. The names below are from the dev-server builder's schema in `@angular/build` 22.3.0 and Vite 8.3's types:
+
+| angular.json `serve` | With Vite and the plugin |
+|---|---|
+| `buildTarget` | Nothing. The dev server and `vite build` read the same `vite.config.ts`, and `--configuration` becomes `--mode` |
+| `port` | `server.port`, or `vite --port`. The CLI's default is 4200, Vite's 5173, and Vite doesn't read the `PORT` variable. When the port is taken Vite tries the next one; `server.strictPort: true` makes it exit instead |
+| `host` | `server.host`, or `vite --host`. `true` or `'0.0.0.0'` listens on every address, your LAN included |
+| `proxyConfig` | `server.proxy`, and `preview.proxy` for `vite preview`. See [the proxy](migrating-from-ng-build#the-proxy) |
+| `ssl`, `sslKey`, `sslCert` | `server.https: {key, cert}`, with each file's contents from `fs.readFileSync`. With `ssl` and no files, the CLI makes a certificate with `@vitejs/plugin-basic-ssl`; add that plugin to your config to do the same |
+| `headers` | `server.headers` |
+| `open` | `server.open`, or `vite --open` |
+| `allowedHosts` | `server.allowedHosts`. The CLI hands it to Vite under the same name |
+| `define` | Vite's `define`. It applies to `vite build` too, so pick the values by `mode` if they're for the dev server only |
+| `servePath` | Vite's `base` |
+| `hmr` | The plugin's [`hmr`](configuration) option. `hmr: false` makes every edit reload the page, as it does under `ng serve` |
+| `liveReload` | `liveReload: false`, which turns `hmr` off too unless you set it, means no updates and no reloads. That's Vite's `server.hmr: false`: Vite then sends nothing when a file changes. `server.ws: false` also closes the WebSocket, as the CLI does |
+| `watch`, `poll` | `server.watch: null` stops watching. `poll: 500` is `server.watch: {usePolling: true, interval: 500}` |
+| `verbose` | Vite's `logLevel`, or `vite --debug` |
+| `inspect` | `vite --profile` starts Node's inspector |
+| `prebundle` | Vite's `optimizeDeps`: `prebundle: {exclude: [...]}` is `optimizeDeps.exclude`. Untested with the plugin |
+
+### The proxy
+
+The CLI's dev server passes your proxy file to Vite, so an entry in the object form moves over as it is:
+
+```ts title="vite.config.ts"
+const proxy = {'/api': {target: 'http://localhost:3000', secure: false}};
+
+export default defineConfig({
+  server: {proxy},
+  preview: {proxy},
+  plugins: [ngp()],
+});
+```
+
+Before it hands the file over, the CLI converts three things that Vite doesn't accept, so write those yourself:
+
+- **A key with a glob**, like `/api/**`. Vite matches a key as a prefix of the URL, or as a regular expression when it starts with `^`. `/api/**` becomes `/api`.
+- **The array form**, with `context: ['/api', '/auth']`. Write one key per entry in `context`.
+- **`pathRewrite: {"^/api": ""}`.** Vite's option is a function: `rewrite: (path) => path.replace(/^\/api/, '')`.
+
+The bench's config for Ghostfolio does this for the paths its `proxy.conf.json` sends to the API, in `server.proxy` and `preview.proxy`. It's in the repo, at `bench/real/ghostfolio/vite.config.ngp.mjs`.
+
+### Scripts, index.html and tests
+
+The scripts in `package.json` call Vite and Vitest instead of `ng`:
+
+```json title="package.json"
+{
+  "scripts": {
+    "start": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  }
+}
+```
+
+`vitest` on its own watches and reruns in a terminal. `vitest run` runs once, which is what CI wants and what the [`create-ngp`](creating-an-app) templates write. `ng build --configuration development` becomes `vite build --mode development`, with your config [picking options by `mode`](migrating-from-ng-build#configurations-become-modes). `ng extract-i18n` becomes the plugin's [`ngp-extract-i18n`](i18n), and `ng generate` its [`ngp-generate`](generating-code).
+
+The CLI's `index.html` sits in `src/` and has no script tag: `ng build` adds the script and style tags. Vite's sits in Vite's root, your project root, and has to load the app. Move it up out of `src/` and add `<script type="module" src="/src/main.ts"></script>` at the end of `<body>`. [Getting started](getting-started#3-point-vite-at-your-app) has the whole file. Keep `<base href="/">`. Global styles go in with an import or a `<link>`, as [the table above](migrating-from-ng-build#where-every-option-goes) says under `styles`.
+
+The `test` target is `@angular/build:unit-test` in a recent app, which runs Vitest, or Karma in an older one. Neither reads your `vite.config.ts`. With the plugin you run Vitest yourself, from a `vitest.config.ts` with `ngp()` in its plugins and a setup file that starts TestBed. [Testing with Vitest](testing) has the setup, which DOM to pick, and the switches for specs written for Karma's JIT compile.
+
+## What your sources may need
+
+`ng build` compiles your app as one TypeScript program, so it knows every file's types when it writes any of them. Vite compiles one file at a time, and so does ngp. A little code depends on the whole program, and nothing in angular.json warns you about it. These are the problems found moving two real apps, [Super Productivity](https://github.com/johannesjo/super-productivity), an Angular CLI app with 252 components, and [Ghostfolio](https://github.com/ghostfolio/ghostfolio), an Nx workspace with 157. Each app's fixes are a patch in `bench/real/`, with a header saying why, and both `ng build` and the plugin compile the patched sources. Fix your sources the same way, so you can keep comparing the two while you move.
+
+### Type-only re-exports
+
+**What you see.** The page stays blank, and the browser console says a module doesn't provide an export, named after an interface. `vite build` stops with "missing export".
+
+**Why.** `export {SomeInterface} from './x'` names a type, but a file compiled on its own can't tell: `SomeInterface` is declared in another file. So the statement stays in the output as a runtime re-export of a value `x` never exports. `ng build` drops it, because it has the whole program's types.
+
+**Fix.** Write `export type {SomeInterface} from './x'`, or `export {type SomeInterface, someValue} from './x'` when the statement mixes types and values. To find them all, set `isolatedModules: true` in your tsconfig, as `ng new` has since Angular 19. TypeScript then reports each one as TS1205, and its quick fix writes the `type`. Super Productivity had 7 such statements in 5 files, and Ghostfolio 1, in `libs/common`. The bench applied TypeScript's quick fix to each with [a script](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/isolated-modules-fix.mjs) you can run on your own app.
+
+### Decorator metadata
+
+**What you see.** A module with a decorated class fails to load, with the same missing-export error, naming the type of a decorated member's parameter. Super Productivity hit it on its first page, in its own `@debounce()` method decorators.
+
+**Why.** `emitDecoratorMetadata: true` writes each decorated member's parameter types into the output as `design:paramtypes`, which are values at runtime. Vite's per-file transform honours the option, and for a parameter typed with an interface from another file it can't tell that the name isn't a class, so it imports it as a value. The import finds nothing. `ng build` has the whole program and writes `Object` there. Angular stopped needing decorator metadata years ago, but older tsconfigs still turn it on: both apps did, and Nx writes it into `tsconfig.base.json`.
+
+**Fix.** Turn it off for Vite. Both apps' configs do this:
+
+```ts title="vite.config.ts"
+export default defineConfig({
+  oxc: {decorator: {legacy: true, emitDecoratorMetadata: false}},
+  plugins: [ngp()],
+});
+```
+
+Deleting `emitDecoratorMetadata` from your tsconfig works too, unless something else compiled from it needs the metadata; a NestJS API does. With `isolatedModules` on, TypeScript reports each import this would break as TS1272.
+
+### TypeScript transformers
+
+**What you see.** Code a transformer should have rewritten at compile time runs as you wrote it. With typia, the first `typia.createAssert()` throws when the app starts.
+
+**Why.** Some libraries work at compile time. typia's `typia.assert<T>()` is a placeholder that a TypeScript transformer replaces with a validator generated from `T`. The transformer is listed in your tsconfig's `compilerOptions.plugins`, as an entry with `transform`, and `ts-patch` makes the CLI's TypeScript run it. Neither Vite nor ngp runs TypeScript transformers.
+
+**Fix.** A Vite plugin, placed before `ngp()`, that runs the transformer on each file that needs it. For typia, unplugin-typia does that; it hasn't been tried with this plugin. The bench wrote its own for Super Productivity, `bench/real/super-productivity/bench-typia.mjs`: it builds a TypeScript program over the app, runs typia's transformer on each module that mentions typia, and prints TypeScript back out for ngp to compile. The transformer needs the type checker, so either way something builds the whole program, and that took a few seconds of each dev-server start and each build on Super Productivity. Look for `transform` in your tsconfig's `plugins` before you start.
+
+### TypeScript 7 is stricter
+
+**What you see.** Type errors in code `ng build` accepts: in the terminal and Vite's overlay in the dev server, and a failed `vite build`.
+
+**Why.** `ng build` checks types with TypeScript 6, which Angular 22.3 needs. ngp doesn't check types at all, so the plugin runs its own [type-check](type-checking) with TypeScript 7, against your tsconfig, and TypeScript 7 infers some types differently. In Super Productivity's date picker it inferred `cal.activeDate` as `unknown` where TypeScript 6 inferred `Date`, and reported TS18046 and TS2769. It also refuses a tsconfig `paths` target that doesn't start with `./` when there's no `baseUrl`, with TS5090.
+
+**Fix.** Make the code say what TypeScript 6 inferred. Two `as Date` casts fixed Super Productivity, and they change nothing at runtime. Start `paths` targets with `./`. To move first and fix later, [`typeCheck: false`](configuration) turns the check off; until you turn it back on, nothing in Vite checks your types or templates, and `vite build` passes with errors.
+
+### Template errors ngc doesn't report
+
+**What you see.** A type error in a template that `ng build` accepts, at the template's line and column.
+
+**Why.** The check runs TypeScript over a type-check block per component, code that calls every template expression against the component's types, and ngp writes those blocks itself. They aren't the same as ngc's. In Ghostfolio, `@if (tab.onClick)`, where `tab` is a union of a tab with `onClick` and a tab with `routerLink`, gets TS2774 ("This condition will always return true since this function is always defined") from ngp's blocks, and nothing from ngc's. Which one is right is a question for the two compilers.
+
+**Fix.** If your code is right, take the expression out of the check with Angular's `$any()`: `@if ($any(tab).onClick)`. It changes nothing at runtime. Ghostfolio needed it on two expressions in one template. If you think ngp is wrong, [open a bug report](https://github.com/push-based/vite-plugin-ngp/issues/new?template=bug_report.md) with the template: output that differs from `ng build` is a bug here, even when the cause is in ngp.
 
 ## Can't move yet
 

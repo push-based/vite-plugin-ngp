@@ -104,8 +104,8 @@ For a production build, run `npx vite build`. With pnpm, `pnpm vite` and `pnpm v
 
 ## Next
 
+- [Migrating from ng build](migrating-from-ng-build) is your next page if you're moving an existing app: where each angular.json option goes, `ng serve` and the scripts, and the fixes some sources need before they load.
 - [Creating an app](creating-an-app) describes what `npm create @push-based/ngp` writes, if you'd rather compare with a fresh app.
 - [How it works](how-it-works) explains what happens between Vite's request and the compiled module.
 - [Configuration](configuration) lists every option.
-- [Migrating from ng build](migrating-from-ng-build) says where each angular.json build option goes, if you're moving an existing app.
 - [Status and limits](status) says what doesn't work yet. Read it before you try a large app.
