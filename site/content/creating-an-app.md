@@ -7,7 +7,7 @@ description: Scaffold a new Angular app on vite-plugin-ngp with npm, pnpm, yarn 
 
 This page is for starting a new Angular app on Vite. If you already have an Angular app, [Getting started](getting-started) moves it instead.
 
-`@push-based/create-ngp` writes the app and stops. It doesn't install anything or run `git init`, and it changes nothing outside the directory you give it. What it writes is the app Getting started describes, with routing, a spec and `ng new`'s size budgets, and optionally server rendering with `@angular/ssr`.
+The scaffolder, `create-ngp`, writes the app and stops. It doesn't install anything or run `git init`, and it changes nothing outside the directory you give it. What it writes is the app Getting started describes, with routing, a spec and `ng new`'s size budgets, and optionally server rendering with `@angular/ssr`.
 
 ## Run it
 
@@ -15,13 +15,13 @@ Use the package manager you want the app to use. The scaffolder reads which one 
 
 | Package manager | Command | Then |
 |---|---|---|
-| npm | `npm create @push-based/ngp@latest` | `npm install`, `npm run dev` |
-| pnpm | `pnpm create @push-based/ngp` | `pnpm install`, `pnpm dev` |
-| Yarn | `yarn create @push-based/ngp` | `yarn install`, `yarn dev` |
-| bun | `bun create @push-based/ngp` | `bun install`, `bun dev` |
-| [Vite+](vite-plus#create-a-new-app) | `vp create @push-based/ngp` | `vp dev`: vp installs for you |
+| npm | `npm create ngp@latest` | `npm install`, `npm run dev` |
+| pnpm | `pnpm create ngp` | `pnpm install`, `pnpm dev` |
+| Yarn | `yarn create ngp` | `yarn install`, `yarn dev` |
+| bun | `bun create ngp` | `bun install`, `bun dev` |
+| [Vite+](vite-plus#create-a-new-app) | `vp create ngp` | `vp dev`: vp installs for you |
 
-Each command expands `@push-based/ngp` to `@push-based/create-ngp` and runs it from npm. You need Node 26 or later, for the scaffolder and the plugin alike. The app then runs where the plugin does: macOS, or Linux with glibc, natively, and anywhere else with [`engine: 'wasm'`](configuration#when-to-change-them).
+Each command expands `ngp` to `create-ngp` and runs it from npm: npm 11.21, pnpm 10.20, Yarn 4.19, bun 1.4.5 and Vite+ 1.6.0 all asked npm for `create-ngp` when tried on 4 December 2026. `create-ngp` is a short name for the scaffolder, `@push-based/create-ngp`. It runs it at exactly its own version with the arguments you gave, so the scoped commands, `npm create @push-based/ngp@latest` and the rest, ask the same questions and write the same app. They keep working. You need Node 26 or later, for the scaffolder and the plugin alike. The app then runs where the plugin does: macOS, or Linux with glibc, natively, and anywhere else with [`engine: 'wasm'`](configuration#when-to-change-them).
 
 It asks two questions, the directory and the template, writes the app, and prints the commands in the last column: `cd` into the app, install, start the dev server.
 
@@ -30,10 +30,10 @@ It asks two questions, the directory and the template, writes the app, and print
 Anything you pass on the command line isn't asked:
 
 ```bash
-npm create @push-based/ngp@latest -- shop --template app-ssr
+npm create ngp@latest -- shop --template app-ssr
 ```
 
-With npm, put the scaffolder's options after `--`, or npm takes them for its own. pnpm, Yarn and bun pass them on without it: `pnpm create @push-based/ngp shop --template app-ssr`. Under Vite+, the options also go after `--`, and [Using Vite+](vite-plus#pass-the-directory-and-the-template) has a catch about `--no-interactive`.
+With npm, put the scaffolder's options after `--`, or npm takes them for its own. pnpm, Yarn and bun pass them on without it: `pnpm create ngp shop --template app-ssr`. Under Vite+, the options also go after `--`, and [Using Vite+](vite-plus#pass-the-directory-and-the-template) has a catch about `--no-interactive`.
 
 | Option | What it does |
 |---|---|
@@ -50,7 +50,7 @@ git init shop && cd shop
 ```
 
 ```bash
-npm create @push-based/ngp@latest -- . --template app
+npm create ngp@latest -- . --template app
 ```
 
 The package name comes from the directory's last segment. It's lowercased, spaces become dashes, and characters npm doesn't allow in a name become dashes too: `apps/Admin Panel` gives `admin-panel`, and `.` names the app after the directory you're in.
@@ -59,7 +59,7 @@ The package name comes from the directory's last segment. It's lowercased, space
 
 It copies the template and changes four things in it: the `name` in `package.json`, the plugin's version in `package.json`, the `<title>` in `index.html`, and the heading of `README.md`. Two files are stored under other names and renamed on the way: `_gitignore` becomes `.gitignore`, because npm drops a published `.gitignore`, and `_yarnrc.yml` becomes `.yarnrc.yml` the same way, so no package manager's packer can leave it out. Nothing else in the template is generated, so what you read in the [templates' folder](https://github.com/push-based/vite-plugin-ngp/tree/main/packages/create-ngp/templates) is what you get.
 
-The plugin's version is the scaffolder's own. The two packages are released together, at the same version, so `create-ngp` 0.4.3 writes `@push-based/vite-plugin-ngp` 0.4.3. Every `@angular/*` package of the framework is pinned to the release the plugin's ngp build was made from, `22.3.2` today. `app-ssr` pins `@angular/ssr` to `22.3.0`, and that isn't a mistake: the Angular CLI releases `@angular/ssr`, it doesn't publish every framework patch, and `22.3.0` is its newest 22.3 release. Every version is exact: nothing moves until you move it.
+The plugin's version is the scaffolder's own. The plugin, `@push-based/create-ngp` and `create-ngp` are released together, at the same version, so `create-ngp` 0.4.3 writes `@push-based/vite-plugin-ngp` 0.4.3. Every `@angular/*` package of the framework is pinned to the release the plugin's ngp build was made from, `22.3.2` today. `app-ssr` pins `@angular/ssr` to `22.3.0`, and that isn't a mistake: the Angular CLI releases `@angular/ssr`, it doesn't publish every framework patch, and `22.3.0` is its newest 22.3 release. Every version is exact: nothing moves until you move it.
 
 ## The templates
 

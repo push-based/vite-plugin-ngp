@@ -62,7 +62,7 @@ fix(vite-plugin-ngp): keep component state when a stylesheet is edited
 ```
 
 - Type: `feat` (a user can do something new), `fix`, `perf`, `docs`, `refactor`, `test`, `build`, `ci` or `chore`. `feat` and `fix` cut a version, so a docs-only or bench change is never `feat`. Mark a breaking change with `!` after the type.
-- Scope, optional: `vite-plugin-ngp`, `create-ngp`, `playground`, `site`, `bench`, `toolchain` or `workflows`.
+- Scope, optional: `vite-plugin-ngp`, `create-ngp`, `create-ngp-unscoped`, `playground`, `site`, `bench`, `toolchain` or `workflows`.
 - Subject in the imperative present tense, lowercase after the colon, no period, and the header at most 100 characters. Use one verb: the tense check rejects any other verb in the subject, so "note that v1 has a tag" fails on "has". Body lines at most 100 characters too.
 
 Don't bypass the hook with `--no-verify`. Releasing is in [docs/releasing.md](docs/releasing.md); never run `nx release` yourself unless asked.

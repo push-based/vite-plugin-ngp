@@ -814,6 +814,8 @@ A disk cache of the linker's output, keyed by file content and Angular version, 
 
 **Revisit when** Vite+ gives templates a way to know they run under vp, or forwards its target directory to npm templates ([issue #19](https://github.com/push-based/vite-plugin-ngp/issues/19)); or when a user asks for an option the two templates don't cover.
 
+**Update, 4 December 2026.** [Decision 83](#83-publish-an-unscoped-create-ngp-that-runs-push-basedcreate-ngp) amends this. The unscoped `create-ngp` is published too, as a wrapper that runs `@push-based/create-ngp`, so `npm create ngp` and `vp create ngp` work. The scoped package stays the scaffolder, and its commands keep working.
+
 ## 68. The templates test on the server platform
 
 *16 November 2026*
@@ -1074,3 +1076,14 @@ The move itself was small on the plugin's side. Of the 52 JavaScript files `tsc`
 
 **Revisit when** the generated apps are measured again, and when Ghostfolio's pin moves to a commit whose own Nx runs the pinned CLI, which drops `nxVersion`.
 
+## 83. Publish an unscoped create-ngp that runs @push-based/create-ngp
+
+*4 December 2026*
+
+**Decision.** A third package, [packages/create-ngp-unscoped](../packages/create-ngp-unscoped), is published as `create-ngp`, the name `npm create ngp` and `vp create ngp` expand to. It's one file that imports `@push-based/create-ngp`'s entry, so the scoped package reads the same arguments and writes the same app. It depends on the scoped package with `workspace:*`, which pnpm writes as the exact version when it packs or publishes, and it's in the fixed Nx release group, so `create-ngp@x.y.z` always runs `@push-based/create-ngp@x.y.z`, which pins the plugin at `x.y.z`. Publish packs and publishes it with the other two. The docs lead with `npm create ngp` and `vp create ngp`; the scoped commands keep working. This amends [decision 67](#67-scaffold-new-apps-with-push-basedcreate-ngp-a-plain-vite-project-that-vite-converts), which kept to the scoped name.
+
+**Why.** The Vite+ page said `vp create ngp` resolved to another package name and needed a change in Vite+. It didn't need one. vp expands an unknown name the way `npm create` does: on 4 December 2026, `npm create ngp`, `pnpm create ngp`, `yarn create ngp` (Yarn 4.19), `bun create ngp` (bun 1.4.5) and `vp create ngp` (Vite+ 1.6.0) each stopped with a 404 on `create-ngp`, a name nobody held. Publishing that name is the whole fix, and the short command is the one a reader guesses from the plugin's name. A wrapper rather than a second copy of the scaffolder, because a copy would mean two sets of templates on npm and two pin checks that could drift; the wrapper holds no code to drift, and a test runs both entries on both templates and compares every file written, what they print, `--help` and the error for an unknown template.
+
+**Cost.** A third package to release, and a second name on npm for the org to hold, outside its scope: nothing ties `create-ngp` to PushBased but its maintainers and its `repository` field. npm's trusted publishing is per package, so its first version has to be published by hand and its trusted publisher added on npmjs.com ([releasing](releasing.md#the-first-version-of-the-unscoped-create-ngp)); until then Publish fails on it after publishing the other two, and the docs, which deploy on merge, name a command that 404s. `npm create ngp` downloads two packages where the scoped command downloads one; the extra tarball is 1.9 kB. `vp create --list` still doesn't show the template, which does need Vite+ ([issue #19](https://github.com/push-based/vite-plugin-ngp/issues/19)).
+
+**Revisit when** Vite+ lists third-party templates in `vp create --list` (#19).

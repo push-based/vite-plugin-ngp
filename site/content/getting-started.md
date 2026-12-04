@@ -8,7 +8,7 @@ description: Install @push-based/vite-plugin-ngp from npm and serve your Angular
 This page takes you from an Angular app to the same app served by Vite through vite-plugin-ngp. Plan on about five minutes. Your app needs to be on Angular 22.3.
 
 > [!TIP]
-> Starting a new app? [Creating an app](creating-an-app) has `npm create @push-based/ngp@latest` write the app this page describes, with a spec and an optional server-rendering setup. pnpm, Yarn, bun and [Vite+](vite-plus) work too.
+> Starting a new app? [Creating an app](creating-an-app) has `npm create ngp@latest` write the app this page describes, with a spec and an optional server-rendering setup. pnpm, Yarn, bun and [Vite+](vite-plus) work too.
 
 ## What you need
 
@@ -101,7 +101,7 @@ For a production build, run `pnpm vite build`. The output in `dist/` is a static
 
 ## Next
 
-- [Creating an app](creating-an-app) describes what `npm create @push-based/ngp` writes, if you'd rather compare with a fresh app.
+- [Creating an app](creating-an-app) describes what `npm create ngp` writes, if you'd rather compare with a fresh app.
 - [How it works](how-it-works) explains what happens between Vite's request and the compiled module.
 - [Configuration](configuration) lists every option.
 - [Migrating from ng build](migrating-from-ng-build) says where each angular.json build option goes, if you're moving an existing app.

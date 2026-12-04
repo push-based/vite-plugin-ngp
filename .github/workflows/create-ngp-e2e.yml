@@ -1,5 +1,6 @@
 # Scaffolds an app from each create-ngp template the way a user does, `vp create @push-based/ngp`
 # from npm, then builds it, runs its spec and `vp check`, and renders a page from the server build.
+# A second job runs `vp create ngp`, the unscoped create-ngp that wraps it, and builds what it wrote.
 #
 # publish.yml calls it with the version it just published. It also runs weekly against `latest`,
 # because a Vite+ release can change the rewrite `vp create` makes after the template exits, and by
@@ -101,3 +102,80 @@ jobs:
             sleep 1
           done
           grep -q 'Clicks: 0' page.html
+
+  # `vp create ngp` expands to the unscoped create-ngp, which runs @push-based/create-ngp at its own
+  # version. The job above covers the templates; this one checks the short name reaches them.
+  unscoped:
+    name: vp create ngp
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          run-install: false
+          node-manager: false
+
+      - name: Pick the version
+        id: version
+        run: |
+          version="${INPUT_VERSION#v}"
+          echo "spec=ngp${version:+@$version}" >> "$GITHUB_OUTPUT"
+          echo "version=${version:-latest}" >> "$GITHUB_OUTPUT"
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+
+      # Until its first version is published by hand (docs/releasing.md), create-ngp has nothing on
+      # npm, and this job skips rather than fails. Once it's there, wait for it, the scaffolder it
+      # runs and the plugin that scaffolder pins, all at one version, as the job above does.
+      - name: Wait for npm
+        id: wait
+        run: |
+          if ! out=$(npm view create-ngp name 2>&1); then
+            if grep -q E404 <<<"$out"; then
+              echo "::notice::create-ngp isn't on npm yet, so vp create ngp can't run. Skipping."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "$out" >&2
+            exit 1
+          fi
+          for attempt in $(seq 1 30); do
+            unscoped=$(npm view "create-ngp@$VERSION" version 2>/dev/null || true)
+            if [ -n "$unscoped" ] \
+              && npm view "@push-based/create-ngp@$unscoped" version \
+              && npm view "@push-based/vite-plugin-ngp@$unscoped" version; then
+              echo "version=$unscoped" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "create-ngp@$VERSION and the packages at its version never showed up on npm" >&2
+          exit 1
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+
+      - name: vp create ngp
+        if: steps.wait.outputs.skip != 'true'
+        working-directory: ${{ runner.temp }}
+        run: vp create "$SPEC" --no-interactive --no-agent --no-editor -- e2e --no-interactive --template app
+        env:
+          SPEC: ${{ steps.version.outputs.spec }}
+
+      - name: The app pins the plugin at create-ngp's version
+        if: steps.wait.outputs.skip != 'true'
+        working-directory: ${{ runner.temp }}/e2e
+        run: |
+          pinned=$(node -p "require('./package.json').devDependencies['@push-based/vite-plugin-ngp']")
+          echo "pinned $pinned, create-ngp $VERSION"
+          test "$pinned" = "$VERSION"
+        env:
+          VERSION: ${{ steps.wait.outputs.version }}
+
+      - name: vp build
+        if: steps.wait.outputs.skip != 'true'
+        working-directory: ${{ runner.temp }}/e2e
+        run: vp build

@@ -61,6 +61,12 @@ importers:
         specifier: 26.6.5
         version: 26.6.5
 
+  packages/create-ngp-unscoped:
+    dependencies:
+      '@push-based/create-ngp':
+        specifier: workspace:*
+        version: link:../create-ngp
+
   packages/vite-plugin-ngp:
     dependencies:
       '@jridgewell/remapping':

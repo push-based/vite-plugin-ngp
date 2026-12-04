@@ -1,6 +1,7 @@
-# Builds vite-plugin-ngp with ngp inside it and publishes it to npm, with @push-based/create-ngp at the
-# same version. Starts on the v* tag release.yml pushes, or by hand from the Actions tab; a version
-# already on npm is skipped. Once both are out, create-ngp-e2e.yml scaffolds apps from them.
+# Builds vite-plugin-ngp with ngp inside it and publishes it to npm, with @push-based/create-ngp and
+# create-ngp, the unscoped name that runs it, at the same version. Starts on the v* tag release.yml
+# pushes, or by hand from the Actions tab; a version already on npm is skipped. Once they're out,
+# create-ngp-e2e.yml scaffolds apps from them.
 #
 # ngp ships in the package (toolchain/bundle.mjs): its TypeScript backend, the wasm engine, and a
 # native engine for each of four platforms, each built on its own runner below. The package's
@@ -131,6 +132,15 @@ jobs:
         with:
           name: create-ngp-package
           path: ${{ runner.temp }}/create-ngp/*.tgz
+          if-no-files-found: error
+      # The unscoped create-ngp, which `npm create ngp` and `vp create ngp` run. pnpm writes its
+      # workspace:* dependency as the exact version, so it runs the scaffolder released with it.
+      - name: Pack create-ngp (unscoped)
+        run: pnpm --filter create-ngp pack --pack-destination "$RUNNER_TEMP/create-ngp-unscoped"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: create-ngp-unscoped-package
+          path: ${{ runner.temp }}/create-ngp-unscoped/*.tgz
           if-no-files-found: error
       - name: Publish packages to npm
         run: pnpm nx release publish ${{ inputs.dry-run && '--dry-run' || '' }}

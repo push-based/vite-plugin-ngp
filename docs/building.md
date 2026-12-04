@@ -74,7 +74,7 @@ To start over, delete `toolchain/.cache` and `toolchain/out`.
 
 ## The build inside the package
 
-This is about the plugin. The repo's second package, `@push-based/create-ngp` in `packages/create-ngp`, is plain JavaScript with no build and no ngp: what's in the folder is what ships, minus the tests and `scripts/`.
+This is about the plugin. The repo's other two packages are plain JavaScript with no build and no ngp: `@push-based/create-ngp` in `packages/create-ngp`, where what's in the folder is what ships, minus the tests and `scripts/`, and `create-ngp` in `packages/create-ngp-unscoped`, which ships one file that runs it. pnpm writes that one's `workspace:*` dependency as the exact version when it packs.
 
 A release carries ngp in `packages/vite-plugin-ngp/ngp`: the backend, the wasm engine, and native engines in `engines/native/<platform>-<arch>/` for `darwin-arm64`, `darwin-x64`, `linux-x64` and `linux-arm64`. The [Publish workflow](../.github/workflows/publish.yml) builds each native engine on its own runner and assembles them with [toolchain/bundle.mjs](../toolchain/bundle.mjs). The Linux ones are built on Ubuntu 22.04 and link against its glibc 2.35, so they don't load on older distros or on musl.
 
