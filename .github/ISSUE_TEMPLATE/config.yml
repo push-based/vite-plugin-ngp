@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Docs
+    url: https://push-based.github.io/vite-plugin-ngp/
+    about: Setup, configuration, and how the plugin works.
+  - name: What works and what doesn't
+    url: https://push-based.github.io/vite-plugin-ngp/status/
+    about: Every known limit. Check here before you report a bug.
+  - name: Report a security problem
+    url: https://github.com/push-based/vite-plugin-ngp/blob/main/.github/SECURITY.md
+    about: Don't open a public issue. This page says where to send it.
