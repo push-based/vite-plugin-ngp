@@ -1642,3 +1642,72 @@ code {
     content: none;
   }
 }
+/* Home: "When to use which". Four cards, one per tool. On wide screens each card spans the same
+   six rows of the parent grid (subgrid: name, four facts, note), so "Compiles", "Compiler" and the rest line up across cards
+   and read like a table's rows. On phones they stack, one card per tool, with no sideways scroll. */
+.alts__lead {
+  margin: calc(-1 * var(--space-4)) 0 var(--space-6);
+  max-width: 44rem;
+}
+.alts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-6);
+  padding: 0;
+  list-style: none;
+}
+.alts .alt {
+  display: grid;
+  grid-row: span 6;
+  grid-template-rows: subgrid;
+  gap: var(--space-3);
+  max-width: none;
+  padding: var(--space-6);
+}
+.alt--ours {
+  border-color: var(--color-primary-400);
+}
+.alt__name {
+  padding-top: 0;
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.alt__facts {
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  margin: 0;
+}
+.alt__facts dt {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--color-text-muted);
+}
+.alt__facts dd {
+  margin: var(--space-0-5) 0 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--color-text);
+}
+.alt__note {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--color-text-muted);
+}
+.alts__loses {
+  max-width: 44rem;
+}
+@media (max-width: 64rem) {
+  .alts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 34rem) {
+  .alts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
