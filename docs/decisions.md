@@ -1074,3 +1074,15 @@ The move itself was small on the plugin's side. Of the 52 JavaScript files `tsc`
 
 **Revisit when** the generated apps are measured again, and when Ghostfolio's pin moves to a commit whose own Nx runs the pinned CLI, which drops `nxVersion`.
 
+
+## 83. Generate code with `ngp-generate`, a bin in the plugin's package with the CLI schematics' output
+
+*4 December 2026*
+
+**Decision.** The plugin's package has a second bin, `ngp-generate`, next to `ngp-extract-i18n`. `ngp-generate <schematic> <name>` writes a component, service, directive, pipe, guard, interceptor or resolver, with the Angular CLI's short names (`c`, `s`, `d`, `p`, `g`, `r`), its file names from Angular 20 on, and the code of `@schematics/angular` 21's templates, standalone and functional. Specs import from `vitest`, and a component spec waits on `whenStable()`. The project is a folder, the current one or `--project`; files go under its `src/app`, else `src/lib`, else `src`. It reads no configuration: the only default it infers is the style extension, from `src/styles.*`. It writes new files only, and stops before writing any if one exists. The code is a template string per schematic in [generate.ts](../packages/vite-plugin-ngp/src/generate.ts), with no dependencies.
+
+**Why.** Vite has no generators, and Vite+'s, `vp create vite:generator`, need a monorepo and write a new workspace package, not files into an app. Angular's schematics are the real thing, but `@schematics/angular:component` reads `angular.json` to find the project, so running them means installing `@angular/cli` or `@angular-devkit/schematics-cli` and keeping a workspace file an app on Vite otherwise doesn't need. Writing the seven templates, with the CLI, took about 440 lines and carries no dependency. In the plugin's package rather than its own, because every app has the plugin installed at the version its templates were written for, and `vpx` and `npx` find the bin without a download. The name isn't `ngp`, which would be shorter: Angular's preprocessor already has an `ngp.js`, and if Angular publishes an `ngp` bin, two packages would claim `node_modules/.bin/ngp`. `ngp-` also matches `ngp-extract-i18n`.
+
+**Cost.** The templates are a copy, and they drift when Angular changes what `ng generate` writes. The test in [app.test.mjs](../packages/create-ngp/test/app.test.mjs) generates one of each into a scaffolded app, builds it with `strictTemplates` and runs the specs, under Vite and under Vite+, so a template that stops compiling fails CI; one that's merely out of style doesn't. No NgModule, class-based guard, library or application schematics, and no third-party schematics (`ng add`, `@angular/material:*`). No edits to existing files, so a route has to be added by hand.
+
+**Revisit when** Angular's schematics can run without `angular.json`, or the CLI's output changes shape again.

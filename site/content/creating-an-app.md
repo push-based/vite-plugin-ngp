@@ -173,6 +173,10 @@ Change every `@angular/*` version in `package.json` to one release the plugin ac
 
 Every option is on [Configuration](configuration). Remember that an option meant for your specs goes in `vitest.config.ts` too.
 
+### Add components
+
+There's no `ng generate`, but the plugin brings `ngp-generate`, which writes the same files: `npx ngp-generate c user-card`. [Generating code](generating-code) lists what it writes.
+
 ## Where this is weak
 
 - **Two templates.** Both are standalone and zoneless, and the server is Express. There's no zone.js or NgModule app, no library (the plugin [compiles apps only](status)), no Nx workspace (see [Migrating inside Nx](nx)), and no other server, such as Cloudflare Workers.

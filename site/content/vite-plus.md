@@ -111,6 +111,7 @@ Move the app off `ng build` first, with [Migrating from ng build](migrating-from
 | `vp check` | Formats with Oxfmt, lints with Oxlint, and type-checks `.ts` files with TypeScript 7. It doesn't check templates: a misspelled property in `app.html` passes `vp check` and fails `vp build`, from the plugin's check |
 | `vp lint`, `vp fmt` | The lint and format halves of `vp check`, on their own. Oxlint has no Angular rules; decorators and signals lint clean |
 | `vpx ngp-extract-i18n` | Extracts messages, as `ngp-extract-i18n` does. The `i18n` option's per-locale build works under `vp build` |
+| `vpx ngp-generate` | Writes a component, service or other building block, as `ng generate` does. Vite+ has generators of its own, `vp create vite:generator`, but they need a monorepo and write new packages, not files into an app. The files come out in single quotes; `vp check --fix` reformats them. See [Generating code](generating-code) |
 
 ## Server rendering under Vite+
 

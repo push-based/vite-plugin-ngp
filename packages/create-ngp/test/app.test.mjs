@@ -80,6 +80,17 @@ async function fetchFrom(cwd, command, args, port, path, headers = {}) {
 
 const html = {Accept: 'text/html'};
 
+/** One `ngp-generate` call per schematic, each of which writes one spec. */
+const GENERATE = [
+  ['c', 'user-card'],
+  ['s', 'auth'],
+  ['d', 'highlight'],
+  ['p', 'truncate'],
+  ['g', 'auth'],
+  ['interceptor', 'auth'],
+  ['r', 'user'],
+];
+
 /**
  * Plants a template error, builds, and checks the build fails with TypeScript's message at the
  * template. A plugin that loads the wrong TypeScript throws instead (pnpm 11 and later, under Vite+).
@@ -113,6 +124,13 @@ describe('scaffolded apps', {skip: noNgp}, () => {
       sh(dir, 'pnpm', ['run', 'build']);
       assert.ok(existsSync(join(dir, 'dist', 'index.html')));
       assert.match(sh(dir, 'pnpm', ['test']), /1 passed/);
+      // What ngp-generate writes compiles, type-checks with the template's strict options, and
+      // passes its specs: one per schematic.
+      for (const args of GENERATE) {
+        sh(dir, 'pnpm', ['exec', 'ngp-generate', ...args]);
+      }
+      sh(dir, 'pnpm', ['run', 'build']);
+      assert.match(sh(dir, 'pnpm', ['test']), /8 passed/);
       const app = await fetchFrom(dir, 'pnpm', ['exec', 'vite', '--port', '5281', '--strictPort'], 5281, '/src/app/app.ts');
       assert.match(app, /ɵɵdefineComponent/);
     });
@@ -145,13 +163,19 @@ describe('scaffolded apps', {skip: noNgp}, () => {
         const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
         assert.equal(pkg.scripts.build, 'vp build');
         assert.match(readFileSync(join(dir, 'pnpm-workspace.yaml'), 'utf8'), /vite: npm:@voidzero-dev\/vite-plus-core@/);
+        if (template === 'app') {
+          // Generated code passes Oxlint; Oxfmt then rewrites its quotes, as it does the template's.
+          for (const args of GENERATE) {
+            sh(dir, 'vpx', ['ngp-generate', ...args]);
+          }
+        }
         // vp create formats the project after the template exits; vp migrate leaves that to you.
         sh(dir, 'vp', ['check', '--fix']);
         sh(dir, 'vp', ['check']);
         // Before the real build: a failed build empties dist.
         assertTemplateErrorFailsBuild(dir, 'vp', ['build']);
         sh(dir, 'vp', ['build']);
-        assert.match(sh(dir, 'vp', ['test', 'run']), /1 passed/);
+        assert.match(sh(dir, 'vp', ['test', 'run']), template === 'app' ? /8 passed/ : /1 passed/);
         if (template === 'app-ssr') {
           assert.match(await fetchFrom(dir, 'vp', ['dev', '--port', String(port), '--strictPort'], port, '/', html), /Clicks: 0/);
           assert.match(await fetchFrom(dir, process.execPath, ['dist/server/server.js'], port + 10, '/', html), /Clicks: 0/);
