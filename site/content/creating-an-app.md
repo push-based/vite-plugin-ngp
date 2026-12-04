@@ -21,7 +21,7 @@ Use the package manager you want the app to use. The scaffolder reads which one 
 | bun | `bun create @push-based/ngp` | `bun install`, `bun dev` |
 | [Vite+](vite-plus#create-a-new-app) | `vp create @push-based/ngp` | `vp dev`: vp installs for you |
 
-Each command expands `@push-based/ngp` to `@push-based/create-ngp` and runs it from npm. You need Node 26 or later, for the scaffolder and the plugin alike. The app then runs where the plugin does: macOS, or Linux with glibc, natively, and anywhere else with [`engine: 'wasm'`](configuration#when-to-change-them).
+Each command expands `@push-based/ngp` to `@push-based/create-ngp` and runs it from npm. You need Node 26 or later, for the scaffolder and the plugin alike. The app then runs where the plugin does: macOS, or Linux with glibc, natively, and anywhere else with [`engine: 'wasm'`](configuration#engine).
 
 It asks three questions, the directory, the template and the layout, writes the app, and prints the commands in the last column: `cd` into the app, install, start the dev server.
 
@@ -142,7 +142,7 @@ Three dependencies look out of place. `@angular/platform-server` is a dev depend
 
 It also changes four of `app`'s files. `vite.config.ts` sets `ssr: true`. `app.config.ts` adds `provideClientHydration(withEventReplay())`. `package.json` adds `@angular/ssr` and `express`, moves `@angular/platform-server` into `dependencies`, and runs the built server with `npm start` in place of `preview`, because `vite preview` serves files and doesn't run `server.ts`. Both tsconfigs list `types: ["node"]`, for `server.ts`.
 
-The built server answers only for `localhost`. Before you deploy, list your hosts in [`ssr.allowedHosts`](configuration#when-to-change-them), or in `NG_ALLOWED_HOSTS` when the server starts. [Server rendering](server-rendering#with-angular-ssr) has the rest.
+The built server answers only for `localhost`. Before you deploy, list your hosts in [`ssr.allowedHosts`](configuration#ssr-allowedhosts), or in `NG_ALLOWED_HOSTS` when the server starts. [Server rendering](server-rendering#with-angular-ssr) has the rest.
 
 ## The monorepo layout
 
@@ -210,7 +210,7 @@ Change every `@angular/*` version in `package.json` to one release the plugin ac
 |---|---|
 | More than one language | The [`i18n`](i18n) option, in `vite.config.ts`. Not with `app-ssr` yet |
 | zone.js | Install `zone.js`, set `ngp({ polyfills: ['zone.js'] })`, and add `provideZoneChangeDetection()` to `app.config.ts`. See [Polyfills and zone.js](migrating-from-ng-build#polyfills-and-zone-js) |
-| Environment files | [`fileReplacements`](configuration#when-to-change-them), picked by Vite's `mode` |
+| Environment files | [`fileReplacements`](configuration#filereplacements), picked by Vite's `mode` |
 | Other size limits | Edit `budgets`, or delete it. See [Budgets](migrating-from-ng-build#budgets) |
 | Sass | `npm install -D sass`, then rename the stylesheet. See [Component styles](styles) |
 | Specs on jsdom or in a browser | [Setup: jsdom](testing#setup-jsdom) or [Setup: browser mode](testing#setup-browser-mode) |

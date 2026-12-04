@@ -1,8 +1,9 @@
 // Fails when the docs site has drifted from the code. Run by `pnpm docs:check` and `pnpm test`.
 //
 // It checks that:
-//   - every option in the plugin's NgpPluginOptions has a row in content/configuration.md, with
-//     the type the source declares;
+//   - every option in the plugin's NgpPluginOptions has a row in the Options table of
+//     content/configuration.md, with the type the source declares, and a heading of its own there
+//     that the row links to;
 //   - every page in content/ is in DOCS in src/app/docs.ts, and every DOCS entry has a page;
 //   - every page has a title and a description in its front matter, and the description, like the
 //     home page's, fits in the 160 characters a search result shows;
@@ -57,12 +58,17 @@ for (const file of await readdir(path.dirname(pluginSource))) {
 const configuration = await readFile(path.join(site, 'content/configuration.md'), 'utf8');
 const squash = (type: string) => type.replace(/\s+/g, '');
 for (const option of options) {
-  // A row is | `option` | `type`<br>Default ... | what it does |: the type, then the default on
-  // its own line in the same cell, so the table fits the docs column without breaking words.
-  const row = new RegExp(`^\\| \`${option}\` \\| \`((?:[^\`]|\\\\\\|)+)\`(?:<br>| \\|)`, 'm').exec(configuration);
+  // A row is | [`option`](configuration#option) | `type`<br>Default ... | what it does |: the name
+  // links to the option's own heading, and the cell after it holds the type, then the default on
+  // its own line, so the table fits the docs column without breaking words.
+  const anchor = option.toLowerCase();
+  const row = new RegExp(`^\\| \\[\`${option}\`\\]\\(configuration#${anchor}\\) \\| \`((?:[^\`]|\\\\\\|)+)\`(?:<br>| \\|)`, 'm').exec(configuration);
   if (!row) {
-    problems.push(`option \`${option}\` has no row in the Options table of site/content/configuration.md, as | \`${option}\` | \`type\`<br>Default ... | what it does |`);
+    problems.push(`option \`${option}\` has no row in the Options table of site/content/configuration.md, as | [\`${option}\`](configuration#${anchor}) | \`type\`<br>Default ... | what it does |`);
     continue;
+  }
+  if (!new RegExp(`^### \`${option}\`$`, 'm').test(configuration)) {
+    problems.push(`option \`${option}\` has no heading of its own in site/content/configuration.md, as ### \`${option}\``);
   }
   const documented = squash(row[1].replace(/\\\|/g, '|'));
   const declared = optionTypes.get(option)!;
