@@ -7,7 +7,7 @@ description: How vite-plugin-ngp differs from ng serve, Analog and @oxc-angular/
 
 You already have three ways to run Angular with Vite in the picture: the Angular CLI, Analog's Vite plugin, and VoidZero's `@oxc-angular/vite`. This page is for you if you're choosing between them and want to know what vite-plugin-ngp does differently, and what it costs you. It compares how each one works, with one timing where a difference in the model shows up. [Performance](performance) has the rest.
 
-In one sentence: vite-plugin-ngp is the only one that compiles each module when Vite asks for it with Angular's own compiler, and the only one built on a prototype compiler: its npm package carries an unofficial build of ngp and works with exactly one Angular prerelease.
+In one sentence: vite-plugin-ngp is the only one that compiles each module when Vite asks for it with Angular's own compiler, and the only one built on a compiler Angular hasn't released yet: its npm package carries its own build of ngp and accepts Angular 22.3 only.
 
 Analog and `@oxc-angular/vite` were checked in their source and docs on 17 October 2026: `@analogjs/vite-plugin-angular` 2.8.1, npm's `latest`, at commit [`58a9df6`](https://github.com/analogjs/analog/tree/58a9df609050ba9d43bcc062316a477216a03015/packages/vite-plugin-angular), and `@oxc-angular/vite` 0.0.41 with its repo at [`7c84088`](https://github.com/voidzero-dev/oxc-angular-compiler/tree/7c84088778dc4b2b5b4f33fd6c98af0e3a134fe5). Both change fast, so anything below can be out of date by the time you read it.
 
@@ -102,6 +102,6 @@ This is where vite-plugin-ngp loses, plainly.
 - **You ship an Angular app today and need it to keep working:** the Angular CLI. Nothing here replaces it yet.
 - **You need Vite's plugin ecosystem, file-based routing or a meta-framework in production:** Analog, with `@analogjs/platform` so type-checking is on.
 - **You want the fastest builds and can live without template type-checking and with a compiler that isn't Angular's:** `@oxc-angular/vite`, knowing its maintainers call it experimental.
-- **You want per-module compilation with Angular's own compiler and type-checking, and can build ngp from source and pin one Angular prerelease:** vite-plugin-ngp. It's a prototype on a prototype, and [Status and limits](status) lists what it can't do yet.
+- **You want per-module compilation with Angular's own compiler and type-checking, and can stay on Angular 22.3 until a plugin release moves:** vite-plugin-ngp. ngp itself is still a prototype, and [Status and limits](status) lists what the plugin can't do yet.
 
 The gap this plugin fills closes when Angular ships ngp. The CLI's code points to ngp as a per-file transform inside its esbuild builder, with Vite still only serving, and Angular's blog of 25 September 2026 puts an experimental release "later this year" ([post](https://blog.angular.dev/an-update-on-angulars-typescript-7-powered-compiler-9619a35e2b0a)). Whether Vite owns the module graph then is the open question.
