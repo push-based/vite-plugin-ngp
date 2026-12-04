@@ -179,7 +179,7 @@ shop/
 |---|---|
 | `package.json` | The template's, at the top, with the same dependencies. Its scripts pass the app's folder to Vite: `vite dev apps/web`, `vite build apps/web`, and with `app-ssr`, `node apps/web/dist/server/server.js`. Vite's root is `apps/web`, so the build goes to `apps/web/dist/` |
 | `tsconfig.base.json` | The single app's `tsconfig.json`, with one addition: `paths` maps `@shop/ui` to `./libs/ui/src/index.ts`. The scope is the package name, so a directory named `shop` gives `@shop`. Every project's `tsconfig.json` extends it |
-| `apps/web/vite.config.ts`, `vitest.config.ts` | Add `resolve: { tsconfigPaths: true }`, so Vite resolves `@shop/ui` through those `paths`. That's Vite's own option, new in Vite 8, which replaces the alias function the [Nx page](nx#tsconfig-paths-become-aliases) writes |
+| `apps/web/vite.config.ts`, `vitest.config.ts` | Add `resolve: { tsconfigPaths: true }`, so Vite resolves `@shop/ui` through those `paths`. That's Vite's own option, new in Vite 8, which the [Nx page](nx#tsconfig-paths-resolve-through-vite) uses too |
 | `apps/web/src/app/home.ts` | Imports the library's component and shows it, so you can see the wiring work |
 | `vitest.config.ts` at the top | Lists `apps/*` and `libs/*` as Vitest projects, so `npm test` runs every spec. Each folder has its own `vitest.config.ts` with `ngp()` and its own `test-setup.ts` |
 | `libs/ui` | A component and its spec, exported from `src/index.ts`. Selectors in a library start with `lib`. It's exactly what `ngp-generate library ui` writes |
