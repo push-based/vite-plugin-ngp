@@ -26,6 +26,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - `ngp-generate application admin` adds a second app to a monorepo, in `apps/admin`, with `dev:admin`, `build:admin` and `preview:admin` scripts. [Generating code](generating-code#applications)
 - `ngp-generate library cart` adds a library to a monorepo from `create-ngp --monorepo`: `libs/cart`, with a component, a spec and an index, and `@<scope>/cart` mapped in `tsconfig.base.json`. [Generating code](generating-code#libraries)
 
+### Type-checking
+
+- With pnpm 11 and later, including the pnpm 12 that Vite+ installs with, installing the plugin no longer warns about an unmet `typescript` peer. The plugin used to depend on TypeScript 7 under an alias, and pnpm counted that as the plugin's TypeScript. Now it installs only TypeScript 7's binary for your platform, from `@typescript/typescript-<platform>-<arch>`, and runs it without starting Node first, which made each check start about 40 ms sooner on a MacBook. An install without optional dependencies gets one type-check error naming the missing package. [Type-checking](type-checking#where-its-weak)
+
 ### Docs
 
 - A new Tutorial walks you through the plugin on a fresh app: a template edit that keeps the page's state, a class edit that reloads, a planted type error in the terminal and the overlay, then the spec and the build, with what you should see after each step. [Tutorial](tutorial)
