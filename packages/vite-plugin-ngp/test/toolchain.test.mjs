@@ -45,6 +45,18 @@ test('toolchain/out, with only the host engine, still loads', async () => {
 
 test("musl skips the bundled glibc engines, and a platform with none says to use wasm", async () => {
   const dir = await layout(['engines/native/linux-x64/ng_analyze.node']);
-  assert.throws(() => nativeBindingPath(dir, 'linux-x64', true), /no native ngp engine for linux-x64 \(musl\).*engine: 'wasm'/);
-  assert.throws(() => nativeBindingPath(dir, 'win32-x64', false), /no native ngp engine for win32-x64/);
+  assert.throws(() => nativeBindingPath(dir, 'linux-x64', true), /no native ngp engine for linux-x64 \(musl\)\. Set `engine: 'wasm'`/);
+  assert.throws(() => nativeBindingPath(dir, 'freebsd-x64', false), /no native ngp engine for freebsd-x64\. Set `engine: 'wasm'`/);
+});
+
+test('windows, which wasm fails on too, is told to use WSL 2 instead', async () => {
+  const dir = await layout(['engines/native/linux-x64/ng_analyze.node']);
+  for (const platform of ['win32-x64', 'win32-arm64']) {
+    assert.throws(() => nativeBindingPath(dir, platform, false), (error) => {
+      assert.match(error.message, new RegExp(`no native ngp engine for ${platform}\\. The plugin doesn't run on Windows yet`));
+      assert.match(error.message, /WSL 2/);
+      assert.doesNotMatch(error.message, /Set `engine: 'wasm'`/);
+      return true;
+    });
+  }
 });
