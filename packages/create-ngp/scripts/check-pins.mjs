@@ -5,7 +5,7 @@
 // framework patch. The plugin's own version isn't in the templates; create-ngp writes its own
 // version there, and Nx releases both packages together.
 // `node scripts/check-pins.mjs` exits 1 and lists the differences; prepack runs it.
-import {readFileSync, readdirSync} from 'node:fs';
+import {existsSync, readFileSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
 
 const pkgDir = join(import.meta.dirname, '..');
@@ -37,6 +37,9 @@ export function pinMismatches() {
   const problems = [];
   const templates = join(pkgDir, 'templates');
   for (const template of readdirSync(templates)) {
+    if (!existsSync(join(templates, template, 'package.json'))) {
+      continue; // The monorepo layer: it takes the app template's package.json.
+    }
     const pkg = JSON.parse(readFileSync(join(templates, template, 'package.json'), 'utf8'));
     for (const [name, version] of Object.entries({...pkg.dependencies, ...pkg.devDependencies})) {
       if (name === PLUGIN) {

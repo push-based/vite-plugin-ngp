@@ -41,6 +41,16 @@ vp create @push-based/ngp --no-interactive -- my-app --no-interactive --template
 
 [Creating an app](creating-an-app#options) lists every option the scaffolder takes.
 
+### A monorepo
+
+`--monorepo` puts the app in `apps/web` of a monorepo, next to a library in `libs/ui`, as [Creating an app](creating-an-app#the-monorepo-layout) describes:
+
+```bash
+vp create @push-based/ngp -- my-app --monorepo
+```
+
+vp's rewrite turns its scripts into `vp dev apps/web`, `vp build apps/web` and `vp test run`, so `vp run dev` starts the app, and `vp dev apps/web` does the same directly. The layout has one `package.json`, so to vp it's one package, not a workspace of several: `vp run -r` has nothing to fan out over. That was checked through `vp migrate`, which makes the same rewrite, with Vite+ 1.6.0 on 4 December 2026: `vp check`, `vp build` and `vp test` pass, and `vp dev apps/web` serves the library's component compiled. `vp create` with `--monorepo` can only be run once the scaffolder that has it is on npm.
+
 ## The templates
 
 `vp create` writes the same two templates, `app` and `app-ssr`, as `npm create`. [Creating an app](creating-an-app#the-templates) describes both, file by file.
