@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 4 December 2026
 
+### Benchmarks
+
+- The benchmark never checked that a production build rendered. Its waits for the app and for a lazy route after a build returned at once, because the harness handed Puppeteer the gate's source rather than a call to it. The build numbers on both benchmark pages were checked for a clean exit and no console errors, not for what rendered, and the pages now say so. Dev-server and edit checks weren't affected. The next runs check builds in full. [Benchmarks](benchmarks#how-it-was-measured), [Performance](performance#what-was-measured)
+
 ### Docs
 
 - The home page no longer opens with "a prototype on a prototype" or tells you not to ship with it. It keeps the two facts that still hold: the plugin accepts Angular 22.3 only, and carries its own ngp build made from Angular's source. The Comparison page no longer says the plugin works with one Angular prerelease or that you build ngp yourself. [Status and limits](status)

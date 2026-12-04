@@ -85,7 +85,7 @@ export async function openApp(browser, url, gate, {timeoutMs = 600_000, markers 
   }
   page.setDefaultTimeout(timeoutMs);
   await page.goto(url, {waitUntil: 'domcontentloaded', timeout: timeoutMs});
-  await page.waitForFunction(gate, {polling: 'mutation', timeout: timeoutMs});
+  await waitForGate(page, gate, timeoutMs);
   let renderedAt = Date.now();
   let paint = await firstContentfulPaint(page);
   // Vite's dependency optimizer can reload the page after it rendered, when it finds a
@@ -95,7 +95,7 @@ export async function openApp(browser, url, gate, {timeoutMs = 600_000, markers 
   for (let seen = documents; settleMs > 0; seen = documents) {
     await sleep(settleMs);
     if (documents === seen) break;
-    await page.waitForFunction(gate, {polling: 'mutation', timeout: timeoutMs});
+    await waitForGate(page, gate, timeoutMs);
     renderedAt = Date.now();
     paint = await firstContentfulPaint(page);
   }
@@ -113,6 +113,15 @@ export async function firstContentfulPaint(page) {
     await sleep(50);
   }
   throw new Error('no first-contentful-paint entry');
+}
+
+/**
+ * Waits until a gate holds. A gate is the source of an arrow function, and Puppeteer evaluates a
+ * string as an expression: passed as is, the expression is the function itself, which is truthy,
+ * so the wait would resolve at once without checking anything. Calling it is what checks it.
+ */
+export function waitForGate(page, gate, timeoutMs) {
+  return page.waitForFunction(`(${gate})()`, {polling: 'mutation', timeout: timeoutMs});
 }
 
 export async function gateHolds(page, gate) {
