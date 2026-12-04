@@ -38,6 +38,7 @@ export const DOCS: DocEntry[] = [
   {path: 'vite-plus', label: 'Using Vite+', section: 'Guide', load: () => import('../../content/vite-plus.md').then((m) => m.default)},
   {path: 'how-it-works', label: 'How it works', section: 'Guide', load: () => import('../../content/how-it-works.md').then((m) => m.default)},
   {path: 'comparison', label: 'Compared with alternatives', section: 'Guide', load: () => import('../../content/comparison.md').then((m) => m.default)},
+  {path: 'analog', label: 'Coming from Analog', section: 'Guide', load: () => import('../../content/analog.md').then((m) => m.default)},
   {path: 'configuration', label: 'Configuration', section: 'Guide', load: () => import('../../content/configuration.md').then((m) => m.default)},
   {path: 'migrating-from-ng-build', label: 'Migrating from ng build', section: 'Guide', load: () => import('../../content/migrating-from-ng-build.md').then((m) => m.default)},
   {path: 'nx', label: 'Migrating inside Nx', section: 'Guide', load: () => import('../../content/nx.md').then((m) => m.default)},

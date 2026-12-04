@@ -11,7 +11,7 @@
 
 ## Why it exists
 
-Every Angular dev server today is built on ngc, which can't compile one file until it has built a TypeScript program for the whole project. So the tools work around Vite instead of with it. `ng serve` uses Vite only to serve esbuild's output. Analog compiles the whole program up front and ignores the code Vite passes to its transform. That's where slow cold starts and whole-program recompiles on every edit come from.
+Every Angular dev server today is built on ngc, which can't compile one file until it has built a TypeScript program for the whole project. So the tools work around Vite instead of with it. `ng serve` uses Vite only to serve esbuild's output. Analog's default path compiles the whole program up front, from disk, and returns that output whatever code Vite passes to its transform. That's where slow cold starts and whole-program recompiles on every edit come from.
 
 ngp's analyzer answers per file, on demand, with output identical to a full build. That's what a Vite transform needs. On a generated app of 5,000 components, the plugin shows the first page 1.6 s after you start the dev server, where `ng serve` takes 28.4 s. A template edit reaches the page in 100–130 ms, where `ng serve` takes 1.8 s. Both were measured end to end on one laptop; the [Performance](https://push-based.github.io/vite-plugin-ngp/performance/) page has the tables, and [Benchmarks on real apps](https://push-based.github.io/vite-plugin-ngp/benchmarks/) does the same on Super Productivity and Ghostfolio.
 
