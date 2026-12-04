@@ -115,7 +115,7 @@ export class Home {
       compiles: 'Per file, on request',
       compiler: 'ngp: Angular’s analyzer and template compiler',
       typeChecks: 'Yes, in a separate process',
-      pick: 'You want per-module compilation with Angular’s own compiler and type-checking, and can stay on Angular 22.3. It’s a prototype on a prototype.',
+      pick: 'You want per-module compilation with Angular’s own compiler and type-checking, and can stay on Angular 22.3. ngp itself is still a prototype.',
       ours: true,
     },
   ];
