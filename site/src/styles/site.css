@@ -1500,3 +1500,145 @@ code {
     padding: var(--space-4);
   }
 }
+/* Home: the hero's create command, the existing-app line, and the closing call to action. The
+   command is a tab per package manager over one copyable line (layout/create-command.ts). */
+.create-command {
+  max-width: 34rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.create-command__tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  overflow-x: auto;
+}
+.create-command__tab {
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--color-text-muted);
+  font: 500 0.8125rem/1.25rem var(--font-mono);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.create-command__tab:hover {
+  color: var(--color-text-heading);
+}
+.create-command__tab[aria-selected='true'] {
+  color: var(--color-text-heading);
+  border-bottom-color: var(--color-brand);
+}
+.create-command__tab:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+.create-command__panel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+}
+.create-command__panel[hidden] {
+  display: none;
+}
+.create-command__panel pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.5rem;
+  color: var(--color-text-heading);
+}
+/* The prompt is drawn, not typed, so the copy button, a selection and a screen reader leave it out. */
+.create-command__panel pre::before {
+  content: '$ ';
+  content: '$ ' / '';
+  color: var(--color-text-muted);
+  user-select: none;
+}
+.create-command__panel code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+.hero__lead a {
+  color: inherit;
+  text-decoration-color: var(--color-primary-300);
+  text-underline-offset: 0.2em;
+}
+.hero__command {
+  display: block;
+}
+.hero__existing {
+  margin: var(--space-3) 0 var(--space-6);
+  color: var(--color-text-muted);
+}
+.closing {
+  border-top: 1px solid var(--color-border);
+}
+.closing__inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.section .closing__inner h2 {
+  margin-bottom: var(--space-3);
+}
+.closing__lead {
+  max-width: 36rem;
+  margin: 0 0 var(--space-6);
+}
+.closing__command {
+  display: block;
+  width: 100%;
+  max-width: 34rem;
+  text-align: left;
+}
+.closing__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2) var(--space-6);
+  margin-top: var(--space-6);
+}
+/* Phones: drop the hero's logo and tighten the hero, so the headline, the lead, the command and
+   the buttons fill the first screen. The header carries the logo already. */
+@media (max-width: 34rem) {
+  .hero__logo {
+    display: none;
+  }
+  .hero__inner {
+    padding-block: var(--space-8);
+  }
+  .hero__title {
+    font-size: 2.25rem;
+    line-height: 2.5rem;
+  }
+  .hero__lead {
+    margin: var(--space-4) 0 var(--space-5);
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+  /* The whole npm command fits a 390 px screen without scrolling: no prompt, a smaller face. */
+  .create-command__panel {
+    gap: var(--space-2);
+    padding-left: var(--space-3);
+  }
+  .create-command__panel pre {
+    font-size: 0.8125rem;
+  }
+  .create-command__panel pre::before {
+    content: none;
+  }
+}

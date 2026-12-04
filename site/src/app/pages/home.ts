@@ -2,6 +2,7 @@ import {ChangeDetectionStrategy, Component, inject} from '@angular/core';
 import {DomSanitizer} from '@angular/platform-browser';
 import {RouterLink} from '@angular/router';
 import {copyCodeOnClick} from '../layout/copy-code';
+import {CreateCommand} from '../layout/create-command';
 import {Logo} from '../layout/logo';
 import {Seo} from '../layout/seo';
 import snippet from '../../../content/_home-snippet.md';
@@ -11,12 +12,12 @@ import restartChart from '../../../content/charts/dev-warm.svg?raw';
 export const HOME_PAGE = {
   title: 'Angular on Vite, one module at a time',
   description:
-    "A Vite plugin that compiles Angular one module at a time with ngp, Angular's Rust-and-TypeScript preprocessor, so nothing compiles the whole program first.",
+    "A Vite plugin whose dev server compiles only the Angular files a page asks for, with Angular's own compiler and type-checking, through ngp.",
 };
 
 @Component({
   selector: 'app-home',
-  imports: [Logo, RouterLink],
+  imports: [CreateCommand, Logo, RouterLink],
   templateUrl: './home.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

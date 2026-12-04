@@ -4,9 +4,15 @@
       <p class="text-subtitle eyebrow">Vite plugin · Angular 22 · ngp</p>
       <h1 class="text-display-5xl hero__title">Angular on Vite, one module at a time</h1>
       <p class="text-lead hero__lead">
-        vite-plugin-ngp compiles each Angular file when Vite asks for it, with ngp, the Rust-and-TypeScript
-        preprocessor the Angular team merged in October 2026. Vite owns the module graph. Nothing compiles
-        the whole program before the first module is served.
+        With vite-plugin-ngp, the dev server compiles only the Angular files a page asks for, so a
+        <a routerLink="/performance">5,000-component app shows its first page in 1.6 seconds</a>, where ng serve
+        takes 28.4. The code still comes from Angular's own template compiler, and your templates and TypeScript
+        are still type-checked, in a background process. Underneath is ngp, the Rust-and-TypeScript preprocessor
+        Angular merged on 8 October 2026.
+      </p>
+      <app-create-command class="hero__command" name="hero" />
+      <p class="hero__existing">
+        Already have an Angular app? <a routerLink="/getting-started">Getting started</a> moves it to Vite.
       </p>
       <div class="hero__actions">
         <a class="pb-btn pb-btn-lg pb-btn-primary" routerLink="/getting-started">Get started</a>
@@ -178,5 +184,21 @@
         </li>
       }
     </ol>
+  </div>
+</section>
+
+<section class="section closing">
+  <div class="container closing__inner">
+    <p class="text-subtitle eyebrow">Try it</p>
+    <h2 class="text-section-title">Start an Angular app on Vite</h2>
+    <p class="closing__lead">
+      One command writes <code>ng new</code>'s app on Vite, with routing, a spec and its size budgets, and installs
+      nothing until you do.
+    </p>
+    <app-create-command class="closing__command" name="closing" />
+    <div class="closing__links">
+      <a class="pb-btn pb-btn-tertiary" routerLink="/getting-started">Move an existing app <span class="pb-arrow" aria-hidden="true">→</span></a>
+      <a class="pb-btn pb-btn-tertiary" routerLink="/comparison">Compared with alternatives <span class="pb-arrow" aria-hidden="true">→</span></a>
+    </div>
   </div>
 </section>
