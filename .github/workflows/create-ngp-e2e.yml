@@ -1,5 +1,6 @@
 # Scaffolds an app from each create-ngp template the way a user does, `vp create @push-based/ngp`
 # from npm, then builds it, runs its spec and `vp check`, and renders a page from the server build.
+# Each template runs twice: as a single app, and with `--monorepo` in apps/web next to libs/ui.
 #
 # publish.yml calls it with the version it just published. It also runs weekly against `latest`,
 # because a Vite+ release can change the rewrite `vp create` makes after the template exits, and by
@@ -27,13 +28,17 @@ permissions:
 
 jobs:
   scaffold:
-    name: vp create (${{ matrix.template }})
+    name: vp create (${{ matrix.template }}, ${{ matrix.layout }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         template: [app, app-ssr]
+        layout: [single, monorepo]
+    env:
+      # Where the app lands in the scaffolded project.
+      APP: ${{ matrix.layout == 'monorepo' && 'apps/web' || '.' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -72,32 +77,52 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
 
+      # --monorepo arrived after 0.4.4. Until a release that has it is `latest`, the weekly run
+      # skips the monorepo layout rather than fail on a version that can't make one.
+      - name: Check the version has the layout
+        id: layout
+        run: |
+          if [ "$LAYOUT" = monorepo ] && ! npx -y "$SCAFFOLDER" --help | grep -q -- --monorepo; then
+            echo "::notice::$SCAFFOLDER has no --monorepo; skipping the monorepo layout"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          LAYOUT: ${{ matrix.layout }}
+          SCAFFOLDER: '@push-based/create-ngp@${{ steps.version.outputs.version }}'
+
       - name: vp create
+        if: steps.layout.outputs.skip != 'true'
         working-directory: ${{ runner.temp }}
-        run: vp create "$SPEC" --no-interactive --no-agent --no-editor -- e2e --no-interactive --template "$TEMPLATE"
+        run: vp create "$SPEC" --no-interactive --no-agent --no-editor -- e2e --no-interactive --template "$TEMPLATE" ${MONOREPO:+--monorepo}
         env:
           SPEC: ${{ steps.version.outputs.spec }}
           TEMPLATE: ${{ matrix.template }}
+          MONOREPO: ${{ matrix.layout == 'monorepo' && 'true' || '' }}
 
       - name: vp check
+        if: steps.layout.outputs.skip != 'true'
         working-directory: ${{ runner.temp }}/e2e
         run: vp check
 
+      # A monorepo's top folder has no index.html: its build script names apps/web.
       - name: vp build
+        if: steps.layout.outputs.skip != 'true'
         working-directory: ${{ runner.temp }}/e2e
-        run: vp build
+        run: vp run build
 
       - name: vp test
+        if: steps.layout.outputs.skip != 'true'
         working-directory: ${{ runner.temp }}/e2e
         run: vp test run
 
       - name: Render a page from the server build
-        if: matrix.template == 'app-ssr'
+        if: matrix.template == 'app-ssr' && steps.layout.outputs.skip != 'true'
         working-directory: ${{ runner.temp }}/e2e
         run: |
-          node dist/server/server.js &
+          node "$APP/dist/server/server.js" &
           for attempt in $(seq 1 30); do
             curl -sf -H 'Accept: text/html' http://localhost:4000/ -o page.html && break
             sleep 1
           done
-          grep -q 'Clicks: 0' page.html
+          # The single app's home page has a counter; the monorepo's shows the library's component.
+          if [ "$APP" = . ]; then grep -q 'Clicks: 0' page.html; else grep -q 'ui works!' page.html; fi
