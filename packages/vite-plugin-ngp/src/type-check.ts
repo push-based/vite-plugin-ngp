@@ -1,4 +1,5 @@
 import {spawn, type ChildProcess} from 'node:child_process';
+import {existsSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import * as path from 'node:path';
@@ -51,7 +52,8 @@ export class TypeChecker {
   private readonly checker: TypeCheckerKind;
   private readonly tcbDir: string;
   private readonly configFile: string;
-  private bin: string | null = null;
+  /** The checker's command line before its flags: tsgo's native binary, or Node and tsrs's launcher. */
+  private command: string[] | null = null;
   /** Block contents on disk, by block path. */
   private readonly written = new Map<string, string>();
   private rootNames: string[] | null = null;
@@ -81,13 +83,13 @@ export class TypeChecker {
     const started = performance.now();
     // A checker the app hasn't installed is one error, reported like any other, until it is.
     try {
-      this.bin ??= this.checker === 'tsrs' ? tsrsBin(this.options.cwd) : tsgoBin();
+      this.command ??= this.checker === 'tsrs' ? [process.execPath, tsrsBin(this.options.cwd)] : [tsgoBin()];
     } catch (error) {
       return {diagnostics: [{code: 'TS0', message: error instanceof Error ? error.message : String(error)}], durationMs: performance.now() - started};
     }
     const snapshot = await this.writeBlocks(blocks);
     await this.writeConfig([...snapshot.keys()]);
-    const output = await this.run(this.bin);
+    const output = await this.run(this.command);
     const raw = parseTscOutput(output.text, this.options.cwd);
     const diagnostics = await this.map(raw, snapshot);
     // The checker failed without printing a single error: a crash, or a missing binary.
@@ -103,9 +105,9 @@ export class TypeChecker {
   }
 
   /** Both CLIs take tsc's flags and print tsc's `file(line,col): error TSxxxx: message` lines. */
-  private run(bin: string): Promise<{code: number | null; text: string}> {
+  private run([command, ...args]: string[]): Promise<{code: number | null; text: string}> {
     return new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, [bin, '-p', this.configFile, '--pretty', 'false'], {cwd: this.options.cwd});
+      const child = spawn(command, [...args, '-p', this.configFile, '--pretty', 'false'], {cwd: this.options.cwd});
       this.child = child;
       let text = '';
       child.stdout.on('data', (chunk) => (text += chunk));
@@ -217,10 +219,36 @@ export class TypeChecker {
   }
 }
 
-/** TypeScript 7's CLI, installed as `typescript7` because Angular needs `typescript` 6 by name. */
-function tsgoBin(): string {
+/**
+ * TypeScript 7's CLI: the native binary in `@typescript/typescript-<platform>-<arch>`, one of the
+ * plugin's optional dependencies, the way esbuild ships its binaries. The `typescript@7` package is
+ * only a Node launcher for the same binary, and under any alias pnpm 11 and later link it as
+ * `typescript` inside the plugin, where it stood in for the app's TypeScript 6 peer.
+ * `platform` and `arch` are parameters for tests.
+ */
+export function tsgoBin(platform: string = process.platform, arch: string = process.arch): string {
   const require = createRequire(import.meta.url);
-  return path.join(path.dirname(require.resolve('typescript7/package.json')), 'bin/tsc');
+  const name = `@typescript/typescript-${platform}-${arch}`;
+  let pkg: string;
+  try {
+    pkg = require.resolve(`${name}/package.json`);
+  } catch {
+    const {optionalDependencies = {}} = require('../package.json') as {optionalDependencies?: Record<string, string>};
+    throw new Error(
+      name in optionalDependencies
+        ? `typeCheck needs ${name}, TypeScript 7's binary for ${platform}-${arch}, which isn't installed. It's an optional dependency of @push-based/vite-plugin-ngp, and the install left it out: install again with optional dependencies, not --no-optional or --omit=optional, or set typeCheck: false.`
+        : `typeCheck needs ${name}, and TypeScript 7 publishes no binary for ${platform}-${arch}. Set typeCheck: false on this platform.`,
+    );
+  }
+  // The same path TypeScript's own launcher runs (typescript/lib/getExePath.js).
+  let exe = path.join(path.dirname(pkg), 'lib', platform === 'win32' ? 'tsc.exe' : 'tsc');
+  if (!existsSync(exe)) {
+    throw new Error(`typeCheck needs TypeScript 7's binary at ${exe}, and ${name} has none there. Reinstall it.`);
+  }
+  if (platform === 'win32' && exe.length >= 248) {
+    exe = `\\\\?\\${exe}`;
+  }
+  return exe;
 }
 
 /**

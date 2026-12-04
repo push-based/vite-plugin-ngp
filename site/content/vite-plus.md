@@ -130,6 +130,5 @@ Nothing changes. With `ngp({ ssr: true })`, `vp dev` renders every page on the s
 ## Limits
 
 - **The command is `vp create @push-based/ngp`.** A bare `vp create ngp` resolves to another package name, and the template isn't in `vp create --list`. Both need a change in Vite+ itself.
-- **pnpm 11 and later report an unmet `typescript` peer.** The plugin depends on TypeScript 7 for its type-check, as an alias, and pnpm counts that as the plugin's TypeScript. The plugin parses with the TypeScript `@angular/compiler-cli` uses, your TypeScript 6, so the warning is harmless. In 0.4.0 and earlier it wasn't: under pnpm 11 and later the plugin loaded TypeScript 7 there, so a template error made `vp build` fail with "Cannot read properties of undefined (reading 'Latest')" instead of the error, and so did a `.ts` edit in `vp dev`.
 - **Not tried under Vite+:** Nx workspaces, Vitest's browser mode and jsdom, and `vp pack`, which builds libraries; the plugin [compiles apps only](status).
 - **Windows is untested,** with Vite+ as without it.
