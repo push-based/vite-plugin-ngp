@@ -13,7 +13,7 @@ Each entry says what the message means, why it happens and what to do, and links
 
 ### `has no native ngp engine for ...` {#no-native-engine}
 
-The package carries native engines for macOS on arm64 and x64, and for glibc Linux on x64 and arm64. Alpine and other musl Linux, Linux on any other CPU, and Windows have none. Set [`engine: 'wasm'`](configuration#when-to-change-them), which runs anywhere Node does, but took up to twice as long as native on a real app. Windows itself is [untested](status#what-doesnt-work-yet); under WSL 2 the plugin gets the Linux engine.
+The package carries native engines for macOS on arm64 and x64, and for glibc Linux on x64 and arm64. Alpine and other musl Linux, Linux on any other CPU, and Windows have none. Set [`engine: 'wasm'`](configuration#engine), which runs anywhere Node does, but took up to twice as long as native on a real app. Windows itself is [untested](status#what-doesnt-work-yet); under WSL 2 the plugin gets the Linux engine.
 
 ### `no ngp build found` {#no-ngp-build}
 
@@ -113,7 +113,7 @@ Angular's runtime in the browser couldn't apply a component update and asked for
 
 ### A component is broken after an in-place update {#broken-after-update}
 
-An update was applied, and it left the component in a state a reload doesn't produce. Set [`hmr: false`](configuration#when-to-change-them), so every edit reloads the page, and [file a bug](troubleshooting#file-a-bug) saying what you edited, so the rule that let the update through can be fixed.
+An update was applied, and it left the component in a state a reload doesn't produce. Set [`hmr: false`](configuration#hmr), so every edit reloads the page, and [file a bug](troubleshooting#file-a-bug) saying what you edited, so the rule that let the update through can be fixed.
 
 ## In builds
 
@@ -127,7 +127,7 @@ With `emitDecoratorMetadata: true` in a tsconfig, Vite's per-file transform emit
 
 ### The build's output looks stale {#stale-output}
 
-Build once with `cache: false`. If that fixes it, the cache served a module whose key is missing an input, which is a bug: [file it](troubleshooting#file-a-bug). Deleting `node_modules/.vite/vite-plugin-ngp/cache` clears the cache once. [Configuration](configuration#when-to-change-them)
+Build once with `cache: false`. If that fixes it, the cache served a module whose key is missing an input, which is a bug: [file it](troubleshooting#file-a-bug). Deleting `node_modules/.vite/vite-plugin-ngp/cache` clears the cache once. [Configuration](configuration#cache)
 
 ### `... budgets exceeded: ...` {#budgets-exceeded}
 
