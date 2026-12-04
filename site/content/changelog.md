@@ -13,6 +13,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - The home page no longer opens with "a prototype on a prototype" or tells you not to ship with it. It keeps the two facts that still hold: the plugin accepts Angular 22.3 only, and carries its own ngp build made from Angular's source. The Comparison page no longer says the plugin works with one Angular prerelease or that you build ngp yourself. [Status and limits](status)
 - The home page's Setup section said to point the plugin at your ngp build. The package carries its own, so it now says what you do: install the package, add `ngp()`, put `index.html` in the project root, keep `main.ts`, and run `npx vite`. The snippet beside it starts with the install command. [Getting started](getting-started)
+- The home page has a What works section: a card for each of type-checking, component styles, Vitest, server rendering, i18n, Nx, Vite+ and migrating from `ng build`, each linking its page, and a link to what doesn't work yet. [Status and limits](status)
 
 ## 2 December 2026
 

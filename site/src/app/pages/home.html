@@ -68,6 +68,31 @@
 
 <section class="section">
   <div class="container">
+    <p class="text-subtitle eyebrow">What works</p>
+    <h2 class="text-section-title">Checks, tests, server rendering and translations too</h2>
+    <p class="features__lead">
+      The plugin does more than serve. Each of these works today, and its page says how it was checked.
+    </p>
+    <ul class="features">
+      @for (feature of features; track feature.path) {
+        <li>
+          <a class="pb-card feature" [routerLink]="'/' + feature.path">
+            <h3 class="pb-card-title">{{ feature.title }} <span class="pb-arrow" aria-hidden="true">→</span></h3>
+            <p class="pb-card-body">{{ feature.body }}</p>
+          </a>
+        </li>
+      }
+    </ul>
+    <p class="text-caption muted">
+      Not everything an <code>ng build</code> app uses has moved: inline styles are plain CSS, there's no service worker
+      or critical CSS inlining, and libraries you publish stay on ng-packagr.
+      <a routerLink="/status">Status and limits</a> lists what doesn't work yet.
+    </p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
     <p class="text-subtitle eyebrow">How it works</p>
     <h2 class="text-section-title">Three steps per request</h2>
     <ol class="steps">

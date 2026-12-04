@@ -753,6 +753,53 @@ code {
   margin-bottom: var(--space-4);
 }
 
+/* Home: What works */
+
+.features__lead {
+  max-width: 40rem;
+  margin: 0 0 var(--space-6);
+}
+
+.features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.features li {
+  display: flex;
+}
+
+.feature.pb-card {
+  flex: 1;
+  max-width: none;
+  padding: var(--space-6);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color .2s ease-out, box-shadow .2s ease-out;
+}
+
+.feature .pb-arrow {
+  color: var(--color-neutral-400);
+  transition: color .2s ease-out;
+}
+
+.feature:hover {
+  border-color: var(--color-primary-300);
+}
+
+.feature:hover .pb-arrow {
+  color: var(--color-primary-600);
+}
+
+.feature:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
 /* Docs layout */
 
 .docs {
