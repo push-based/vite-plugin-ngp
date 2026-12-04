@@ -95,7 +95,7 @@ export class TypeChecker {
     const diagnostics = await this.map(raw, snapshot);
     // The checker failed without printing a single error: a crash, or a missing binary.
     if (raw.length === 0 && output.code !== 0) {
-      diagnostics.push({code: 'TS0', message: `${this.checker} exited with code ${output.code}:\n${output.text.trim()}`});
+      diagnostics.push({code: 'TS0', message: `${this.checker} exited with code ${output.code}:\n${output.text.trim()}` + seeTroubleshooting('checker-exited')});
     }
     return {diagnostics, durationMs: performance.now() - started};
   }

@@ -13,7 +13,7 @@ Each entry says what the message means, why it happens and what to do, and links
 
 ### `has no native ngp engine for ...` {#no-native-engine}
 
-The package carries native engines for macOS on arm64 and x64, and for glibc Linux on x64 and arm64. Alpine and other musl Linux, Linux on any other CPU, and Windows have none. Set [`engine: 'wasm'`](configuration#engine), which runs anywhere Node does, but took up to twice as long as native on a real app. Windows itself is [untested](status#what-doesnt-work-yet); under WSL 2 the plugin gets the Linux engine.
+The package carries native engines for macOS on arm64 and x64, and for glibc Linux on x64 and arm64. Alpine and other musl Linux, and Linux on any other CPU, have none: set [`engine: 'wasm'`](configuration#engine), which took up to twice as long as native on a real app. Windows has no native engine either, and the wasm engine fails there too, because it reads paths by Unix rules and can't find the app's tsconfig, so the message says so and the plugin [doesn't run on Windows yet](status#what-doesnt-work-yet). Run it under WSL 2, which gets the Linux engine. A native Windows engine is [#148](https://github.com/push-based/vite-plugin-ngp/issues/148).
 
 ### `no ngp build found` {#no-ngp-build}
 
@@ -161,7 +161,7 @@ Your Vite `cacheDir` is outside the project, and your tsconfig lists `types`. Th
 
 ### `error TS5090: Non-relative paths are not allowed when 'baseUrl' is not set` {#ts5090}
 
-TypeScript 7, which runs the check, refuses a `paths` target that doesn't start with `./` when there's no `baseUrl`. Write each target as `./libs/...`. [Migrating inside Nx](nx#tsconfig-paths-become-aliases)
+TypeScript 7, which runs the check, refuses a `paths` target that doesn't start with `./` when there's no `baseUrl`. Write each target as `./libs/...`. [Migrating from ng build](migrating-from-ng-build#typescript-7-is-stricter) has the rest, and [Migrating inside Nx](nx#tsconfig-paths-resolve-through-vite) the workspace setup.
 
 ## Server rendering
 
