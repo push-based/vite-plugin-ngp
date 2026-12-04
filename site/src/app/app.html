@@ -67,22 +67,39 @@
 
 <footer class="site-footer">
   <div class="container site-footer__inner">
-    <div class="site-footer__by">
-      <span class="text-caption">Built by</span>
-      <a href="https://push-based.io/" target="_blank" rel="noopener">
+    <div class="site-footer__top">
+      <a class="site-footer__by" href="https://push-based.io/" target="_blank" rel="noopener">
+        <span>Built by</span>
         <app-pushbased-logo />
       </a>
+      <nav class="site-footer__links" aria-label="Footer">
+        <a routerLink="/getting-started">Docs</a>
+        <a routerLink="/changelog">Changelog</a>
+        <a href="changelog.xml">RSS</a>
+        <a href="llms.txt">llms.txt</a>
+        <a href="https://github.com/push-based/vite-plugin-ngp" target="_blank" rel="noopener">GitHub</a>
+      </nav>
     </div>
-    <div class="site-footer__notes">
-      <p class="text-caption site-footer__note">
+    <div class="site-footer__bottom">
+      <p class="site-footer__note">
         vite-plugin-ngp is an independent project. It builds on ngp, a prototype from the Angular team, and isn't affiliated with Google or the Angular project.
       </p>
-      <p class="text-caption site-footer__note site-footer__build">
-        Built from commit <code>{{ build.commit }}</code>, for Angular <code>{{ build.angular }}</code>, with ngp from
-        <a [href]="'https://github.com/angular/angular/commit/' + build.ngpCommit" target="_blank" rel="noopener"><code>angular/angular&#64;{{ build.ngpCommit.slice(0, 7) }}</code></a>.
-        <a href="llms.txt">llms.txt</a>
-        <a href="changelog.xml">Changelog feed</a>
-      </p>
+      <dl class="site-footer__build" aria-label="Build">
+        @if (build.commit) {
+          <div>
+            <dt>Commit</dt>
+            <dd><a [href]="'https://github.com/push-based/vite-plugin-ngp/commit/' + build.commit" target="_blank" rel="noopener"><code>{{ build.commit }}</code></a></dd>
+          </div>
+        }
+        <div>
+          <dt>Angular</dt>
+          <dd><code>{{ build.angular }}</code></dd>
+        </div>
+        <div>
+          <dt>ngp</dt>
+          <dd><a [href]="'https://github.com/angular/angular/commit/' + build.ngpCommit" target="_blank" rel="noopener"><code>angular/angular&#64;{{ build.ngpCommit.slice(0, 7) }}</code></a></dd>
+        </div>
+      </dl>
     </div>
   </div>
 </footer>
