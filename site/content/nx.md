@@ -67,7 +67,7 @@ function tsconfigPathsAlias(tsconfigFile: string) {
 }
 ```
 
-It takes each path's first target only, which is all an Nx workspace writes, and it ignores `baseUrl`. A package like `vite-tsconfig-paths` does the same job from npm; it hasn't been tried with the plugin.
+It takes each path's first target only, which is all an Nx workspace writes, and it ignores `baseUrl`. A package like `vite-tsconfig-paths` does the same job from npm; it hasn't been tried with the plugin. Vite 8 also has its own, `resolve: {tsconfigPaths: true}`, which the monorepo from [`create-ngp --monorepo`](creating-an-app#the-monorepo-layout) uses and its tests run. It hasn't been tried on Ghostfolio. One thing to know if you try it: TypeScript 7, which the plugin's type-check runs, refuses a `paths` target that doesn't start with `./` when there's no `baseUrl` (TS5090).
 
 ## Libraries compile with the app
 

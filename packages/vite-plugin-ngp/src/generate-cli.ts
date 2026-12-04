@@ -14,6 +14,8 @@ Schematics:
 ${SCHEMATICS.map((s) => `  ${s.padEnd(12)}${aliasOf(s) ?? ''}`.trimEnd()).join('\n')}
 
   <name> can carry folders: admin/user-card writes under src/app/admin/.
+  A library goes in libs/<name> of a monorepo made with create-ngp --monorepo, and its import
+  path into tsconfig.base.json.
 
 Options:
   --project <dir>       The project's folder (default: current directory). Files go under its
@@ -26,6 +28,7 @@ Options:
   --style <ext>         ${STYLES.join(', ')} (component; default: that of src/styles.*, else css)
   -p, --prefix <prefix> Selector prefix (default: lib in a library, else app)
   --implements <type>   ${GUARD_TYPES.join(', ')} (guard; default CanActivate)
+  --import-path <path>  What apps import a library by (default: @<root package name>/<name>)
   --dry-run             Print what would be written, write nothing
   -h, --help            Show this help`;
 
@@ -43,6 +46,7 @@ try {
       style: {type: 'string'},
       prefix: {type: 'string', short: 'p'},
       implements: {type: 'string'},
+      'import-path': {type: 'string'},
       'dry-run': {type: 'boolean'},
       help: {type: 'boolean', short: 'h'},
     },
@@ -93,12 +97,13 @@ try {
     style: values.style as Style | undefined,
     prefix: values.prefix,
     implements: values.implements as GuardType | undefined,
+    importPath: values['import-path'],
   });
   if (!values['dry-run']) {
     write(files);
   }
   for (const file of files) {
-    console.log(`CREATE ${relative(process.cwd(), file.path)} (${Buffer.byteLength(file.content)} bytes)`);
+    console.log(`${file.update ? 'UPDATE' : 'CREATE'} ${relative(process.cwd(), file.path)} (${Buffer.byteLength(file.content)} bytes)`);
   }
   if (values['dry-run']) {
     console.log('\nNothing written: --dry-run.');

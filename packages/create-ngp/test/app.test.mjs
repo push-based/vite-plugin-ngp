@@ -7,7 +7,7 @@
 // `node toolchain/bundle.mjs --host-only` puts in the plugin, or the repo's toolchain/out.
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
-import {existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {after, before, describe, it} from 'node:test';
@@ -35,8 +35,8 @@ function sh(cwd, command, args) {
 let tarball = '';
 
 /** Scaffolds `template` into `name` and points it at the packed plugin. */
-function scaffoldApp(name, template) {
-  sh(work, process.execPath, [CLI, name, '--no-interactive', '--template', template]);
+function scaffoldApp(name, template, ...flags) {
+  sh(work, process.execPath, [CLI, name, '--no-interactive', '--template', template, ...flags]);
   const dir = join(work, name);
   const pkgPath = join(dir, 'package.json');
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
@@ -148,6 +148,50 @@ describe('scaffolded apps', {skip: noNgp}, () => {
       const built = await fetchFrom(dir, 'pnpm', ['start'], 5283, '/', html);
       assert.match(built, /Clicks: 0/);
       assert.match(built, /ng-server-context="ssg"/);
+    });
+  });
+
+  describe('as a monorepo', () => {
+    it('app-ssr: builds and prerenders the app with its library, passes every spec, adds a library, and renders pages', async () => {
+      const dir = scaffoldApp('mono-ssr', 'app-ssr', '--monorepo');
+      sh(dir, 'pnpm', ['install']);
+      // The library's template is type-checked with the app that imports it.
+      const lib = join(dir, 'libs/ui/src/lib/ui/ui.html');
+      const template = readFileSync(lib, 'utf8');
+      writeFileSync(lib, '<p>{{ nope() }}</p>\n');
+      const failed = spawnSync('pnpm', ['run', 'build'], {cwd: dir, env, encoding: 'utf8'});
+      assert.notEqual(failed.status, 0);
+      assert.match(failed.stdout + failed.stderr, /ui\.html:1:\d+ - error TS2339: Property 'nope' does not exist on type 'Ui'/);
+      writeFileSync(lib, template);
+
+      sh(dir, 'pnpm', ['run', 'build']);
+      const page = readFileSync(join(dir, 'apps/web/dist/client/index.html'), 'utf8');
+      assert.match(page, /ng-server-context="ssg"/, 'prerendered: the plugin found @angular/ssr in the root package.json');
+      assert.match(page, /ui works!/, "the library's component is on the page");
+      assert.match(sh(dir, 'pnpm', ['test']), /2 passed/);
+
+      sh(dir, 'pnpm', ['exec', 'ngp-generate', 'library', 'cart']);
+      sh(dir, 'pnpm', ['exec', 'ngp-generate', 'service', 'cart-store', '--project', 'libs/cart']);
+      assert.match(sh(dir, 'pnpm', ['test']), /4 passed/);
+
+      assert.match(await fetchFrom(dir, 'pnpm', ['run', 'dev', '--port', '5286', '--strictPort'], 5286, '/', html), /ui works!/);
+      assert.match(await fetchFrom(dir, 'pnpm', ['start'], 5287, '/', html), /ui works!/);
+    });
+
+    it('app: migrates to Vite+, then passes vp check, vp build and vp test, and serves the library', {skip: !hasVp && '`vp` is not on PATH'}, async () => {
+      const dir = scaffoldApp('vp-mono', 'app', '--monorepo');
+      sh(dir, 'git', ['init', '-q']);
+      sh(dir, 'vp', ['migrate', '--no-interactive', '--no-agent', '--no-editor']);
+      const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+      assert.equal(pkg.scripts.dev, 'vp dev apps/web');
+      assert.equal(pkg.scripts.build, 'vp build apps/web');
+      sh(dir, 'vp', ['check', '--fix']);
+      sh(dir, 'vp', ['check']);
+      sh(dir, 'vp', ['run', 'build']);
+      assert.ok(existsSync(join(dir, 'apps/web/dist/index.html')));
+      assert.match(sh(dir, 'vp', ['test', 'run']), /2 passed/);
+      const ui = await fetchFrom(dir, 'vp', ['dev', 'apps/web', '--port', '5288', '--strictPort'], 5288, `/@fs${join(realpathSync(dir), 'libs/ui/src/lib/ui/ui.ts')}`);
+      assert.match(ui, /ɵɵdefineComponent/);
     });
   });
 

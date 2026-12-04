@@ -6,6 +6,7 @@
 import {relative, resolve} from 'node:path';
 import * as p from '@clack/prompts';
 import {
+  APP_DIR,
   DEFAULT_DIR,
   DEFAULT_TEMPLATE,
   TEMPLATES,
@@ -26,6 +27,8 @@ Scaffolds an Angular app built by vite-plugin-ngp.
 
 Options:
   -t, --template <name>  ${TEMPLATES.map((t) => t.name).join(' or ')} (default: ${DEFAULT_TEMPLATE})
+  --monorepo             Put the app in ${APP_DIR}, next to a library in libs/ui, under one package.json
+  --no-monorepo          A single app (the default without a prompt)
   --overwrite            Empty a directory that isn't empty, without asking
   --interactive          Ask for anything not given (default when run in a terminal)
   --no-interactive       Ask nothing: use the defaults, and stop rather than overwrite
@@ -112,15 +115,31 @@ async function main() {
       : DEFAULT_TEMPLATE;
   }
 
+  let monorepo = options.monorepo;
+  if (monorepo === undefined) {
+    monorepo = interactive
+      ? answered(
+          await p.select({
+            message: 'Layout:',
+            options: [
+              {value: false, label: 'Single app', hint: 'the app at the root'},
+              {value: true, label: 'Monorepo', hint: `the app in ${APP_DIR}, a library in libs/ui, one package.json`},
+            ],
+            initialValue: false,
+          }),
+        )
+      : false;
+  }
+
   const packageName = toPackageName(dir);
-  scaffold({targetDir, template, packageName, pluginVersion: ownVersion()});
+  scaffold({targetDir, template, packageName, pluginVersion: ownVersion(), monorepo});
 
   const steps = nextSteps(relative(process.cwd(), targetDir) || '.', packageManager());
   const done = `Done. Now run:\n\n${steps.map((s) => `  ${s}`).join('\n')}`;
   if (interactive) {
     p.outro(done);
   } else {
-    console.log(`Scaffolded ${template} into ${targetDir}.\n\n${done}`);
+    console.log(`Scaffolded ${template}${monorepo ? ' as a monorepo' : ''} into ${targetDir}.\n\n${done}`);
   }
 }
 

@@ -14,9 +14,14 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - Editing the template of a component outside Vite's root, like a library's in `libs/` next to the app in `apps/web`, now updates the page in place. Before, the edit did nothing: Vite only watches its root, and the plugin never told it about the template. A `server.watcher.add()` you added for this can go. [How it works](how-it-works#component-hmr)
 - An app whose `package.json` sits above Vite's root, like `apps/web` in a monorepo with one `package.json` at the top, now gets `@angular/ssr`'s rendering and prerendering, and has its Angular libraries bundled and linked on the server and under Vitest. Before, the plugin read only a `package.json` in the root itself, found none, and fell back to the `render` contract with no libraries. It now takes the nearest one, as Node does. [Server rendering](server-rendering#with-angular-ssr)
 
+### New apps
+
+- `create-ngp --monorepo` puts the app, `app` or `app-ssr`, in `apps/web` of a monorepo, next to a library in `libs/ui` that the app imports by a path alias and compiles from source. One `package.json` at the top holds every dependency, `npm test` runs every project's specs, and `ngp-generate library <name>` adds more libraries. The scaffolder asks for the layout, or takes the flag. [Creating an app](creating-an-app#the-monorepo-layout)
+
 ### Generating code
 
 - `ngp-generate` writes a component, service, directive, pipe, guard, interceptor or resolver into your app, as `ng generate` does: `npx ngp-generate c user-card`. File names and code follow the Angular CLI's own schematics, with specs for Vitest. It needs no `angular.json`, and comes with the plugin, so you don't install anything else. Vite has no generators of its own, and Vite+'s only write new packages into a monorepo. [Generating code](generating-code)
+- `ngp-generate library cart` adds a library to a monorepo from `create-ngp --monorepo`: `libs/cart`, with a component, a spec and an index, and `@<scope>/cart` mapped in `tsconfig.base.json`. [Generating code](generating-code#libraries)
 
 ### Docs
 

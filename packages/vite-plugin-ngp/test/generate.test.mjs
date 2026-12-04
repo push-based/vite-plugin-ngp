@@ -128,6 +128,62 @@ describe('plan', () => {
   });
 });
 
+describe('library', () => {
+  /** A monorepo root as create-ngp writes it: a package.json and a tsconfig.base.json. */
+  function workspace(name = 'shop', base = {compilerOptions: {strict: true}}) {
+    const dir = join(work, `w${count++}`);
+    mkdirSync(join(dir, 'apps/web/src/app'), {recursive: true});
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({name}));
+    writeFileSync(join(dir, 'tsconfig.base.json'), typeof base === 'string' ? base : JSON.stringify(base));
+    return dir;
+  }
+
+  it('writes libs/<name> with a component, and maps @<scope>/<name> in tsconfig.base.json', () => {
+    const dir = workspace();
+    const files = plan({schematic: 'library', name: 'Cart', project: join(dir, 'apps/web')});
+    assert.deepEqual(names(dir, files), [
+      'libs/cart/src/index.ts',
+      'libs/cart/src/lib/cart/cart.css',
+      'libs/cart/src/lib/cart/cart.html',
+      'libs/cart/src/lib/cart/cart.spec.ts',
+      'libs/cart/src/lib/cart/cart.ts',
+      'libs/cart/src/test-setup.ts',
+      'libs/cart/tsconfig.json',
+      'libs/cart/vitest.config.ts',
+      'tsconfig.base.json',
+    ]);
+    const base = files.find((f) => f.path.endsWith('tsconfig.base.json'));
+    assert.equal(base.update, true);
+    assert.deepEqual(JSON.parse(base.content), {compilerOptions: {strict: true, paths: {'@shop/cart': ['./libs/cart/src/index.ts']}}});
+    assert.equal(files.find((f) => f.path.endsWith('index.ts')).content, "export * from './lib/cart/cart';\n");
+    assert.match(files.find((f) => f.path.endsWith('cart.ts')).content, /selector: 'lib-cart'/);
+    assert.match(files.find((f) => f.path.endsWith('vitest.config.ts')).content, /tsconfigPaths: true/);
+  });
+
+  it('takes a scoped root name as it is, and --import-path over both', () => {
+    assert.ok(JSON.parse(plan({schematic: 'library', name: 'a', project: workspace('@acme/shop')}).at(-1).content).compilerOptions.paths['@acme/a']);
+    const custom = plan({schematic: 'library', name: 'a', project: workspace(), importPath: '@x/y'}).at(-1);
+    assert.deepEqual(Object.keys(JSON.parse(custom.content).compilerOptions.paths), ['@x/y']);
+  });
+
+  it('refuses outside a monorepo, a taken import path, folders, and a tsconfig.base.json with comments', () => {
+    assert.throws(() => plan({schematic: 'library', name: 'a', project: project('app')}), /A library needs a monorepo/);
+    const taken = workspace('shop', {compilerOptions: {paths: {'@shop/a': ['./elsewhere.ts']}}});
+    assert.throws(() => plan({schematic: 'library', name: 'a', project: taken}), /already maps @shop\/a/);
+    assert.throws(() => plan({schematic: 'library', name: 'x/a', project: workspace()}), /straight under libs/);
+    assert.throws(() => plan({schematic: 'library', name: 'a', project: workspace('shop', '{ // no\n }')}), /Is there a comment in it\?/);
+  });
+
+  it('writes and lists the update from the CLI', () => {
+    const dir = workspace();
+    const result = spawnSync(process.execPath, [CLI, 'lib', 'cart'], {cwd: dir, encoding: 'utf8'});
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /CREATE libs\/cart\/src\/index\.ts/);
+    assert.match(result.stdout, /UPDATE tsconfig\.base\.json/);
+    assert.match(readFileSync(join(dir, 'tsconfig.base.json'), 'utf8'), /"@shop\/cart"/);
+  });
+});
+
 describe('CLI', () => {
   const run = (cwd, ...args) => spawnSync(process.execPath, [CLI, ...args], {cwd, encoding: 'utf8'});
 

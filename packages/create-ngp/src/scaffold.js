@@ -11,6 +11,28 @@ export const TEMPLATES = [
   {name: 'app-ssr', label: 'App with server rendering', hint: 'app, plus @angular/ssr: an Express server, prerendering and hydration', extends: 'app'},
 ];
 
+/**
+ * The monorepo layout: the app template goes in `apps/web`, under a root that holds what's shared
+ * (package.json, tsconfig.base.json, the package managers' files) and a library in `libs/ui`.
+ */
+export const MONOREPO = 'monorepo';
+export const APP_DIR = 'apps/web';
+
+/** Files of the app template that belong at the monorepo's root, not in `apps/web`. */
+const ROOT_FILES = ['package.json', '_gitignore', '_yarnrc.yml', 'pnpm-workspace.yaml'];
+
+/** The app's scripts at the monorepo's root: Vite's commands take the app's folder as their root. */
+const MONOREPO_SCRIPTS = {
+  dev: `vite dev ${APP_DIR}`,
+  build: `vite build ${APP_DIR}`,
+  preview: `vite preview ${APP_DIR}`,
+  start: `node ${APP_DIR}/dist/server/server.js`,
+  test: 'vitest run',
+};
+
+/** The template's name for the root package, in the library's import path, `@ngp-app/ui`. */
+const TEMPLATE_SCOPE = '@ngp-app/';
+
 export const DEFAULT_DIR = 'ngp-app';
 export const DEFAULT_TEMPLATE = 'app';
 export const PLUGIN = '@push-based/vite-plugin-ngp';
@@ -25,6 +47,7 @@ export const RENAMES = {_gitignore: '.gitignore', '_yarnrc.yml': '.yarnrc.yml'};
  * @typedef {object} Options
  * @property {string | undefined} dir
  * @property {string | undefined} template
+ * @property {boolean | undefined} monorepo
  * @property {boolean} overwrite
  * @property {boolean} interactive
  * @property {boolean} help
@@ -39,7 +62,7 @@ export const RENAMES = {_gitignore: '.gitignore', '_yarnrc.yml': '.yarnrc.yml'};
 export function parseArgs(argv, stdin = process.stdin) {
   const args = mri(argv, {
     string: ['template'],
-    boolean: ['overwrite', 'help', 'interactive'],
+    boolean: ['overwrite', 'help', 'interactive', 'monorepo'],
     alias: {t: 'template', h: 'help'},
     default: {interactive: Boolean(stdin.isTTY)},
   });
@@ -47,6 +70,7 @@ export function parseArgs(argv, stdin = process.stdin) {
   return {
     dir: dir ? dir.trim().replace(/\/+$/, '') : undefined,
     template: args.template || undefined,
+    monorepo: args.monorepo === undefined ? undefined : Boolean(args.monorepo),
     overwrite: Boolean(args.overwrite),
     interactive: Boolean(args.interactive),
     help: Boolean(args.help),
@@ -115,18 +139,39 @@ export function ownVersion() {
 
 /**
  * Copies a template into `targetDir`, which must exist and be empty. Sets the package name, the
- * plugin's version and the page title; nothing else in the template changes.
- * @param {{targetDir: string, template: string, packageName: string, pluginVersion: string}} options
+ * plugin's version and the page title; nothing else in the template changes. With `monorepo`, the
+ * template becomes `apps/web` of a monorepo, as {@link MONOREPO} describes.
+ * @param {{targetDir: string, template: string, packageName: string, pluginVersion: string, monorepo?: boolean}} options
  */
-export function scaffold({targetDir, template, packageName, pluginVersion}) {
+export function scaffold({targetDir, template, packageName, pluginVersion, monorepo = false}) {
   const chosen = findTemplate(template);
   if (!chosen) {
     throw new Error(`Unknown template "${template}". Choose one of: ${TEMPLATES.map((t) => t.name).join(', ')}.`);
   }
-  mkdirSync(targetDir, {recursive: true});
+  const appDir = monorepo ? join(targetDir, APP_DIR) : targetDir;
+  mkdirSync(appDir, {recursive: true});
   for (const layer of [chosen.extends, chosen.name]) {
     if (layer) {
-      copyDir(join(TEMPLATES_DIR, layer), targetDir);
+      copyDir(join(TEMPLATES_DIR, layer), appDir);
+    }
+  }
+  if (monorepo) {
+    for (const file of ROOT_FILES) {
+      renameSync(join(appDir, file), join(targetDir, file));
+    }
+    rmSync(join(appDir, 'README.md'));
+    copyDir(join(TEMPLATES_DIR, MONOREPO), targetDir);
+    // Apps resolve `@<scope>/ui` through tsconfig.base.json's paths, specs as well as the app.
+    for (const config of ['vite.config.ts', 'vitest.config.ts']) {
+      replaceIn(
+        join(appDir, config),
+        '\n  plugins: [',
+        "\n  // Imports of libraries go through the paths in tsconfig.base.json.\n  resolve: { tsconfigPaths: true },\n  plugins: [",
+      );
+    }
+    const scope = `${packageName.startsWith('@') ? packageName.split('/')[0] : `@${packageName}`}/`;
+    for (const file of ['tsconfig.base.json', join(APP_DIR, 'src/app/home.ts'), 'README.md']) {
+      replaceIn(join(targetDir, file), TEMPLATE_SCOPE, scope, true);
     }
   }
   for (const [from, to] of Object.entries(RENAMES)) {
@@ -139,9 +184,19 @@ export function scaffold({targetDir, template, packageName, pluginVersion}) {
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
   pkg.name = packageName;
   pkg.devDependencies[PLUGIN] = pluginVersion;
+  if (monorepo) {
+    pkg.scripts = Object.fromEntries(
+      Object.keys(pkg.scripts).map((name) => {
+        if (!(name in MONOREPO_SCRIPTS)) {
+          throw new Error(`The ${template} template has a script, ${name}, with no monorepo version.`);
+        }
+        return [name, MONOREPO_SCRIPTS[/** @type {keyof typeof MONOREPO_SCRIPTS} */ (name)]];
+      }),
+    );
+  }
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
 
-  replaceIn(join(targetDir, 'index.html'), '<title>ngp-app</title>', `<title>${escapeHtml(packageName)}</title>`);
+  replaceIn(join(appDir, 'index.html'), '<title>ngp-app</title>', `<title>${escapeHtml(packageName)}</title>`);
   replaceIn(join(targetDir, 'README.md'), '# ngp-app', `# ${packageName}`);
 }
 
@@ -166,12 +221,19 @@ export function copyDir(from, to) {
 }
 
 /**
+ * Replaces the first `from` in `file`, or every one with `all`. Throws when there's none, so a
+ * template edit that moves the text fails the tests instead of being skipped.
  * @param {string} file
  * @param {string} from
  * @param {string} to
+ * @param {boolean} [all]
  */
-function replaceIn(file, from, to) {
-  writeFileSync(file, readFileSync(file, 'utf8').replace(from, to));
+function replaceIn(file, from, to, all = false) {
+  const text = readFileSync(file, 'utf8');
+  if (!text.includes(from)) {
+    throw new Error(`${file} has no ${JSON.stringify(from)} to replace.`);
+  }
+  writeFileSync(file, all ? text.replaceAll(from, to) : text.replace(from, to));
 }
 
 /** @param {string} text */

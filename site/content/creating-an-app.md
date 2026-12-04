@@ -7,7 +7,7 @@ description: Scaffold a new Angular app on vite-plugin-ngp with npm, pnpm, yarn 
 
 This page is for starting a new Angular app on Vite. If you already have an Angular app, [Getting started](getting-started) moves it instead.
 
-`@push-based/create-ngp` writes the app and stops. It doesn't install anything or run `git init`, and it changes nothing outside the directory you give it. What it writes is the app Getting started describes, with routing, a spec and `ng new`'s size budgets, and optionally server rendering with `@angular/ssr`.
+`@push-based/create-ngp` writes the app and stops. It doesn't install anything or run `git init`, and it changes nothing outside the directory you give it. What it writes is the app Getting started describes, with routing, a spec and `ng new`'s size budgets, and optionally server rendering with `@angular/ssr`. It can also put that app in a monorepo, next to a library.
 
 ## Run it
 
@@ -23,7 +23,7 @@ Use the package manager you want the app to use. The scaffolder reads which one 
 
 Each command expands `@push-based/ngp` to `@push-based/create-ngp` and runs it from npm. You need Node 26 or later, for the scaffolder and the plugin alike. The app then runs where the plugin does: macOS, or Linux with glibc, natively, and anywhere else with [`engine: 'wasm'`](configuration#when-to-change-them).
 
-It asks two questions, the directory and the template, writes the app, and prints the commands in the last column: `cd` into the app, install, start the dev server.
+It asks three questions, the directory, the template and the layout, writes the app, and prints the commands in the last column: `cd` into the app, install, start the dev server.
 
 ## Options
 
@@ -39,6 +39,7 @@ With npm, put the scaffolder's options after `--`, or npm takes them for its own
 |---|---|
 | `[directory]` | Where to write the app, created if it doesn't exist. Asked for when missing; `ngp-app` without a prompt. `.` writes into the directory you're in |
 | `-t, --template <name>` | `app` or `app-ssr`, as [below](creating-an-app#the-templates). Asked for when missing; `app` without a prompt. An unknown name stops the scaffolder before it writes or deletes anything |
+| `--monorepo`, `--no-monorepo` | Put the app in `apps/web` of a monorepo, next to a library in `libs/ui`, as [below](creating-an-app#the-monorepo-layout), or write a single app. Asked for when missing; a single app without a prompt. Works with either template |
 | `--overwrite` | Empty a directory that isn't empty, without asking. Without it the scaffolder asks, and when it can't ask, it stops. A `.git` folder is kept either way, and doesn't count as content |
 | `--interactive`, `--no-interactive` | Whether to ask. The default is to ask when stdin is a terminal, so a CI job never waits on a prompt |
 | `-h, --help` | Print the options and the templates |
@@ -143,6 +144,50 @@ It also changes four of `app`'s files. `vite.config.ts` sets `ssr: true`. `app.c
 
 The built server answers only for `localhost`. Before you deploy, list your hosts in [`ssr.allowedHosts`](configuration#when-to-change-them), or in `NG_ALLOWED_HOSTS` when the server starts. [Server rendering](server-rendering#with-angular-ssr) has the rest.
 
+## The monorepo layout
+
+With `--monorepo`, the template you picked becomes `apps/web`, and a library sits next to it in `libs/ui`. It's the layout of an Nx workspace without Nx: one `package.json` at the top for every app and library, path aliases in `tsconfig.base.json`, and each library compiled from source as part of the app that imports it. Pick it if you expect more than one app, or code you want to keep apart from the app, from the start. Moving a single app into it later means moving its files by hand.
+
+```text
+shop/
+├── package.json
+├── pnpm-workspace.yaml
+├── tsconfig.base.json
+├── vitest.config.ts
+├── apps/
+│   └── web/           the app template, minus the files that moved to the top
+│       ├── index.html
+│       ├── src/
+│       ├── tsconfig.json
+│       ├── tsconfig.app.json
+│       ├── tsconfig.spec.json
+│       ├── vite.config.ts
+│       └── vitest.config.ts
+└── libs/
+    └── ui/
+        ├── src/
+        │   ├── index.ts
+        │   ├── test-setup.ts
+        │   └── lib/ui/ui.ts, ui.html, ui.css, ui.spec.ts
+        ├── tsconfig.json
+        └── vitest.config.ts
+```
+
+`.gitignore`, `.yarnrc.yml` and `README.md` sit at the top too. What's different from a single app:
+
+| File | What changes |
+|---|---|
+| `package.json` | The template's, at the top, with the same dependencies. Its scripts pass the app's folder to Vite: `vite dev apps/web`, `vite build apps/web`, and with `app-ssr`, `node apps/web/dist/server/server.js`. Vite's root is `apps/web`, so the build goes to `apps/web/dist/` |
+| `tsconfig.base.json` | The single app's `tsconfig.json`, with one addition: `paths` maps `@shop/ui` to `./libs/ui/src/index.ts`. The scope is the package name, so a directory named `shop` gives `@shop`. Every project's `tsconfig.json` extends it |
+| `apps/web/vite.config.ts`, `vitest.config.ts` | Add `resolve: { tsconfigPaths: true }`, so Vite resolves `@shop/ui` through those `paths`. That's Vite's own option, new in Vite 8, which replaces the alias function the [Nx page](nx#tsconfig-paths-become-aliases) writes |
+| `apps/web/src/app/home.ts` | Imports the library's component and shows it, so you can see the wiring work |
+| `vitest.config.ts` at the top | Lists `apps/*` and `libs/*` as Vitest projects, so `npm test` runs every spec. Each folder has its own `vitest.config.ts` with `ngp()` and its own `test-setup.ts` |
+| `libs/ui` | A component and its spec, exported from `src/index.ts`. Selectors in a library start with `lib`. It's exactly what `ngp-generate library ui` writes |
+
+The library is never built by itself: the app compiles it with its own tsconfig, which is how a library that isn't buildable works in Nx, and what the plugin [does by design](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#55-compile-apps-not-libraries). A template edit in `libs/ui` updates the page in place, like one in the app, and its template errors fail `vite build` with the app's.
+
+To add a library, run [`ngp-generate library`](generating-code#libraries) from anywhere in the monorepo. It writes `libs/<name>` and adds its path to `tsconfig.base.json`, and the top `vitest.config.ts` picks up its specs. A second app has no generator: copy `apps/web` to, say, `apps/admin`, and add scripts for it, `vite dev apps/admin` and the rest.
+
 ## After you scaffold
 
 ### Upgrade the plugin
@@ -179,7 +224,8 @@ There's no `ng generate`, but the plugin brings `ngp-generate`, which writes the
 
 ## Where this is weak
 
-- **Two templates.** Both are standalone and zoneless, and the server is Express. There's no zone.js or NgModule app, no library (the plugin [compiles apps only](status)), no Nx workspace (see [Migrating inside Nx](nx)), and no other server, such as Cloudflare Workers.
+- **Two templates.** Both are standalone and zoneless, and the server is Express. There's no zone.js or NgModule app, no publishable library (the plugin [compiles apps only](status)), no Nx workspace (see [Migrating inside Nx](nx)), and no other server, such as Cloudflare Workers.
+- **The monorepo is one package.** Libraries aren't packages with their own `package.json`, so you can't publish one, version it, or give it dependencies of its own, and package-manager tools that work per package, such as `pnpm -r` or `vp run -r`, see one package. That was deliberate: workspace packages need `workspace:*` for pnpm, Yarn and bun and a plain version for npm, and the scaffolder can't tell which one `vp create` will install with. CI builds an `app-ssr` monorepo, prerenders it, runs its specs, adds a library and renders pages, and runs an `app` monorepo through `vp migrate`, `vp check`, `vp build` and `vp test`.
 - **What's been run.** CI scaffolds both templates, installs them with pnpm, builds them, runs their spec and renders a page from the dev server and the build, as a Vite project and again after `vp migrate`. It also runs `app-ssr` through `yarn create` and builds it with Yarn 4.19.0, with Yarn's release-age gate off (below). npm 11.21.3 and bun 1.4.5 were run by hand once, on 2 December 2026, with the published 0.4.3: each scaffolded `app`, installed it, built it and passed its spec. Nothing runs them since. Windows hasn't been tried.
 - **Yarn refuses a version from the last day.** Yarn 4.19.0 doesn't install a version npm has had for less than 24 hours: its `npmMinimalAgeGate` is 1440 minutes unless you set it. On 2 December 2026, 15 hours after Angular published `22.3.2`, `yarn install` in a new `app-ssr` stopped with `@angular/common@npm:22.3.2: All versions satisfying "22.3.2" are quarantined`. The templates pin exact versions, the plugin's own among them, so expect the same for a day after each plugin release. That part is reasoning from the one failure, not something that was run. Wait a day, or install once with `YARN_NPM_MINIMAL_AGE_GATE=0 yarn install`, which is what CI's Yarn run does.
 - **The Angular pin lags.** The templates pin the release the ngp build came from, which can be older than the newest release the plugin accepts. Move Angular yourself if you want the newest.
