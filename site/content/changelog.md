@@ -14,6 +14,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - A browser extension's pages under WXT, and any page on another origin than the dev server, now get their component stylesheets and the type-check overlay. Before, a `styleUrl` file and the overlay's script were asked for by URLs the browser resolved against the page, so they got a 404: components rendered unstyled, on the first load and again after every template edit, and type errors never showed in the page. With Vite's `server.origin` set, which WXT does for you, both now come from the dev server. [How it works](how-it-works#pages-on-another-origin)
 - With a `base` other than `/`, type errors show in Vite's overlay again. The overlay's script was added to the page without the base, so the dev server answered 404 and errors showed in the terminal only. [Type-checking](type-checking)
 
+### Benchmarks
+
+- The benchmark never checked that a production build rendered. Its waits for the app and for a lazy route after a build returned at once, because the harness handed Puppeteer the gate's source rather than a call to it. The build numbers on both benchmark pages were checked for a clean exit and no console errors, not for what rendered, and the pages now say so. Dev-server and edit checks weren't affected. The next runs check builds in full. [Benchmarks](benchmarks#how-it-was-measured), [Performance](performance#what-was-measured)
+
 ### Docs
 
 - The Performance and Benchmarks pages now open with an at-a-glance table: cold start, restart, template edit, production build and dev-server memory, one column per tool, with how many times lower the plugin's medians are than the CLI's. At 5,000 components that's 17 times on a cold start and 49 on a restart; on the real apps, 24 to 27 times on a template edit. [Performance](performance), [Benchmarks on real apps](benchmarks)
