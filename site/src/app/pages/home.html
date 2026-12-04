@@ -32,18 +32,92 @@
   <div class="container">
     <p class="text-subtitle eyebrow">Measured</p>
     <h2 class="text-section-title">What per-module compilation buys you</h2>
-    <div class="facts">
-      @for (fact of facts; track fact.value) {
-        <article class="pb-card fact">
-          <p class="fact__value">{{ fact.value }}</p>
-          <p class="pb-card-body">{{ fact.label }}</p>
-        </article>
-      }
-    </div>
-    <p class="text-caption muted">
-      The first two figures are medians measured end to end in headless Chrome on an M2 Max, against ng serve with the same Angular.
-      <a routerLink="/performance">How they were measured</a>.
+    <p class="measured__lead">
+      Two runs of the benchmark in the repo's <code>bench/</code> folder, on different machines and months apart.
+      Compare the plugin with the CLI inside a run, not one run's numbers with the other's.
     </p>
+
+    <div class="measured__run">
+      <div class="measured__head">
+        <h3>Generated apps of 100 to 5,000 components</h3>
+        <p class="measured__meta">One laptop · Angular 22.3.0-next.2 · 17 October 2026</p>
+      </div>
+      <div class="facts">
+        <article class="pb-card fact">
+          <p class="fact__value">1.6 s</p>
+          <p class="pb-card-body">from starting the dev server, every cache deleted, to the first page of a 5,000-component app, where ng serve takes 28.4 s</p>
+          <a class="fact__source" routerLink="/performance" fragment="starting-the-dev-server">Performance: Starting the dev server</a>
+        </article>
+        <article class="pb-card fact">
+          <p class="fact__value">100–130 ms</p>
+          <p class="pb-card-body">from saving a template to the update in the page, in place, at 100 to 5,000 components, where ng serve takes 1.8 s at 5,000</p>
+          <a class="fact__source" routerLink="/performance" fragment="template-edits">Performance: Template edits</a>
+        </article>
+        <article class="pb-card fact">
+          <p class="fact__value">0.9 GB</p>
+          <p class="pb-card-body">held by the dev server once the page has rendered after a restart, at 5,000 components, where ng serve holds 4.7 GB</p>
+          <a class="fact__source" routerLink="/performance" fragment="memory">Performance: Memory</a>
+        </article>
+        <article class="pb-card fact">
+          <p class="fact__value">Within 3%</p>
+          <p class="pb-card-body">of ng build's production JavaScript, gzipped, at every size. The initial chunk is 16 kB larger at 5,000 components</p>
+          <a class="fact__source" routerLink="/performance" fragment="bundle-size">Performance: Bundle size</a>
+        </article>
+      </div>
+      <div class="measured__detail">
+        <figure class="measured__chart">
+          <div class="measured__plot" [innerHTML]="restartChart"></div>
+          <figcaption>
+            Restart to first paint, with the caches kept: medians of 5 runs per tool and app. The plugin, in
+            violet, stays between 0.4 and 0.6 s at every size, where ng serve grows to 28.1 s.
+          </figcaption>
+        </figure>
+        <div class="measured__notes">
+          <p>
+            Medians, measured end to end in headless Chrome on an Apple M2 Max, on the plugin at commit
+            <code>e401c10</code>, against ng serve, Analog and <code>&#64;oxc-angular/vite</code> on the same Angular.
+          </p>
+          <p>
+            <code>&#64;oxc-angular/vite</code> restarts faster still, at about 0.3 s, and uses less memory, but it doesn't
+            type-check and uses its own compiler.
+          </p>
+          <p>
+            They predate the linker over oxc, on 9 November, and the ngp built from Angular 22.3.2, on 2 December.
+            The generated apps haven't been measured since.
+          </p>
+          <a class="pb-btn pb-btn-tertiary" routerLink="/performance">How they were measured <span class="pb-arrow" aria-hidden="true">→</span></a>
+        </div>
+      </div>
+    </div>
+
+    <div class="measured__run">
+      <div class="measured__head">
+        <h3>Two open-source apps</h3>
+        <p class="measured__meta">GitHub's 4-core runners · Angular 22.3.2 · 2 December 2026</p>
+      </div>
+      <div class="facts">
+        <article class="pb-card fact">
+          <p class="fact__value">4.3 s</p>
+          <p class="pb-card-body">to restart Ghostfolio's dev server and paint its first page, where Nx takes 21 s</p>
+          <a class="fact__source" routerLink="/benchmarks" fragment="starting-the-dev-server">Benchmarks: Starting the dev server</a>
+        </article>
+        <article class="pb-card fact">
+          <p class="fact__value">15 s</p>
+          <p class="pb-card-body">to restart Super Productivity's, where ng serve takes 27 s. Its cold start gains least: 21 s against 27</p>
+          <a class="fact__source" routerLink="/benchmarks" fragment="starting-the-dev-server">Benchmarks: Starting the dev server</a>
+        </article>
+        <article class="pb-card fact">
+          <p class="fact__value">130–190 ms</p>
+          <p class="pb-card-body">from saving a template to the update in the page, in place, on both apps, where the CLIs take 3.5 to 4.5 s</p>
+          <a class="fact__source" routerLink="/benchmarks" fragment="editing">Benchmarks: Editing</a>
+        </article>
+      </div>
+      <p class="measured__caption">
+        Medians of 5 starts and 10 edits in one workflow run: Super Productivity, 252 components with Material and
+        NgRx, against the Angular CLI, and Ghostfolio, an Nx monorepo of 157, against Nx.
+        <a routerLink="/benchmarks">Benchmarks on real apps</a>.
+      </p>
+    </div>
   </div>
 </section>
 
