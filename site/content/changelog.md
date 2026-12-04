@@ -35,6 +35,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - Specs run under `vp test` on jsdom and in Chromium through Vitest's browser mode, not only in Node on the server platform. Two things change from plain Vitest: the setup file imports from `vite-plus/test`, and the Playwright provider from `vite-plus/test/browser-playwright`, at the Vitest version Vite+ bundles. `vp migrate` makes both changes on an app that had the setups. CI now runs the `app` template's spec both ways after `vp migrate`. [Using Vite+](vite-plus#specs-on-jsdom-and-in-a-browser)
 - One app in a new Nx 24.1 workspace runs under Vite+: `vp build`, `vp test` and `vp dev`, and `nx build`, `nx test` and `nx dev`. `nx serve` fails with `vite: command not found` until the app gets a `serve` script. The Vite+ page no longer lists `vp pack` as untried: it builds libraries, which the plugin doesn't, with or without Vite+. [Using Vite+](vite-plus#in-an-nx-workspace)
 
+### Windows
+
+- On Windows the plugin no longer tells you to set `engine: 'wasm'` when it finds no native engine. CI now runs the plugin on Windows with the wasm engine, and `vite build` fails there before compiling anything, so the message says to run under WSL 2 instead. Windows itself doesn't work yet; the page says what fails and what would fix it. [Status and limits](status#what-doesnt-work-yet)
+
 ### Docs
 
 - A new Tutorial walks you through the plugin on a fresh app: a template edit that keeps the page's state, a class edit that reloads, a planted type error in the terminal and the overlay, then the spec and the build, with what you should see after each step. [Tutorial](tutorial)

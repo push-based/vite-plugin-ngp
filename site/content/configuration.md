@@ -74,9 +74,9 @@ You need it only to run a build of ngp you made yourself, from a different Angul
 - Type: `'native' | 'wasm'`
 - Default: `'native'`
 
-Which build of ngp's analyzer to load: the native Node addon, or `'wasm'`. There's no automatic fallback: on a platform the package has no native engine for, the plugin stops and says to set `'wasm'`. Any other value, such as a misspelled `'natve'`, is an error at startup.
+Which build of ngp's analyzer to load: the native Node addon, or `'wasm'`. There's no automatic fallback: on a platform the package has no native engine for, the plugin stops and says to set `'wasm'`, or on Windows to use WSL 2. Any other value, such as a misspelled `'natve'`, is an error at startup.
 
-**`engine: 'wasm'`** is for platforms without a native build: Alpine and other musl-based Linux, Linux on a CPU other than x64 or arm64, and Windows outside WSL. It works everywhere, but the analyzer runs single-threaded. On a real app it took up to twice as long as native, which is why the plugin never switches to it on its own.
+**`engine: 'wasm'`** is for platforms without a native build: Alpine and other musl-based Linux, and Linux on a CPU other than x64 or arm64. The analyzer runs single-threaded there. On a real app it took up to twice as long as native, which is why the plugin never switches to it on its own. It doesn't help on Windows: the wasm engine reads paths by Unix rules, so `vite build` stops with `TsconfigNotFound` before compiling anything. On Windows, run the plugin under WSL 2, which gets the Linux engine ([Status](status#what-doesnt-work-yet)).
 
 ### `tsconfig`
 
@@ -491,7 +491,7 @@ When an option can't work, the plugin stops Vite as it starts, or as the build s
 | `cache.dir must be a path`, `workspaceRoot must be a path` | The option isn't a string |
 | `cache.dir is ..., which holds Vite's root` | The cache would land among your sources. Name a folder for the cache alone |
 | `no tsconfig found in ...` | None of the files `tsconfig` defaults to exists, and you didn't name one |
-| `has no native ngp engine for ...` | The package has no native engine for this platform. Set `engine: 'wasm'` |
+| `has no native ngp engine for ...` | The package has no native engine for this platform. Set `engine: 'wasm'`. On Windows the message says to use WSL 2 instead, because the wasm engine fails there too |
 | `no ngp build found` | This copy of the plugin carries no ngp build: a clone of the repo, say. Set `toolchain` or `NGP_TOOLCHAIN` |
 | `ssr.server is ..., and ... does not exist` | `ssr.server` names a missing file |
 | `i18n with @angular/ssr is not supported yet` | Both are on. Use a `render(url, document)` server entry, or drop one |

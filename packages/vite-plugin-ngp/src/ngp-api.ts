@@ -150,10 +150,19 @@ export function nativeBindingPath(toolchainDir: string, platform = `${process.pl
   if (!musl && existsSync(perPlatform)) return perPlatform;
   const host = path.join(toolchainDir, 'engines/native/ng_analyze.node');
   if (existsSync(host)) return host;
+  const missing = `vite-plugin-ngp: ${toolchainDir} has no native ngp engine for ${platform}${musl ? ' (musl)' : ''}. `;
+  // The wasm engine reads paths by Unix rules, so on Windows it can't find the app's tsconfig.
+  if (platform.startsWith('win32-')) {
+    throw new Error(
+      missing +
+        `The plugin doesn't run on Windows yet: \`engine: 'wasm'\` fails there too. Run it under ` +
+        `WSL 2, which gets the Linux engine. https://github.com/push-based/vite-plugin-ngp/issues/148`,
+    );
+  }
   throw new Error(
-    `vite-plugin-ngp: ${toolchainDir} has no native ngp engine for ${platform}${musl ? ' (musl)' : ''}. ` +
-      `Set \`engine: 'wasm'\`, which runs anywhere but analyzes up to twice as slowly, or build ngp ` +
-      `on this machine with \`pnpm toolchain\` in the vite-plugin-ngp repo.`,
+    missing +
+      `Set \`engine: 'wasm'\`, which analyzes up to twice as slowly, or build ngp on this machine ` +
+      `with \`pnpm toolchain\` in the vite-plugin-ngp repo.`,
   );
 }
 
