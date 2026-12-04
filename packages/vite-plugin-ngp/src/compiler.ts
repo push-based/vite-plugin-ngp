@@ -5,6 +5,7 @@ import {hmrCandidates} from './hmr-candidates.js';
 import {FileUpdateType, loadNgp, type Analyzer, type ClassMetadata, type Engine, type HybridCompiler, type NgpDiagnostic} from './ngp-api.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {blankHmrInitializers} from './static-defer.js';
+import {seeTroubleshooting} from './troubleshooting.js';
 
 /**
  * Compiler options that only say where a project's tsconfig is and where `tsc` would write. They
@@ -157,7 +158,7 @@ export class NgpCompiler {
     // every extended diagnostic off, which would hide the lot without a word. Fail as ngc does.
     if (hybrid.optionDiagnostics.length > 0) {
       analyzer.close();
-      throw new Error(hybrid.optionDiagnostics.map((d) => `NG${d.code}: ${d.messageText}`).join('\n\n'));
+      throw new Error(hybrid.optionDiagnostics.map((d) => `NG${d.code}: ${d.messageText}`).join('\n\n') + seeTroubleshooting('angular-compiler-options'));
     }
     const typeCheckHybrid = new api.HybridCompiler(analyzer, {...hybridOptions, enableHmr: false, preserveWhitespaces: true});
     const replacements = options.fileReplacements ?? new Map<string, string>();

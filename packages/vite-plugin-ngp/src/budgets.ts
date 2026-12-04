@@ -5,6 +5,7 @@
 import * as path from 'node:path';
 import type {Plugin, Rolldown} from 'vite';
 import {EXTRACT_ENV} from './i18n.js';
+import {seeTroubleshooting} from './troubleshooting.js';
 
 type OutputBundle = Rolldown.OutputBundle;
 type OutputChunk = Rolldown.OutputChunk;
@@ -266,7 +267,7 @@ export function budgetsPlugin(budgets: Budget[], api: BudgetsPluginContext): Plu
       }
       const errors = failures.filter((f) => f.severity === 'error');
       if (errors.length > 0) {
-        this.error(`${errors.length} budget${errors.length === 1 ? '' : 's'} exceeded: ${errors.map((e) => e.label).join(', ')}`);
+        this.error(`${errors.length} budget${errors.length === 1 ? '' : 's'} exceeded: ${errors.map((e) => e.label).join(', ')}` + seeTroubleshooting('budgets-exceeded'));
       }
     },
   };

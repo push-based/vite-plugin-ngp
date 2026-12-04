@@ -10,6 +10,7 @@
 //   - every link between pages, in the markdown and on the home page, points at a page and a
 //     heading that exist;
 //   - every figure a page embeds exists next to it;
+//   - every anchor the plugin's messages link to on content/troubleshooting.md is a heading there;
 //   - content/compatibility.md gives each of the plugin's peer ranges, and its Node range, as
 //     package.json declares it.
 //
@@ -146,7 +147,31 @@ for (const {from, href} of links) {
   }
 }
 
-// 5. The ranges on the Compatibility page against the plugin's package.json. Every peer, and the
+// 5. The plugin's messages that end with a link to Troubleshooting, against the page's headings.
+// Published versions keep linking an id after the page moves on, so ids are named, never slugs.
+const troubleshootingIds = ids.get('troubleshooting') ?? new Set<string>();
+let troubleshootingLinks = 0;
+for (const file of await readdir(path.dirname(pluginSource))) {
+  if (!file.endsWith('.ts') || file === 'troubleshooting.ts') continue;
+  const source = await readFile(path.join(path.dirname(pluginSource), file), 'utf8');
+  for (const m of source.matchAll(/seeTroubleshooting\(([^)]*)\)/g)) {
+    troubleshootingLinks++;
+    const anchor = /^'([a-z0-9-]+)'$/.exec(m[1])?.[1];
+    if (!anchor) {
+      problems.push(`packages/vite-plugin-ngp/src/${file} calls seeTroubleshooting(${m[1]}): pass the anchor as a string literal, so this check can find it`);
+    } else if (!troubleshootingIds.has(anchor)) {
+      problems.push(`packages/vite-plugin-ngp/src/${file} links its message to troubleshooting#${anchor}, but site/content/troubleshooting.md has no heading ending in {#${anchor}}`);
+    }
+  }
+}
+for (const file of files) {
+  const named = [...(await readFile(path.join(site, 'content', file), 'utf8')).matchAll(/^#+ .*\{#([a-z0-9-]+)\}\s*$/gm)].map((m) => m[1]);
+  for (const id of new Set(named.filter((id, i) => named.indexOf(id) !== i))) {
+    problems.push(`site/content/${file} names two headings {#${id}}`);
+  }
+}
+
+// 6. The ranges on the Compatibility page against the plugin's package.json. Every peer, and the
 // Node range, has to be on the page as written, and the Angular peers have to share one range.
 const pkg = JSON.parse(await readFile(path.join(repo, 'packages/vite-plugin-ngp/package.json'), 'utf8')) as {
   peerDependencies: Record<string, string>;
@@ -169,4 +194,4 @@ if (problems.length > 0) {
   console.error('\nCLAUDE.md says which page covers what. Fix the docs in the same commit as the change.');
   process.exit(1);
 }
-console.log(`docs check: ${options.length} options, ${entries.length} pages, ${links.length} links, all in step`);
+console.log(`docs check: ${options.length} options, ${entries.length} pages, ${links.length} links, ${troubleshootingLinks} messages linking Troubleshooting, all in step`);

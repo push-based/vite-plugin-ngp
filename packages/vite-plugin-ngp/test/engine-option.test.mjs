@@ -8,7 +8,7 @@ import {ngp} from '../dist/index.js';
 
 test('an engine other than native or wasm throws, naming the allowed values and the given one', () => {
   assert.throws(() => ngp({engine: 'natve'}), {
-    message: `[vite-plugin-ngp] engine must be 'native' or 'wasm', not "natve"`,
+    message: `[vite-plugin-ngp] engine must be 'native' or 'wasm', not "natve"\nSee https://push-based.github.io/vite-plugin-ngp/troubleshooting/#invalid-option`,
   });
 });
 

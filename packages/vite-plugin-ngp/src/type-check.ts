@@ -14,6 +14,7 @@ import {
   parseTscOutput,
   type Diagnostic,
 } from './type-check-diagnostics.js';
+import {seeTroubleshooting} from './troubleshooting.js';
 
 /** Which TypeScript 7 runs the check: Microsoft's Go port, or Oxc's Rust port. */
 export type TypeCheckerKind = 'tsgo' | 'tsrs';
@@ -94,7 +95,7 @@ export class TypeChecker {
     const diagnostics = await this.map(raw, snapshot);
     // The checker failed without printing a single error: a crash, or a missing binary.
     if (raw.length === 0 && output.code !== 0) {
-      diagnostics.push({code: 'TS0', message: `${this.checker} exited with code ${output.code}:\n${output.text.trim()}`});
+      diagnostics.push({code: 'TS0', message: `${this.checker} exited with code ${output.code}:\n${output.text.trim()}` + seeTroubleshooting('checker-exited')});
     }
     return {diagnostics, durationMs: performance.now() - started};
   }
@@ -262,7 +263,7 @@ function tsrsBin(root: string): string {
     pkg = require.resolve('tsrs/package.json');
   } catch {
     throw new Error(
-      `typeChecker: 'tsrs' needs the tsrs package, which isn't installed in ${root}. Run \`npm install -D tsrs\`, or set typeChecker: 'tsgo'.`,
+      `typeChecker: 'tsrs' needs the tsrs package, which isn't installed in ${root}. Run \`npm install -D tsrs\`, or set typeChecker: 'tsgo'.` + seeTroubleshooting('tsrs-not-installed'),
     );
   }
   return path.join(path.dirname(pkg), 'bin/tsrs');
@@ -464,7 +465,7 @@ export function startDevTypeCheck(options: {
       if (closed) {
         return;
       }
-      logger.error(`[vite-plugin-ngp] type-check failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`, {timestamp: true});
+      logger.error(`[vite-plugin-ngp] type-check failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}` + seeTroubleshooting('type-check-failed'), {timestamp: true});
       return;
     }
     const {diagnostics} = result;
