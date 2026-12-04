@@ -186,7 +186,7 @@ shop/
 
 The library is never built by itself: the app compiles it with its own tsconfig, which is how a library that isn't buildable works in Nx, and what the plugin [does by design](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#55-compile-apps-not-libraries). A template edit in `libs/ui` updates the page in place, like one in the app, and its template errors fail `vite build` with the app's.
 
-To add a library, run [`ngp-generate library`](generating-code#libraries) from anywhere in the monorepo. It writes `libs/<name>` and adds its path to `tsconfig.base.json`, and the top `vitest.config.ts` picks up its specs. A second app has no generator: copy `apps/web` to, say, `apps/admin`, and add scripts for it, `vite dev apps/admin` and the rest.
+To add a library, run [`ngp-generate library`](generating-code#libraries) from anywhere in the monorepo. It writes `libs/<name>` and adds its path to `tsconfig.base.json`, and the top `vitest.config.ts` picks up its specs. A second app is [`ngp-generate application admin`](generating-code#applications): `apps/admin`, laid out like `apps/web`, with `dev:admin`, `build:admin` and `preview:admin` scripts.
 
 ## After you scaffold
 

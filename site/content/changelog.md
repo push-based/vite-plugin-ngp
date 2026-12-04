@@ -21,6 +21,9 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Generating code
 
 - `ngp-generate` writes a component, service, directive, pipe, guard, interceptor or resolver into your app, as `ng generate` does: `npx ngp-generate c user-card`. File names and code follow the Angular CLI's own schematics, with specs for Vitest. It needs no `angular.json`, and comes with the plugin, so you don't install anything else. Vite has no generators of its own, and Vite+'s only write new packages into a monorepo. [Generating code](generating-code)
+- `ngp-generate c orders --route orders` adds a lazy route to the new component in `app.routes.ts`. [Generating code](generating-code#routes)
+- In a library, `ngp-generate` adds what it writes to the library's `src/index.ts`, so an app can import it at once. `--no-export` skips that. [Generating code](generating-code#libraries)
+- `ngp-generate application admin` adds a second app to a monorepo, in `apps/admin`, with `dev:admin`, `build:admin` and `preview:admin` scripts. [Generating code](generating-code#applications)
 - `ngp-generate library cart` adds a library to a monorepo from `create-ngp --monorepo`: `libs/cart`, with a component, a spec and an index, and `@<scope>/cart` mapped in `tsconfig.base.json`. [Generating code](generating-code#libraries)
 
 ### Docs

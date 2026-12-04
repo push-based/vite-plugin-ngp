@@ -152,7 +152,7 @@ describe('scaffolded apps', {skip: noNgp}, () => {
   });
 
   describe('as a monorepo', () => {
-    it('app-ssr: builds and prerenders the app with its library, passes every spec, adds a library, and renders pages', async () => {
+    it('app-ssr: builds and prerenders the app with its library, passes every spec, adds a library and an app, and renders pages', async () => {
       const dir = scaffoldApp('mono-ssr', 'app-ssr', '--monorepo');
       sh(dir, 'pnpm', ['install']);
       // The library's template is type-checked with the app that imports it.
@@ -172,7 +172,13 @@ describe('scaffolded apps', {skip: noNgp}, () => {
 
       sh(dir, 'pnpm', ['exec', 'ngp-generate', 'library', 'cart']);
       sh(dir, 'pnpm', ['exec', 'ngp-generate', 'service', 'cart-store', '--project', 'libs/cart']);
-      assert.match(sh(dir, 'pnpm', ['test']), /4 passed/);
+      assert.match(readFileSync(join(dir, 'libs/cart/src/index.ts'), 'utf8'), /export \* from '\.\/lib\/cart-store';/);
+      // A second app, with a lazy route to a new component, builds and joins the test run.
+      sh(dir, 'pnpm', ['exec', 'ngp-generate', 'application', 'admin']);
+      sh(dir, 'pnpm', ['exec', 'ngp-generate', 'c', 'orders', '--project', 'apps/admin', '--route', 'orders']);
+      sh(dir, 'pnpm', ['run', 'build:admin']);
+      assert.ok(readdirSync(join(dir, 'apps/admin/dist/assets')).some((f) => f.startsWith('orders-')), 'the route is a lazy chunk');
+      assert.match(sh(dir, 'pnpm', ['test']), /6 passed/);
 
       assert.match(await fetchFrom(dir, 'pnpm', ['run', 'dev', '--port', '5286', '--strictPort'], 5286, '/', html), /ui works!/);
       assert.match(await fetchFrom(dir, 'pnpm', ['start'], 5287, '/', html), /ui works!/);

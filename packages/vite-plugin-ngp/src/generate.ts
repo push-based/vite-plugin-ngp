@@ -4,12 +4,13 @@
 // under `libs/` in a monorepo from create-ngp, which `tsconfig.base.json` marks.
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join, relative, resolve, sep} from 'node:path';
+import {APPLICATION_FILES} from './application-files.js';
 
-export const SCHEMATICS = ['component', 'service', 'directive', 'pipe', 'guard', 'interceptor', 'resolver', 'library'] as const;
+export const SCHEMATICS = ['component', 'service', 'directive', 'pipe', 'guard', 'interceptor', 'resolver', 'library', 'application'] as const;
 export type Schematic = (typeof SCHEMATICS)[number];
 
 /** The Angular CLI's short names, so `ngp-generate c user-card` works as `ng g c user-card` does. */
-export const ALIASES: Record<string, Schematic> = {c: 'component', s: 'service', d: 'directive', p: 'pipe', g: 'guard', r: 'resolver', lib: 'library'};
+export const ALIASES: Record<string, Schematic> = {c: 'component', s: 'service', d: 'directive', p: 'pipe', g: 'guard', r: 'resolver', lib: 'library', app: 'application'};
 
 export const STYLES = ['css', 'scss', 'sass', 'less', 'none'] as const;
 export type Style = (typeof STYLES)[number];
@@ -36,6 +37,13 @@ export interface GenerateOptions {
   implements?: GuardType;
   /** For a library: the name apps import it by. Default `@<scope>/<name>`, the scope from the root package's name. */
   importPath?: string;
+  /** For a component: a lazy route at this path, added to the project's `src/app/app.routes.ts`. */
+  route?: string;
+  /**
+   * In a library (a project with `src/lib` and `src/index.ts`): add the new file's exports to
+   * `src/index.ts`. Default true.
+   */
+  export?: boolean;
 }
 
 export interface GeneratedFile {
@@ -100,11 +108,12 @@ export function plan(options: GenerateOptions): GeneratedFile[] {
   if (segments.length === 0 || bad !== undefined) {
     throw new Error(`"${options.name}" isn't a name: use letters, digits and dashes, starting with a letter, with / between folders.`);
   }
-  if (options.schematic === 'library') {
+  if (options.schematic === 'library' || options.schematic === 'application') {
+    const folder = options.schematic === 'library' ? 'libs' : 'apps';
     if (segments.length > 1) {
-      throw new Error(`A library goes straight under libs/: "${options.name}" has folders in it.`);
+      throw new Error(`A ${options.schematic} goes straight under ${folder}/: "${options.name}" has folders in it.`);
     }
-    return refuseTaken(planLibrary(segments[0], options));
+    return refuseTaken(options.schematic === 'library' ? planLibrary(segments[0], options) : planApplication(segments[0], options));
   }
   const project = resolve(options.project ?? '.');
   const root = sourceRoot(project);
@@ -112,18 +121,108 @@ export function plan(options: GenerateOptions): GeneratedFile[] {
   const flat = options.flat ?? options.schematic !== 'component';
   const dir = join(root, ...segments.map(dasherize), ...(flat ? [] : [dasherize(name)]));
   const prefix = options.prefix ?? (root.endsWith(`${sep}lib`) ? 'lib' : 'app');
-  const files = render(options.schematic as Exclude<Schematic, 'library'>, name, {
+  const files = render(options.schematic as Exclude<Schematic, 'library' | 'application'>, name, {
     prefix,
     style: options.style ?? defaultStyle(project),
     inlineTemplate: options.inlineTemplate ?? false,
     inlineStyle: options.inlineStyle ?? false,
     guardType: options.implements ?? 'CanActivate',
   });
-  return refuseTaken(
-    Object.entries(files)
-      .filter(([file]) => !(options.skipTests && file.endsWith('.spec.ts')))
-      .map(([file, content]) => ({path: join(dir, file), content})),
-  );
+  const out: GeneratedFile[] = Object.entries(files)
+    .filter(([file]) => !(options.skipTests && file.endsWith('.spec.ts')))
+    .map(([file, content]) => ({path: join(dir, file), content}));
+  // The one .ts file that isn't a spec: what a route loads and an index exports.
+  const main = out.find((f) => f.path.endsWith('.ts') && !f.path.endsWith('.spec.ts')) as GeneratedFile;
+  const exported = main.content.match(/^export (?:class|const) (\w+)/m)?.[1] as string;
+  if (options.route !== undefined) {
+    if (options.schematic !== 'component') {
+      throw new Error(`--route is for a component, not a ${options.schematic}.`);
+    }
+    out.push(addRoute(project, options.route, main.path, exported));
+  }
+  const index = join(project, 'src', 'index.ts');
+  if ((options.export ?? true) && root.endsWith(`${sep}lib`) && existsSync(index)) {
+    const update = addExport(index, main.path);
+    if (update) {
+      out.push(update);
+    }
+  }
+  return refuseTaken(out);
+}
+
+/** `./user-card/user-card` for a file next to `from`'s folder: an import specifier, without `.ts`. */
+function specifier(from: string, file: string): string {
+  const path = relative(dirname(from), file).split(sep).join('/').replace(/\.ts$/, '');
+  return path.startsWith('.') ? path : `./${path}`;
+}
+
+/**
+ * `app.routes.ts` with a lazy route to `component` added at the end of its `routes` array. The
+ * array is found by its declaration, `export const routes: Routes = [`, and its end by counting
+ * brackets, so a file shaped otherwise is refused rather than guessed at.
+ */
+function addRoute(project: string, rawPath: string, file: string, cls: string): GeneratedFile {
+  const routes = join(project, 'src', 'app', 'app.routes.ts');
+  if (!existsSync(routes)) {
+    throw new Error(`--route needs ${relative(process.cwd(), routes)}, and there's none.`);
+  }
+  const path = rawPath.replace(/^\/+|\/+$/g, '');
+  const text = readFileSync(routes, 'utf8');
+  const start = /export\s+const\s+routes\s*(?::\s*Routes\s*)?=\s*\[/.exec(text);
+  const end = start && closingBracket(text, start.index + start[0].length);
+  if (!start || end === null) {
+    throw new Error(`Can't find \`export const routes: Routes = [...]\` in ${relative(process.cwd(), routes)} to add the route to. Add it by hand.`);
+  }
+  if (new RegExp(`path:\\s*['"\`]${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`).test(text.slice(start.index, end))) {
+    throw new Error(`${relative(process.cwd(), routes)} already has a route at '${path}'.`);
+  }
+  const before = text.slice(0, end).trimEnd();
+  const comma = before.endsWith('[') || before.endsWith(',') ? '' : ',';
+  const route = `{ path: '${path}', loadComponent: () => import('${specifier(routes, file)}').then((m) => m.${cls}) },`;
+  return {path: routes, content: `${before}${comma}\n  ${route}\n${text.slice(end)}`, update: true};
+}
+
+/** The index of the `]` that closes the array opened just before `from`, skipping strings and comments. */
+function closingBracket(text: string, from: number): number | null {
+  let depth = 1;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') {
+      for (i++; i < text.length && text[i] !== c; i++) {
+        if (text[i] === '\\') {
+          i++;
+        }
+      }
+    } else if (c === '/' && text[i + 1] === '/') {
+      i = text.indexOf('\n', i);
+      if (i === -1) {
+        return null;
+      }
+    } else if (c === '/' && text[i + 1] === '*') {
+      i = text.indexOf('*/', i);
+      if (i === -1) {
+        return null;
+      }
+    } else if (c === '[' || c === '{' || c === '(') {
+      depth++;
+    } else if (c === ']' || c === '}' || c === ')') {
+      depth--;
+      if (depth === 0) {
+        return c === ']' ? i : null;
+      }
+    }
+  }
+  return null;
+}
+
+/** `src/index.ts` with an `export *` of `file` at the end, or null if it has one already. */
+function addExport(index: string, file: string): GeneratedFile | null {
+  const text = readFileSync(index, 'utf8');
+  const line = `export * from '${specifier(index, file)}';`;
+  if (text.split('\n').some((l) => l.trim() === line)) {
+    return null;
+  }
+  return {path: index, content: `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${line}\n`, update: true};
 }
 
 function refuseTaken(files: GeneratedFile[]): GeneratedFile[] {
@@ -214,6 +313,44 @@ function planLibrary(rawName: string, options: GenerateOptions): GeneratedFile[]
   ];
 }
 
+/**
+ * A second app under `apps/<name>`, laid out as create-ngp lays out `apps/web` (the browser-only
+ * template), with scripts for it in the top `package.json`: `dev:<name>`, `build:<name>` and
+ * `preview:<name>`. The top `vitest.config.ts` runs its specs with everyone else's.
+ */
+function planApplication(rawName: string, options: GenerateOptions): GeneratedFile[] {
+  const workspace = findWorkspace(options.project ?? '.');
+  if (!workspace) {
+    throw new Error(
+      'An application needs a monorepo: no tsconfig.base.json here or above. Start one with `npm create @push-based/ngp -- --monorepo`.',
+    );
+  }
+  const name = dasherize(rawName);
+  const dir = join(workspace, 'apps', name);
+  const pkgPath = join(workspace, 'package.json');
+  let pkg;
+  try {
+    pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  } catch {
+    throw new Error(`Can't read ${relative(process.cwd(), pkgPath)} as JSON, so can't add the app's scripts to it.`);
+  }
+  pkg.scripts ??= {};
+  // After `vp migrate` the scripts run vp, and the new ones should too.
+  const vite = /^vp\s/.test(pkg.scripts.build ?? '') ? 'vp' : 'vite';
+  const scripts = {[`dev:${name}`]: `${vite} dev apps/${name}`, [`build:${name}`]: `${vite} build apps/${name}`, [`preview:${name}`]: `${vite} preview apps/${name}`};
+  const taken = Object.keys(scripts).filter((s) => s in pkg.scripts);
+  if (taken.length > 0) {
+    throw new Error(`package.json already has ${taken.join(', ')}.`);
+  }
+  Object.assign(pkg.scripts, scripts);
+  return [
+    ...Object.entries(APPLICATION_FILES)
+      .filter(([file]) => !(options.skipTests && file.endsWith('.spec.ts')))
+      .map(([file, content]) => ({path: join(dir, file), content: file === 'index.html' ? content.replace('%TITLE%', name) : content})),
+    {path: pkgPath, content: JSON.stringify(pkg, null, 2) + '\n', update: true},
+  ];
+}
+
 /** The same as an app's in create-ngp's monorepo, so a library's specs run as the app's do. */
 const VITEST_CONFIG = `import { defineConfig } from 'vitest/config';
 import { ngp } from '@push-based/vite-plugin-ngp';
@@ -262,7 +399,7 @@ interface RenderOptions {
 }
 
 /** File name (in the target folder) to content. */
-function render(schematic: Exclude<Schematic, 'library'>, rawName: string, o: RenderOptions): Record<string, string> {
+function render(schematic: Exclude<Schematic, 'library' | 'application'>, rawName: string, o: RenderOptions): Record<string, string> {
   const file = dasherize(rawName);
   const cls = classify(rawName);
   const fn = camelize(rawName);
