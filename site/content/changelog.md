@@ -1,11 +1,17 @@
 ---
 title: Changelog
-description: What changed in vite-plugin-ngp, newest first, for anyone following the prototype.
+description: What changed in vite-plugin-ngp, newest first, for people using it.
 ---
 
 # Changelog
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
+
+## 4 December 2026
+
+### Docs
+
+- The home page no longer opens with "a prototype on a prototype" or tells you not to ship with it. It keeps the two facts that still hold: the plugin accepts Angular 22.3 only, and carries its own ngp build made from Angular's source. The Comparison page no longer says the plugin works with one Angular prerelease or that you build ngp yourself. [Status and limits](status)
 
 ## 2 December 2026
 
