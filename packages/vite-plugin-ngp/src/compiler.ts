@@ -82,6 +82,11 @@ export interface TransformResult {
   diagnostics: NgpDiagnostic[];
   /** The output came from the cache, not from ngp. */
   cached?: boolean;
+  /**
+   * The `templateUrl` files of the module's components. ngp reads them itself, so Vite never
+   * loads them and, outside its root, never watches them unless the plugin says so.
+   */
+  templates?: string[];
 }
 
 /**
@@ -221,7 +226,12 @@ export class NgpCompiler {
    * `runtimeScopes` on or off needs no new compile.
    */
   private reported(result: TransformResult, file: string, metadata: FileMetadata): TransformResult {
-    return this.runtimeScopes ? {...result, diagnostics: dropRuntimeScoped(result.diagnostics, file, metadata)} : result;
+    const templates = (metadata?.classes ?? []).flatMap((cls) => (cls.component?.templateUrl ? [cls.component.templateUrl.resolvedPath] : []));
+    return {
+      ...result,
+      templates,
+      ...(this.runtimeScopes ? {diagnostics: dropRuntimeScoped(result.diagnostics, file, metadata)} : {}),
+    };
   }
 
   /**
