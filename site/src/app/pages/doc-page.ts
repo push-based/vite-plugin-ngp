@@ -6,6 +6,8 @@ import {DOCS, SECTIONS, type Doc} from '../docs';
 import {copyCodeOnClick} from '../layout/copy-code';
 import {Seo} from '../layout/seo';
 
+const REPOSITORY = 'https://github.com/push-based/vite-plugin-ngp';
+
 @Component({
   selector: 'app-doc-page',
   imports: [RouterLink, RouterLinkActive],
@@ -37,6 +39,29 @@ export class DocPage {
   protected readonly path = computed(() => {
     this.doc();
     return this.router.url.split(/[?#]/)[0].replace(/^\//, '');
+  });
+
+  /**
+   * "Edit this page" opens the page's markdown in GitHub's editor. "Report a problem" opens a new
+   * issue with the page's title and address filled in, labelled `documentation`. Each route is a
+   * file at the same path under content/, so the path gives both.
+   */
+  protected readonly links = computed(() => {
+    const path = this.path();
+    const title = `Docs: ${this.doc().title}: `;
+    const body = [
+      `Page: ${SITE_URL}${path}/`,
+      '',
+      "What's wrong:",
+      '',
+      'What I expected:',
+      '',
+    ].join('\n');
+    const query = `title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}&labels=documentation`;
+    return {
+      edit: `${REPOSITORY}/edit/main/site/content/${path}.md`,
+      report: `${REPOSITORY}/issues/new?${query}`,
+    };
   });
 
   /** "16 October 2026", from the last commit that changed the page. */

@@ -42,12 +42,28 @@
 
     <div class="prose" data-pagefind-body (click)="onContentClick($event)" [innerHTML]="html()"></div>
 
-    @if (updated(); as updated) {
-      <p class="text-caption page-meta">
-        Last updated <time [attr.datetime]="updated.iso">{{ updated.text }}</time>.
-        <a [href]="path() + '.md'">View as markdown</a>.
+    <div class="page-meta">
+      <p class="page-meta__actions">
+        <a [href]="links().edit" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+            <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+          Edit this page<span class="visually-hidden"> on GitHub (opens in a new tab)</span>
+        </a>
+        <a [href]="links().report" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+            <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 22V4M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1" />
+          </svg>
+          Report a problem<span class="visually-hidden"> on GitHub (opens in a new tab)</span>
+        </a>
       </p>
-    }
+      @if (updated(); as updated) {
+        <p class="text-caption page-meta__updated">
+          Last updated <time [attr.datetime]="updated.iso">{{ updated.text }}</time>.
+          <a [href]="path() + '.md'">View as markdown</a>.
+        </p>
+      }
+    </div>
 
     <nav class="pager" aria-label="Pages">
       @if (neighbours().previous; as previous) {

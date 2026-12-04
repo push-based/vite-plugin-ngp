@@ -1273,9 +1273,53 @@ code {
   padding-left: var(--space-4);
 }
 
+/* The end of a docs page: "Edit this page" and "Report a problem" on GitHub, and when it last changed. */
+
 .page-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-6);
   margin-top: var(--space-10);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
   color: var(--color-text-muted);
+}
+
+.page-meta p {
+  margin: 0;
+}
+
+.page-meta__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.page-meta__actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--color-neutral-600);
+  text-decoration: none;
+}
+
+.page-meta__actions a:hover {
+  color: var(--color-brand-hover);
+  text-decoration: underline;
+}
+
+.page-meta__actions a:focus-visible {
+  outline: none;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-focus);
+}
+
+.page-meta__actions svg {
+  flex: none;
 }
 
 /* The docs menu button, shown instead of the sidebar on narrow screens. */
