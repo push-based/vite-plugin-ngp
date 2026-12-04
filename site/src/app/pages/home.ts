@@ -110,9 +110,9 @@ export class Home {
       name: 'Analog',
       compiles: 'The whole program, before serving',
       compiler: 'ngc',
-      typeChecks: 'Off by default; on under @analogjs/platform',
-      pick: "You need Vite's plugins, file-based routing or a meta-framework in production. Use @analogjs/platform, so type-checking is on.",
-      note: 'Its opt-in fastCompile compiles per file, after a scan of every file, with its own compiler on @angular/compiler, and doesn’t type-check.',
+      typeChecks: 'Off by default; on with disableTypeChecking: false',
+      pick: "You need Vite's plugins, file-based routing or a meta-framework in production. Set disableTypeChecking: false, so it type-checks.",
+      note: 'Its opt-in fastCompile compiles per file with its own compiler and doesn’t type-check. Its experimental ngp mode runs ngp, as this plugin does, but analyzes every file at startup.',
     },
     {
       name: '@oxc-angular/vite',

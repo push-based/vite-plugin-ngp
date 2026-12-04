@@ -41,6 +41,8 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Docs
 
+- A new page, Coming from Analog, sets the plugin next to Analog 3.0.1: its two layers, the setups side by side, its four compile paths, and its experimental ngp mode against this plugin. Analog's ngp mode analyzes every file at startup and type-checks inside each module's transform, so a type error stops the page; this plugin does neither. The page shows how to keep Analog's file routes and API routes with `ngp()` in place of `angular()`, which needs `oxc: {}` in the dev server, and maps each Analog feature and option to what replaces it here. [Coming from Analog](analog)
+- The Comparison page described Analog 2.8.1. It now describes 3.0.1, with a column for its ngp mode. Two things changed for anyone choosing Analog: `@analogjs/platform` no longer turns type-checking on, so set `disableTypeChecking: false` yourself, and component HMR is on by default. [Compared with alternatives](comparison)
 - A new Tutorial walks you through the plugin on a fresh app: a template edit that keeps the page's state, a class edit that reloads, a planted type error in the terminal and the overlay, then the spec and the build, with what you should see after each step. [Tutorial](tutorial)
 - The Comparison page gave the plugin's version as 0.2.0. It now says 0.4.4 and the whole range it accepts, Angular `22.3.0-rc.0` up to, not including, `22.4.0`. [Compared with alternatives](comparison#maturity-and-installing-it)
 - Getting started installs with npm and now runs with `npx vite` to match, where it said `pnpm vite`. Its `index.html` links your global stylesheet, so a moved app keeps its global styles. [Getting started](getting-started#3-point-vite-at-your-app)
