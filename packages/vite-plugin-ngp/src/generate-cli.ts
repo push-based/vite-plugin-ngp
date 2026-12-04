@@ -15,7 +15,8 @@ ${SCHEMATICS.map((s) => `  ${s.padEnd(12)}${aliasOf(s) ?? ''}`.trimEnd()).join('
 
   <name> can carry folders: admin/user-card writes under src/app/admin/.
   A library goes in libs/<name> of a monorepo made with create-ngp --monorepo, and its import
-  path into tsconfig.base.json.
+  path into tsconfig.base.json. An application goes in apps/<name>, and its scripts into the
+  top package.json.
 
 Options:
   --project <dir>       The project's folder (default: current directory). Files go under its
@@ -29,6 +30,8 @@ Options:
   -p, --prefix <prefix> Selector prefix (default: lib in a library, else app)
   --implements <type>   ${GUARD_TYPES.join(', ')} (guard; default CanActivate)
   --import-path <path>  What apps import a library by (default: @<root package name>/<name>)
+  --route <path>        Add a lazy route to the component in src/app/app.routes.ts
+  --no-export           In a library, leave src/index.ts alone (default: export the new file)
   --dry-run             Print what would be written, write nothing
   -h, --help            Show this help`;
 
@@ -47,6 +50,8 @@ try {
       prefix: {type: 'string', short: 'p'},
       implements: {type: 'string'},
       'import-path': {type: 'string'},
+      route: {type: 'string'},
+      export: {type: 'boolean'},
       'dry-run': {type: 'boolean'},
       help: {type: 'boolean', short: 'h'},
     },
@@ -98,6 +103,8 @@ try {
     prefix: values.prefix,
     implements: values.implements as GuardType | undefined,
     importPath: values['import-path'],
+    route: values.route,
+    export: values.export,
   });
   if (!values['dry-run']) {
     write(files);

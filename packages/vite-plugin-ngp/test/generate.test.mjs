@@ -184,6 +184,101 @@ describe('library', () => {
   });
 });
 
+describe('--route', () => {
+  const ROUTES = `import type { Routes } from '@angular/router';
+
+export const routes: Routes = [
+  { path: '', loadComponent: () => import('./home').then((m) => m.Home) },
+];
+`;
+
+  it("adds a lazy route at the end of app.routes.ts's routes", () => {
+    const dir = project('app');
+    writeFileSync(join(dir, 'src/app/app.routes.ts'), ROUTES);
+    const files = plan({schematic: 'component', name: 'admin/UserList', project: dir, route: '/users/'});
+    const routes = files.find((f) => f.path.endsWith('app.routes.ts'));
+    assert.equal(routes.update, true);
+    assert.equal(
+      routes.content,
+      ROUTES.replace(
+        '];',
+        "  { path: 'users', loadComponent: () => import('./admin/user-list/user-list').then((m) => m.UserList) },\n];",
+      ),
+    );
+  });
+
+  it('adds the comma the last route lacks, and skips brackets in strings and comments', () => {
+    const dir = project('app');
+    writeFileSync(join(dir, 'src/app/app.routes.ts'), "export const routes = [\n  // a ] in a comment\n  { path: ']', redirectTo: '/' }\n];\n");
+    const routes = plan({schematic: 'component', name: 'a', project: dir, route: 'a'}).find((f) => f.update);
+    assert.match(routes.content, /redirectTo: '\/' },\n  \{ path: 'a', loadComponent: \(\) => import\('\.\/a\/a'\)/);
+  });
+
+  it('refuses a taken path, another schematic, and a routes file it cannot read', () => {
+    const dir = project('app');
+    writeFileSync(join(dir, 'src/app/app.routes.ts'), ROUTES);
+    assert.throws(() => plan({schematic: 'component', name: 'a', project: dir, route: ''}), /already has a route at ''/);
+    assert.throws(() => plan({schematic: 'service', name: 'a', project: dir, route: 'a'}), /--route is for a component/);
+    writeFileSync(join(dir, 'src/app/app.routes.ts'), 'export default [];\n');
+    assert.throws(() => plan({schematic: 'component', name: 'a', project: dir, route: 'a'}), /Can't find `export const routes/);
+    assert.throws(() => plan({schematic: 'component', name: 'a', project: project('app'), route: 'a'}), /--route needs .*app\.routes\.ts/);
+  });
+});
+
+describe('exports from a library', () => {
+  it("adds the new file to src/index.ts, once, and not with export: false or outside src/lib", () => {
+    const lib = project('lib');
+    writeFileSync(join(lib, 'src/index.ts'), "export * from './lib/ui/ui';\n");
+    const files = plan({schematic: 'component', name: 'card', project: lib});
+    assert.equal(files.find((f) => f.update).content, "export * from './lib/ui/ui';\nexport * from './lib/card/card';\n");
+    assert.equal(plan({schematic: 'pipe', name: 'price', project: lib}).find((f) => f.update).content.split('\n').at(-2), "export * from './lib/price-pipe';");
+    assert.equal(plan({schematic: 'component', name: 'card', project: lib, export: false}).some((f) => f.update), false);
+    writeFileSync(join(lib, 'src/index.ts'), "export * from './lib/card/card';");
+    assert.equal(plan({schematic: 'component', name: 'card', project: lib}).some((f) => f.update), false, 'already exported');
+
+    const app = project('app');
+    writeFileSync(join(app, 'src/index.ts'), '');
+    assert.equal(plan({schematic: 'component', name: 'card', project: app}).some((f) => f.update), false);
+  });
+});
+
+describe('application', () => {
+  function workspace(scripts = {build: 'vite build apps/web'}) {
+    const dir = join(work, `w${count++}`);
+    mkdirSync(dir, {recursive: true});
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({name: 'shop', scripts}));
+    writeFileSync(join(dir, 'tsconfig.base.json'), '{}');
+    return dir;
+  }
+
+  it("writes apps/<name> as create-ngp's apps/web, and its scripts", () => {
+    const dir = workspace();
+    const files = plan({schematic: 'application', name: 'Admin', project: dir});
+    const paths = names(dir, files);
+    assert.ok(paths.includes('apps/admin/src/main.ts') && paths.includes('apps/admin/vite.config.ts') && paths.includes('apps/admin/src/app/app.spec.ts'));
+    assert.match(files.find((f) => f.path.endsWith('index.html')).content, /<title>admin<\/title>/);
+    assert.deepEqual(JSON.parse(files.find((f) => f.update).content).scripts, {
+      build: 'vite build apps/web',
+      'dev:admin': 'vite dev apps/admin',
+      'build:admin': 'vite build apps/admin',
+      'preview:admin': 'vite preview apps/admin',
+    });
+  });
+
+  it('writes vp scripts after vp migrate, and refuses taken scripts, folders and no monorepo', () => {
+    const vp = plan({schematic: 'application', name: 'admin', project: workspace({build: 'vp build apps/web'})});
+    assert.equal(JSON.parse(vp.find((f) => f.update).content).scripts['dev:admin'], 'vp dev apps/admin');
+    assert.throws(() => plan({schematic: 'application', name: 'admin', project: workspace({'dev:admin': 'x'})}), /already has dev:admin/);
+    assert.throws(() => plan({schematic: 'application', name: 'x/admin', project: workspace()}), /straight under apps/);
+    assert.throws(() => plan({schematic: 'application', name: 'admin', project: project('app')}), /An application needs a monorepo/);
+  });
+
+  it("is in step with create-ngp's templates", () => {
+    const result = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'application-files.mjs'), '--check'], {encoding: 'utf8'});
+    assert.equal(result.status, 0, result.stderr);
+  });
+});
+
 describe('CLI', () => {
   const run = (cwd, ...args) => spawnSync(process.execPath, [CLI, ...args], {cwd, encoding: 'utf8'});
 

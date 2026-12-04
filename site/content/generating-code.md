@@ -1,6 +1,6 @@
 ---
 title: Generating code
-description: Write components, services, directives, pipes, guards, interceptors, resolvers and libraries with ngp-generate, the plugin's stand-in for ng generate.
+description: Write components, services, pipes, guards, libraries, apps and more with ngp-generate, the plugin's stand-in for ng generate, with Vitest specs.
 ---
 
 # Generating code
@@ -50,6 +50,7 @@ The names follow the Angular CLI from Angular 20 on: no `.component` or `.servic
 | `interceptor` | | `user-interceptor.ts`, `user-interceptor.spec.ts`: `userInterceptor`, an `HttpInterceptorFn` |
 | `resolver` | `r` | `user-resolver.ts`, `user-resolver.spec.ts`: `userResolver`, a `ResolveFn<boolean>` |
 | `library` | `lib` | `libs/user/`, in a monorepo only: see [Libraries](generating-code#libraries) |
+| `application` | `app` | `apps/user/`, in a monorepo only: see [Applications](generating-code#applications) |
 
 Everything is standalone. Guards, interceptors and resolvers are functions, which is what the CLI writes by default; there's no class-based variant.
 
@@ -81,7 +82,26 @@ That's a component, `Cart` with the selector `lib-cart`, exported from `src/inde
 
 The monorepo is the folder with `tsconfig.base.json`, found from where you run the command upwards. Without one, `ngp-generate library` stops and says so. A library goes straight under `libs/`, so its name can't carry folders. Its `tsconfig.base.json` is rewritten as JSON with two-space indents, which drops any comment in it, so it refuses a file with comments rather than lose them.
 
-Components and services go into a library with `--project`: `ngp-generate c cart-item --project libs/cart` writes `libs/cart/src/lib/cart-item/`, with the `lib` prefix. Export what apps need from `src/index.ts`; the generator doesn't.
+Components and services go into a library with `--project`: `ngp-generate c cart-item --project libs/cart` writes `libs/cart/src/lib/cart-item/`, with the `lib` prefix, and adds `export * from './lib/cart-item/cart-item';` to `libs/cart/src/index.ts`, so apps can import it straight away. That holds for every schematic in a project with `src/lib` and `src/index.ts`. `--no-export` leaves the index alone, for code the library keeps to itself.
+
+## Applications
+
+`ngp-generate application admin` adds a second app to the monorepo, in `apps/admin`:
+
+- **The files of `apps/web`**, as `create-ngp` writes them for the `app` template, with the page title `admin` and the single app's home page, which doesn't import `libs/ui`. They're copied from create-ngp's template when the plugin is built, and a test fails when the two differ.
+- **Three scripts** in the top `package.json`: `dev:admin`, `build:admin` and `preview:admin`, running `vite dev apps/admin` and the rest. After `vp migrate` they run `vp` instead, matching the scripts it rewrote. `npm test` already runs the new app's spec, through the top `vitest.config.ts`.
+
+The app is browser-only. There's no server-rendered variant: for one, copy `apps/web` from an `app-ssr` monorepo. Two apps' dev servers can run at once; the second takes the next free port.
+
+## Routes
+
+`--route <path>` makes a component reachable: `ngp-generate c orders --route orders` writes the component and adds a lazy route to `src/app/app.routes.ts`:
+
+```ts
+{ path: 'orders', loadComponent: () => import('./orders/orders').then((m) => m.Orders) },
+```
+
+It goes at the end of the `routes` array, which it finds by its declaration, `export const routes: Routes = [`, as `ng new` writes it. A routes file shaped any other way, a path that's already there, or a schematic other than `component` stops it before it writes anything.
 
 ## Options
 
@@ -96,15 +116,17 @@ Components and services go into a library with `--project`: `ngp-generate c cart
 | `-p, --prefix <prefix>` | The selector prefix. Default `app`, or `lib` under `src/lib` |
 | `--implements <type>` | The guard's type: `CanActivate` (the default), `CanActivateChild`, `CanDeactivate` or `CanMatch` |
 | `--import-path <path>` | What apps import a library by. Default `@<scope>/<name>` |
+| `--route <path>` | Add a lazy route to the component in `src/app/app.routes.ts`. See [Routes](generating-code#routes) |
+| `--no-export` | In a library, don't add the new file to `src/index.ts` |
 | `--dry-run` | List what it would write, and write nothing |
 | `-h, --help` | Print the schematics and the options |
 
 ## How it differs from ng generate
 
 - **The specs import from Vitest.** Each spec imports `describe`, `it` and `expect` from `vitest`, as the templates' spec does, because Vitest's globals are off by default. A component spec waits with `await fixture.whenStable()` instead of calling `fixture.detectChanges()`, which suits a zoneless app. Under Vite+, where `vp migrate` rewrote your existing specs to import `vite-plus/test`, a generated spec still imports `vitest`, and `vp test` runs it as it is.
-- **Nothing else changes.** `ng generate component` in an NgModule app adds the component to the nearest module. Standalone components need no registration, so `ngp-generate` writes new files and edits none: not your routes, not `app.config.ts`. Adding a route to the component is yours to do.
+- **Few edits to existing files.** `ng generate component` in an NgModule app adds the component to the nearest module. Standalone components need no registration, so `ngp-generate` writes new files and edits only three, each when it's the point: `app.routes.ts` with `--route`, a library's `src/index.ts`, and for `library` and `application` the top `tsconfig.base.json` and `package.json`. It never touches `app.config.ts`.
 - **No configuration file.** `ng generate` reads defaults from `angular.json`'s `schematics` block. `ngp-generate` reads only `src/styles.*`, for `--style`, and for a library the top `package.json`'s name and `tsconfig.base.json`. Pass anything else as a flag.
-- **Not the CLI's whole list.** There's no `class`, `enum`, `interface`, `module`, `application`, `web-worker` or `environments`. An NgModule (`ng g m`) is the one to miss most if your app still has them. `library` exists, but writes a library that compiles with the app, not one ng-packagr builds and you publish, which is what `ng g library` sets up.
+- **Not the CLI's whole list.** There's no `class`, `enum`, `interface`, `module`, `web-worker` or `environments`. An NgModule (`ng g m`) is the one to miss most if your app still has them. `library` exists, but writes a library that compiles with the app, not one ng-packagr builds and you publish, which is what `ng g library` sets up.
 
 ## Where this is weak
 
