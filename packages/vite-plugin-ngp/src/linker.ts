@@ -4,6 +4,7 @@ import MagicString from 'magic-string';
 import {parseSync} from 'vite';
 import {LINKER_MARKER, NEVER_LINKED} from './linker-filter.js';
 import {OxcAstHost, StringAstFactory, type Expression, type Node} from './linker-oxc.js';
+import {seeTroubleshooting} from './troubleshooting.js';
 
 /**
  * Angular libraries ship partially compiled: `ɵɵngDeclareComponent(...)` and friends describe a
@@ -63,7 +64,7 @@ export function link(code: string, id: string, jit = false): {code: string; map:
     try {
       linked = linker.linkPartialDeclaration(callee, host.parseArguments(call), INLINE_CONSTANTS);
     } catch (error) {
-      throw new Error(`Failed to link ${callee} in ${file}: ${(error as Error).message}`, {cause: error});
+      throw new Error(`Failed to link ${callee} in ${file}: ${(error as Error).message}` + seeTroubleshooting('failed-to-link'), {cause: error});
     }
     source.overwrite(call.start, call.end, factory.render(linked));
     return true;

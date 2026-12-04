@@ -13,6 +13,7 @@ import {isRunnableDevEnvironment, type Connect, type Plugin, type ResolvedConfig
 import {appPackageJson} from './angular-libraries.js';
 import {addEventDispatchContract} from './event-dispatch.js';
 import {polyfillImports} from './polyfills.js';
+import {seeTroubleshooting} from './troubleshooting.js';
 
 /** The app's server entry and Node server, as absolute paths. */
 export interface AngularSsrFiles {
@@ -220,7 +221,7 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
       const clientDir = path.resolve(config.root, clientConfig?.build.outDir ?? config.build.outDir);
       const indexFile = path.join(clientDir, 'index.html');
       if (!fs.existsSync(indexFile)) {
-        this.error(`[vite-plugin-ngp] ${indexFile} is missing: the browser build has to run before the server build`);
+        this.error(`[vite-plugin-ngp] ${indexFile} is missing: the browser build has to run before the server build` + seeTroubleshooting('browser-build-first'));
       }
       const baseHref = baseHrefOf(config.base);
       const shell = await fs.promises.readFile(indexFile, 'utf8');
@@ -239,7 +240,7 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
       const started = performance.now();
       const result = await prerender(path.join(serverDir, 'main.server.js'));
       if (result.errors.length > 0) {
-        this.error(`[vite-plugin-ngp] prerendering failed:\n${result.errors.map((e) => `- ${e}`).join('\n')}`);
+        this.error(`[vite-plugin-ngp] prerendering failed:\n${result.errors.map((e) => `- ${e}`).join('\n')}` + seeTroubleshooting('prerendering-failed'));
       }
       const written: string[] = [];
       for (const {route, html} of result.pages) {
@@ -402,7 +403,7 @@ export function angularSsrDevMiddleware(server: ViteDevServer, files: AngularSsr
         if (!warned) {
           warned = true;
           server.config.logger.warn(
-            `[vite-plugin-ngp] ${path.relative(server.config.root, files.server)} doesn't export a reqHandler made by createNodeRequestHandler or createRequestHandler, so the dev server renders pages without it`,
+            `[vite-plugin-ngp] ${path.relative(server.config.root, files.server)} doesn't export a reqHandler made by createNodeRequestHandler or createRequestHandler, so the dev server renders pages without it` + seeTroubleshooting('no-req-handler'),
           );
         }
       }

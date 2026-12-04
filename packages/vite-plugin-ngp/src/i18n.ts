@@ -6,6 +6,7 @@ import type {ɵParsedTranslation} from '@angular/localize';
 import remapping from '@jridgewell/remapping';
 import MagicString from 'magic-string';
 import type {Connect, Logger, Plugin, ResolvedConfig} from 'vite';
+import {seeTroubleshooting} from './troubleshooting.js';
 
 export interface I18nOptions {
   /**
@@ -338,7 +339,7 @@ function devLocaleOf(options: I18nOptions, locales: Locale[]): Locale {
   const code = options.devLocale ?? locales[0]!.code;
   const locale = locales.find((l) => l.code === code);
   if (!locale) {
-    throw new Error(`vite-plugin-ngp: devLocale '${code}' is neither the source locale nor in i18n.locales.`);
+    throw new Error(`vite-plugin-ngp: devLocale '${code}' is neither the source locale nor in i18n.locales.` + seeTroubleshooting('unknown-dev-locale'));
   }
   return locale;
 }
@@ -388,7 +389,7 @@ export async function parseTranslationFile(file: string, contents: string, logge
     }
   }
   if (!parsed) {
-    throw new Error(`vite-plugin-ngp: ${file} is not a translation file in a format @angular/localize reads.`);
+    throw new Error(`vite-plugin-ngp: ${file} is not a translation file in a format @angular/localize reads.` + seeTroubleshooting('not-a-translation-file'));
   }
   for (const {type, message} of parsed.diagnostics.messages) {
     if (type === 'error') logger.error(`[vite-plugin-ngp] ${path.basename(file)}: ${message}`);
@@ -398,7 +399,7 @@ export async function parseTranslationFile(file: string, contents: string, logge
   // probably a mistake.
   const locale = (parsed as {locale?: string}).locale;
   if (locale && !file.includes(`.${locale}.`) && !file.includes(`/${locale}/`)) {
-    logger.warn(`[vite-plugin-ngp] ${path.basename(file)} says it is for locale '${locale}'.`);
+    logger.warn(`[vite-plugin-ngp] ${path.basename(file)} says it is for locale '${locale}'.` + seeTroubleshooting('translation-locale-mismatch'));
   }
   return parsed.translations;
 }
@@ -425,7 +426,7 @@ function readLocaleData(code: string, root: string, logger: Logger): string {
   const data = localeDataModule(code, root);
   if (!data) {
     if (!/^en(-US)?$/.test(new Intl.Locale(code).baseName)) {
-      logger.warn(`[vite-plugin-ngp] No Angular locale data for '${code}'. Pipes will format in en-US.`);
+      logger.warn(`[vite-plugin-ngp] No Angular locale data for '${code}'. Pipes will format in en-US.` + seeTroubleshooting('no-locale-data'));
     }
     return '';
   }

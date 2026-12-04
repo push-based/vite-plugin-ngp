@@ -49,6 +49,7 @@ import {
 } from './type-check.js';
 import {lineAndColumn} from './type-check-diagnostics.js';
 import {rewriteToUrls, stylesPlugin, type StylesPluginContext} from './styles.js';
+import {seeTroubleshooting} from './troubleshooting.js';
 
 export type {Budget} from './budgets.js';
 
@@ -351,7 +352,7 @@ function compilerPlugin(
   /** `test.externalLibraries`: Node loads Angular libraries, and a hook links them on the way in. */
   const externalLibraries = testing && options.test?.externalLibraries === true;
   if (options.test?.extendedDiagnostics !== undefined && options.test.extendedDiagnostics !== 'warning') {
-    throw new Error(`[vite-plugin-ngp] test.extendedDiagnostics must be 'warning', not ${JSON.stringify(options.test.extendedDiagnostics)}`);
+    throw new Error(`[vite-plugin-ngp] test.extendedDiagnostics must be 'warning', not ${JSON.stringify(options.test.extendedDiagnostics)}` + seeTroubleshooting('invalid-option'));
   }
   /** `test.extendedDiagnostics`: an extended diagnostic that would fail a spec warns instead. */
   const extendedAsWarnings = testing && options.test?.extendedDiagnostics === 'warning';
@@ -369,20 +370,20 @@ function compilerPlugin(
   const typeCheck = options.typeCheck ?? !testing;
   const typeChecker = options.typeChecker ?? 'tsgo';
   if (typeChecker !== 'tsgo' && typeChecker !== 'tsrs') {
-    throw new Error(`[vite-plugin-ngp] typeChecker must be 'tsgo' or 'tsrs', not ${JSON.stringify(typeChecker)}`);
+    throw new Error(`[vite-plugin-ngp] typeChecker must be 'tsgo' or 'tsrs', not ${JSON.stringify(typeChecker)}` + seeTroubleshooting('invalid-option'));
   }
   const engine = options.engine ?? 'native';
   if (engine !== 'native' && engine !== 'wasm') {
-    throw new Error(`[vite-plugin-ngp] engine must be 'native' or 'wasm', not ${JSON.stringify(engine)}`);
+    throw new Error(`[vite-plugin-ngp] engine must be 'native' or 'wasm', not ${JSON.stringify(engine)}` + seeTroubleshooting('invalid-option'));
   }
   const cacheDirOption = options.cache && typeof options.cache === 'object' ? options.cache.dir : undefined;
   // An empty string would resolve to Vite's root. configResolved rejects every other spelling of
   // that, once the root is known.
   if (cacheDirOption !== undefined && (typeof cacheDirOption !== 'string' || cacheDirOption.trim() === '')) {
-    throw new Error(`[vite-plugin-ngp] cache.dir must be a path, not ${JSON.stringify(cacheDirOption)}`);
+    throw new Error(`[vite-plugin-ngp] cache.dir must be a path, not ${JSON.stringify(cacheDirOption)}` + seeTroubleshooting('invalid-option'));
   }
   if (options.workspaceRoot !== undefined && (typeof options.workspaceRoot !== 'string' || options.workspaceRoot.trim() === '')) {
-    throw new Error(`[vite-plugin-ngp] workspaceRoot must be a path, not ${JSON.stringify(options.workspaceRoot)}`);
+    throw new Error(`[vite-plugin-ngp] workspaceRoot must be a path, not ${JSON.stringify(options.workspaceRoot)}` + seeTroubleshooting('invalid-option'));
   }
   let checker: TypeChecker | null = null;
   let devCheck: ReturnType<typeof startDevTypeCheck> | null = null;
@@ -646,7 +647,7 @@ function compilerPlugin(
         return;
       }
     } catch (error) {
-      config.logger.error(`[vite-plugin-ngp] HMR update for ${file} failed, reloading: ${String(error)}`);
+      config.logger.error(`[vite-plugin-ngp] HMR update for ${file} failed, reloading: ${String(error)}` + seeTroubleshooting('hmr-update-failed'));
     }
     invalidate();
     environment.hot.send({type: 'full-reload'});
@@ -674,7 +675,7 @@ function compilerPlugin(
       return true;
     } catch (error) {
       // Vite drops errors thrown from hotUpdate silently. Say so, and reload instead.
-      config.logger.error(`[vite-plugin-ngp] HMR update for ${file} failed, reloading: ${String(error)}`);
+      config.logger.error(`[vite-plugin-ngp] HMR update for ${file} failed, reloading: ${String(error)}` + seeTroubleshooting('hmr-update-failed'));
       return false;
     }
   }
@@ -708,7 +709,7 @@ function compilerPlugin(
         // reach, and so are its dependencies.
         angularSsrDependencies = dependencyClosure('@angular/ssr', root);
         if (options.i18n) {
-          throw new Error('[vite-plugin-ngp] i18n with @angular/ssr is not supported yet: use the render(url, document) server entry');
+          throw new Error('[vite-plugin-ngp] i18n with @angular/ssr is not supported yet: use the render(url, document) server entry' + seeTroubleshooting('i18n-with-angular-ssr'));
         }
       }
       if (testing) {
@@ -786,7 +787,7 @@ function compilerPlugin(
         // such as the workspace root, they'd land among the sources.
         const rootFromDir = path.relative(dir, path.resolve(config.root));
         if (cacheDirOption !== undefined && !(rootFromDir.startsWith('..') || path.isAbsolute(rootFromDir))) {
-          throw new Error(`[vite-plugin-ngp] cache.dir is ${dir}, which holds Vite's root. Name a folder for the cache alone, such as node_modules/.cache/vite-plugin-ngp`);
+          throw new Error(`[vite-plugin-ngp] cache.dir is ${dir}, which holds Vite's root. Name a folder for the cache alone, such as node_modules/.cache/vite-plugin-ngp` + seeTroubleshooting('cache-dir-holds-root'));
         }
         cache = new OutputCache(dir, cacheScope(config.root));
       }
@@ -830,7 +831,7 @@ function compilerPlugin(
         return;
       }
       if (project.pool?.startsWith('vm')) {
-        throw new Error(`[vite-plugin-ngp] test.externalLibraries needs pool 'forks' or 'threads', not '${project.pool}': a vm pool loads external modules itself, past the hook that links them`);
+        throw new Error(`[vite-plugin-ngp] test.externalLibraries needs pool 'forks' or 'threads', not '${project.pool}': a vm pool loads external modules itself, past the hook that links them` + seeTroubleshooting('external-libraries-pool'));
       }
       // A setup file ahead of every other, so the hook is in place before one of them imports
       // Angular. It carries what the hook needs: the worker has no other way to ask.
@@ -916,7 +917,7 @@ function compilerPlugin(
       });
       // Angular's runtime sends this when it can't apply an update.
       server.environments.client.hot.on('angular:invalidate', (data: {id?: string; message?: string}) => {
-        config.logger.warn(`[vite-plugin-ngp] HMR failed for ${decodeURIComponent(data.id ?? '?')}: ${data.message ?? ''}. Reloading.`);
+        config.logger.warn(`[vite-plugin-ngp] HMR failed for ${decodeURIComponent(data.id ?? '?')}: ${data.message ?? ''}. Reloading.` + seeTroubleshooting('hmr-failed'));
         server.environments.client.hot.send({type: 'full-reload'});
       });
       return renderPages;
@@ -1260,7 +1261,7 @@ function angularSsrServer(root: string, option: string | undefined): string | nu
     return file;
   }
   if (option) {
-    throw new Error(`[vite-plugin-ngp] ssr.server is ${option}, and ${file} does not exist`);
+    throw new Error(`[vite-plugin-ngp] ssr.server is ${option}, and ${file} does not exist` + seeTroubleshooting('ssr-server-missing'));
   }
   return null;
 }
@@ -1399,7 +1400,7 @@ function resolveTsconfig(root: string, configured: string | undefined, testing: 
       return file;
     }
   }
-  throw new Error(`vite-plugin-ngp: no tsconfig found in ${root} (tried ${candidates.join(', ')})`);
+  throw new Error(`vite-plugin-ngp: no tsconfig found in ${root} (tried ${candidates.join(', ')})` + seeTroubleshooting('no-tsconfig'));
 }
 
 /** A module the compiler plugin transforms: the app's own TypeScript. */

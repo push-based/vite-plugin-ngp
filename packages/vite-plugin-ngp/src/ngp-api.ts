@@ -5,6 +5,7 @@ import {existsSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {seeTroubleshooting} from './troubleshooting.js';
 
 export type Engine = 'native' | 'wasm';
 
@@ -134,7 +135,7 @@ export function resolveToolchain(option: string | undefined, env = process.env):
   if (!dir) {
     throw new Error(
       'vite-plugin-ngp: no ngp build found. This copy of the plugin has none bundled, so set the ' +
-        '`toolchain` option or NGP_TOOLCHAIN to an ngp build, such as the repo\'s toolchain/out.',
+        '`toolchain` option or NGP_TOOLCHAIN to an ngp build, such as the repo\'s toolchain/out.' + seeTroubleshooting('no-ngp-build'),
     );
   }
   return dir;
@@ -187,7 +188,7 @@ export async function loadNgp(toolchainDir: string, engine: Engine) {
       throw new Error(
         `vite-plugin-ngp: ${file} not found. Build ngp with \`pnpm toolchain\` in the ` +
           `vite-plugin-ngp repo root, then point the plugin's \`toolchain\` option or ` +
-          `NGP_TOOLCHAIN at its toolchain/out directory.`,
+          `NGP_TOOLCHAIN at its toolchain/out directory.` + seeTroubleshooting('toolchain-file-missing'),
       );
     });
   }

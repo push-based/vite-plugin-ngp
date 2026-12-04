@@ -1141,3 +1141,15 @@ A fix in the plugin would wrap every path that goes into or comes out of ngp's a
 **Cost.** A job whose failure doesn't fail the workflow is easy to stop reading. The comment above it in `ci.yml` and the Status page say what it fails on today, and a different failure there is news. It adds a Windows runner after `build` on every CI run: 40 seconds while it stops at `vite build` (CI run 47261854821), more once it gets further. It doesn't hold up the workflow's other work, since `build` has finished by then. Nothing past `vite build` has run on Windows, so the plugin's own Windows bugs, if any, are still unknown.
 
 **Revisit when** either fix in #148 lands. Then drop `continue-on-error`, and switch the job to the native engine if that's the fix.
+
+## 88. End the plugin's messages with a link to their entry on one Troubleshooting page, by a named anchor
+
+*4 December 2026*
+
+**Decision.** The docs site has one [Troubleshooting](../site/content/troubleshooting.md) page, grouped by where you meet a message, with each entry's heading the message as printed, or a symptom. A message the plugin throws or logs that has an entry ends with a second line, `See https://push-based.github.io/vite-plugin-ngp/troubleshooting/#<anchor>`, from [`seeTroubleshooting()`](../packages/vite-plugin-ngp/src/troubleshooting.ts). Each entry names its anchor in the heading, `### Message {#anchor}`, which the site's markdown renderer takes as the id instead of a slug. `pnpm docs:check` finds every `seeTroubleshooting('...')` in the plugin's source and fails when the page has no heading with that id.
+
+**Why.** The audit behind #152 found about 19 of the plugin's 30-odd messages nowhere in the docs, and the rest spread over eight pages, Configuration's table of startup errors among them. Vite answers this with one page whose headings match the error text, and Angular and Astro link each error to its page. The link has to outlive the version that printed it: a message in a published version keeps pointing at the same id long after the heading is reworded, which a slug of the heading wouldn't survive. A named anchor also keeps the URL short where the heading is a long message.
+
+**Cost.** A message rewritten in a later version still sends older versions to the same entry, so an entry keeps its anchor, and covers the old wording, until no supported version prints it. The page repeats what the detail pages say, and has to be kept in step with them by hand; `docs:check` checks the anchors, not the advice. Messages that quote someone else's text word for word, the Angular CLI's `fileReplacements` message and `@angular/localize`'s missing translations, carry no link, and neither do two messages that open pull requests rewrite: the native-engine message (#149) and the checker's exit code (#138).
+
+**Revisit when** a message's entry outgrows a paragraph, which is a sign it wants its own page, or when the docs site is versioned, since a link could then point at the version that printed it.

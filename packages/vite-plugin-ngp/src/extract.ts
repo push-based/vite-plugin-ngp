@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type {ɵParsedMessage} from '@angular/localize';
 import {EXTRACT_ENV, type I18nApi} from './i18n.js';
+import {seeTroubleshooting} from './troubleshooting.js';
 
 export type ExtractFormat = 'xlf' | 'xlf2' | 'xmb' | 'json' | 'arb';
 
@@ -30,7 +31,7 @@ export async function extractMessages(options: ExtractOptions = {}): Promise<{ou
   const root = path.resolve(options.root ?? process.cwd());
   const format = options.format ?? 'xlf';
   if (!(format in EXTENSIONS)) {
-    throw new Error(`vite-plugin-ngp: unknown format '${format}'. Use one of ${Object.keys(EXTENSIONS).join(', ')}.`);
+    throw new Error(`vite-plugin-ngp: unknown format '${format}'. Use one of ${Object.keys(EXTENSIONS).join(', ')}.` + seeTroubleshooting('extract-unknown-option'));
   }
   const outFile = path.resolve(root, options.outFile ?? `src/locale/messages.${EXTENSIONS[format]}`);
   const tools = await import('@angular/localize/tools');
@@ -103,7 +104,7 @@ export async function extractMessages(options: ExtractOptions = {}): Promise<{ou
   const duplicates = options.duplicates ?? 'warning';
   const diagnostics = tools.checkDuplicateMessages(fileSystem as never, messages, duplicates, root as never);
   if (diagnostics.hasErrors) {
-    throw new Error(diagnostics.formatDiagnostics('vite-plugin-ngp: message extraction failed'));
+    throw new Error(diagnostics.formatDiagnostics('vite-plugin-ngp: message extraction failed') + seeTroubleshooting('extraction-failed'));
   }
   if (diagnostics.messages.length > 0) {
     console.warn(diagnostics.formatDiagnostics(''));
