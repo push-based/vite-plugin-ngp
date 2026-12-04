@@ -89,7 +89,7 @@ What to do depends on why the library is buildable:
 
 ## Nx targets
 
-`@nx/vite` has executors, `@nx/vite:dev-server` and `@nx/vite:build`, and a plugin that infers `serve` and `build` targets from a `vite.config` file. Neither was tried with the plugin; the bench runs Vite's CLI directly. The plain way, which needs nothing installed:
+`@nx/vite` has executors, `@nx/vite:dev-server` and `@nx/vite:build`, and a plugin that infers `serve` and `build` targets from a `vite.config` file. The executors weren't tried with the plugin, and neither was on Ghostfolio; the bench runs Vite's CLI directly. The inferred targets were tried once, on one app from `create-ngp` in a new Nx 24.1 workspace, and work: `nx build` and `nx serve` ran it. Nx caches neither unless `targetDefaults` says so, and under Vite+ `nx serve` needs a script: [In an Nx workspace](vite-plus#in-an-nx-workspace) has both. The plain way, which needs nothing installed:
 
 ```json title="apps/client/project.json"
 {
@@ -161,5 +161,5 @@ Plus the two source patches the Benchmarks page describes: one `export type`, an
 ## Where it's weak
 
 - **One workspace, two libraries, 157 components.** A workspace with fifty libraries, or one where apps import each other's code through aliases, hasn't been tried. The alias function handles what Nx writes and nothing more.
-- **Nx's own Vite integration is untested.** `@nx/vite`'s executors and target inference may well work, since they run Vite with a config file, but nobody has checked, and Nx's cache needs `outputs` and `inputs` that the example above only starts on.
+- **Nx's own Vite integration is barely tested.** `@nx/vite`'s inferred targets ran one app without libraries; its executors haven't been run at all. Nx's cache needs `outputs` and `inputs` that the example above only starts on.
 - **Libraries built with ng-packagr are out of scope.** A workspace that publishes libraries runs two toolchains, and ng-packagr hasn't been run here.

@@ -30,6 +30,11 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - With pnpm 11 and later, including the pnpm 12 that Vite+ installs with, installing the plugin no longer warns about an unmet `typescript` peer. The plugin used to depend on TypeScript 7 under an alias, and pnpm counted that as the plugin's TypeScript. Now it installs only TypeScript 7's binary for your platform, from `@typescript/typescript-<platform>-<arch>`, and runs it without starting Node first, which made each check start about 40 ms sooner on a MacBook. An install without optional dependencies gets one type-check error naming the missing package. [Type-checking](type-checking#where-its-weak)
 
+### Vite+
+
+- Specs run under `vp test` on jsdom and in Chromium through Vitest's browser mode, not only in Node on the server platform. Two things change from plain Vitest: the setup file imports from `vite-plus/test`, and the Playwright provider from `vite-plus/test/browser-playwright`, at the Vitest version Vite+ bundles. `vp migrate` makes both changes on an app that had the setups. CI now runs the `app` template's spec both ways after `vp migrate`. [Using Vite+](vite-plus#specs-on-jsdom-and-in-a-browser)
+- One app in a new Nx 24.1 workspace runs under Vite+: `vp build`, `vp test` and `vp dev`, and `nx build`, `nx test` and `nx dev`. `nx serve` fails with `vite: command not found` until the app gets a `serve` script. The Vite+ page no longer lists `vp pack` as untried: it builds libraries, which the plugin doesn't, with or without Vite+. [Using Vite+](vite-plus#in-an-nx-workspace)
+
 ### Docs
 
 - A new Tutorial walks you through the plugin on a fresh app: a template edit that keeps the page's state, a class edit that reloads, a planted type error in the terminal and the overlay, then the spec and the build, with what you should see after each step. [Tutorial](tutorial)

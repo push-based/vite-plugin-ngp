@@ -227,7 +227,7 @@ getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting())
 afterEach(() => getTestBed().resetTestingModule());
 ```
 
-Everything else on this page applies the same way.
+Everything else on this page applies the same way. Under Vite+, `afterEach` comes from `vite-plus/test`: see [Specs on jsdom and in a browser](vite-plus#specs-on-jsdom-and-in-a-browser).
 
 ## Setup: browser mode
 
@@ -255,6 +255,8 @@ export default defineConfig({
 The setup file is the jsdom one: `BrowserTestingModule` and `platformBrowserTesting()`, on the browser's own DOM. Nothing in the specs changes. In this mode the plugin treats the run as a browser: Angular's libraries come pre-bundled and linked through Vite's dependency optimizer, as in the dev server, and `ngServerMode` is `false`.
 
 On CI, install the browser before the tests. The repo's workflow runs `npx playwright install --with-deps chromium` on Ubuntu.
+
+Under Vite+, import `playwright` from `vite-plus/test/browser-playwright`, and install `@vitest/browser-playwright` at the Vitest version Vite+ bundles, 5.1.0 in Vite+ 1.6.0. [Specs on jsdom and in a browser](vite-plus#specs-on-jsdom-and-in-a-browser) has the config.
 
 ## Which to pick
 

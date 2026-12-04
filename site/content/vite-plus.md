@@ -5,7 +5,7 @@ description: Start an Angular app on vite-plugin-ngp with vp create @push-based/
 
 # Using Vite+
 
-[Vite+](https://viteplus.dev) is one command, `vp`, over Vite, Vitest, Oxlint, Oxfmt and a package manager. For an Angular app on this plugin it changes three things: you run `vp dev`, `vp build` and `vp test` instead of `vite` and `vitest`; config files and specs import from `vite-plus` and `vite-plus/test`; and the `vite` package in `node_modules` is Vite+'s own build of Vite, `@voidzero-dev/vite-plus-core`, under the name `vite`. The plugin runs on it unchanged. Everything on this page was checked with Vite+ 1.6.0 on macOS with Node 26, on 16 November 2026.
+[Vite+](https://viteplus.dev) is one command, `vp`, over Vite, Vitest, Oxlint, Oxfmt and a package manager. For an Angular app on this plugin it changes three things: you run `vp dev`, `vp build` and `vp test` instead of `vite` and `vitest`; config files and specs import from `vite-plus` and `vite-plus/test`; and the `vite` package in `node_modules` is Vite+'s own build of Vite, `@voidzero-dev/vite-plus-core`, under the name `vite`. The plugin runs on it unchanged. Everything on this page was checked with Vite+ 1.6.0 on macOS with Node 26, on 16 November 2026, and the sections on jsdom, browser mode and Nx on 4 December 2026.
 
 ## Create a new app
 
@@ -117,18 +117,97 @@ Move the app off `ng build` first, with [Migrating from ng build](migrating-from
 | Command | What it does with an Angular app |
 |---|---|
 | `vp dev`, `vp build`, `vp preview` | Run Vite+'s Vite with the plugin, exactly as `vite` does. The plugin's type-check runs in both, and its errors fail `vp build` |
-| `vp test` | Runs Vitest 5.1, bundled with Vite+ 1.6.0. Specs and the setup file import from `vite-plus/test`; the [setup](testing#setup-node-on-the-server-platform) is otherwise unchanged |
+| `vp test` | Runs Vitest 5.1, bundled with Vite+ 1.6.0. Specs and the setup file import from `vite-plus/test`; the [setup](testing#setup-node-on-the-server-platform) is otherwise unchanged. jsdom and browser mode work too, with the provider imported from Vite+: see [Specs on jsdom and in a browser](vite-plus#specs-on-jsdom-and-in-a-browser) |
 | `vp check` | Formats with Oxfmt, lints with Oxlint, and type-checks `.ts` files with TypeScript 7. It doesn't check templates: a misspelled property in `app.html` passes `vp check` and fails `vp build`, from the plugin's check |
 | `vp lint`, `vp fmt` | The lint and format halves of `vp check`, on their own. Oxlint has no Angular rules; decorators and signals lint clean |
 | `vpx ngp-extract-i18n` | Extracts messages, as `ngp-extract-i18n` does. The `i18n` option's per-locale build works under `vp build` |
 | `vpx ngp-generate` | Writes a component, service or other building block, as `ng generate` does. Vite+ has generators of its own, `vp create vite:generator`, but they need a monorepo and write new packages, not files into an app. The files come out in single quotes; `vp check --fix` reformats them. See [Generating code](generating-code) |
+| `vp pack` | Doesn't apply. It builds libraries, and the plugin compiles apps only, with or without Vite+: see [Status](status#what-doesnt-work-yet) |
+
+## Specs on jsdom and in a browser
+
+The templates run specs in Node on the server platform. The [jsdom](testing#setup-jsdom) and [browser-mode](testing#setup-browser-mode) setups on the Testing page work under `vp test` too, with two changes: the setup file imports `afterEach` from `vite-plus/test`, and the Playwright provider comes from `vite-plus/test/browser-playwright`. Checked on the `app` template after `vp migrate`, with Vite+ 1.6.0 on 4 December 2026, and in CI on every push.
+
+Add the packages with `vp add`. Give `@vitest/browser-playwright` the Vitest version Vite+ bundles, which `vp --version` lists: 5.1.0 in Vite+ 1.6.0. Another version runs, but the install reports an unmet peer.
+
+```bash
+vp add -D jsdom@30.1.2 @vitest/browser-playwright@5.1.0 playwright
+```
+
+```bash
+vpx playwright install chromium
+```
+
+One `vitest.config.ts` can run the spec both ways, a [Vitest project](https://vitest.dev/guide/projects) each:
+
+```ts title="vitest.config.ts"
+import { defineConfig } from 'vite-plus';
+import { playwright } from 'vite-plus/test/browser-playwright';
+import { ngp } from '@push-based/vite-plugin-ngp';
+
+export default defineConfig({
+  plugins: [ngp()],
+  test: {
+    projects: [
+      { extends: true, test: { name: 'jsdom', environment: 'jsdom', setupFiles: ['src/test-setup.browser.ts'] } },
+      {
+        extends: true,
+        test: {
+          name: 'browser',
+          setupFiles: ['src/test-setup.browser.ts'],
+          browser: { enabled: true, headless: true, provider: playwright(), instances: [{ browser: 'chromium' }] },
+        },
+      },
+    ],
+  },
+});
+```
+
+```ts title="src/test-setup.browser.ts"
+import { getTestBed } from '@angular/core/testing';
+import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
+import { afterEach } from 'vite-plus/test';
+
+getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
+afterEach(() => getTestBed().resetTestingModule());
+```
+
+`vp test run` then runs the template's spec on jsdom and in headless Chromium, and `vp check` type-checks both files against Vite+'s types. Keep the server-platform project next to them if your app renders on the server; [Which to pick](testing#which-to-pick) weighs the three.
+
+An app that had these setups before Vite+ needs nothing by hand. `vp migrate` rewrites `@vitest/browser-playwright` in the import to `vite-plus/test/browser-playwright`, moves the package to 5.1.0 through the pnpm catalog, and keeps `vitest` in `devDependencies`, at 5.1.0 through the catalog too. On an app with all three projects, the server platform, jsdom and Chromium all passed after the migration, and so did `vp check`.
+
+Browser mode on Firefox and WebKit, and happy-dom, weren't tried, with Vite+ or without it.
 
 ## Server rendering under Vite+
 
 Nothing changes. With `ngp({ ssr: true })`, `vp dev` renders every page on the server, and `vp build` writes `dist/client` and `dist/server`, as [Server rendering](server-rendering) describes. In the `app-ssr` template, `vp build` also prerenders, and `node dist/server/server.js` runs the built Express server.
 
+## In an Nx workspace
+
+One app in an Nx workspace runs under Vite+, through `vp` and through `nx`, with one target to fix. This was checked once, by hand, on 4 December 2026: a new Nx 24.1 workspace (`create-nx-workspace` with pnpm and no preset), `@nx/vite` and `@nx/vitest` added, and the `app` template as a package under `packages/`. Then `vp migrate` at the workspace root.
+
+`vp migrate` treats the workspace as one project. It adds `vite-plus` and the `vite` alias at the root, writes a root `vite.config.ts` with the `fmt`, `lint` and `staged` blocks, replaces Prettier with Oxfmt, and rewrites the app's scripts and imports as on a single app. It installs with the workspace's own pnpm, here 10. It keeps `vitest` at the root, which has `@nx/vitest`, at the version Vite+ bundles. After `vp check --fix`:
+
+| Command | Under Vite+ |
+|---|---|
+| `vp build`, `vp test`, `vp dev` in the app | Work. A template error fails `vp build` with TypeScript's message |
+| `vp run -r build` at the root, `vp check` | Work |
+| `nx build`, `nx test`, `nx dev` | Work, because Nx runs the app's `build`, `test` and `dev` scripts, which now call `vp`. A template error fails `nx build` |
+| `nx run <app>:test-ci--src/app/app.spec.ts` | Works. `@nx/vitest` splits specs into one target each and runs `vitest`, which the root still has. `nx test-ci` itself wants Nx Cloud |
+| `nx serve` | Fails with `vite: command not found` |
+
+`nx serve` fails because `@nx/vite` infers it as the command `vite`, and Vite+'s build of Vite has no `vite` command. A script in the app's `package.json` replaces the inferred target, so add one:
+
+```json title="packages/web/package.json"
+"serve": "vp dev"
+```
+
+Two things went wrong with or without Vite+, so they're Nx's and the template's, not Vite+'s. Nx cached neither `nx build` nor `nx test`: the template's scripts take the place of the targets `@nx/vite` infers, and Nx doesn't cache a script unless `targetDefaults` in `nx.json` says `cache: true`, with `outputs` for the build. And the `typecheck` target `@nx/js` infers runs `tsc --build --emitDeclarationOnly`, which fails on the template's tsconfig files with TS5069; the plugin's type-check in `nx build` checks the app and its templates anyway.
+
+That was one app and no libraries. A workspace with Angular libraries through tsconfig paths, as [Migrating inside an Nx workspace](nx) describes, hasn't been run under Vite+.
+
 ## Limits
 
 - **The command is `vp create @push-based/ngp`.** A bare `vp create ngp` resolves to another package name, and the template isn't in `vp create --list`. Both need a change in Vite+ itself.
-- **Not tried under Vite+:** Nx workspaces, Vitest's browser mode and jsdom, and `vp pack`, which builds libraries; the plugin [compiles apps only](status).
+- **Not tried under Vite+:** an Nx workspace with libraries. One app in a new Nx workspace [works](vite-plus#in-an-nx-workspace).
 - **Windows is untested,** with Vite+ as without it.
