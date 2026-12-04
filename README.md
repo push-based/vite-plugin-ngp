@@ -86,9 +86,7 @@ To run the playground in this repo, or to work on the plugin, [docs/building.md]
 
 ## Contributing
 
-`pnpm test` builds the plugin and runs its tests against the ngp you built; CI runs the same on every push. [docs/building.md](docs/building.md) explains each build step, what to do when one fails, and how to move to a newer Angular commit.
-
-A change a plugin user would notice needs its docs page in [site/content](site/content) updated in the same commit, and a line in the [changelog](site/content/changelog.md). The site redeploys on every push to `main`. Design choices go in [docs/decisions.md](docs/decisions.md), with what they cost. Commit messages are [conventional commits](https://www.conventionalcommits.org/), checked by a commit-msg hook, because releases are computed from them; [docs/releasing.md](docs/releasing.md) explains the rules and how a version reaches npm.
+[CONTRIBUTING.md](.github/CONTRIBUTING.md) covers what a change needs: building ngp from a clone, running the tests, which docs page each change updates, the commit message format, and how pull requests get merged. To report a bug or ask for a feature, [open an issue](https://github.com/push-based/vite-plugin-ngp/issues/new/choose). Everyone taking part agrees to the [Code of Conduct](.github/CODE_OF_CONDUCT.md).
 
 ## Related
 
