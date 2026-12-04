@@ -85,4 +85,38 @@ export class Home {
     {title: 'ngp compiles that one file', body: "ngp's Rust analyzer answers for that file alone, and Angular's own template compiler generates its code."},
     {title: 'Vite does the rest', body: "The plugin returns TypeScript and a source map. Vite strips the types, and other plugins see ordinary modules."},
   ];
+
+  /** The "When to use which" cards. Every claim is from content/comparison.md: its "At a glance" table and "Which one to pick". */
+  protected readonly alternatives = [
+    {
+      name: 'ng serve',
+      compiles: 'The whole program, before serving',
+      compiler: 'ngc',
+      typeChecks: 'Yes',
+      pick: 'You ship an Angular app today and need it to keep working. Nothing here replaces it yet.',
+    },
+    {
+      name: 'Analog',
+      compiles: 'The whole program, before serving',
+      compiler: 'ngc',
+      typeChecks: 'Off by default; on under @analogjs/platform',
+      pick: "You need Vite's plugins, file-based routing or a meta-framework in production. Use @analogjs/platform, so type-checking is on.",
+      note: 'Its opt-in fastCompile compiles per file, after a scan of every file, with its own compiler on @angular/compiler, and doesn’t type-check.',
+    },
+    {
+      name: '@oxc-angular/vite',
+      compiles: 'Per file, on request',
+      compiler: 'VoidZero’s, in Rust',
+      typeChecks: 'No',
+      pick: 'You want the fastest builds and can do without template type-checking and Angular’s own compiler. Its maintainers call it experimental.',
+    },
+    {
+      name: 'vite-plugin-ngp',
+      compiles: 'Per file, on request',
+      compiler: 'ngp: Angular’s analyzer and template compiler',
+      typeChecks: 'Yes, in a separate process',
+      pick: 'You want per-module compilation with Angular’s own compiler and type-checking, and can stay on Angular 22.3. ngp itself is still a prototype.',
+      ours: true,
+    },
+  ];
 }

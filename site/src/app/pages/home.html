@@ -187,6 +187,45 @@
   </div>
 </section>
 
+<section class="section">
+  <div class="container">
+    <p class="text-subtitle eyebrow">Compared</p>
+    <h2 class="text-section-title">When to use which</h2>
+    <p class="alts__lead">
+      Four ways to run an Angular app in development. Two compile each file when Vite asks for it, and
+      <code>&#64;oxc-angular/vite</code> does it faster than this plugin.
+    </p>
+    <ul class="alts">
+      @for (alt of alternatives; track alt.name) {
+        <li class="pb-card alt" [class.alt--ours]="alt.ours">
+          <h3 class="pb-card-title alt__name">{{ alt.name }}</h3>
+          <dl class="alt__facts">
+            <div><dt>Compiles</dt><dd>{{ alt.compiles }}</dd></div>
+            <div><dt>Compiler</dt><dd>{{ alt.compiler }}</dd></div>
+            <div><dt>Type-checks templates</dt><dd>{{ alt.typeChecks }}</dd></div>
+            <div><dt>Pick it if</dt><dd>{{ alt.pick }}</dd></div>
+          </dl>
+          @if (alt.note) {
+            <p class="alt__note">{{ alt.note }}</p>
+          }
+        </li>
+      }
+    </ul>
+    <p class="alts__loses">
+      <strong>Where this plugin loses.</strong>
+      On generated apps, <code>&#64;oxc-angular/vite</code> beat it on every timing but the typical template edit, where they
+      tied, and held a quarter of its memory. What you give up for that is Angular's own compiler, template type-checking and
+      a chunk of its own for each <code>&#64;defer</code> block. And to ship an app today, use the Angular CLI.
+    </p>
+    <p class="text-caption muted">
+      Analog 2.8.1 and <code>&#64;oxc-angular/vite</code> 0.0.41 were checked in their source and docs on 17 October 2026, and
+      both change fast. The timings are from one laptop on the same day.
+      <a routerLink="/comparison">Compared with alternatives</a> has the sources, and
+      <a routerLink="/performance">Performance</a> the numbers.
+    </p>
+  </div>
+</section>
+
 <section class="section closing">
   <div class="container closing__inner">
     <p class="text-subtitle eyebrow">Try it</p>
