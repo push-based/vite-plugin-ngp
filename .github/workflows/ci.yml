@@ -167,6 +167,9 @@ jobs:
 
       - name: 'app: install, build, spec, dev server'
         working-directory: ${{ runner.temp }}/app
+        # Git Bash would rewrite the URL paths below, like /src/app/app.ts, into Windows paths.
+        env:
+          MSYS_NO_PATHCONV: '1'
         run: |
           pnpm install
           pnpm run build
@@ -176,6 +179,9 @@ jobs:
 
       - name: 'app-ssr: install, build and prerender, spec, dev server, built server'
         working-directory: ${{ runner.temp }}/app-ssr
+        # Git Bash would rewrite the URL paths below, like /src/app/app.ts, into Windows paths.
+        env:
+          MSYS_NO_PATHCONV: '1'
         run: |
           pnpm install
           pnpm run build
