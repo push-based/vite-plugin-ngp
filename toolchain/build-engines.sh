@@ -5,7 +5,6 @@
 # Usage: build-engines.sh [native|wasm ...]   (default: both)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-bash "$here/apply-patches.sh"
 source "$here/versions.env"
 export RUSTUP_HOME="$here/.cache/rust/rustup"
 export CARGO_HOME="$here/.cache/rust/cargo"

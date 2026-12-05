@@ -1,2 +1,0 @@
-# Unified diffs use a space to mark blank context lines.
-toolchain/patches/*.patch -whitespace

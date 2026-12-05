@@ -11,7 +11,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Fixes
 
-- With `entryOnlyTsconfig: false`, inherited tsconfig `files`, `include` and `exclude` now resolve from the config that declares them. Projects extending a generated config such as WXT's `.wxt/tsconfig.json` no longer scan neighboring projects because of inherited `../` patterns. The fix is in both bundled analyzer engines. [Configuration](configuration#entryonlytsconfig)
+- With `entryOnlyTsconfig: false`, the analyzer selects the same files as TypeScript: inherited `files`, `include` and `exclude` resolve from the config that declares them, and `exclude` now works on `engine: 'wasm'` too. Projects extending a generated config such as WXT's `.wxt/tsconfig.json` no longer scan neighboring projects. [Configuration](configuration#entryonlytsconfig)
 
 ## 4 December 2026
 
