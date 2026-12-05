@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 5 December 2026
+
+### Fixes
+
+- With `entryOnlyTsconfig: false`, the analyzer selects the same files as TypeScript: inherited `files`, `include` and `exclude` resolve from the config that declares them, and `exclude` now works on `engine: 'wasm'` too. Projects extending a generated config such as WXT's `.wxt/tsconfig.json` no longer scan neighboring projects. [Configuration](configuration#entryonlytsconfig)
+
 ## 4 December 2026
 
 ### Fixes

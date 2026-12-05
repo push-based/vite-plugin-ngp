@@ -25,7 +25,7 @@ import {
 } from './angular-ssr.js';
 import {budgetsPlugin, type Budget} from './budgets.js';
 import {NgpCompiler, type ComponentStyle, type HmrUpdate, type TransformResult} from './compiler.js';
-import {writeEntryTsconfig} from './entry-tsconfig.js';
+import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
 import {addEventDispatchContract, serverTemplatePlugin} from './event-dispatch.js';
 import {i18nPlugin, type I18nApi, type I18nOptions} from './i18n.js';
 import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
@@ -508,7 +508,7 @@ function compilerPlugin(
       const tsconfig = resolveTsconfig(config.root, options.tsconfig, testing);
       const analyzerTsconfig =
         options.entryOnlyTsconfig === false
-          ? tsconfig
+          ? await writeFullTsconfig({tsconfig, engine, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')})
           : await writeEntryTsconfig({tsconfig, entries, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')});
       return NgpCompiler.create({
         toolchainDir,
