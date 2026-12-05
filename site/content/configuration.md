@@ -111,6 +111,8 @@ Give the analyzer a generated tsconfig that extends yours and lists only `entrie
 
 **`entryOnlyTsconfig: false`** makes the analyzer read your tsconfig as it is. Use it if a file the analyzer should see isn't reachable from `entries`. Expect edits to get slower as the app grows: about 172 ms per edit at 5,000 components, against 1 ms.
 
+Inherited `files`, `include` and `exclude` resolve from the folder of the tsconfig that declares them, as in TypeScript. For example, `include: ["../src/**/*"]` in `.wxt/tsconfig.json` means your project's `src/`, even when the root tsconfig extends it. A child list replaces its inherited list, including an empty list; `${configDir}` still refers to the consuming config. The bundled native and wasm engines include this fix. If you supply your own `toolchain`, rebuild it with the repository's patch; an unpatched ngp build can scan neighboring projects and time out with inherited `../` patterns ([#177](https://github.com/push-based/vite-plugin-ngp/issues/177)).
+
 ### `hmr`
 
 - Type: `boolean`

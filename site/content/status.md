@@ -11,6 +11,7 @@ vite-plugin-ngp is a first version on top of a prototype compiler. This page say
 
 | Piece | Status |
 |---|---|
+| Inherited tsconfig file lists | Work in both bundled engines: `files`, `include` and `exclude` resolve from the config that declares each list. Checked against TypeScript with generated configs such as WXT's. Custom toolchains need the same analyzer patch. See [Configuration](configuration#entryonlytsconfig) |
 | Per-module compilation | Works, in ngp's optimize mode, from the code Vite hands over |
 | Adding, renaming and deleting files | Works. New files compile as they would in a fresh build. Deleting a file that's still used is an error until the file is back. Checked by an automated dev-server test |
 | Edits in the dev server | Work. Template, stylesheet and inline style edits update in place; other edits reload the page |

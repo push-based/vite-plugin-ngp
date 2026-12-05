@@ -1,0 +1,267 @@
+diff --git a/packages/compiler-cli/preprocessor/ng-analyze/src/tsconfig_resolution.rs b/packages/compiler-cli/preprocessor/ng-analyze/src/tsconfig_resolution.rs
+index 2fabf4c..f148bdd 100644
+--- a/packages/compiler-cli/preprocessor/ng-analyze/src/tsconfig_resolution.rs
++++ b/packages/compiler-cli/preprocessor/ng-analyze/src/tsconfig_resolution.rs
+@@ -40,30 +40,43 @@ pub fn load_and_resolve_tsconfig(
+         .resolve_tsconfig(path)
+         .map_err(|e| format!("Failed to resolve tsconfig: {:?}", e))?;
+ 
+-    let resolved_files = tsconfig.files.clone().unwrap_or_default();
+-    let mut resolved_include = tsconfig.include.clone().unwrap_or_default();
+-    let mut resolved_exclude = tsconfig.exclude.clone().unwrap_or_default();
++    let base_dir = path.parent().unwrap_or(Path::new("."));
++    // oxc merges these lists before anchoring them, losing the declaring config's directory.
++    // Collect them during the existing extends walk instead, including explicit empty lists.
++    let mut visited = HashSet::new();
++    let root_dir = if crate::fs::is_absolute_path(base_dir) {
++        base_dir.to_path_buf()
++    } else {
++        std::env::current_dir()
++            .unwrap_or_else(|_| PathBuf::from("."))
++            .join(base_dir)
++    };
++    let extended = resolve_extended_options_recursive(path, &root_dir, fs, &resolver, &mut visited)?;
++    let default_include = extended.files.is_none() && extended.include.is_none();
++    let default_exclude = extended.exclude.is_none();
++    let resolved_files = extended.files.unwrap_or_default();
++    let mut resolved_include = extended.include.unwrap_or_default();
++    let mut resolved_exclude = extended.exclude.unwrap_or_default();
++    let merged_compiler_options = extended.compiler_options;
+     let mut resolved_compiler_options = tsconfig.compiler_options.clone();
+ 
+     // Apply defaults if missing
+-    if resolved_files.is_empty() && resolved_include.is_empty() {
++    if default_include {
+         resolved_include.push(PathBuf::from("**/*"));
+     }
+ 
+-    if resolved_exclude.is_empty() {
++    if default_exclude {
+         resolved_exclude.push(PathBuf::from("node_modules"));
+         resolved_exclude.push(PathBuf::from("bower_components"));
+         resolved_exclude.push(PathBuf::from("jspm_packages"));
+     }
+ 
+-    let base_dir = path.parent().unwrap_or(Path::new("."));
+-
+     // Like TypeScript, a config with no `exclude` (including through `extends`) skips its own
+     // output directories, so emitted `.d.ts`/`.js` files aren't picked up as sources. oxc has
+     // already resolved these relative to the canonicalized config that set them, so re-anchor
+     // against `base_dir` when `base_dir` is under a symlink. See
+     // `parseJsonConfigFileContentWorker` in TypeScript's `internal/tsoptions/tsconfigparsing.go`.
+-    let excluded_dirs: Vec<PathBuf> = if tsconfig.exclude.is_none() {
++    let excluded_dirs: Vec<PathBuf> = if default_exclude {
+         let canonical_base_dir = fs.canonicalize(base_dir).ok();
+         [
+             &resolved_compiler_options.out_dir,
+@@ -83,11 +96,6 @@ pub fn load_and_resolve_tsconfig(
+         Vec::new()
+     };
+ 
+-    // Resolve extended options recursively to handle rootDirs, preserveSymlinks, workspaceName,
+-    // and merged compiler/bazel/angularCompilerOptions.
+-    let mut visited = HashSet::new();
+-    let merged_compiler_options =
+-        resolve_extended_options_recursive(path, fs, &resolver, &mut visited)?;
+     resolved_compiler_options.root_dirs = merged_compiler_options
+         .get("rootDirs")
+         .and_then(|v| v.as_array())
+@@ -477,13 +485,59 @@ fn collect_local_compiler_options(
+     map
+ }
+ 
++#[derive(Default)]
++struct ExtendedOptions {
++    compiler_options: serde_json::Map<String, serde_json::Value>,
++    files: Option<Vec<PathBuf>>,
++    include: Option<Vec<PathBuf>>,
++    exclude: Option<Vec<PathBuf>>,
++}
++
++impl ExtendedOptions {
++    fn extend(&mut self, other: Self) {
++        self.compiler_options.extend(other.compiler_options);
++        if other.files.is_some() {
++            self.files = other.files;
++        }
++        if other.include.is_some() {
++            self.include = other.include;
++        }
++        if other.exclude.is_some() {
++            self.exclude = other.exclude;
++        }
++    }
++}
++
++fn resolve_file_patterns(
++    patterns: Option<Vec<PathBuf>>,
++    base_dir: &Path,
++    root_dir: &Path,
++) -> Option<Vec<PathBuf>> {
++    patterns.map(|patterns| {
++        patterns
++            .into_iter()
++            .map(|pattern| {
++                // TypeScript's ${configDir} names the consuming config, even when inherited.
++                let resolved =
++                    if let Some(suffix) = pattern.to_string_lossy().strip_prefix("${configDir}") {
++                        root_dir.join(suffix.trim_start_matches('/'))
++                    } else {
++                        base_dir.join(pattern)
++                    };
++                crate::fs::normalize_path_structural(&resolved).into_owned()
++            })
++            .collect()
++    })
++}
++
+ fn resolve_extended_options_recursive(
+     path: &Path,
++    root_dir: &Path,
+     fs: &crate::fs::OverlayFileSystem,
+     resolver: &ResolverGeneric<crate::fs::OverlayFileSystem>,
+     visited: &mut HashSet<PathBuf>,
+-) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+-    let abs_path = if path.is_absolute() {
++) -> Result<ExtendedOptions, String> {
++    let abs_path = if crate::fs::is_absolute_path(path) {
+         path.to_path_buf()
+     } else {
+         std::env::current_dir()
+@@ -512,7 +566,14 @@ fn resolve_extended_options_recursive(
+ 
+     let parsed_json: Result<serde_json::Value, _> = serde_json::from_str(&stripped_json);
+     let base_dir = abs_path.parent().unwrap_or(Path::new("."));
+-    let local_options = collect_local_compiler_options(parsed_json.as_ref().ok(), base_dir);
++    let file_base_dir = path.parent().unwrap_or(Path::new("."));
++    let local_options = ExtendedOptions {
++        compiler_options: collect_local_compiler_options(parsed_json.as_ref().ok(), base_dir),
++        files: resolve_file_patterns(tsconfig.files, file_base_dir, root_dir),
++        // Globs must be absolute so expand_globs does not join a relative config folder twice.
++        include: resolve_file_patterns(tsconfig.include, base_dir, root_dir),
++        exclude: resolve_file_patterns(tsconfig.exclude, base_dir, root_dir),
++    };
+ 
+     let Some(extends_field) = &tsconfig.extends else {
+         visited.remove(&canonical);
+@@ -524,11 +585,20 @@ fn resolve_extended_options_recursive(
+         oxc_resolver::ExtendsField::Multiple(v) => v.as_slice(),
+     };
+ 
+-    let mut merged = serde_json::Map::new();
++    let mut merged = ExtendedOptions::default();
+     for extends_str in extends_list {
+         let base_dir = path.parent().unwrap_or(Path::new("."));
+         let extends_path = match resolver.resolve(base_dir, extends_str) {
+-            Ok(resolution) => resolution.into_path_buf(),
++            Ok(resolution) => {
++                let resolved = resolution.into_path_buf();
++                // Keep the caller's spelling under symlinked roots (for example /var on macOS),
++                // just as root-config patterns and output-directory exclusions do.
++                canonical
++                    .parent()
++                    .and_then(|dir| resolved.strip_prefix(dir).ok())
++                    .map(|relative| base_dir.join(relative))
++                    .unwrap_or(resolved)
++            }
+             Err(_) => {
+                 let mut extends_path = base_dir.join(extends_str);
+                 if fs.metadata(&extends_path).is_err()
+@@ -543,15 +613,11 @@ fn resolve_extended_options_recursive(
+         };
+ 
+         let parent_options =
+-            resolve_extended_options_recursive(&extends_path, fs, resolver, visited)?;
+-        for (k, v) in parent_options {
+-            merged.insert(k, v);
+-        }
++            resolve_extended_options_recursive(&extends_path, root_dir, fs, resolver, visited)?;
++        merged.extend(parent_options);
+     }
+ 
+-    for (k, v) in local_options {
+-        merged.insert(k, v);
+-    }
++    merged.extend(local_options);
+ 
+     visited.remove(&canonical);
+     Ok(merged)
+@@ -579,7 +645,7 @@ pub fn is_excluded(path: &Path, base_dir: &Path, exclude_patterns: &[String]) ->
+     // Check strict exclusions
+     for pattern in exclude_patterns {
+         let pattern_path = Path::new(pattern);
+-        let pat_relative = if pattern_path.is_absolute() {
++        let pat_relative = if crate::fs::is_absolute_path(pattern_path) {
+             match pathdiff::diff_paths(pattern_path, base_dir) {
+                 Some(p) => p.to_string_lossy().to_string(),
+                 None => pattern.clone(),
+@@ -1606,6 +1672,28 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn test_relative_tsconfig_include_path() {
++        let fs = crate::fs::OverlayFileSystem::new_with_overlay();
++        fs.upsert_file(
++            PathBuf::from("sub/tsconfig.json"),
++            r#"{"include":["../src/**/*.ts"],"exclude":["../src/ignored.ts"]}"#.to_string(),
++        );
++        fs.upsert_file(
++            std::env::current_dir().unwrap().join("src/main.ts"),
++            "".to_string(),
++        );
++        fs.upsert_file(
++            std::env::current_dir().unwrap().join("src/ignored.ts"),
++            "".to_string(),
++        );
++        let config = load_and_resolve_tsconfig(Path::new("sub/tsconfig.json"), &fs).unwrap();
++        assert_eq!(
++            config.files,
++            vec![std::env::current_dir().unwrap().join("src/main.ts")]
++        );
++    }
++
+     #[test]
+     fn test_preserve_symlinks_parsing() {
+         let fs = crate::fs::OverlayFileSystem::new_with_overlay();
+@@ -2161,6 +2249,40 @@ mod tests {
+         assert_eq!(config.files, vec![PathBuf::from("/virtual/src/a.ts")]);
+     }
+ 
++    #[test]
++    fn test_inherited_file_patterns_use_declaring_directory() {
++        let fs = crate::fs::OverlayFileSystem::new_with_overlay();
++        for (file, content) in [
++            (
++                "/virtual/project/tsconfig.json",
++                r#"{"extends":"./.wxt/tsconfig.json"}"#,
++            ),
++            (
++                "/virtual/project/.wxt/tsconfig.json",
++                r#"{
++                "files": ["./wxt.d.ts"],
++                "include": ["../**/*"],
++                "exclude": ["../dist"]
++            }"#,
++            ),
++            ("/virtual/project/.wxt/wxt.d.ts", "export {};"),
++            ("/virtual/project/src/app.ts", "export {};"),
++            ("/virtual/project/dist/output.ts", "export {};"),
++            ("/virtual/neighbor/app.ts", "export {};"),
++        ] {
++            fs.upsert_file(PathBuf::from(file), content.to_string());
++        }
++        let config =
++            load_and_resolve_tsconfig(Path::new("/virtual/project/tsconfig.json"), &fs).unwrap();
++        assert_eq!(
++            config.files,
++            vec![
++                PathBuf::from("/virtual/project/.wxt/wxt.d.ts"),
++                PathBuf::from("/virtual/project/src/app.ts"),
++            ]
++        );
++    }
++
+     fn output_dir_fixture(tsconfig: &str) -> crate::fs::OverlayFileSystem {
+         let fs = crate::fs::OverlayFileSystem::new_with_overlay();
+         fs.upsert_file(PathBuf::from("/virtual/tsconfig.json"), tsconfig.to_string());

@@ -1153,3 +1153,16 @@ A fix in the plugin would wrap every path that goes into or comes out of ngp's a
 **Cost.** A message rewritten in a later version still sends older versions to the same entry, so an entry keeps its anchor, and covers the old wording, until no supported version prints it. The page repeats what the detail pages say, and has to be kept in step with them by hand; `docs:check` checks the anchors, not the advice. Messages that quote someone else's text word for word, the Angular CLI's `fileReplacements` message and `@angular/localize`'s missing translations, carry no link, and neither do two messages that open pull requests rewrite: the native-engine message (#149) and the checker's exit code (#138).
 
 **Revisit when** a message's entry outgrows a paragraph, which is a sign it wants its own page, or when the docs site is versioned, since a link could then point at the version that printed it.
+
+
+## 89. Patch the analyzer to anchor inherited tsconfig file lists
+
+*5 December 2026*
+
+**Decision.** Before building either analyzer engine, the toolchain applies the versioned patches in `toolchain/patches/` to Angular's fetched source. The first patch fixes [#177](https://github.com/push-based/vite-plugin-ngp/issues/177): the analyzer collects `files`, `include` and `exclude` during its existing recursive `extends` walk and resolves each list from the directory of the config that declares it. Each later base and then the child replaces only the lists it declares, including empty lists. `${configDir}` names the consuming config. The wasm engine uses ngp's absolute-path helper for exclusions too. An already-applied patch is skipped; a patch that cannot apply stops the build.
+
+**Why.** With `entryOnlyTsconfig: false`, a WXT project extends `.wxt/tsconfig.json`, whose `include: ["../**/*"]` means the project root. oxc merged the inherited list before anchoring it, so ngp scanned the project's parent instead, including neighboring projects and the app's supposedly excluded output. Redeclaring the lists in the root hid the bug. Fixing the analyzer covers initial analysis and file-list reloads in both engines, without a second tsconfig writer or a frozen list of files in the plugin. ngp does not accept outside contributions, so the repository must carry this fix until Angular supplies it.
+
+**Cost.** Angular upgrades now need to check and possibly refresh the patch. A changed patch needs a clean fetched source tree; Cargo's compilation cache can stay. Custom toolchains do not get the fix automatically. The patch reuses the existing inheritance walk but allocates anchored paths for each declared list. The regression tests compare both engines with TypeScript on isolated fixtures, including multiple bases, package extends, empty overrides and `${configDir}`. A Rust test checks declaration files at resolution, since the analyzer's emission iterator omits them.
+
+**Revisit when** the pinned Angular source passes those regressions without the patch. Remove the patch then, and remove the patch step if no local fixes remain.
