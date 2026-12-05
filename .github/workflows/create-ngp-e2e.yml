@@ -63,11 +63,19 @@ jobs:
       # ahead of the plugin, this step only waited for create-ngp, and `vp create` then stopped
       # with ERR_PNPM_NO_MATCHING_VERSION on the plugin version the template pins. So wait for
       # both: the two are released at one version, so the plugin's is the scaffolder's.
+      # And wait for their tarballs, not only their metadata: for 0.4.6, `npm view` named the plugin
+      # at once, but its tarball, 42 MB unpacked with five engines, answered 404 for four minutes, and
+      # every install in between failed.
       - name: Wait for npm
         run: |
-          for attempt in $(seq 1 30); do
+          served() {
+            local tarball
+            tarball=$(npm view "$1" dist.tarball 2>/dev/null) && [ -n "$tarball" ] && curl -sfI -o /dev/null "$tarball"
+          }
+          for attempt in $(seq 1 45); do
             scaffolder=$(npm view "@push-based/create-ngp@$VERSION" version 2>/dev/null || true)
-            if [ -n "$scaffolder" ] && npm view "@push-based/vite-plugin-ngp@$scaffolder" version; then
+            if [ -n "$scaffolder" ] && served "@push-based/create-ngp@$scaffolder" && served "@push-based/vite-plugin-ngp@$scaffolder"; then
+              echo "create-ngp and vite-plugin-ngp $scaffolder are served"
               exit 0
             fi
             sleep 20
