@@ -39,8 +39,8 @@ export async function writeEntryTsconfig(options: {
  * - native: the resolved patterns, so the analyzer still picks up a file created later when it
  *   rereads this config. `include` is absolute; `exclude` is relative to this config's folder,
  *   since that is how the analyzer matches it.
- * - wasm: the file list itself, with `include: []`. The wasm engine ignores every `exclude`
- *   (`Path::is_absolute` and friends have no rules on wasm32), so patterns would bring back
+ * - wasm: the file list itself, with `include: []`. The wasm engine ignores every `exclude`, in
+ *   any form (an ngp bug: native honors the same patterns), so patterns would bring back
  *   excluded files. A file created later is seen only once something imports it.
  */
 export async function writeFullTsconfig(options: {tsconfig: string; outDir: string; engine: Engine}): Promise<string> {
