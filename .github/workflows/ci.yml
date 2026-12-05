@@ -165,27 +165,23 @@ jobs:
             node "$GITHUB_WORKSPACE/.github/scripts/windows-app.mjs" prepare "$template" packed/push-based-vite-plugin-ngp-*.tgz
           done
 
+      # MSYS_NO_PATHCONV on the serve commands only: Git Bash would rewrite their URL paths, like
+      # /src/app/app.ts, into Windows paths, and pnpm's own launcher needs that rewriting.
       - name: 'app: install, build, spec, dev server'
         working-directory: ${{ runner.temp }}/app
-        # Git Bash would rewrite the URL paths below, like /src/app/app.ts, into Windows paths.
-        env:
-          MSYS_NO_PATHCONV: '1'
         run: |
           pnpm install
           pnpm run build
           test -f dist/index.html
           pnpm test
-          node "$GITHUB_WORKSPACE/.github/scripts/windows-app.mjs" serve . 5281 /src/app/app.ts 'ɵɵdefineComponent'
+          MSYS_NO_PATHCONV=1 node "$GITHUB_WORKSPACE/.github/scripts/windows-app.mjs" serve . 5281 /src/app/app.ts 'ɵɵdefineComponent'
 
       - name: 'app-ssr: install, build and prerender, spec, dev server, built server'
         working-directory: ${{ runner.temp }}/app-ssr
-        # Git Bash would rewrite the URL paths below, like /src/app/app.ts, into Windows paths.
-        env:
-          MSYS_NO_PATHCONV: '1'
         run: |
           pnpm install
           pnpm run build
           grep -q 'ng-server-context="ssg"' dist/client/index.html
           pnpm test
-          node "$GITHUB_WORKSPACE/.github/scripts/windows-app.mjs" serve . 5282 / 'Clicks: 0'
-          node "$GITHUB_WORKSPACE/.github/scripts/windows-app.mjs" serve . 5283 / 'ng-server-context="ssg"' -- dist/server/server.js
+          MSYS_NO_PATHCONV=1 node "$GITHUB_WORKSPACE/.github/scripts/windows-app.mjs" serve . 5282 / 'Clicks: 0'
+          MSYS_NO_PATHCONV=1 node "$GITHUB_WORKSPACE/.github/scripts/windows-app.mjs" serve . 5283 / 'ng-server-context="ssg"' -- dist/server/server.js
