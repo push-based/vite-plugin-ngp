@@ -1,3 +1,26 @@
+## 0.4.5 (2026-12-05)
+
+### 🚀 Features
+
+- **create-ngp:** add a monorepo layout with the app in apps/web and a library in libs/ui ([89098db](https://github.com/push-based/vite-plugin-ngp/commit/89098db))
+- **vite-plugin-ngp:** add an ngp-generate command for components, services and pipes ([8d21f58](https://github.com/push-based/vite-plugin-ngp/commit/8d21f58))
+- **vite-plugin-ngp:** add routes, library exports and an application schematic to ngp-generate ([#150](https://github.com/push-based/vite-plugin-ngp/pull/150), [#144](https://github.com/push-based/vite-plugin-ngp/issues/144), [#145](https://github.com/push-based/vite-plugin-ngp/issues/145), [#146](https://github.com/push-based/vite-plugin-ngp/issues/146))
+- **vite-plugin-ngp:** link each error and warning to its troubleshooting entry ([#172](https://github.com/push-based/vite-plugin-ngp/pull/172))
+
+### 🩹 Fixes
+
+- **site:** split the footer into two rows with links and build info ([#135](https://github.com/push-based/vite-plugin-ngp/pull/135))
+- **site:** split the footer into brand, link columns and a credit row ([#166](https://github.com/push-based/vite-plugin-ngp/pull/166))
+- **vite-plugin-ngp:** add component templates outside vite's root to the watcher ([ae0717f](https://github.com/push-based/vite-plugin-ngp/commit/ae0717f))
+- **vite-plugin-ngp:** read the nearest package.json above vite's root ([1e9eb59](https://github.com/push-based/vite-plugin-ngp/commit/1e9eb59))
+- **vite-plugin-ngp:** install typescript 7's platform binary instead of the typescript7 alias ([#138](https://github.com/push-based/vite-plugin-ngp/pull/138), [#132](https://github.com/push-based/vite-plugin-ngp/issues/132))
+- **vite-plugin-ngp:** resolve inherited tsconfig file patterns ([#178](https://github.com/push-based/vite-plugin-ngp/pull/178))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+- ChristopherPHolder
+
 ## 0.4.4 (2026-12-02)
 
 ### 🩹 Fixes
