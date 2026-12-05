@@ -3,7 +3,7 @@
 # already on npm is skipped. Once both are out, create-ngp-e2e.yml scaffolds apps from them.
 #
 # ngp ships in the package (toolchain/bundle.mjs): its TypeScript backend, the wasm engine, and a
-# native engine for each of four platforms, each built on its own runner below. The package's
+# native engine for each of five platforms, each built on its own runner below. The package's
 # prepack refuses to pack if any of them is missing.
 #
 # No npm token: npm trusts this workflow file in the `release` environment as the package's
@@ -48,8 +48,14 @@ jobs:
             os: ubuntu-22.04
           - platform: linux-arm64
             os: ubuntu-22.04-arm
+          # Built with the MSVC toolchain, in Git Bash, which runs the toolchain's scripts.
+          - platform: win32-x64
+            os: windows-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     env:
       # Rust's own default for arm64 macOS, made explicit for the C code Cargo compiles too.
       MACOSX_DEPLOYMENT_TARGET: '11.0'

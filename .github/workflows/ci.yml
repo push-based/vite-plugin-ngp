@@ -1,7 +1,7 @@
 # Builds ngp from source, then the plugin, its tests, create-ngp's apps with and without Vite+, the
 # playground's Vitest specs and the playground itself, on a clean machine.
 # Then the tests, the specs and the playground build once more, on the newest Angular the plugin accepts.
-# The windows job installs the packed plugin into create-ngp's templates on Windows, with the wasm engine.
+# The windows job builds the Windows engine and runs the packed plugin in create-ngp's templates there.
 # This is the check that the build instructions in docs/building.md work.
 name: ci
 
@@ -38,12 +38,12 @@ jobs:
 
       - run: pnpm toolchain
 
-      # The ngp bundle a release ships, with this runner's engine only (publish.yml bundles all four),
+      # The ngp bundle a release ships, with this runner's engine only (publish.yml bundles all five),
       # so toolchain/bundle.mjs can't break between releases. The tests below still use toolchain/out.
       - run: node toolchain/bundle.mjs --host-only
 
       # The plugin as npm would ship it, with this bundle (and so the wasm engine), and create-ngp,
-      # for the windows job below. --config.ignore-scripts skips the plugin's four-engine prepack check.
+      # for the windows job below. --config.ignore-scripts skips the plugin's five-engine prepack check.
       - name: Pack the plugin and create-ngp for the windows job
         run: |
           pnpm build
@@ -103,20 +103,14 @@ jobs:
           pnpm --filter playground test
           pnpm --filter playground build
 
-  # The package has no native ngp engine for Windows (publish.yml builds darwin and linux), so this
-  # runs the plugin there the only way it can: engine: 'wasm'. ngp isn't built here. The plugin and
-  # create-ngp come packed from the build job, as npm would ship them, and the scaffolder, the
-  # install, `vite build`, the spec and a server all run on Windows.
-  #
-  # It fails today, and continue-on-error keeps that from failing the workflow. The scaffold and the
-  # install pass; `vite build` stops with TsconfigNotFound, because the wasm engine reads paths by
-  # Unix rules, where `D:\...` is relative. #148 has what the engine sees and the ways out. Drop
-  # continue-on-error once the job passes.
+  # The plugin on Windows, as a Windows user gets it: the packed plugin and create-ngp from the build
+  # job, with the native engine. That engine is built here, as publish.yml builds the one a release
+  # ships, and added to the packed plugin, which the build job packed with its Linux engine only.
+  # Then the scaffolder, the install, `vite build`, the spec and a server all run on Windows.
   windows:
     needs: build
     runs-on: windows-latest
-    continue-on-error: true
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -124,23 +118,43 @@ jobs:
       CI: 'true'
     steps:
       - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            .nvmrc
-            package.json
-            .github/scripts
-          sparse-checkout-cone-mode: false
 
       - uses: pnpm/action-setup@v4
 
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            toolchain/.cache/rust
+            toolchain/.cache/target
+          key: ngp-${{ runner.os }}-${{ hashFiles('toolchain/versions.env') }}
+
+      - run: pnpm toolchain native
+
+      - name: Load the native engine
+        run: node -e "require('./toolchain/out/engines/native/ng_analyze.node')"
 
       - uses: actions/download-artifact@v4
         with:
           name: packed
           path: ${{ runner.temp }}/packed
+
+      - name: Add the Windows engine to the packed plugin
+        working-directory: ${{ runner.temp }}/packed
+        run: |
+          tgz=$(ls push-based-vite-plugin-ngp-*.tgz)
+          mkdir unpacked
+          tar -xzf "$tgz" -C unpacked
+          mkdir -p unpacked/package/ngp/engines/native/win32-x64
+          cp "$GITHUB_WORKSPACE/toolchain/out/engines/native/ng_analyze.node" unpacked/package/ngp/engines/native/win32-x64/
+          tar -czf "$tgz" -C unpacked package
+          tar -tzf "$tgz" | grep -x 'package/ngp/engines/native/win32-x64/ng_analyze.node'
 
       - name: Scaffold app and app-ssr with create-ngp
         working-directory: ${{ runner.temp }}

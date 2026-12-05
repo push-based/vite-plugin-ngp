@@ -49,11 +49,16 @@ test("musl skips the bundled glibc engines, and a platform with none says to use
   assert.throws(() => nativeBindingPath(dir, 'freebsd-x64', false), /no native ngp engine for freebsd-x64\. Set `engine: 'wasm'`/);
 });
 
-test('windows, which wasm fails on too, is told to use WSL 2 instead', async () => {
+test('windows x64 loads its bundled engine', async () => {
+  const dir = await layout(['engines/native/win32-x64/ng_analyze.node']);
+  assert.equal(nativeBindingPath(dir, 'win32-x64', false), path.join(dir, 'engines/native/win32-x64/ng_analyze.node'));
+});
+
+test('windows without an engine, which wasm fails on too, is told to use WSL 2 instead', async () => {
   const dir = await layout(['engines/native/linux-x64/ng_analyze.node']);
   for (const platform of ['win32-x64', 'win32-arm64']) {
     assert.throws(() => nativeBindingPath(dir, platform, false), (error) => {
-      assert.match(error.message, new RegExp(`no native ngp engine for ${platform}\\. The plugin doesn't run on Windows yet`));
+      assert.match(error.message, new RegExp(`no native ngp engine for ${platform}\\. The package carries a Windows engine for x64 only`));
       assert.match(error.message, /WSL 2/);
       assert.doesNotMatch(error.message, /Set `engine: 'wasm'`/);
       return true;

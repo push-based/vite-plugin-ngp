@@ -1,8 +1,7 @@
 // The Windows job's helpers (ci.yml), in Node so they behave the same in every shell.
 //
 //   node windows-app.mjs prepare <app> <plugin.tgz>
-//     Points a scaffolded app at the packed plugin and sets `engine: 'wasm'` everywhere it calls
-//     ngp(): the package carries no native engine for Windows.
+//     Points a scaffolded app at the packed plugin.
 //   node windows-app.mjs serve <app> <port> <url path> <regexp> [-- <command...>]
 //     Starts the app's dev server (or the command given), waits for <url path> to answer, checks
 //     the body matches <regexp>, and stops the server.
@@ -22,14 +21,6 @@ if (command === 'prepare') {
   copyFileSync(tarball, join(app, 'vite-plugin-ngp.tgz'));
   pkg.devDependencies['@push-based/vite-plugin-ngp'] = 'file:./vite-plugin-ngp.tgz';
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
-  for (const name of ['vite.config.ts', 'vitest.config.ts']) {
-    const file = join(app, name);
-    const before = readFileSync(file, 'utf8');
-    const after = before.replace('ngp({', "ngp({\n      engine: 'wasm',").replace('ngp()', "ngp({ engine: 'wasm' })");
-    assert.notEqual(after, before, `${file} has no ngp() call to set the engine on`);
-    writeFileSync(file, after);
-    console.log(`${name}:\n${after}`);
-  }
 } else if (command === 'serve') {
   const [app, port, urlPath, pattern, separator, ...rest] = args;
   const cmd = separator === '--' ? rest : [join(app, 'node_modules/vite/bin/vite.js'), '--port', port, '--strictPort'];

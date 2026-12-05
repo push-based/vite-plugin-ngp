@@ -18,7 +18,7 @@ const here = import.meta.dirname;
 const out = path.join(here, 'out');
 const dest = path.resolve(here, '../packages/vite-plugin-ngp/ngp');
 // Must match NATIVE_PLATFORMS in packages/vite-plugin-ngp/src/ngp-api.ts.
-const PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'];
+const PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64', 'win32-x64'];
 
 const {values: args} = parseArgs({
   options: {natives: {type: 'string'}, 'host-only': {type: 'boolean'}, check: {type: 'boolean'}},
@@ -113,9 +113,9 @@ function check() {
   return problems;
 }
 
-/** Reads a binary's header: Mach-O or ELF, and its CPU. */
+/** Reads a binary's header: Mach-O, ELF or PE, and its CPU. */
 function binaryPlatform(file) {
-  const b = readFileSync(file).subarray(0, 20);
+  const b = readFileSync(file);
   if (b.readUInt32LE(0) === 0xfeedfacf) {
     const cpu = b.readUInt32LE(4);
     return cpu === 0x0100000c ? 'darwin-arm64' : cpu === 0x01000007 ? 'darwin-x64' : undefined;
@@ -123,6 +123,12 @@ function binaryPlatform(file) {
   if (b.readUInt32BE(0) === 0x7f454c46) {
     const machine = b.readUInt16LE(18);
     return machine === 0x3e ? 'linux-x64' : machine === 0xb7 ? 'linux-arm64' : undefined;
+  }
+  // PE: "MZ", then at 0x3c the offset of "PE\0\0", followed by the machine field.
+  if (b.toString('latin1', 0, 2) === 'MZ') {
+    const pe = b.readUInt32LE(0x3c);
+    if (b.toString('latin1', pe, pe + 4) !== 'PE\0\0') return undefined;
+    return b.readUInt16LE(pe + 4) === 0x8664 ? 'win32-x64' : undefined;
   }
   return undefined;
 }
