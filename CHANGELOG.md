@@ -1,3 +1,13 @@
+## 0.4.6 (2026-12-05)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** ship a native ngp engine for windows x64 ([#179](https://github.com/push-based/vite-plugin-ngp/pull/179))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
 ## 0.4.5 (2026-12-05)
 
 ### 🚀 Features
