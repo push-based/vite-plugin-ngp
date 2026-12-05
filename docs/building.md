@@ -8,11 +8,11 @@ Everything stays inside the repo. The build installs Rust into `toolchain/.cache
 
 | Tool | Version | Check | Install |
 |---|---|---|---|
-| macOS or Linux | Windows only through WSL 2 | `uname -sm` | |
+| macOS, Linux, or x64 Windows in Git Bash | | `uname -sm` | Windows: [Git for Windows](https://gitforwindows.org/) |
 | Node | 26, pinned in [.nvmrc](../.nvmrc) | `node --version` | `nvm install` in the repo root |
 | pnpm | 10 | `pnpm --version` | `corepack enable` |
 | git, curl | any recent | `git --version` | your package manager |
-| A C compiler | any | `cc --version` | macOS: `xcode-select --install`. Debian or Ubuntu: `sudo apt install build-essential` |
+| A C compiler | any | `cc --version` | macOS: `xcode-select --install`. Debian or Ubuntu: `sudo apt install build-essential`. Windows: Visual Studio's C++ build tools, which Rust's MSVC toolchain links with |
 
 You don't need Rust, Bazel or an Angular checkout. The build fetches what it needs.
 

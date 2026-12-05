@@ -210,4 +210,4 @@ That was one app and no libraries. A workspace with Angular libraries through ts
 
 - **The command is `vp create @push-based/ngp`.** A bare `vp create ngp` resolves to another package name, and the template isn't in `vp create --list`. Both need a change in Vite+ itself.
 - **Not tried under Vite+:** an Nx workspace with libraries. One app in a new Nx workspace [works](vite-plus#in-an-nx-workspace).
-- **Windows:** the plugin doesn't run there yet, with Vite+ or without it. See [Status](status#what-doesnt-work-yet).
+- **Windows:** CI runs the plugin on x64 Windows with Vite, not with Vite+. See [Status](status).

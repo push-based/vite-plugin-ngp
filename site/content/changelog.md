@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 5 December 2026
 
+### Windows
+
+- The plugin runs on Windows on x64. The package now carries a native ngp engine for it, built from Angular's source like the others, and paths come back in a form Vite resolves. Before, `vite build` stopped on Windows before compiling anything, and the only way was WSL 2. Windows on arm64 still needs WSL 2. [Status](status)
+
 ### Fixes
 
 - With `entryOnlyTsconfig: false`, the analyzer selects the same files as TypeScript: inherited `files`, `include` and `exclude` resolve from the config that declares them, and `exclude` now works on `engine: 'wasm'` too. Projects extending a generated config such as WXT's `.wxt/tsconfig.json` no longer scan neighboring projects. [Configuration](configuration#entryonlytsconfig)

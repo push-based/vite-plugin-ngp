@@ -54,7 +54,7 @@ Both run ngp, the Rust analyzer Angular merged in October 2026 plus Angular's ow
 |---|---|---|
 | Status | "Experimental" in Analog's docs, and off by default | The whole plugin, at 0.4.4 |
 | Where ngp comes from | `@angular/ngp`, when you've installed it. Otherwise a build inside the package, from Angular commit [`943ec3b`](https://github.com/angular/angular/commit/943ec3bd8d609212d200158eedc8a513466a8368), of 17 November 2026 | A build inside the package, from Angular's source at the 22.3.2 release |
-| Analyzer engine | WebAssembly by default. A native addon only through the `ANALOG_NGP_NATIVE_BINDING` variable | A native addon on macOS and glibc Linux. WebAssembly with [`engine: 'wasm'`](configuration#engine) |
+| Analyzer engine | WebAssembly by default. A native addon only through the `ANALOG_NGP_NATIVE_BINDING` variable | A native addon on macOS, glibc Linux and x64 Windows. WebAssembly with [`engine: 'wasm'`](configuration#engine) |
 | Angular it accepts | 22.2 or later, with the bundled build | `22.3.0-rc.0` up to, not including, `22.4.0` |
 | When it analyzes | All files at startup: `analyzeOptimized()` in `buildStart`, and `analyzeOptimizedDelta()` after each edit ([source](https://github.com/analogjs/analog/blob/2c8d0dabd037dc189636f6f1795171ac59ace518/packages/vite-plugin-angular/src/lib/ngp-compile-plugin.ts#L706-L723)) | Each file when Vite asks for it. No startup pass and no delta pass ([How it works](how-it-works#handling-an-edit)) |
 | Type-checking | On by default. Each module goes to TypeScript 7's language server inside its own transform. In the dev server, a type error fails that module ([source](https://github.com/analogjs/analog/blob/2c8d0dabd037dc189636f6f1795171ac59ace518/packages/vite-plugin-angular/src/lib/ngp-compile-plugin.ts#L740-L765)) | On by default. The whole program goes through TypeScript 7 in a child process. Errors show in the terminal and Vite's overlay, and the page keeps working ([Type-checking](type-checking)) |
@@ -63,7 +63,7 @@ Both run ngp, the Rust analyzer Angular merged in October 2026 plus Angular's ow
 | `styleUrl` files | Run through `vite.preprocessCSS` and handed to ngp, which inlines them into the component | Kept out of the component and served by Vite's CSS pipeline: a `<link>` in the dev server, inlined in builds ([Component styles](styles)) |
 | Sass in inline `styles` | Yes, with `inlineStylesExtension` | No: inline `styles` are plain CSS |
 | Under Vitest | Falls back to `ngtsc`, with a warning, unless you set `jit: false` | ngp, with switches for specs written for JIT ([Testing with Vitest](testing)) |
-| Windows | Translates Windows paths at the WebAssembly boundary ([analogjs/analog#2811](https://github.com/analogjs/analog/issues/2811)). Not run here | Doesn't run yet; use WSL 2 ([Status](status)) |
+| Windows | Translates Windows paths at the WebAssembly boundary ([analogjs/analog#2811](https://github.com/analogjs/analog/issues/2811)). Not run here | A native engine on x64; CI builds, tests and serves both templates there ([Status](status)) |
 | Other source formats | `api.ngp.registerSourceFormat()` compiles formats like TSRX through ngp | None |
 
 Two of these rows decide most of the difference you'd feel.

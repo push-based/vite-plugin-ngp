@@ -13,7 +13,7 @@ Each entry says what the message means, why it happens and what to do, and links
 
 ### `has no native ngp engine for ...` {#no-native-engine}
 
-The package carries native engines for macOS on arm64 and x64, and for glibc Linux on x64 and arm64. Alpine and other musl Linux, and Linux on any other CPU, have none: set [`engine: 'wasm'`](configuration#engine), which took up to twice as long as native on a real app. Windows has no native engine either, and the wasm engine fails there too, because it reads paths by Unix rules and can't find the app's tsconfig, so the message says so and the plugin [doesn't run on Windows yet](status#what-doesnt-work-yet). Run it under WSL 2, which gets the Linux engine. A native Windows engine is [#148](https://github.com/push-based/vite-plugin-ngp/issues/148).
+The package carries native engines for macOS on arm64 and x64, for glibc Linux on x64 and arm64, and for Windows on x64. Alpine and other musl Linux, and Linux on any other CPU, have none: set [`engine: 'wasm'`](configuration#engine), which took up to twice as long as native on a real app. Windows on arm64 has no native engine either, and the wasm engine fails on Windows, because it reads paths by Unix rules and can't find the app's tsconfig, so the message says so. Run it under WSL 2, which gets the Linux engine.
 
 ### `no ngp build found` {#no-ngp-build}
 
