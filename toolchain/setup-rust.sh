@@ -9,20 +9,24 @@ export RUSTUP_HOME="$here/.cache/rust/rustup"
 export CARGO_HOME="$here/.cache/rust/cargo"
 export PATH="$CARGO_HOME/bin:$PATH"
 
-if ! command -v rustup >/dev/null || [[ "$(command -v rustup)" != "$CARGO_HOME/bin/rustup" ]]; then
-  case "$(uname -s)-$(uname -m)" in
-    Darwin-arm64) triple=aarch64-apple-darwin ;;
-    Darwin-x86_64) triple=x86_64-apple-darwin ;;
-    Linux-x86_64) triple=x86_64-unknown-linux-gnu ;;
-    Linux-aarch64) triple=aarch64-unknown-linux-gnu ;;
-    *) echo "unsupported host $(uname -sm)" >&2; exit 1 ;;
-  esac
+exe=
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) triple=aarch64-apple-darwin ;;
+  Darwin-x86_64) triple=x86_64-apple-darwin ;;
+  Linux-x86_64) triple=x86_64-unknown-linux-gnu ;;
+  Linux-aarch64) triple=aarch64-unknown-linux-gnu ;;
+  # Git Bash. The MSVC toolchain links with Visual Studio's link.exe, which rustc finds itself.
+  MINGW*-x86_64 | MSYS*-x86_64) triple=x86_64-pc-windows-msvc exe=.exe ;;
+  *) echo "unsupported host $(uname -sm)" >&2; exit 1 ;;
+esac
+
+if [[ ! -x "$CARGO_HOME/bin/rustup$exe" ]]; then
   mkdir -p "$here/.cache/rust"
-  curl --proto '=https' --tlsv1.2 -sSf -o "$here/.cache/rust/rustup-init" \
-    "https://static.rust-lang.org/rustup/dist/$triple/rustup-init"
-  chmod +x "$here/.cache/rust/rustup-init"
+  curl --proto '=https' --tlsv1.2 -sSf -o "$here/.cache/rust/rustup-init$exe" \
+    "https://static.rust-lang.org/rustup/dist/$triple/rustup-init$exe"
+  chmod +x "$here/.cache/rust/rustup-init$exe"
   # Skip the "Rust is already installed" check: this install is local and leaves any other Rust alone.
-  RUSTUP_INIT_SKIP_PATH_CHECK=yes "$here/.cache/rust/rustup-init" -y -q --no-modify-path --profile minimal \
+  RUSTUP_INIT_SKIP_PATH_CHECK=yes "$here/.cache/rust/rustup-init$exe" -y -q --no-modify-path --profile minimal \
     --default-toolchain "$RUST_TOOLCHAIN"
 fi
 

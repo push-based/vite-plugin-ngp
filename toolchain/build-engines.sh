@@ -19,6 +19,8 @@ engines=("$@")
 case "$(uname -s)" in
   Darwin) dylib=libng_analyze.dylib ;;
   Linux) dylib=libng_analyze.so ;;
+  # Git Bash on Windows. The MSVC toolchain names the library without the lib prefix.
+  MINGW* | MSYS*) dylib=ng_analyze.dll ;;
   *) echo "unsupported OS $(uname -s)" >&2; exit 1 ;;
 esac
 

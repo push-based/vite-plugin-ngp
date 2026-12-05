@@ -76,7 +76,7 @@ You need it only to run a build of ngp you made yourself, from a different Angul
 
 Which build of ngp's analyzer to load: the native Node addon, or `'wasm'`. There's no automatic fallback: on a platform the package has no native engine for, the plugin stops and says to set `'wasm'`. Any other value, such as a misspelled `'natve'`, is an error at startup.
 
-**`engine: 'wasm'`** is for platforms without a native build: Alpine and other musl-based Linux, Linux on a CPU other than x64 or arm64, and Windows outside WSL. It works everywhere, but the analyzer runs single-threaded. On a real app it took up to twice as long as native, which is why the plugin never switches to it on its own.
+**`engine: 'wasm'`** is for platforms without a native build: Alpine and other musl-based Linux, and Linux on a CPU other than x64 or arm64. It works everywhere but Windows, where it reads paths by Unix rules and can't find the app's tsconfig ([#148](https://github.com/push-based/vite-plugin-ngp/issues/148)). The analyzer runs single-threaded. On a real app it took up to twice as long as native, which is why the plugin never switches to it on its own.
 
 ### `tsconfig`
 

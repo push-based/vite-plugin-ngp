@@ -6,6 +6,7 @@ import {FileUpdateType, loadNgp, type Analyzer, type ClassMetadata, type Engine,
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
+import {withoutVerbatimPaths} from './windows-paths.js';
 
 /**
  * Compiler options that only say where a project's tsconfig is and where `tsc` would write. They
@@ -130,12 +131,14 @@ export class NgpCompiler {
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
     const ngOptions = readConfiguration(options.tsconfig).options;
-    const analyzer = await api.createAnalyzer(options.analyzerTsconfig, {
+    const engineAnalyzer = await api.createAnalyzer(options.analyzerTsconfig, {
       optimize: true,
       enableHmr,
       backend: options.engine,
       ...binding,
     });
+    // On Windows the engine returns verbatim paths, which Vite can't resolve: see windows-paths.ts.
+    const analyzer = process.platform === 'win32' ? withoutVerbatimPaths(engineAnalyzer) : engineAnalyzer;
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
     const hybridOptions = {

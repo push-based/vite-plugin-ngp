@@ -127,7 +127,7 @@ export interface NgpApi {
 export const BUNDLED_TOOLCHAIN = fileURLToPath(new URL('../ngp/', import.meta.url));
 
 /** The platforms the published package carries a native engine for, as `<platform>-<arch>`. */
-export const NATIVE_PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'];
+export const NATIVE_PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64', 'win32-x64'];
 
 /** The toolchain to load: the option, then NGP_TOOLCHAIN, then the bundled build if there is one. */
 export function resolveToolchain(option: string | undefined, env = process.env): string {
@@ -156,9 +156,8 @@ export function nativeBindingPath(toolchainDir: string, platform = `${process.pl
   if (platform.startsWith('win32-')) {
     throw new Error(
       missing +
-        `The plugin doesn't run on Windows yet: \`engine: 'wasm'\` fails there too. Run it under ` +
-        `WSL 2, which gets the Linux engine. https://github.com/push-based/vite-plugin-ngp/issues/148` +
-        seeTroubleshooting('no-native-engine'),
+        `The package carries a Windows engine for x64 only, and \`engine: 'wasm'\` doesn't work on ` +
+        `Windows. Run it under WSL 2, which gets the Linux engine.` + seeTroubleshooting('no-native-engine'),
     );
   }
   throw new Error(

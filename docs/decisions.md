@@ -1166,3 +1166,15 @@ A fix in the plugin would wrap every path that goes into or comes out of ngp's a
 **Cost.** One TypeScript config parse when the compiler starts; for wasm, also TypeScript's walk of the selected folders, the same walk `tsc` does. On wasm, a file created after startup that nothing imports isn't seen until a restart. The generated config is a second place that must agree with TypeScript; `test/tsconfig-inheritance.test.mjs` compares both engines with TypeScript, including multiple bases, package `extends`, empty overrides and `${configDir}`. A custom `toolchain` gets the fix too, since it lives in the plugin.
 
 **Revisit when** ngp resolves inherited lists from the declaring config and the wasm engine honors `exclude`: the regression test passes on the user's own tsconfig then, and the plugin can hand it over as is again.
+
+## 90. Ship a native ngp engine for x64 Windows, and run CI on it
+
+*5 December 2026*
+
+**Decision.** Supersedes the WSL 2 advice in [decision 87](#87-run-windows-in-ci-with-the-wasm-engine-non-blocking-and-send-windows-users-to-wsl-2). The package carries a fifth native engine, for `win32-x64`, built in `publish.yml` on `windows-latest` from Angular's unmodified source with Rust's MSVC toolchain. The `toolchain/` scripts run in Git Bash there. CI's `windows` job builds the same engine, adds it to the packed plugin, and runs both create-ngp templates on it, and it counts again: no `continue-on-error`. On Windows the plugin wraps the analyzer and strips Rust's verbatim prefix (`\\?\D:\...`) from every path it returns ([#148](https://github.com/push-based/vite-plugin-ngp/issues/148)).
+
+**Why.** #148 laid out two ways: translate every path at the wasm boundary, or build the native engine. The wasm way needs to know which strings in ngp's private API are paths, and would only fix the analyzer. The native way needs no translation of what goes in, because the native engine reads Windows paths by Windows rules. `cargo check` for `x86_64-pc-windows-msvc` passed with no source change, so the cost was in the scripts, not in ngp. What came back still needed one fix: `std::fs::canonicalize` returns verbatim paths on Windows, and ngp writes them into the stylesheet imports it emits. Stripping a prefix only from strings that start with it leaves file content alone, so it is safe to apply to every result.
+
+**Cost.** A fifth runner in every release, and a Windows Rust build in every CI run, cached on `versions.env` like the others. Git Bash rewrites arguments that start with `/` into Windows paths: the toolchain passes git's sparse patterns on stdin, and CI's app steps set `MSYS_NO_PATHCONV`. CI checks building, specs, and serving pages; it doesn't edit files, so HMR on Windows is unchecked, and so are Vite+ and every speed figure. Windows on arm64 has no engine yet, and the wasm engine still fails on Windows.
+
+**Revisit when** a Windows user reports an edit or HMR bug (add an edit to the CI job), when GitHub's arm64 Windows runners are worth a sixth platform, or when ngp's wasm engine reads Windows paths, which would make `engine: 'wasm'` work there too.
