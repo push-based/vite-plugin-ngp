@@ -76,6 +76,9 @@ const llms = [
   '',
   "> A Vite plugin that compiles Angular one module at a time with ngp, Angular's Rust-and-TypeScript preprocessor. It's a prototype: ngp isn't on npm, so the package carries its own build of it, made from Angular's source, and it runs on Angular 22.3 only.",
   '',
+  // An assistant asked to migrate an app should find the guide before it reads the whole list.
+  `To move an existing Angular app to the plugin, read the guide for where it comes from: [Migrating from ng build](${siteUrl}migrating-from-ng-build.md), [Migrating from Analog](${siteUrl}migrating-from-analog.md) or [Migrating inside an Nx workspace](${siteUrl}nx.md).`,
+  '',
   'Each link below is the page as markdown.',
   ...sections.flatMap((section) => [
     '',
