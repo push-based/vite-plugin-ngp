@@ -5,7 +5,7 @@ description: How vite-plugin-ngp differs from Analog 3, its compile paths and it
 
 # Coming from Analog
 
-You have an Analog app, or you're choosing between Analog and this plugin, and you want to know what changes if you pick vite-plugin-ngp. This page sets the two setups side by side. It compares Analog's own ngp mode with this plugin, shows how to keep Analog's file routes and API routes with this plugin as the compiler, and lists what each Analog feature becomes if you leave Analog.
+You have an Analog app, or you're choosing between Analog and this plugin, and you want to know what changes if you pick vite-plugin-ngp. This page sets the two setups side by side. It compares Analog's own ngp mode with this plugin, and shows how to keep Analog's file routes and API routes with this plugin as the compiler. To leave Analog entirely, [Migrating from Analog](migrating-from-analog) has the steps.
 
 The short answer: Analog is a meta-framework with a compiler inside, and vite-plugin-ngp is only a compiler. It replaces Analog's `angular()` and nothing else. Analog 3 can run ngp too, as an experimental option. The two differ in how they drive ngp: this plugin analyzes each file when Vite asks for it and type-checks in another process; Analog's ngp mode analyzes the whole program at startup and type-checks each module inside its transform.
 
@@ -105,36 +105,7 @@ export default defineConfig({
 
 ## Leaving Analog entirely
 
-To drop Analog and keep a plain Vite app, each of its features becomes something else, or nothing:
-
-| Analog | Here |
-|---|---|
-| File routes in `src/app/pages` | Routes in `app.routes.ts`, lazy with `loadComponent`. `ngp-generate c orders --route orders` adds one ([Generating code](generating-code#routes)) |
-| API routes in `src/server/routes` | Your own handlers in `@angular/ssr`'s Express `server.ts`, or a separate server. Nothing generates them |
-| Markdown content (`@analogjs/content`) | Nothing built in |
-| SSR, on by default | [`ssr: true`](configuration#ssr), with `@angular/ssr` or a `render` function ([Server rendering](server-rendering)) |
-| `prerender.routes`, sitemap | `@angular/ssr`'s server routes with `RenderMode.Prerender`, in `vite build` ([Server rendering](server-rendering#with-angular-ssr)). No sitemap |
-| Nitro's deployment presets | None. `@angular/ssr` builds a Node server |
-| `i18n` | Angular's build-time i18n, one folder per locale ([Internationalization](i18n)) |
-| `@analogjs/vitest-angular` | The plugin itself, under Vitest ([Testing with Vitest](testing)) |
-| `angular.json` builders, `ng generate` | `vite`, `vite build`, `vitest`, and [`ngp-generate`](generating-code) |
-| Analog's Nx plugin | [Migrating inside Nx](nx) |
-
-And each of `angular()`'s options:
-
-| `angular()` option | Here |
-|---|---|
-| `tsconfig` | [`tsconfig`](configuration#tsconfig). Both default to `tsconfig.app.json` |
-| `disableTypeChecking` | [`typeCheck`](configuration#typecheck), the other way round. On by default here |
-| `typeChecker` | [`typeChecker`](configuration#typechecker): `'tsgo'` or `'tsrs'`. No custom command |
-| `liveReload` | [`hmr`](configuration#hmr). On by default here |
-| `fileReplacements` | [`fileReplacements`](configuration#filereplacements), same shape |
-| `include` | [`entries`](configuration#entries), roughly: the modules the analyzer starts from. Files no entry reaches still compile when Vite asks for them |
-| `workspaceRoot` | [`workspaceRoot`](configuration#workspaceroot), which here only sets where paths in compiled code start |
-| `inlineStylesExtension` | None. Move Sass out of inline `styles` into a `styleUrl` file |
-| `jit` | None: always AOT. For specs written for JIT, [`test.jitCompat`](testing#specs-written-for-jit) |
-| `fastCompile`, `fastCompileMode`, `compilation` | None: there's one compiler |
-| `debug` | `DEBUG=vite-plugin-ngp` ([Configuration](configuration#environment-variables)) |
+To drop Analog and keep a plain Vite app, with the Angular Router, `@angular/ssr` and Express, follow [Migrating from Analog](migrating-from-analog). It takes an Analog app through ten steps, from the packages to the specs, with a check after each. It also lists what each Analog feature and each `angular()` option becomes, and what has no replacement.
 
 ## Where this page is weak
 

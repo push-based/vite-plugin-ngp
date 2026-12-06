@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 6 December 2026
+
+### Docs
+
+- A new page, Migrating from Analog, takes an Analog 3 app to plain Vite with this plugin in ten steps, each with the code before and after and a check: packages, the Vite config, file routes into a route table, page `load` functions into resolvers, API routes into Express, server rendering and prerendering with `@angular/ssr`, Markdown content, and the specs. It was run on an app from `create-analog` 3.0.1 with layout, parameter and not-found pages, a page load, API routes, a Markdown post and prerendering added, and ends with a prompt for doing the migration with an AI assistant. [Migrating from Analog](migrating-from-analog)
+
 ## 5 December 2026
 
 ### Windows
