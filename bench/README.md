@@ -29,7 +29,7 @@ A sample that fails any of these is not timed, and the report marks the tool as 
 2. **No errors.** No `console.error`, uncaught exception or HTTP error in the page. The one exception is `/favicon.ico`: the generated apps have none and Chrome asks anyway.
 3. **The page settled.** If Vite's dependency optimizer reloads the page after its first paint, the harness waits for the reload and times the document that stays. `firstPaint` in the result files keeps the earlier paint.
 4. **The edit arrived and stuck.** The marker the edit wrote is in the DOM, and still there 800 ms later.
-5. **The build boots.** It exits 0, renders the app from a static server, and renders a second lazy route after a router navigation.
+5. **The build boots.** It exits 0, renders the app from a static server, and renders a second lazy route after a router navigation. Until 4 December 2026 the last two waits returned at once without checking (Puppeteer took the gate's source as an expression whose value, a function, is truthy), so result files from before then checked builds for errors only.
 6. **The app is unchanged.** A SHA-256 over `src/` before and after every app's run.
 
 ## Run it

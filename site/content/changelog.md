@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 6 December 2026
 
+### Benchmarks
+
+- The benchmark never checked that a production build rendered. Its waits for the app and for a lazy route after a build returned at once, because the harness handed Puppeteer the gate's source rather than a call to it. The build numbers on both benchmark pages were checked for a clean exit and no console errors, not for what rendered, and the pages now say so. Dev-server and edit checks weren't affected. The next runs check builds in full. [Benchmarks](benchmarks#how-it-was-measured), [Performance](performance#what-was-measured)
+
 ### Docs
 
 - A new page, Migrating from Analog, takes an Analog 3 app to plain Vite with this plugin in ten steps, each with the code before and after and a check: packages, the Vite config, file routes into a route table, page `load` functions into resolvers, API routes into Express, server rendering and prerendering with `@angular/ssr`, Markdown content, and the specs. It was run on an app from `create-analog` 3.0.1 with layout, parameter and not-found pages, a page load, API routes, a Markdown post and prerendering added, and ends with a prompt for doing the migration with an AI assistant. [Migrating from Analog](migrating-from-analog)
