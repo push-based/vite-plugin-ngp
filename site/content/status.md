@@ -42,7 +42,7 @@ vite-plugin-ngp is a first version on top of a prototype compiler. This page say
 | The service worker, critical CSS inlining, subresource integrity, `autoCsp` | Not supported. [Migrating from ng build](migrating-from-ng-build#cant-move-yet) lists what an `ng build` app can't bring along |
 | Yarn's Plug'n'Play | Not supported. ngp's analyzer reads Angular's type declarations from files on disk, and Plug'n'Play keeps packages in zip files, so the first build fails with errors like `'router-outlet' is not a known element`. Set `nodeLinker: node-modules` in `.yarnrc.yml`; an app from [`create-ngp`](creating-an-app) has that file already |
 | Library builds | Not supported. The plugin compiles apps, and writes no `.d.ts` files, partially compiled output or Angular Package Format bundle. A library you publish keeps ng-packagr through `ng build` or `nx build`. See [Buildable and publishable libraries](nx#buildable-and-publishable-libraries) |
-| Vitest beyond those | Untried: happy-dom, browser mode on Firefox and WebKit, coverage. `fakeAsync` needs `zone.js`, which the documented setup leaves out |
+| Vitest beyond those | Untried: happy-dom, browser mode on Firefox and WebKit, coverage. `fakeAsync` needs `zone.js` and Analog's Zone.js setup file ([Zone.js and fakeAsync](migrating-from-analog#zone-js-and-fakeasync)) |
 
 ## Where it's weakest
 

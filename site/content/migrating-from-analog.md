@@ -1,15 +1,249 @@
 ---
 title: Migrating from Analog
-description: Move an Analog 3 app to plain Vite with vite-plugin-ngp, step by step: packages, config, routes, page loads, API routes, server rendering, content and tests.
+description: Move off Analog to vite-plugin-ngp: specs that use Analog only to run under Vitest, or a whole Analog app, step by step with a check after each step.
 ---
 
 # Migrating from Analog
 
-You have an Analog app and want it on plain Vite with this plugin: the Angular Router instead of file routes, `@angular/ssr` and Express instead of Nitro, and Vitest without `@analogjs/vitest-angular`. This page takes you there one step at a time, with the code before and after each step and a check at the end of it. It ends with a [checklist](migrating-from-analog#check-the-whole-app) that proves the app works, and a [prompt](migrating-from-analog#migrating-with-an-ai-assistant) for doing it with an AI assistant.
+Analog turns up in an Angular project in one of two ways, and they take very different amounts of work. Find yours first:
 
-If you only want this plugin's compiler and want to keep Analog's file routes, API routes and Nitro, don't do any of this. Swap `angular()` for `ngp()` and add `oxc: {}`, as [Coming from Analog](analog#keeping-analogs-routes-with-this-plugin) shows. It's three lines. Leaving Analog entirely is worth it when you want the Angular CLI's own server-rendering setup, fewer packages between you and Angular, or the plugin's type-check in the dev server, and you can live without what's in [What has no replacement](migrating-from-analog#what-has-no-replacement).
+- **Analog only runs your specs.** The app builds with `ng build` or Nx, and a `vite.config.mts` uses Analog's `angular()` plugin only so Vitest can compile your components. This is the common case: it's what `ng g @analogjs/vitest-angular:setup` writes. [Moving the specs off Analog](migrating-from-analog#moving-the-specs-off-analog) changes one file, and `ng build` and `ng serve` don't change at all.
+- **Analog is your app's framework.** File routes in `src/app/pages`, API routes, Nitro. [Migrating a whole Analog app](migrating-from-analog#migrating-a-whole-analog-app) takes it to plain Vite in ten steps.
+- **You want this plugin's compiler but Analog's routes.** Don't migrate: swap `angular()` for `ngp()` and add `oxc: {}`, as [Coming from Analog](analog#keeping-analogs-routes-with-this-plugin) shows.
 
-## What this was checked on
+Both migrations end with a list of checks that prove the result works, and [Migrating with an AI assistant](migrating-from-analog#migrating-with-an-ai-assistant) has a prompt for each.
+
+## Moving the specs off Analog
+
+You have an Angular CLI app whose specs run under Vitest through Analog. `ng test` runs the `@analogjs/vitest-angular:test` builder, or a script runs `vitest`, and both read this file, as `ng g @analogjs/vitest-angular:setup` writes it:
+
+```ts title="vite.config.mts (Analog)"
+/// <reference types="vitest" />
+import { defineConfig } from 'vite';
+import angular from '@analogjs/vite-plugin-angular';
+import viteTsConfigPaths from 'vite-tsconfig-paths';
+
+export default defineConfig(({ mode }) => ({
+  plugins: [angular(), viteTsConfigPaths()],
+  test: {
+    globals: true,
+    environment: 'jsdom',
+    setupFiles: ['src/test-setup.ts'],
+    include: ['**/*.spec.ts'],
+    reporters: ['default'],
+  },
+  define: {
+    'import.meta.vitest': mode !== 'production',
+  },
+}));
+```
+
+Only Vitest reads that file. `ng build` and `ng serve` run the Angular CLI's own builder and never see it, so the app's build stays exactly as it is, and this is the only file that has to change.
+
+There are two ways to go, and the first is a step on the way to the second:
+
+1. **[Swap the compiler](migrating-from-analog#swap-the-compiler)**, and keep Analog's setup file and `ng test` builder. Three lines change. `@analogjs/vitest-angular` stays in your `devDependencies`, but Analog no longer compiles anything.
+2. **[Drop Analog entirely](migrating-from-analog#drop-analog-entirely)**: your own setup file, and `vitest` in place of `ng test`. A suite that uses `fakeAsync` can't do this yet, for the reason in [Zone.js and fakeAsync](migrating-from-analog#zone-js-and-fakeasync).
+
+Do the first, get every spec green, then decide about the second.
+
+### The suite this was checked on
+
+On 7 December 2026, on macOS on an Apple M4 Max with Node 26: an app from `ng new` with Angular CLI 22.3.0, zoneless, set up with `ng g @analogjs/vitest-angular:setup` from `@analogjs/vitest-angular` 3.0.1. Next to the generated `app.spec.ts`, we added the specs a real suite has:
+
+- a component with a `templateUrl`, a `styleUrl`, a signal input and an output, clicked through, and a snapshot of its fixture;
+- a service that calls `HttpClient`, against `HttpTestingController`;
+- a lazy route with a parameter, through `RouterTestingHarness`;
+- a non-standalone component in an NgModule, rendered through a host declared in the spec, and again with `TestBed.overrideComponent` and a template that uses `*ngIf`.
+
+A second copy of the app switched to Zone.js with Analog's Zone.js setup, and added specs with `fakeAsync` and `tick`, `fakeAsync` and `flush`, and `waitForAsync`. Before migrating, every spec passed under Analog, through both `vitest run` and `ng test`: 8 tests, and 11 with Zone.js. After it, they ran on vite-plugin-ngp 0.4.6, Vitest 5.1.2 and Vite 8.4.1.
+
+### Swap the compiler
+
+The plugin needs Angular 22.3 and Node 26 ([Compatibility](compatibility)). Install it:
+
+```bash
+npm install --save-exact -D @push-based/vite-plugin-ngp@0.4.6
+```
+
+Then change the import, the plugin call, and add one line to `test`:
+
+```ts title="vite.config.mts"
+/// <reference types="vitest" />
+import { defineConfig } from 'vite';
+import { ngp } from '@push-based/vite-plugin-ngp';
+import viteTsConfigPaths from 'vite-tsconfig-paths';
+
+export default defineConfig(({ mode }) => ({
+  plugins: [ngp(), viteTsConfigPaths()],
+  test: {
+    globals: true,
+    // Load Analog's setup files through Vite, so they use the specs' copy of Angular.
+    server: { deps: { inline: ['@analogjs/vitest-angular'] } },
+    environment: 'jsdom',
+    setupFiles: ['src/test-setup.ts'],
+    include: ['**/*.spec.ts'],
+    reporters: ['default'],
+  },
+  define: {
+    'import.meta.vitest': mode !== 'production',
+  },
+}));
+```
+
+**The `inline` line matters.** Without it, every spec file failed with `Need to call TestBed.initTestEnvironment() first`. The plugin has Vitest send Angular's packages through Vite, where it links them. It does that for every package that declares a dependency on `@angular/core`, and `@analogjs/vitest-angular` doesn't declare one. So Node loaded Analog's setup file with a second copy of `@angular/core/testing`, and the setup file initialized a TestBed the specs never saw. Inlined, it shares the specs' copy.
+
+Leave `src/test-setup.ts` and the `angular.json` test target as they are. `ng test` runs Analog's builder, which only starts Vitest with this config, so it ran the same specs, with the same results, as `npx vitest run`. `@analogjs/vite-plugin-angular` stays installed, because `@analogjs/vitest-angular` lists it as a peer dependency, but nothing imports it any more.
+
+With this change, every spec in the zoneless suite passed except the two NgModule ones, and the fixture snapshot came out unchanged.
+
+### Specs with NgModules need two switches
+
+Under Analog, both NgModule specs passed. Under the plugin, their spec file didn't compile, failing with `NG8001: 'app-legacy' is not a known element`. With `test.runtimeScopes` on, it compiled, and both tests failed: the host rendered nothing, with `NG0304: 'app-legacy' is not a known element` on the console, and the overridden template logged `NG0303: Can't bind to 'ngIf'`. With `test.jitCompat` on as well, both passed:
+
+```ts title="vite.config.mts"
+plugins: [ngp({ test: { runtimeScopes: true, jitCompat: true } }), viteTsConfigPaths()],
+```
+
+The plugin compiles specs ahead of time, like the app, and ahead-of-time code drops what TestBed needs to resolve an NgModule's scope at runtime. `runtimeScopes` stops the compiler failing on scopes only TestBed knows, and `jitCompat` keeps the NgModule scopes in the compiled code. [Specs written for JIT](testing#specs-written-for-jit) explains both, and what each costs. Turn them on only if your specs need them: a suite of standalone components passed without either.
+
+### Snapshots
+
+Analog's zoneless setup file imports two snapshot helpers: `setup-snapshots`, which prints a fixture as its DOM, and `setup-serializers`, which takes Angular's generated attributes and comments out of DOM snapshots. With both still imported, the fixture snapshot was the same under the plugin as under Analog.
+
+One case differs. Analog's Zone.js setup imports `setup-zone`, which brings `setup-snapshots` but not `setup-serializers`, and there a snapshot of the component with a `styleUrl` gained `_ngcontent-*` attributes: under Analog the component rendered without them in specs, under the plugin with them, as it does in the app. Adding `import '@analogjs/vitest-angular/setup-serializers';` to the setup file made the snapshot match again.
+
+### Zone.js and fakeAsync
+
+Keep Analog's Zone.js setup file as it is:
+
+```ts title="src/test-setup.ts"
+import '@angular/compiler';
+import '@analogjs/vitest-angular/setup-zone';
+import '@analogjs/vitest-angular/setup-serializers';
+import { setupTestBed } from '@analogjs/vitest-angular/setup-testbed';
+
+setupTestBed({ zoneless: false });
+```
+
+With it, and the `inline` line, `fakeAsync` with `tick`, `fakeAsync` with `flush`, and `waitForAsync` passed under the plugin. `setup-zone` is what makes that work: it wraps Vitest's `describe`, `it` and hooks so each test runs in Zone.js's ProxyZone, which `fakeAsync` needs. Zone.js's own `zone.js/testing` does that for Jasmine, Jest and Mocha, not for Vitest. A setup file of our own that imported `zone.js` and `zone.js/testing` failed every `fakeAsync` test with `Expected to be running in 'ProxyZone', but it was not found`.
+
+So a suite that uses `fakeAsync` or `waitForAsync` keeps `@analogjs/vitest-angular` for this one file. To drop it, move those specs to Vitest's fake timers, `vi.useFakeTimers()` and `vi.advanceTimersByTime()`, with `await fixture.whenStable()`, which needs no Zone.js.
+
+### Drop Analog entirely
+
+Once the specs pass with Analog's setup file, a zoneless suite can lose Analog altogether. Remove its packages, and `vite-tsconfig-paths`, which Vite 8 replaces:
+
+```bash
+npm uninstall @analogjs/vitest-angular @analogjs/vite-plugin-angular vite-tsconfig-paths
+```
+
+The config loses the `inline` line, and reads tsconfig paths itself:
+
+```ts title="vite.config.mts"
+/// <reference types="vitest/config" />
+import { defineConfig } from 'vite';
+import { ngp } from '@push-based/vite-plugin-ngp';
+
+export default defineConfig({
+  plugins: [ngp({ test: { runtimeScopes: true, jitCompat: true } })],
+  resolve: { tsconfigPaths: true },
+  test: {
+    globals: true,
+    environment: 'jsdom',
+    setupFiles: ['src/test-setup.ts'],
+    include: ['src/**/*.spec.ts'],
+  },
+});
+```
+
+Leave out `test` in `ngp()` if your specs didn't need the two switches. The setup file starts TestBed itself, and replaces Analog's two snapshot helpers with one serializer:
+
+```ts title="src/test-setup.ts"
+import { ComponentFixture, getTestBed } from '@angular/core/testing';
+import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
+
+getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
+
+afterEach(() => getTestBed().resetTestingModule());
+
+// Snapshots: print a fixture as its DOM, and leave out the attributes and comments Angular
+// generates, which change whenever a component or the order of the tests does.
+const generated = (name: string) => /^(_nghost-|_ngcontent-|ng-reflect-)/.test(name) || name === 'ng-version';
+
+function noisy(root: Element): boolean {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_COMMENT);
+  for (let node: Node | null = root; node; node = walker.nextNode()) {
+    if (node.nodeType === Node.COMMENT_NODE) return true;
+    if ((node as Element).getAttributeNames().some(generated)) return true;
+  }
+  return /^root\d+$/.test(root.id);
+}
+
+function clean(root: Element): Element {
+  const copy = root.cloneNode(true) as Element;
+  const walker = document.createTreeWalker(copy, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_COMMENT);
+  const comments: Node[] = [];
+  for (let node: Node | null = copy; node; node = walker.nextNode()) {
+    if (node.nodeType === Node.COMMENT_NODE) comments.push(node);
+    else (node as Element).getAttributeNames().filter(generated).forEach((name) => (node as Element).removeAttribute(name));
+  }
+  comments.forEach((comment) => comment.parentNode?.removeChild(comment));
+  if (/^root\d+$/.test(copy.id)) copy.removeAttribute('id');
+  return copy;
+}
+
+expect.addSnapshotSerializer({
+  test: (value) => value instanceof ComponentFixture || (value instanceof Element && noisy(value)),
+  serialize: (value, config, indentation, depth, refs, printer) =>
+    printer(clean(value instanceof ComponentFixture ? value.nativeElement : value), config, indentation, depth, refs),
+});
+```
+
+`import '@angular/compiler'` goes: `@angular/core/testing` loads the JIT compiler itself when a spec overrides a component, and the plugin compiles everything else ahead of time. The `afterEach` resets TestBed between tests; with `globals: true` Angular registers that reset itself, so it's there for when you turn globals off. If you don't snapshot fixtures or elements, leave out everything below it.
+
+Three more files change:
+
+- **`tsconfig.app.json`**: add `"src/test-setup.ts"` to `exclude`. The CLI's `tsconfig.app.json` excludes only `*.spec.ts`, so `ng build` compiles the setup file too. Analog's happened to compile there; this one doesn't, and `ng build` failed with `TS7006: Parameter 'printer' implicitly has an 'any' type` until it was excluded.
+- **`angular.json`**: delete the `test` target, which named Analog's builder.
+- **`package.json`**: `"test": "vitest"` in place of `"ng test"`.
+
+Then run the specs. Every test passed, and the one fixture snapshot differed only in its first and last line. Analog printed the component's own tag, with its inputs as attributes; the serializer prints the element TestBed creates to host it:
+
+```diff
+-<app-greeting
+-  greeted="[object Object]"
+-  name="[object Object]"
+->
++<div>
+   <p
+     class="greeting"
+   >
+     Hello, Ada!
+   </p>
+   ...
+-</app-greeting>
++</div>
+```
+
+Check that your diffs are like this one, then accept them with `npx vitest run -u`. A snapshot of an element, `expect(fixture.nativeElement.querySelector('p')).toMatchSnapshot()`, prints without the generated attributes too.
+
+From here, [Testing with Vitest](testing) applies to your suite like any other. It also explains why you might move from jsdom to the [server platform](testing#why-the-server-platform).
+
+### Check the specs
+
+1. `npx vitest run`: the same number of tests pass as under Analog.
+2. `npx ng build`: builds as before. If it fails in `src/test-setup.ts`, exclude the file in `tsconfig.app.json`, as above.
+3. `npx ng serve`: serves as before. Nothing in it changed.
+4. If you kept Analog's builder: `npx ng test` reports what `npx vitest run` does.
+
+## Migrating a whole Analog app
+
+You have an Analog app and want it on plain Vite with this plugin: the Angular Router instead of file routes, `@angular/ssr` and Express instead of Nitro, and Vitest without `@analogjs/vitest-angular`. This section takes you there one step at a time, with the code before and after each step and a check at the end of it, and ends with a [checklist](migrating-from-analog#check-the-whole-app) that proves the app works.
+
+Leaving Analog entirely is worth it when you want the Angular CLI's own server-rendering setup, fewer packages between you and Angular, or the plugin's type-check in the dev server, and you can live without what's in [What has no replacement](migrating-from-analog#what-has-no-replacement).
+
+### The app this was checked on
 
 Every step was run on 6 December 2026, on macOS on an Apple M4 Max, with Node 26.14.0, on an app from `npx create-analog@3.0.1 --template latest`. The starter has only one page, so before migrating we added what a real Analog app uses:
 
@@ -21,7 +255,7 @@ Every step was run on 6 December 2026, on macOS on an Apple M4 Max, with Node 26
 
 That app built, prerendered, served and passed its specs under Analog first. After the migration it ran on Angular 22.3.2, Vite 8.4.1, Vitest 5.1.2 and vite-plugin-ngp 0.4.6, and the same checks passed: every route rendered on the server in the dev server and in the build, the API answered the same JSON, the pages hydrated in Chromium with no console errors, client-side navigation worked, and both specs passed unchanged. The migration changed 20 files, not counting the lockfile.
 
-## Before you start
+### Before you start
 
 - **Node 26.** The plugin needs Node 26 or later. Analog's template asks for `^22.18.0 || ^24.3.0`.
 - **Angular 22.3.** The plugin accepts Angular 22.3 only ([Compatibility](compatibility)). Analog's template writes `^22.0.0`, which installs the newest 22.x; once 22.4 is out, that's a version the plugin refuses.
@@ -43,7 +277,7 @@ The steps, in order:
 
 Steps 3 to 7 change code that the steps before them leave broken, so the app runs again only after step 7. Step 8 can come at any point after step 1.
 
-## 1. Swap the packages
+### 1. Swap the packages
 
 Remove Analog, the Angular CLI, and the packages that only Analog's content renderer used:
 
@@ -75,7 +309,7 @@ Do that for each `@angular/*` package in `dependencies` and `devDependencies`. C
 
 **Check:** `npm ls @angular/core vite` lists one `@angular/core` at 22.3.x and one Vite 8.
 
-## 2. Replace the Vite config
+### 2. Replace the Vite config
 
 Analog's config lists three plugins and sets options Analog needs. The plugin needs one:
 
@@ -136,7 +370,7 @@ What changed, and why:
 
 Every other option `angular()` took has a counterpart or a reason it's gone in [`angular()`'s options](migrating-from-analog#angular-s-options).
 
-## 3. Turn file routes into a route table
+### 3. Turn file routes into a route table
 
 Analog builds its routes from the files in `src/app/pages`. The Angular Router takes a list you write. You can keep every page file where it is, with its name: `loadComponent` accepts a module whose component is its default export, and every Analog page is one. So the migration is one new file, `app.routes.ts`, plus one line in `app.config.ts`.
 
@@ -203,7 +437,7 @@ export const appConfig: ApplicationConfig = {
 
 `withComponentInputBinding()` hands route parameters and resolved data to the page as inputs, which the next steps use. Pages that read `inject(ActivatedRoute)` keep working without it. `requestContextInterceptor` from `@analogjs/router` goes: with `@angular/ssr`, `HttpClient` on the server resolves a relative URL like `/api/v1/products` against the request's own URL. `withFetch()` makes `HttpClient` use `fetch`, which Angular recommends with server rendering.
 
-### routeMeta
+#### routeMeta
 
 A page's `export const routeMeta` moves onto its route, field by field:
 
@@ -235,7 +469,7 @@ Delete the `routeMeta` export once its fields have moved, and the `RouteMeta` im
 
 **Adding a page from now on** is a new file plus a line in `app.routes.ts`. `ngp-generate c orders --route orders` does both ([Generating code](generating-code#routes)). Nothing scans the folder any more, so a page you forget to list is never reachable, and the plugin's type-check doesn't notice.
 
-## 4. Replace page load functions
+### 4. Replace page load functions
 
 Analog runs a page's sibling `.server.ts` `load` function on the server, and the page reads its result with `injectLoad`. Plain Angular has no server-only page code. The replacement is two parts you already have: an API route that does the server work, and a route resolver that fetches it.
 
@@ -280,7 +514,7 @@ A load function that only reads data any code may see, like the product list her
 
 Analog's **server functions**, `injectServerFn` with functions in `.server.ts` files, and its **form actions** have the same replacement: an Express route plus an `HttpClient` call. Neither was in the migrated app.
 
-## 5. Move API routes into server.ts
+### 5. Move API routes into server.ts
 
 Analog serves `src/server/routes` with Nitro and h3. With `@angular/ssr`, the server is an Express app in `src/server.ts`, and API routes are Express routes in it. Copy `server.ts` from the [`app-ssr` template](creating-an-app#what-app-ssr-adds), or from [Server rendering](server-rendering#with-angular-ssr), and add your routes above the static files and Angular's handler:
 
@@ -360,7 +594,7 @@ Only the first, third, fourth, fifth and eighth rows were in the migrated app. T
 
 **Check:** with the dev server running, `curl localhost:5173/api/v1/hello` answers `{"message":"Hello World"}`.
 
-## 6. Set up server rendering and prerendering
+### 6. Set up server rendering and prerendering
 
 Analog's `main.server.ts` exports `render(App, config)` from `@analogjs/router/server`. With `@angular/ssr`, it exports a bootstrap function, and three more files say how each route renders. Skip this step if the app doesn't render on the server, and leave `ssr` out of `ngp()`.
 
@@ -429,7 +663,7 @@ The build output moves:
 
 **Check:** `npm run build` ends with `[vite-plugin-ngp] prerendered 3 routes`, and `dist/client/about/index.html` contains the page's heading.
 
-## 7. Replace Markdown content
+### 7. Replace Markdown content
 
 `@analogjs/content` reads `src/content` through Analog's platform plugin, so it doesn't work without `analog()`. Nothing in this plugin replaces it. Vite and `marked` can do the core of it in one small file:
 
@@ -492,7 +726,7 @@ What this gives up next to `@analogjs/content`:
 
 **Check:** `/blog/hello-world` renders the post's heading in the dev server and in `dist/client/blog/hello-world/index.html`.
 
-## 8. Move the tests
+### 8. Move the tests
 
 The specs themselves don't change. Both of the migrated app's specs, a TestBed spec for the root component and one for the `[productId]` page with a stubbed `ActivatedRoute`, passed without an edit. What changes is the setup file, because `@analogjs/vitest-angular` is gone:
 
@@ -514,9 +748,9 @@ getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting())
 afterEach(() => getTestBed().resetTestingModule());
 ```
 
-- **`import '@angular/compiler'` goes.** Analog loads the JIT compiler because its specs compile at runtime. The plugin compiles them ahead of time, like the app.
+- **`import '@angular/compiler'` goes.** `@angular/core/testing` loads the JIT compiler itself when a spec overrides a component, and the plugin compiles everything else ahead of time.
 - **`setupTestBed()` becomes `initTestEnvironment`**, on jsdom as before. The `afterEach` resets TestBed between tests. With `globals: true` Angular registers that reset itself, so it's there for when you turn globals off.
-- **The snapshot serializers go.** They make Angular fixtures print cleanly in `toMatchSnapshot()`. If your specs snapshot fixtures, those snapshots will differ: compare the new output once and update them with `vitest -u`. The migrated app had no snapshots.
+- **The snapshot helpers go.** If your specs snapshot fixtures, add the serializer from [Drop Analog entirely](migrating-from-analog#drop-analog-entirely) to this file, and review the one-line difference it makes before you accept it.
 
 Keep the `test` block from [step 2](migrating-from-analog#2-replace-the-vite-config). In `tsconfig.spec.json`, add `vite/client` to `types` if specs import files that use `import.meta.glob` or `import.meta.env`:
 
@@ -524,11 +758,11 @@ Keep the `test` block from [step 2](migrating-from-analog#2-replace-the-vite-con
 "types": ["node", "vite/client", "vitest/globals"]
 ```
 
-Specs that relied on JIT, like a `TestBed.overrideComponent` on a component that imports an NgModule, may need the plugin's [`test.jitCompat`](testing#specs-written-for-jit) switches. Once the specs pass on jsdom, consider moving them to the server platform, which also catches components that break when they render on the server: [Testing with Vitest](testing#why-the-server-platform) explains the trade.
+Specs with non-standalone components or NgModule overrides need two switches, as [Specs with NgModules need two switches](migrating-from-analog#specs-with-ngmodules-need-two-switches) shows, and a suite that uses `fakeAsync` keeps Analog's Zone.js setup, as [Zone.js and fakeAsync](migrating-from-analog#zone-js-and-fakeasync) explains. Once the specs pass on jsdom, consider moving them to the server platform, which also catches components that break when they render on the server: [Testing with Vitest](testing#why-the-server-platform) explains the trade.
 
 **Check:** `npx vitest run` reports every spec passing.
 
-## 9. Fix the tsconfigs and type errors
+### 9. Fix the tsconfigs and type errors
 
 Analog's `tsconfig.app.json` lists its entries in `files` and globs for pages, because Analog finds pages by file name. The plugin type-checks every file the tsconfig includes, so include all of `src` but the specs:
 
@@ -549,7 +783,7 @@ Analog's `tsconfig.app.json` lists its entries in `files` and globs for pages, b
 
 **Expect type errors Analog never showed you.** Analog's default compiler doesn't type-check unless you set `disableTypeChecking: false` ([Compared with alternatives](comparison#template-type-checking)). The plugin type-checks your templates and code in the dev server and in `vite build`, and a type error fails the build. The migrated app had none, but an app that never ran a type-check may have many. They show in the dev server's terminal and Vite's overlay, while the page keeps working, so you can fix them one at a time. To build while you work through them, set `ngp({ typeCheck: false })` for now ([`typeCheck`](configuration#typecheck)).
 
-## 10. Replace angular.json and the scripts
+### 10. Replace angular.json and the scripts
 
 Delete `angular.json`. Analog used it for the `@analogjs/platform:vite` builders behind `ng serve` and `ng build`; the plugin doesn't read it. If your team runs `ng generate`, `ngp-generate` replaces it ([Generating code](generating-code)).
 
@@ -568,7 +802,7 @@ The scripts call Vite and Node directly:
 
 If the app has an `AGENTS.md` or `CLAUDE.md` from Analog's template, it points AI assistants at `@analogjs/platform`'s conventions, which no longer apply. Replace it with what's true now: routes in `app.routes.ts`, server rendering through `@angular/ssr`, API routes in `server.ts`, and a link to these docs as markdown, `https://push-based.github.io/vite-plugin-ngp/llms.txt`.
 
-## Check the whole app
+### Check the whole app
 
 Run these in order. Each line says what you should see:
 
@@ -585,11 +819,28 @@ If a step fails, [Troubleshooting](troubleshooting) has the plugin's errors, and
 
 ## Migrating with an AI assistant
 
-Every page of these docs is also plain markdown, at its URL with `.md` instead of the trailing slash, and [`llms.txt`](https://push-based.github.io/vite-plugin-ngp/llms.txt) lists them all. An assistant that can fetch URLs can follow this page directly. Start it with something like:
+Every page of these docs is also plain markdown, at its URL with `.md` instead of the trailing slash, and [`llms.txt`](https://push-based.github.io/vite-plugin-ngp/llms.txt) lists them all. An assistant that can fetch URLs can follow this page directly. Start it with the prompt for your case.
+
+**Analog only runs the specs:**
+
+```text
+Move this project's Vitest specs off Analog's compiler to @push-based/vite-plugin-ngp.
+Follow the section "Moving the specs off Analog" in
+https://push-based.github.io/vite-plugin-ngp/migrating-from-analog.md, in order.
+Don't change how the app builds: ng build and ng serve must work as before.
+Before you start, run the specs and note how many pass. First swap the compiler and keep
+Analog's setup file; get every spec passing that passed before, then stop and show me.
+Only drop @analogjs/vitest-angular if I ask, and never if a spec uses fakeAsync or waitForAsync.
+Don't update snapshots without showing me the diff first.
+When you're done, run every command in "Check the specs" and report each result.
+```
+
+**Analog is the app's framework:**
 
 ```text
 Migrate this Analog app to plain Vite with @push-based/vite-plugin-ngp.
-Follow https://push-based.github.io/vite-plugin-ngp/migrating-from-analog.md step by step,
+Follow the section "Migrating a whole Analog app" in
+https://push-based.github.io/vite-plugin-ngp/migrating-from-analog.md step by step,
 in order, and commit after each step. Keep every page file where it is.
 Use https://push-based.github.io/vite-plugin-ngp/llms.txt for any other page you need.
 Before you start, list which features from the guide's "What has no replacement" table
@@ -597,8 +848,10 @@ this app uses, and stop to ask me about each.
 When you're done, run every command in "Check the whole app" and report each result.
 ```
 
-Three things to watch for, from what this page's own migration ran into:
+What to watch for, from what this page's own migrations ran into:
 
+- **It must not turn a switch on to make one failing spec pass without saying so.** `runtimeScopes` can hide a real error in a non-standalone component. Ask which spec needed it.
+- **It must not accept snapshot changes blindly.** The expected difference is the host element's line. Anything inside the component's markup changing is a real difference.
 - **It must list every page in `app.routes.ts`.** Nothing fails when it misses one: the URL just renders the not-found page. Compare the routes against `find src/app/pages -name '*.page.ts'`.
 - **It must not prerender a route whose data comes from your own API.** The build has no server to call. See [step 6](migrating-from-analog#6-set-up-server-rendering-and-prerendering).
 - **It must not turn the type-check off to finish.** `typeCheck: false` is for working through errors, not for the result.
@@ -618,7 +871,7 @@ Some of Analog's features are part of its platform, not of compiling Angular, an
 | `prerender.routes`, `sitemap` | Server routes with `RenderMode.Prerender` ([step 6](migrating-from-analog#6-set-up-server-rendering-and-prerendering)). No sitemap |
 | Nitro's deployment presets | None. `@angular/ssr` builds a Node server |
 | `i18n` | Angular's build-time i18n, one folder per locale ([Internationalization](i18n)), but not with `@angular/ssr` yet |
-| `@analogjs/vitest-angular` | The plugin itself, under Vitest ([step 8](migrating-from-analog#8-move-the-tests)) |
+| `@analogjs/vitest-angular` | The plugin itself, under Vitest ([Moving the specs off Analog](migrating-from-analog#moving-the-specs-off-analog)). Its Zone.js setup has no replacement yet |
 | `angular.json` builders | `vite`, `vite build`, `vitest`, and [`ngp-generate`](generating-code) |
 | Analog's Nx plugin | [Migrating inside Nx](nx) |
 | Sass in inline `styles` (`inlineStylesExtension`) | None: move the Sass into a `styleUrl` file ([Component styles](styles)) |
@@ -642,8 +895,9 @@ Some of Analog's features are part of its platform, not of compiling Angular, an
 
 ## Where this page is weak
 
-- **One small app.** The migrated app had seven pages, three API routes and one post. A real Analog app uses more of the platform, and the features listed as not in the migrated app, like server functions, form actions, content routes, typed routes, i18n and snapshot specs, have suggested replacements nobody here has run.
-- **No timings.** The one number, a template edit in about 130 ms, is a single run on one laptop. Nothing here compares the app's speed before and after.
+- **One small suite.** The specs migration ran on 11 tests of one generated app. A real suite has mocks, harnesses from Angular CDK, browser mode or coverage, and none of those were in it. Nx workspaces that run Analog's Vitest setup through `@nx/vitest` weren't tried; the config change should be the same, since it's the same `vite.config.mts`.
+- **One small app.** The migrated Analog app had seven pages, three API routes and one post. A real Analog app uses more of the platform, and the features listed as not in the migrated app, like server functions, form actions, content routes, typed routes and i18n, have suggested replacements nobody here has run.
+- **No timings.** The one number, a template edit in about 130 ms, is a single run on one laptop. Nothing here compares the speed of the app, or of the specs, before and after.
 - **Pinned versions.** Analog 3.0.1 and vite-plugin-ngp 0.4.6. Analog published three betas of 3.1 on 4 December 2026 alone, and either side can change what a step needs.
 
 Found a step that's wrong for your app? [Open an issue](https://github.com/push-based/vite-plugin-ngp/issues) with what you ran and what you saw.

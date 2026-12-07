@@ -7,6 +7,13 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 7 December 2026
+
+### Docs
+
+- Migrating from Analog now starts with the common case: an Angular CLI app that uses Analog only to run its specs under Vitest. Swapping `angular()` for `ngp()` and inlining `@analogjs/vitest-angular` keeps Analog's setup file and `ng test` working, and `ng build` doesn't change. The section covers the two switches NgModule specs need, snapshots, Zone.js with `fakeAsync`, and dropping Analog entirely with a snapshot serializer of your own. It was run on an `ng new` app set up with `ng g @analogjs/vitest-angular:setup`, zoneless and with Zone.js. [Moving the specs off Analog](migrating-from-analog#moving-the-specs-off-analog)
+- `fakeAsync` works under the plugin with Analog's Zone.js setup file, which the Testing page listed as not working. [Testing with Vitest](testing#limits)
+
 ## 6 December 2026
 
 ### Docs

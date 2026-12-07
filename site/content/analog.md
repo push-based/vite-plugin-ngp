@@ -105,7 +105,7 @@ export default defineConfig({
 
 ## Leaving Analog entirely
 
-To drop Analog and keep a plain Vite app, with the Angular Router, `@angular/ssr` and Express, follow [Migrating from Analog](migrating-from-analog). It takes an Analog app through ten steps, from the packages to the specs, with a check after each. It also lists what each Analog feature and each `angular()` option becomes, and what has no replacement.
+If Analog only runs your specs under Vitest, while `ng build` builds the app, [Moving the specs off Analog](migrating-from-analog#moving-the-specs-off-analog) changes one config file and leaves the build alone. To drop Analog from a whole app and keep a plain Vite app, with the Angular Router, `@angular/ssr` and Express, follow [Migrating a whole Analog app](migrating-from-analog#migrating-a-whole-analog-app). It takes an Analog app through ten steps, from the packages to the specs, with a check after each. The page also lists what each Analog feature and each `angular()` option becomes, and what has no replacement.
 
 ## Where this page is weak
 
