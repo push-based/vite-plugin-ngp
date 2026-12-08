@@ -117,7 +117,7 @@ Every option of `@angular/build:application`, as of Angular 22.3:
 | `conditions` | `resolve.conditions` |
 | `preserveSymlinks` | `resolve.preserveSymlinks` |
 | `server`, `ssr` | The plugin's `ssr` option. See [Server rendering](server-rendering) |
-| `aot` | Always on. The plugin has no JIT mode |
+| `aot` | Always on: the plugin compiles your components ahead of time. For components your app compiles in the browser, [`jit`](configuration#jit) keeps the NgModule scopes they need |
 | `watch`, `poll` | The dev server watches by default. `server.watch.usePolling` for polling |
 | `progress`, `verbose`, `clearScreen` | Vite's `logLevel` and `clearScreen` |
 | `crossOrigin` | Vite adds `crossorigin` to the module scripts it injects |

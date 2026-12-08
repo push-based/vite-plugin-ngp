@@ -85,6 +85,16 @@ export interface NgpPluginOptions {
    */
   hmr?: boolean;
   /**
+   * Keep what Angular's JIT compiler needs at runtime, in the dev server and in builds: libraries
+   * are linked with `linkerJitMode`, and `ngJitMode` is `true`, so NgModules keep their scopes
+   * (`ɵɵsetNgModuleScope`). For an app that compiles components in the browser with
+   * `@angular/compiler`, such as user-defined widgets whose templates use library NgModules like
+   * `CommonModule`. Without it, such a component sees nothing those NgModules export. Costs
+   * bundle size: the scopes stay in the build. Off by default. Ignored under Vitest, where
+   * `test.jitCompat` does the same for specs.
+   */
+  jit?: boolean;
+  /**
    * Server-side rendering. Ignored under Vitest. `true` means the entry is `src/main.server.ts`.
    * Off by default. `vite build` builds the client into `<build.outDir>/client` and the server
    * into `<build.outDir>/server` (`build.outDir` defaults to `dist`).
@@ -302,6 +312,8 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   const replacements: Replacements = {byFile: new Map(), byReplacement: new Map()};
   const compiler = compilerPlugin(options, replacements);
   const jitCompat = isVitest() && options.test?.jitCompat === true;
+  /** `jit`, outside Vitest, or `test.jitCompat` under it: libraries keep what JIT needs. */
+  const jit = isVitest() ? jitCompat : options.jit === true;
   // With i18n, the plugin loads `$localize` itself in dev, and builds translate it away, so a
   // `@angular/localize` polyfill is dropped, as the CLI drops it when it inlines translations.
   const polyfills = (options.polyfills ?? []).filter((p) => !(options.i18n && p.startsWith('@angular/localize')));
@@ -312,7 +324,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     // Measures component stylesheets before the styles plugin scopes them.
     ...(options.budgets?.length ? [budgetsPlugin(options.budgets, compiler.api)] : []),
     stylesPlugin(compiler.api),
-    linkerPlugin(compiler.api, jitCompat),
+    linkerPlugin(compiler.api, jit),
     optimizerPlugin(compiler.api),
     ...(polyfills.length > 0 ? [polyfillsPlugin(polyfills, () => compiler.api.entries())] : []),
     ...(usesZone(polyfills) ? [zoneAsyncPlugin()] : []),
@@ -349,6 +361,8 @@ function compilerPlugin(
   const testing = isVitest();
   /** `test.jitCompat`, which only applies under Vitest. */
   const jitCompat = testing && options.test?.jitCompat === true;
+  /** `jit`, which applies outside Vitest only. */
+  const jit = !testing && options.jit === true;
   /** `test.externalLibraries`: Node loads Angular libraries, and a hook links them on the way in. */
   const externalLibraries = testing && options.test?.externalLibraries === true;
   if (options.test?.extendedDiagnostics !== undefined && options.test.extendedDiagnostics !== 'warning') {
@@ -733,7 +747,8 @@ function compilerPlugin(
       }
       return {
         define: {
-          ngJitMode: 'false',
+          // `jit` keeps NgModule scopes, which the JIT compiler reads.
+          ngJitMode: String(jit),
           // `$localize`, never Closure's goog.getMsg, for i18n messages.
           ngI18nClosureMode: 'false',
           ngHmrMode: String(hmr),
@@ -770,8 +785,8 @@ function compilerPlugin(
           ? {
               optimizeDeps:
                 ssrEntry && name === 'ssr'
-                  ? serverOptimizeDeps(noExternal, angularSsr)
-                  : {rolldownOptions: {plugins: [linkerRolldownPlugin()]}},
+                  ? serverOptimizeDeps(noExternal, angularSsr, jit)
+                  : {rolldownOptions: {plugins: [linkerRolldownPlugin(jit)], ...(jit ? {transform: {define: {ngJitMode: 'true'}}} : {})}},
             }
           : {}),
       };
@@ -1213,7 +1228,7 @@ function linkerRolldownPlugin(jit = false): RolldownPlugin {
 
 /**
  * Runs Angular's linker on library code, both where Vite pre-bundles it and where it doesn't.
- * `jit` keeps what JIT needs (`test.jitCompat`).
+ * `jit` keeps what JIT needs (`jit`, or `test.jitCompat` under Vitest).
  */
 function linkerPlugin(api: CompilerApi, jit: boolean): Plugin {
   /** Where Vite writes its pre-bundles: `<cacheDir>/deps`, `deps_ssr`, and so on, one per environment. */
@@ -1297,7 +1312,7 @@ function ssrEnvironments(userConfig: UserConfig, ssrEntry: string | Record<strin
  * the bundle and for the app. The cache lives in `node_modules/.vite/deps_ssr`, keyed by the
  * lockfile and the config, like the client's.
  */
-function serverOptimizeDeps(noExternal: RegExp[], angularSsr: AngularSsrFiles | null): DepOptimizationOptions {
+function serverOptimizeDeps(noExternal: RegExp[], angularSsr: AngularSsrFiles | null, jit: boolean): DepOptimizationOptions {
   const bundled = (id: string) => noExternal.some((pattern) => pattern.test(id));
   const externalizer: RolldownPlugin = {
     name: 'vite-plugin-ngp:ssr-external',
@@ -1340,8 +1355,8 @@ function serverOptimizeDeps(noExternal: RegExp[], angularSsr: AngularSsrFiles | 
     rolldownOptions: {
       // The server environment's `define` (the `config` and `configEnvironment` hooks), baked in
       // so Vite's define transform finds nothing to replace in the pre-bundle on each start.
-      transform: {define: {ngJitMode: 'false', ngI18nClosureMode: 'false', ngHmrMode: 'false', ngServerMode: 'true'}},
-      plugins: [externalizer, linkerRolldownPlugin(), noSourcemaps],
+      transform: {define: {ngJitMode: String(jit), ngI18nClosureMode: 'false', ngHmrMode: 'false', ngServerMode: 'true'}},
+      plugins: [externalizer, linkerRolldownPlugin(jit), noSourcemaps],
     },
   };
 }

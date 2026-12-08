@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 8 December 2026
 
+### Configuration
+
+- A new `jit` option keeps what Angular's JIT compiler needs, in the dev server and in builds: libraries are linked in JIT mode and `ngJitMode` is `true`, so NgModules keep their scopes. It's for apps that compile components in the browser with `@angular/compiler`, such as user-written dashboard widgets that import `CommonModule` through a shared NgModule. Before, such a component saw nothing an NgModule exported, and `*ngFor` failed with NG0303. Off by default. [Configuration](configuration#jit)
+
 ### Fixes
 
 - Apps whose components sit in NgModules that share a large module no longer run out of memory. ngp kept a fresh copy of each component's whole compilation scope for every file it compiled, and its analyzer kept its own copy too, so ThingsBoard's UI grew past 10 GB and stopped before the login page loaded. The plugin now shares one copy of each declaration, drops what ngp keeps after a compile, and has the analyzer forget its answers every 200 files. On a generated app of 600 components with a shared module of 300, a full compile peaks at 2.2 GB, where it crashed after 7.9 GB. [How it works](how-it-works#memory)
