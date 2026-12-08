@@ -17,6 +17,7 @@ description: Every option vite-plugin-ngp accepts, its default, and when to chan
 | [`entries`](configuration#entries) | `string[]`<br>Default `src/main.ts` and the server entries that exist | Lists the modules the analyzer starts from |
 | [`entryOnlyTsconfig`](configuration#entryonlytsconfig) | `boolean`<br>Default `true` | Gives the analyzer a tsconfig that lists only `entries`, so edits stay fast |
 | [`hmr`](configuration#hmr) | `boolean`<br>Default `true` | Updates components in place in the dev server |
+| [`jit`](configuration#jit) | `boolean`<br>Default `false` | Keeps NgModule scopes, for components compiled in the browser with `@angular/compiler` |
 | [`i18n`](configuration#i18n) | `I18nOptions`<br>Off by default | Builds one translated folder per locale |
 | [`ssr`](configuration#ssr) | `boolean \| SsrOptions`<br>Default `false` | Renders pages on the server, with or without `@angular/ssr` |
 | [`typeCheck`](configuration#typecheck) | `boolean`<br>Default `true`, except under Vitest | Type-checks templates and TypeScript with TypeScript 7 |
@@ -43,6 +44,7 @@ export default defineConfig({
       entries: ['src/main.ts'], // plus the server entries that exist (see entries); none under Vitest
       entryOnlyTsconfig: true,
       hmr: true,
+      jit: false,
       i18n: undefined, // off
       ssr: false,
       typeCheck: true, // false under Vitest
@@ -121,6 +123,23 @@ The analyzer then gets a generated tsconfig too, `vite-plugin-ngp/tsconfig.full/
 Component HMR in the dev server, for external templates and for inline `template` and `styles` edits: the running component updates in place. Builds and Vitest ignore it. [Component HMR](how-it-works#component-hmr) says what updates in place and what reloads.
 
 **`hmr: false`** makes every edit reload the page. Use it if an in-place update ever leaves a component in a broken state, and tell the maintainers at [PushBased](https://push-based.io/) what you edited, so the rule that let it through can be fixed.
+
+### `jit`
+
+- Type: `boolean`
+- Default: `false`
+
+Keeps what Angular's JIT compiler needs at runtime, in the dev server and in builds. Libraries are linked with the linker's JIT mode and `ngJitMode` is `true`, so every NgModule, from a library or your app, keeps its scope (`ɵɵsetNgModuleScope`). Vitest ignores it: [`test.jitCompat`](configuration#test-jitcompat) does the same for specs.
+
+Turn it on if your app compiles components in the browser with `@angular/compiler`, such as dashboard widgets whose templates users write, and those components import NgModules. Without it, such a component sees nothing an NgModule exports: `*ngIf` through `CommonModule` fails with NG0303, `Can't bind to 'ngIf'`. Your own components are still compiled ahead of time either way.
+
+It costs bundle size: the scopes stay in the build, where the minifier would otherwise drop them. Load `@angular/compiler` yourself where you compile, as you would under `ng build`.
+
+```ts
+ngp({ jit: true })
+```
+
+An app that gets this under `ng build` by patching `@angular/build` to link in JIT mode, and by defining `ngJitMode` in an esbuild plugin, as ThingsBoard does, needs neither with `jit: true`.
 
 ### `i18n`
 

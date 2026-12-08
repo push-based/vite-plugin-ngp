@@ -123,7 +123,7 @@ The plugin defines the same globals the Angular CLI does, so the minifier can dr
 
 | Global | Value |
 |---|---|
-| `ngJitMode` | `false` everywhere, since the linker makes every library ahead-of-time compiled. `true` under Vitest with `test.jitCompat` |
+| `ngJitMode` | `false` everywhere, since the linker makes every library ahead-of-time compiled. `true` with [`jit`](configuration#jit), and under Vitest with `test.jitCompat` |
 | `ngDevMode` | `false` in builds |
 | `ngServerMode` | `false` in the browser, `true` in server environments |
 | `ngHmrMode` | `true` in the dev server's browser environment, `false` in builds, server environments, under Vitest and with `hmr: false` |
