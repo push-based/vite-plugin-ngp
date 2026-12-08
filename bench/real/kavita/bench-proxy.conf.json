@@ -1,0 +1,13 @@
+{
+  "/api": {
+    "target": "http://127.0.0.1:3440",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/hubs": {
+    "target": "http://127.0.0.1:3440",
+    "secure": false,
+    "changeOrigin": true,
+    "ws": true
+  }
+}

@@ -1,0 +1,267 @@
+OpenProject's frontend, patched so vite-plugin-ngp can build and serve it. Five groups of changes,
+none of which changes what the app does:
+
+1. Two components move their inline Sass to a stylesheet file: OpActionMenuComponent
+   (op-action-menu.component.sass) and ChartDescriptionContentComponent
+   (chart-description-content.component.sass), with the same rules. The plugin doesn't
+   preprocess inline `styles`, so indented Sass there reaches the browser as broken CSS. The
+   CLI needs the move too once @angular/build is pinned to 22.3.0: it fails on both with
+   "Indenting at the beginning of the document is illegal", because the rules are indented
+   inside the template literal. The app's own @angular/build 22.1.9 accepts them.
+
+2. spot.scss imports its fonts as "global_styles/fonts/_index.sass" instead of
+   "../../global_styles/fonts/_index.sass". The old path doesn't exist relative to the file; it
+   resolves only through the src/assets/sass load path, after the relative lookup fails. Vite
+   then doesn't rebase the url()s in the imported file, and every icon font 404s at
+   ../../assets/fonts/. The new path is the same file, found through the same load path.
+
+3. bcf-topic.resource.ts imports the Moment type with `import type`. The app needs decorator
+   metadata (typedjson's @jsonMember and the 248 @LazyInject() properties read design:type), and
+   Oxc, which compiles each file on its own, keeps `{ Moment }` as a value import when it is used
+   in metadata. moment has no Moment export at runtime, so Rolldown stops with MISSING_EXPORT.
+   The CLI's TypeScript emit elides it; with `import type` both emit `Object` for that property.
+
+4. Template code that ngc accepts and the plugin's type-check doesn't. ngp writes its own
+   type-check blocks, and they differ from ngc's; `vite build` fails on each of these:
+   - Four members that templates read become `protected` instead of `private`
+     (TeamPlannerComponent.toggleAddExistingPane, AddExistingPaneComponent.workPackagesCalendar,
+     WidgetTimeEntriesListComponent.entriesLoaded, OpProjectIncludeComponent.queryWorkspaceHref):
+     TS2341, "Property '...' is private and only accessible within class", at the template line.
+   - Three templates alias an object literal with `@if ({...}; as context)`. ngp's block tests
+     the literal itself (`if (({...}) && _t1)`) and TypeScript 7 reports TS2872, "This kind of
+     expression is always truthy", in the block, at no template line; ngc drops errors like that.
+     The literal moves to a `@let` that the `@if` aliases (wp-timer-button, members and
+     wp-calendar widgets).
+   - WorkPackageEmbeddedGraphComponent's `chartType` input becomes a setter that normalizes
+     the value, instead of `@Input({ transform: normalizeChartType })`. For a transform, ngp's
+     block types the binding through a static `ngAcceptInputType_chartType`, which ngc only
+     writes into .d.ts files, and reports TS2339 in the block of WidgetWpGraphComponent.
+     Declaring that static instead fails ng build with NG2020, so the transform goes.
+
+5. sprint-work-package-graph.component.ts casts ChartDataLabels to Plugin<'bar'>. The plugin's
+   type-check runs TypeScript 7, which reports TS2322 for assigning Plugin<keyof
+   ChartTypeRegistry> to Plugin<'bar'>; TypeScript 6, which ng build uses, accepts it.
+
+Both toolchains compile the patched files; `ng build` and `ng serve` measure the same sources.
+Two more workarounds live in the bench's Vite setup and don't touch the sources:
+ng-dynamic-component.ngp.d.ts (ngp can't read that package's declarations and silently drops
+the scope of every NgModule that imports it) and lazyComponentDependencies() in
+bench-openproject-plugins.mjs (the import cycles ngp's NgModule scopes add in the dev server).
+
+diff --git a/frontend/src/app/features/backlogs/sprint-work-package-graph.component.ts b/frontend/src/app/features/backlogs/sprint-work-package-graph.component.ts
+index 9ce94d81..9cf57973 100644
+--- a/frontend/src/app/features/backlogs/sprint-work-package-graph.component.ts
++++ b/frontend/src/app/features/backlogs/sprint-work-package-graph.component.ts
+@@ -99,7 +99,7 @@ export class SprintWorkPackageGraphComponent {
+ 
+   readonly chartData = input.required<string>();
+ 
+-  readonly plugins:Plugin<'bar'>[] = [ChartDataLabels];
++  readonly plugins:Plugin<'bar'>[] = [ChartDataLabels as Plugin<'bar'>];
+ 
+   readonly parsedData:Signal<SprintWorkPackageGraphData> = computed(
+     () => JSON.parse(this.chartData()) as SprintWorkPackageGraphData,
+diff --git a/frontend/src/app/features/bim/bcf/api/topics/bcf-topic.resource.ts b/frontend/src/app/features/bim/bcf/api/topics/bcf-topic.resource.ts
+index 6d11c847..06edbcb9 100644
+--- a/frontend/src/app/features/bim/bcf/api/topics/bcf-topic.resource.ts
++++ b/frontend/src/app/features/bim/bcf/api/topics/bcf-topic.resource.ts
+@@ -26,7 +26,8 @@
+ //++
+ 
+ import { jsonArrayMember, jsonMember, jsonObject } from 'typedjson';
+-import moment, { Moment } from 'moment';
++import moment from 'moment';
++import type { Moment } from 'moment';
+ 
+ @jsonObject
+ export class BcfTopicAuthorizationMap {
+diff --git a/frontend/src/app/features/team-planner/team-planner/add-work-packages/add-existing-pane.component.ts b/frontend/src/app/features/team-planner/team-planner/add-work-packages/add-existing-pane.component.ts
+index f95cbbd3..caf786a1 100644
+--- a/frontend/src/app/features/team-planner/team-planner/add-work-packages/add-existing-pane.component.ts
++++ b/frontend/src/app/features/team-planner/team-planner/add-work-packages/add-existing-pane.component.ts
+@@ -70,7 +70,7 @@ export class AddExistingPaneComponent extends UntilDestroyedMixin implements OnI
+   private readonly notificationService = inject(WorkPackageNotificationService);
+   private readonly currentProject = inject(CurrentProjectService);
+   private readonly urlParamsHelper = inject(UrlParamsHelperService);
+-  private readonly workPackagesCalendar = inject(OpWorkPackagesCalendarService);
++  protected readonly workPackagesCalendar = inject(OpWorkPackagesCalendarService);
+   private readonly calendarDrag = inject(CalendarDragDropService);
+   private readonly actions$ = inject(ActionsService);
+   private readonly wpFilters = inject(WorkPackageViewFiltersService);
+diff --git a/frontend/src/app/features/team-planner/team-planner/planner/team-planner.component.ts b/frontend/src/app/features/team-planner/team-planner/planner/team-planner.component.ts
+index 23e84299..f98cf608 100644
+--- a/frontend/src/app/features/team-planner/team-planner/planner/team-planner.component.ts
++++ b/frontend/src/app/features/team-planner/team-planner/planner/team-planner.component.ts
+@@ -933,7 +933,7 @@ export class TeamPlannerComponent extends UntilDestroyedMixin implements OnInit,
+     return wp.assignee!.href!;
+   }
+ 
+-  private toggleAddExistingPane():void {
++  protected toggleAddExistingPane():void {
+     this.showAddExistingPane.next(!this.showAddExistingPane.getValue());
+     this.addExistingToggle.nativeElement.blur();
+   }
+diff --git a/frontend/src/app/features/work-packages/components/wp-timer-button/wp-timer-button.component.html b/frontend/src/app/features/work-packages/components/wp-timer-button/wp-timer-button.component.html
+index 8588bb54..69a5abbc 100644
+--- a/frontend/src/app/features/work-packages/components/wp-timer-button/wp-timer-button.component.html
++++ b/frontend/src/app/features/work-packages/components/wp-timer-button/wp-timer-button.component.html
+@@ -1,4 +1,5 @@
+-@if ({ timer: (timer$ | async), active: activeForWorkPackage(timer$ | async) }; as context) {
++@let timerContext = { timer: (timer$ | async), active: activeForWorkPackage(timer$ | async) };
++@if (timerContext; as context) {
+   @if (context.timer && context.active) {
+     <button
+       class="button button_flex op-wp-timer-button"
+diff --git a/frontend/src/app/shared/components/charts/description/chart-description-content.component.sass b/frontend/src/app/shared/components/charts/description/chart-description-content.component.sass
+new file mode 100644
+index 00000000..c9a6714d
+--- /dev/null
++++ b/frontend/src/app/shared/components/charts/description/chart-description-content.component.sass
+@@ -0,0 +1,3 @@
++:host
++  inset-block-start: 0
++  inset-inline-start: 0
+diff --git a/frontend/src/app/shared/components/charts/description/chart-description-content.component.ts b/frontend/src/app/shared/components/charts/description/chart-description-content.component.ts
+index 39d6523d..e543e858 100644
+--- a/frontend/src/app/shared/components/charts/description/chart-description-content.component.ts
++++ b/frontend/src/app/shared/components/charts/description/chart-description-content.component.ts
+@@ -31,11 +31,7 @@ import { ChartDescription } from 'core-app/shared/components/charts/description/
+ @Component({
+   selector: 'op-chart-description-content',
+   templateUrl: './chart-description-content.component.html',
+-  styles: `
+-    :host
+-      inset-block-start: 0
+-      inset-inline-start: 0
+-  `,
++  styleUrl: './chart-description-content.component.sass',
+   host: { class: 'sr-only' },
+ })
+ export class ChartDescriptionContentComponent {
+diff --git a/frontend/src/app/shared/components/grids/widgets/members/members.component.html b/frontend/src/app/shared/components/grids/widgets/members/members.component.html
+index e506147d..85900aff 100644
+--- a/frontend/src/app/shared/components/grids/widgets/members/members.component.html
++++ b/frontend/src/app/shared/components/grids/widgets/members/members.component.html
+@@ -11,7 +11,8 @@
+     [resource]="resource" />
+ </widget-header>
+ 
+-@if ({hasCapability: hasCapability$ | async}; as context) {
++@let capabilityContext = {hasCapability: hasCapability$ | async};
++@if (capabilityContext; as context) {
+   @if (context.hasCapability === false) {
+     <div class="op-widget-box--body grid--widget-content">
+       <div class="op-toast -error">
+diff --git a/frontend/src/app/shared/components/grids/widgets/time-entries/list/time-entries-list.component.ts b/frontend/src/app/shared/components/grids/widgets/time-entries/list/time-entries-list.component.ts
+index e2a9ed79..349304c4 100644
+--- a/frontend/src/app/shared/components/grids/widgets/time-entries/list/time-entries-list.component.ts
++++ b/frontend/src/app/shared/components/grids/widgets/time-entries/list/time-entries-list.component.ts
+@@ -69,7 +69,7 @@ export abstract class WidgetTimeEntriesListComponent extends AbstractWidgetCompo
+ 
+   public schema:TimeEntrySchemaResource;
+ 
+-  private entriesLoaded = false;
++  protected entriesLoaded = false;
+ 
+   public rows:{ date:string, sum?:string, entry?:TimeEntryResource }[] = [];
+ 
+diff --git a/frontend/src/app/shared/components/grids/widgets/wp-calendar/wp-calendar.component.html b/frontend/src/app/shared/components/grids/widgets/wp-calendar/wp-calendar.component.html
+index bf08d94a..8667e97a 100644
+--- a/frontend/src/app/shared/components/grids/widgets/wp-calendar/wp-calendar.component.html
++++ b/frontend/src/app/shared/components/grids/widgets/wp-calendar/wp-calendar.component.html
+@@ -8,7 +8,8 @@
+ </widget-header>
+ 
+ <div class="op-widget-box--body">
+-  @if ({hasCapability: hasCapability$ | async}; as context) {
++  @let capabilityContext = {hasCapability: hasCapability$ | async};
++  @if (capabilityContext; as context) {
+     @if (context.hasCapability === false) {
+       <div class="op-toast -error">
+         <span [textContent]="text.missing_permission"></span>
+diff --git a/frontend/src/app/shared/components/op-context-menu/action-menu/op-action-menu.component.sass b/frontend/src/app/shared/components/op-context-menu/action-menu/op-action-menu.component.sass
+new file mode 100644
+index 00000000..94e6c450
+--- /dev/null
++++ b/frontend/src/app/shared/components/op-context-menu/action-menu/op-action-menu.component.sass
+@@ -0,0 +1,9 @@
++.ActionListItem-visual--leading
++  inline-size: var(--base-size-16)
++  justify-content: center
++
++// Primer follows scrolling only while the show button is in view.
++.op-action-menu--stand-in
++  position: fixed
++  inset-block-start: 0
++  inset-inline-start: 0
+diff --git a/frontend/src/app/shared/components/op-context-menu/action-menu/op-action-menu.component.ts b/frontend/src/app/shared/components/op-context-menu/action-menu/op-action-menu.component.ts
+index 8c3b303b..ad157442 100644
+--- a/frontend/src/app/shared/components/op-context-menu/action-menu/op-action-menu.component.ts
++++ b/frontend/src/app/shared/components/op-context-menu/action-menu/op-action-menu.component.ts
+@@ -104,17 +104,7 @@ export function visibleMenuItems(items:OpContextMenuItem[]):KeyedMenuItem[] {
+ @Component({
+   selector: 'op-action-menu',
+   templateUrl: './op-action-menu.component.html',
+-  styles: [`
+-    .ActionListItem-visual--leading
+-      inline-size: var(--base-size-16)
+-      justify-content: center
+-
+-    // Primer follows scrolling only while the show button is in view.
+-    .op-action-menu--stand-in
+-      position: fixed
+-      inset-block-start: 0
+-      inset-inline-start: 0
+-  `],
++  styleUrl: './op-action-menu.component.sass',
+   imports: [NgTemplateOutlet, IconModule, DynamicIconDirective],
+   schemas: [CUSTOM_ELEMENTS_SCHEMA],
+   changeDetection: ChangeDetectionStrategy.OnPush,
+diff --git a/frontend/src/app/shared/components/project-include/project-include.component.ts b/frontend/src/app/shared/components/project-include/project-include.component.ts
+index ca7e19fe..d0ee7f5d 100644
+--- a/frontend/src/app/shared/components/project-include/project-include.component.ts
++++ b/frontend/src/app/shared/components/project-include/project-include.component.ts
+@@ -131,7 +131,7 @@ export class OpProjectIncludeComponent extends UntilDestroyedMixin implements On
+ 
+   private _selectedProjects:string[] = [];
+ 
+-  private queryWorkspaceHref:string | null;
++  protected queryWorkspaceHref:string | null;
+ 
+   public get selectedProjects():string[] {
+     return this._selectedProjects;
+diff --git a/frontend/src/app/shared/components/work-package-graphs/embedded/wp-embedded-graph.component.ts b/frontend/src/app/shared/components/work-package-graphs/embedded/wp-embedded-graph.component.ts
+index f60c2eb2..f3983623 100644
+--- a/frontend/src/app/shared/components/work-package-graphs/embedded/wp-embedded-graph.component.ts
++++ b/frontend/src/app/shared/components/work-package-graphs/embedded/wp-embedded-graph.component.ts
+@@ -75,7 +75,16 @@ export class WorkPackageEmbeddedGraphComponent implements OnChanges {
+ 
+   @Input() public chartOptions:ChartOptions;
+ 
+-  @Input({ transform: normalizeChartType }) chartType:ChartTypeIdentifier = 'bar';
++  @Input()
++  set chartType(value:string) {
++    this.normalizedChartType = normalizeChartType(value);
++  }
++
++  get chartType():ChartTypeIdentifier {
++    return this.normalizedChartType;
++  }
++
++  private normalizedChartType:ChartTypeIdentifier = 'bar';
+ 
+   public configuration:WorkPackageTableConfiguration;
+ 
+diff --git a/frontend/src/spot.scss b/frontend/src/spot.scss
+index 10795419..90bbd377 100644
+--- a/frontend/src/spot.scss
++++ b/frontend/src/spot.scss
+@@ -2,7 +2,7 @@
+ @import "_helpers.sass";
+ 
+ // Fonts
+-@import "../../global_styles/fonts/_index.sass";
++@import "global_styles/fonts/_index.sass";
+ 
+ // SPOT styles
+ @import "app/spot/styles/sass/common";

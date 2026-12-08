@@ -1,0 +1,116 @@
+{
+  "name": "dspace",
+  "label": "DSpace",
+  "repo": "https://github.com/DSpace/dspace-angular.git",
+  "homepage": "https://github.com/DSpace/dspace-angular",
+  "sha": "bc555df39ac93d89927b275436577059981ad7a7",
+  "angularVersion": "22.3.2",
+  "angularCliVersion": "22.3.0",
+  "extraPins": {
+    "@angular-builders/custom-webpack": "22.0.1",
+    "@ngtools/webpack": "22.3.0",
+    "typescript": "~6.0.3"
+  },
+  "extraPinsNotes": "DSpace builds with @angular-builders/custom-webpack, whose 20.x release is for Angular 20; 22.0.1 is the release for Angular 22. @ngtools/webpack is the Angular CLI's webpack loader, which webpack.common.ts names directly, so it moves with the CLI. Angular 22.3's compiler needs TypeScript 6.",
+  "install": [
+    "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));for(const o of Object.values(p.overrides))if(o&&typeof o==='object')for(const k of Object.keys(o))if(k.startsWith('@angular/'))o[k]='22.3.2';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')\"",
+    "npm install --legacy-peer-deps --no-audit --no-fund @popperjs/core@2.11.8"
+  ],
+  "installNotes": "npm, which DSpace uses (package-lock.json, packageManager npm@10.9.4, npm clean-install in its CI). The first step moves the nested `overrides` in package.json, which force @angular/* ^20.3.34 under four libraries, to the pinned 22.3.2, as the pin does for the direct dependencies. --legacy-peer-deps because about a dozen libraries name Angular 20 or older as a peer (@ngrx/* 20, @ng-bootstrap/ng-bootstrap 15, ngx-infinite-scroll 20 and others), and with Angular 22 npm refuses to resolve them. That flag also stops npm installing peer dependencies, and @popperjs/core, ng-bootstrap's peer, is the one the app imports, so it's named. npm warns that Node 26 is outside DSpace's engines range (>=20 <25).",
+  "setup": [
+    "node bench-angular22-libs.mjs",
+    "NODE_ENV=development node node_modules/ts-node/dist/bin.js -r tsconfig-paths/register --project tsconfig.ts-node.json -e \"require('./scripts/generate-decorator-registries.ts');require('./src/config/config.server').buildAppConfig('src/assets/config.json')\""
+  ],
+  "setupNotes": "bench-angular22-libs.mjs patches two libraries in node_modules that use APIs Angular 22 removed (see its header); both tools build the patched copies. Then the app's own scripts write src/decorator-registries/ and src/assets/config.json, both gitignored, which the dev servers and builds also write, with the same content: written once here, a run leaves the hashed sources as it found them.",
+  "notes": "DSpace's repository UI: an Angular app built with @angular-builders/custom-webpack (the webpack browser builder plus DSpace's webpack/*.ts), standalone components, zone.js, server-side rendered in production by its Express server.ts. The bench measures the browser app only: ng serve and ng build without the server build, against the plugin's dev server and vite build. ../dspace.patch moves it to Angular 22.3 (what the CLI needs to build it beyond the package versions) without ng update's ChangeDetectionStrategy.Eager migration, so components without a strategy are OnPush under both tools. The UI needs the DSpace REST API, a Java backend, before it shows anything, so the harness runs a stub API: config/config.dev.yml, DSpace's own override file for development, points both dev servers' config at it, and the UI calls it cross-origin, as it calls the real API. The page it renders is the home page for a visitor who isn't signed in: the dspace theme's header and news, the top-level communities and the recent submissions. vite-plugin-ngp's ssr option could take over the server build later: DSpace's server.ts is an @angular/ssr AngularNodeAppEngine Express server, the layout the option supports, but it also serves the REST proxy, config.json and the hashed-file mapping, which would need porting, and @angular/ssr in the plugin is one locale only, which DSpace (ngx-translate, not Angular i18n) doesn't mind.",
+  "tsconfigApp": "tsconfig.app.json",
+  "sourceDirs": [
+    "src"
+  ],
+  "rootTag": "<ds-app",
+  "gate": "() => !!document.querySelector('ds-app ds-home-news[data-used-theme=\"dspace\"]') && document.querySelector('ds-app ds-top-level-community-list h2')?.textContent.trim() === 'Communities in DSpace' && document.querySelectorAll('ds-app ds-top-level-community-list ds-community-list-element').length === 5 && document.querySelectorAll('ds-app ds-recent-item-list ds-item-search-result-list-element').length === 5 && [...document.querySelectorAll('head link.theme-css')].some((l) => l.sheet?.cssRules.length > 0)",
+  "gateNotes": "The home page has rendered: the news component the dspace theme overrides (themed components load their theme's version through a dynamic import), the top-level community list's translated heading and its first five communities, the five recent submissions, and the dspace theme's stylesheet, which the ThemeService adds at runtime.",
+  "lazy": {
+    "path": "community-list",
+    "gate": "() => document.querySelector('ds-app ds-community-list-page h1')?.textContent.trim() === 'List of Communities' && document.querySelectorAll('ds-app ds-community-list-page ds-community-list .cdk-tree-node').length >= 20"
+  },
+  "lazyNotes": "The community list, a lazy route the navbar links to, with its translated heading and the first 20 communities from the API.",
+  "template": "src/app/home-page/home-page.component.html",
+  "ts": {
+    "file": "src/app/shared/menu/providers/community-list.menu.ts",
+    "find": "text: `menu.section.browse_global_communities_and_collections`"
+  },
+  "tsNotes": "Every string the home page renders comes from a translation file, the API or a template. The nearest thing a class puts on the page is a translation key: the navbar's menu providers name theirs in .ts, and a key with no translation renders as itself. So the .ts edit changes the key of the navbar's Communities & Collections link, which then shows the edited key. It's an injectable, not a component, so both tools reload the page.",
+  "stub": {
+    "script": "api-stub.mjs",
+    "port": 3470,
+    "proxy": [
+      "/assets/config.json"
+    ],
+    "notes": "Answers what the home page and the community list ask for, from responses saved once from the public demo (DSpace 10.2-SNAPSHOT): the API root, the site, authentication status (not signed in), configuration properties, authorization checks, the browse and discovery endpoints, the top-level communities and the recent submissions. Logs and 404s anything else. The UI calls it at the absolute rest.baseUrl from its config (http://127.0.0.1:3470/server), cross-origin, so the dev servers need no proxy. The builds' static server sends /assets/config.json to it instead of the copy in the build: in production DSpace's server.ts writes that file at startup, with production: true, which a static server can't. The demo answers 404 for the analytics key property and for the six author items the recent submissions link to, and 401 for the two admin scripts a visitor can't see; the stub answers the same, and ignoreHttp lists them."
+  },
+  "ignoreHttp": [
+    "/server/api/config/properties/google.analytics.key",
+    "/server/api/system/scripts/metadata-import",
+    "/server/api/system/scripts/metadata-export",
+    "/server/api/core/items/2c9a0407-c12b-4c76-807a-fdb2da2dd69e",
+    "/server/api/core/items/afc1b3d9-074b-40d3-b88c-219c84f5ab48",
+    "/server/api/core/items/f25230f9-ddfd-4434-9ce3-df15ae2723a3",
+    "/server/api/core/items/fe000bce-c32f-4939-a2ca-d70c2166789f",
+    "/server/api/core/items/c2315c9a-8a08-4bdc-a135-a7ec2d816659",
+    "/server/api/core/items/ae531761-b6bc-495d-90a9-b2898774d3ac"
+  ],
+  "cli": {
+    "id": "cli",
+    "label": "Angular CLI",
+    "pkg": "@angular-devkit/build-angular",
+    "env": {
+      "NODE_ENV": "development"
+    },
+    "dev": [
+      "node_modules/@angular/cli/bin/ng.js",
+      "serve",
+      "--configuration",
+      "development",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "{port}"
+    ],
+    "build": [
+      "node_modules/cross-env/dist/bin/cross-env.js",
+      "NODE_ENV=production",
+      "node",
+      "node_modules/@angular/cli/bin/ng.js",
+      "build",
+      "--configuration",
+      "production"
+    ],
+    "outDir": "dist/browser",
+    "caches": [
+      ".angular"
+    ],
+    "devPath": "/",
+    "buildBase": "/",
+    "devNotes": "npm run start:dev's command without its wrapper: start:dev sets NODE_ENV=development and runs scripts/serve.ts, which reads the UI's host, port and namespace from the config and runs ng serve --configuration development with them; the harness passes its own host and port. NODE_ENV=development is the pin's env, and it matters: DSpace's config and its webpack copy patterns read it. DSpace's webpack config reruns its decorator-registry script (ts-node, about 2 s here) before every rebuild, so each ng serve edit, a template edit included, waits for it; the plugin's config reruns it in the background, on .ts changes only, since a template can't change the registries (see dspace/vite.config.ngp.mjs). That gap is part of the edit times, as it is for DSpace's developers.",
+    "buildNotes": "The browser half of npm run build:prod, which is cross-env NODE_ENV=production ng build --configuration production followed by the server build (ng run dspace-angular:server:production), which the bench leaves out. cross-env is the app's own, as build:prod runs it; NODE_ENV=production makes the build write content-hashed translation files. cross-env starts the CLI with the node on PATH, which is the Node the bench runs on in CI."
+  },
+  "ngp": {
+    "outDir": "dist-ngp",
+    "caches": [
+      "node_modules/.vite-ngp"
+    ],
+    "devPath": "/",
+    "buildBase": "/"
+  },
+  "index": {
+    "from": "src/index.html",
+    "styles": [
+      "src/styles/startup.scss",
+      "node_modules/leaflet/dist/leaflet.css",
+      "node_modules/leaflet.markercluster/dist/MarkerCluster.Default.css",
+      "node_modules/leaflet.markercluster/dist/MarkerCluster.css"
+    ],
+    "entry": "src/main.browser.ts"
+  }
+}

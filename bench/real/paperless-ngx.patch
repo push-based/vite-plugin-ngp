@@ -1,0 +1,124 @@
+Paperless-ngx's web UI (src-ui), patched so vite-plugin-ngp compiles it and so both tools can run
+the UI against the bench's stub API. Five changes; both toolchains build the patched files.
+
+1. tsconfig.json: `"baseUrl": "./"` becomes `"paths": {"src/*": ["./src/*"]}`. The app imports
+   `src/app/...` through baseUrl. The plugin type-checks with TypeScript 7, which removed baseUrl
+   (TS5102), so the build stops before it starts. TypeScript 6 deprecated it, which is why the
+   file sets `ignoreDeprecations: "6.0"`. A `paths` entry relative to the tsconfig resolves the
+   same imports, for ngc, tsgo, Jest's ts-jest and ESLint alike.
+2. src/styles.scss: `@import "node_modules/bootstrap/dist/css/bootstrap.css"` becomes
+   `@import "bootstrap/dist/css/bootstrap.css"`. The CLI found the old path through baseUrl (its
+   esbuild resolver reads the tsconfig), so without change 1's baseUrl `ng build` fails with
+   "Could not resolve". The package path resolves under both tools.
+3. tsconfig.app.json: `"types": []` becomes `"types": ["@angular/localize"]`, which is what
+   `ng add @angular/localize` writes. The app gets the `$localize` global's type from
+   src/polyfills.ts, which tsconfig.app.json lists in `files` and which imports
+   @angular/localize/init. The plugin's type-check builds its own file list from the components
+   and drops `files`, so every `$localize` is TS2304 (985 errors). Naming the types keeps the
+   global for both checkers; what ngc checks doesn't change.
+4. angular.json: a `bench` build configuration (en-US only, like `ng serve`'s default, plus a file
+   replacement) and a `bench` serve configuration that uses it. The development environment
+   points the UI at Django on http://localhost:8000; the bench's stub runs elsewhere.
+5. src/environments/environment.bench.ts, the replacement: environment.ts with the API and the
+   /ws/status/ socket on the page's own origin, as environment.prod.ts has them, so both dev
+   servers can proxy them to the stub. `ng serve --configuration bench` and the plugin's dev
+   server use it; both builds use environment.prod.ts.
+
+Changes 1 to 3 are what the plugin needs; 4 and 5 are the bench's, and serve only the dev server.
+
+diff --git a/src-ui/angular.json b/src-ui/angular.json
+index 6b933a3..5c9f8c8 100644
+--- a/src-ui/angular.json
++++ b/src-ui/angular.json
+@@ -165,6 +165,17 @@
+               "localize": [
+                 "en-US"
+               ]
++            },
++            "bench": {
++              "fileReplacements": [
++                {
++                  "replace": "src/environments/environment.ts",
++                  "with": "src/environments/environment.bench.ts"
++                }
++              ],
++              "localize": [
++                "en-US"
++              ]
+             }
+           },
+           "defaultConfiguration": ""
+@@ -180,6 +191,9 @@
+             },
+             "e2e": {
+               "buildTarget": "paperless-ui:build:e2e"
++            },
++            "bench": {
++              "buildTarget": "paperless-ui:build:bench"
+             }
+           }
+         },
+diff --git a/src-ui/src/environments/environment.bench.ts b/src-ui/src/environments/environment.bench.ts
+new file mode 100644
+index 0000000..076bcd9
+--- /dev/null
++++ b/src-ui/src/environments/environment.bench.ts
+@@ -0,0 +1,17 @@
++// The bench's development environment: environment.ts with the API and the status socket on the
++// page's own origin, as in environment.prod.ts, so the dev server can proxy them to a stub API.
++const base_url = new URL(document.baseURI)
++
++export const DEFAULT_APP_TITLE = 'Paperless-ngx'
++
++export const environment = {
++  production: false,
++  apiBaseUrl: document.baseURI + 'api/',
++  apiVersion: '10',
++  appTitle: DEFAULT_APP_TITLE,
++  tag: 'dev',
++  version: 'DEVELOPMENT',
++  webSocketHost: window.location.host,
++  webSocketProtocol: window.location.protocol == 'https:' ? 'wss:' : 'ws:',
++  webSocketBaseUrl: base_url.pathname + 'ws/',
++}
+diff --git a/src-ui/src/styles.scss b/src-ui/src/styles.scss
+index 76a5fae..7e45e37 100644
+--- a/src-ui/src/styles.scss
++++ b/src-ui/src/styles.scss
+@@ -7,7 +7,7 @@ $btn-border-width: var(--bs-border-width);
+ $form-file-button-bg: var(--bs-body-bg);
+ $form-file-button-hover-bg: var(--pngx-bg-alt);
+ 
+-@import "node_modules/bootstrap/dist/css/bootstrap.css";
++@import "bootstrap/dist/css/bootstrap.css";
+ @include meta.load-css("theme");
+ @import "@ng-select/ng-select/themes/default.theme.css";
+ @include meta.load-css("print");
+diff --git a/src-ui/tsconfig.app.json b/src-ui/tsconfig.app.json
+index 82d91dc..e6fe043 100644
+--- a/src-ui/tsconfig.app.json
++++ b/src-ui/tsconfig.app.json
+@@ -3,7 +3,7 @@
+   "extends": "./tsconfig.json",
+   "compilerOptions": {
+     "outDir": "./out-tsc/app",
+-    "types": []
++    "types": ["@angular/localize"]
+   },
+   "files": [
+     "src/main.ts",
+diff --git a/src-ui/tsconfig.json b/src-ui/tsconfig.json
+index c8ed9ed..551e7c4 100644
+--- a/src-ui/tsconfig.json
++++ b/src-ui/tsconfig.json
+@@ -2,7 +2,9 @@
+ {
+   "compileOnSave": false,
+   "compilerOptions": {
+-    "baseUrl": "./",
++    "paths": {
++      "src/*": ["./src/*"]
++    },
+     "outDir": "./dist/out-tsc",
+     "sourceMap": true,
+     "esModuleInterop": true,

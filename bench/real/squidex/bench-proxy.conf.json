@@ -1,0 +1,7 @@
+{
+  "/api": {"target": "http://127.0.0.1:3460", "secure": false, "changeOrigin": true, "ws": true},
+  "/identity-server": {"target": "http://127.0.0.1:3460", "secure": false, "changeOrigin": true},
+  "/bench": {"target": "http://127.0.0.1:3460", "secure": false, "changeOrigin": true},
+  "/scripts": {"target": "http://127.0.0.1:3460", "secure": false, "changeOrigin": true},
+  "/images": {"target": "http://127.0.0.1:3460", "secure": false, "changeOrigin": true}
+}

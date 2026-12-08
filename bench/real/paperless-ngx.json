@@ -1,0 +1,88 @@
+{
+  "name": "paperless-ngx",
+  "label": "Paperless-ngx",
+  "repo": "https://github.com/paperless-ngx/paperless-ngx.git",
+  "homepage": "https://github.com/paperless-ngx/paperless-ngx",
+  "sha": "1d0211b162172fa991bd8f9f8d64c138c4dc1d03",
+  "root": "src-ui",
+  "angularVersion": "22.3.2",
+  "angularCliVersion": "22.3.0",
+  "install": [
+    "npx --yes pnpm@11.15.1 install --no-frozen-lockfile --config.minimum-release-age=0"
+  ],
+  "installNotes": "pnpm 11.15.1, the version src-ui/package.json's packageManager names, through npx, so the install needs neither corepack (which Node 26 no longer ships) nor a global pnpm. --no-frozen-lockfile because the Angular pin changes package.json and pnpm refuses a stale lockfile under CI=true. --config.minimum-release-age=0 overrides pnpm-workspace.yaml's minimumReleaseAge of seven days: Angular 22.3.2 came out on 1 December 2026, and a new Angular patch can be younger than that.",
+  "notes": "Angular CLI app on the application builder, in src-ui of a Django repo, zoneless, with 37 locales built from XLIFF files (localize: true in every build). The UI needs the Django API before it bootstraps (an app initializer loads /api/ui_settings/), and the development environment points it at Django on localhost:8000, so the harness runs a stub API and both tools serve the UI with the bench configuration the patch adds: the same build options, with an environment that keeps the API and the status socket on the page's origin, proxied to the stub. The page it renders is the dashboard of a signed-in superuser with an empty archive.",
+  "tsconfigApp": "tsconfig.app.json",
+  "sourceDirs": [
+    "src"
+  ],
+  "rootTag": "<pngx-root",
+  "gate": "() => !!document.querySelector('pngx-root pngx-dashboard pngx-page-header .page-subtitle')?.textContent.includes('Welcome to') && !!document.querySelector('pngx-root pngx-statistics-widget .list-group-item') && !document.querySelector('pngx-root pngx-statistics-widget .placeholder')",
+  "lazy": {
+    "path": "tags",
+    "gate": "() => !!document.querySelector('pngx-root pngx-tag-list table th') && !!document.querySelector('pngx-root pngx-tag-list #managementNameFilter')"
+  },
+  "lazyNotes": "The app has no lazy routes: every page is in main.js. The build check navigates to the tags page instead, a second page with its own API call, through the router.",
+  "template": "src/app/components/dashboard/dashboard.component.html",
+  "ts": {
+    "file": "src/app/components/dashboard/dashboard.component.ts",
+    "find": "$localize`Welcome to ${environment.appTitle}`"
+  },
+  "stub": {
+    "script": "api-stub.mjs",
+    "port": 3450,
+    "proxy": [
+      "/api",
+      "/ws",
+      "/en-US/api",
+      "/en-US/ws"
+    ],
+    "notes": "Answers what the frame and the dashboard ask for: ui_settings (a superuser, the tour marked complete), saved views, custom fields, tags (empty lists), task counts and statistics (all zero), and accepts the /ws/status/ socket. Logs and 404s anything else. The builds' production environment builds its URLs from <base href>, so a build served at /en-US/ asks for /en-US/api/ and /en-US/ws/; the stub answers both. No 4xx reaches the page, so nothing needs ignoring."
+  },
+  "cli": {
+    "id": "cli",
+    "label": "Angular CLI",
+    "pkg": "@angular/build",
+    "dev": [
+      "node_modules/@angular/cli/bin/ng.js",
+      "serve",
+      "--configuration",
+      "bench",
+      "--proxy-config",
+      "bench-proxy.conf.json",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "{port}"
+    ],
+    "build": [
+      "node_modules/@angular/cli/bin/ng.js",
+      "build",
+      "--configuration",
+      "production"
+    ],
+    "outDir": "../src/documents/static/frontend/en-US",
+    "caches": [
+      ".angular"
+    ],
+    "devPath": "/",
+    "buildBase": "/en-US/",
+    "devNotes": "ng serve, which is pnpm start, with --configuration bench in place of the default en-US one: the same build options and locale, with environment.bench.ts replacing environment.ts (see the patch), and bench-proxy.conf.json sending /api and /ws to the stub on 3450. The app's own development setup has no proxy: the browser talks to Django on :8000 directly.",
+    "buildNotes": "ng build --configuration production, the command docs/development.md gives for building the front end once, and the one the Dockerfile runs. It writes all 37 locales and en-US into the Django static folder, ../src/documents/static/frontend/, which the harness serves from en-US/."
+  },
+  "ngp": {
+    "outDir": "dist-ngp/en-US",
+    "caches": [
+      "node_modules/.vite-ngp"
+    ],
+    "devPath": "/",
+    "buildBase": "/en-US/"
+  },
+  "index": {
+    "from": "src/index.html",
+    "styles": [
+      "src/styles.scss"
+    ],
+    "entry": "src/main.ts"
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "name": "openproject",
+  "label": "OpenProject",
+  "repo": "https://github.com/opf/openproject.git",
+  "homepage": "https://github.com/opf/openproject",
+  "sha": "3026e8dfdfc0f12acb75308ddd0831979f197110",
+  "root": "frontend",
+  "angularVersion": "22.3.2",
+  "angularCliVersion": "22.3.0",
+  "install": [
+    "npm install --engine-strict=false --no-audit --no-fund",
+    "npm run ci:plugins:register_frontend"
+  ],
+  "installNotes": "--engine-strict=false because the repo's .npmrc sets engine-strict=true and frontend/package.json asks for Node ^24.22.1, which stops the install on the Node 26 the plugin needs. ci:plugins:register_frontend is the app's own step, the one its CI and bin/setup_dev run: it symlinks each Rails module's frontend into src/app/features/plugins/linked/ and writes the gitignored linked-plugins.module.ts that app.module imports, so without it neither tool compiles the app.",
+  "setup": [
+    "node bench-locales.mjs"
+  ],
+  "setupNotes": "src/locales/en.json is gitignored and written by the Rails server (rake i18n:js:export). bench-locales.mjs writes the same file without Ruby: the js, number, time and date keys of config/locales and each module's English YAML, which is what config/i18n.yml exports. The app imports it at boot, so neither tool compiles without it.",
+  "notes": "Angular NgModule app in frontend/ of a Rails monorepo, on @angular-builders/custom-esbuild with esbuild plugins of its own. There is no index.html and no router: Rails renders every page and links the CLI's main.js, polyfills.js, styles.css and spot.css, and the app registers opce-* custom elements that Rails pages place where they need them, next to Stimulus controllers it loads on demand. The harness stands in for Rails with a stub: bench/index.html is a page cut down from the Rails layout, with the global search, two date pickers and a Stimulus controller, served at /bench/ with the four asset tags Rails writes in development. Both tools serve the assets under /assets/frontend/, the CLI with --serve-path as Rails' dev setup does, and proxy /bench and /api to the stub. Rails modules' frontends are symlinked into src/, so ngp's tsconfig turns on preserveSymlinks, as angular.json does for the CLI.",
+  "tsconfigApp": "tsconfig.app.json",
+  "sourceDirs": [
+    "src",
+    "../modules/budgets/frontend",
+    "../modules/costs/frontend",
+    "../modules/documents/frontend",
+    "../modules/github_integration/frontend",
+    "../modules/meeting/frontend",
+    "../modules/repositories/frontend",
+    "../modules/resource_management/frontend",
+    "../modules/squashtm_integration/frontend",
+    "../modules/wikis/frontend"
+  ],
+  "rootTag": "<opce-",
+  "gate": "() => document.body.classList.contains('__ng2-bootstrap-has-run') && !!document.querySelector('opce-global-search op-autocompleter ng-select') && document.querySelectorAll('opce-basic-single-date-picker input.flatpickr-input').length === 2",
+  "gateNotes": "The gate waits for components from three NgModules to render inside the custom elements: the global search's autocompleter (ng-select, from OpenprojectAutocompleterModule) and both date pickers. The custom elements alone would pass with an empty NgModule scope, which is how ngp first rendered them (see ng-dynamic-component.ngp.d.ts).",
+  "lazy": {
+    "path": "menus--main-toggle",
+    "gate": "() => !!window.Stimulus?.controllers.some((c) => c.identifier === 'menus--main-toggle')"
+  },
+  "lazyNotes": "No router, so no lazy route. The lazy chunk is a Stimulus controller: application.controller loads each dynamic controller with import() when the page first uses it, and bench/index.html puts menus--main-toggle on #main. The gate waits for that controller to connect; the history entry the harness pushes changes nothing.",
+  "template": "src/app/core/global_search/input/global-search-input.component.html",
+  "ts": {
+    "file": "src/app/core/global_search/input/global-search-input.component.ts",
+    "find": "search: this.I18n.t('js.autocompleter.search')"
+  },
+  "tsNotes": "The edit changes the search button's translation key, so the button's tooltip shows I18n's missing-translation text, which contains the marker.",
+  "stub": {
+    "script": "api-stub.mjs",
+    "port": 3430,
+    "proxy": [
+      "/api",
+      "/bench"
+    ],
+    "notes": "Serves /bench/ as bench/index.html with the asset tags Rails writes in development, and answers what the page asks for at boot: /api/v3/configuration with the user's preferences, /api/v3/my_preferences, and the working and non-working days the date pickers read. Logs and 404s anything else."
+  },
+  "cli": {
+    "id": "cli",
+    "label": "Angular CLI",
+    "pkg": "@angular/build",
+    "dev": [
+      "node_modules/@angular/cli/bin/ng.js",
+      "serve",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "{port}",
+      "--serve-path",
+      "/assets/frontend",
+      "--proxy-config",
+      "bench-proxy.conf.mjs"
+    ],
+    "build": [
+      "node_modules/@angular/cli/bin/ng.js",
+      "build",
+      "--configuration",
+      "production",
+      "--named-chunks",
+      "--source-map",
+      "--index",
+      "bench/index.html"
+    ],
+    "buildNotes": "--named-chunks and --source-map as the app's build script passes them. --index writes the bench page as index.html, which the CLI otherwise skips (angular.json has index: false), so the harness can boot the build. The CLI writes into ../public/assets/frontend, where Rails serves it.",
+    "env": {
+      "NODE_OPTIONS": "--max-old-space-size=8192"
+    },
+    "outDir": "../public/assets/frontend",
+    "caches": [
+      ".angular"
+    ],
+    "devPath": "/bench/",
+    "buildBase": "/assets/frontend/"
+  },
+  "ngp": {
+    "outDir": "dist-ngp",
+    "caches": [
+      "node_modules/.vite-ngp"
+    ],
+    "devPath": "/bench/",
+    "buildBase": "/assets/frontend/"
+  },
+  "index": {
+    "from": "bench/index.html",
+    "styles": [
+      "src/spot.scss",
+      "node_modules/@blocknote/mantine/src/style.css",
+      "src/styles.scss",
+      "node_modules/codemirror/lib/codemirror.css",
+      "node_modules/flatpickr/dist/flatpickr.min.css",
+      "src/vendor/ckeditor/ckeditor.css"
+    ],
+    "entry": "src/main.ts"
+  }
+}

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Bench page | OpenProject</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- What app/views/layouts/_common_head.html.erb renders for a signed-in admin, development. -->
+  <meta name="csrf-param" content="authenticity_token">
+  <meta name="csrf-token" content="bench">
+  <meta name="openproject_initializer" data-locale="en" data-defaultlocale="en" data-instancelocale="en" data-firstweekofyear="1" data-firstdayofweek="1" data-environment="development" data-edition="standard">
+  <meta name="app_base_path" content="">
+  <meta name="app_title" content="OpenProject">
+  <meta name="current_user" data-id="1" data-name="OpenProject Admin" data-logged-in="true">
+  <meta name="current_menu_item" content="bulk_edit">
+  <meta name="turbo-prefetch" content="false">
+</head>
+<body class="controller-work_packages--bulk action-edit __overflowing_element_container __overflowing_body" data-controller="application" data-relative-url-root="" data-overflowing-identifier=".__overflowing_body">
+<opce-toasts-container></opce-toasts-container>
+<opce-modal-overlay></opce-modal-overlay>
+<opce-spot-drop-modal-portal></opce-spot-drop-modal-portal>
+<div id="wrapper">
+  <header class="op-app-header">
+    <div class="op-app-header--start"></div>
+    <div class="op-app-header--center op-app-header--center_mobile-end">
+      <opce-global-search class="op-angular-component" data-placeholder="&quot;Search in OpenProject…&quot;"></opce-global-search>
+    </div>
+    <div class="op-app-header--end"></div>
+  </header>
+  <div id="main" data-controller="menus--main-toggle">
+    <main id="content-wrapper">
+      <div id="content">
+        <div id="content-body">
+          <!-- The dates section of app/views/work_packages/bulk/edit.html.erb. -->
+          <form class="form" action="#" method="post">
+            <fieldset class="form--fieldset">
+              <legend class="form--fieldset-legend">Dates</legend>
+              <div class="form--field">
+                <label class="form--label" for="work_package_start_date">Start date</label>
+                <div class="form--field-container -visible-overflow">
+                  <opce-basic-single-date-picker class="form--text-field-container op-angular-component" data-id="&quot;work_package_start_date&quot;" data-name="&quot;work_package[start_date]&quot;"></opce-basic-single-date-picker>
+                </div>
+              </div>
+              <div class="form--field">
+                <label class="form--label" for="work_package_due_date">Finish date</label>
+                <div class="form--field-container -visible-overflow">
+                  <opce-basic-single-date-picker class="form--text-field-container op-angular-component" data-id="&quot;work_package_due_date&quot;" data-name="&quot;work_package[due_date]&quot;"></opce-basic-single-date-picker>
+                </div>
+              </div>
+            </fieldset>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>
