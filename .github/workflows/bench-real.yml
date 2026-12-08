@@ -2,7 +2,7 @@
 #
 # One job per app, each on its own runner: it builds ngp, installs the app at its pinned commit
 # (bench/real/<app>.json), and runs bench/run.mjs for the dev server, edits and the production
-# build, with speed and memory. A last job merges the result files into one report, prints it in
+# build, with speed and memory, and the app's specs under its own runner and under Vitest. A last job merges the result files into one report, prints it in
 # the run's summary and keeps it as an artifact. The numbers on the docs site's Benchmarks page
 # come from these runs; the result files are committed to bench/results/.
 #
@@ -14,10 +14,12 @@ on:
     inputs:
       apps:
         description: Apps from bench/real, comma-separated
-        default: super-productivity,ghostfolio
+        default: super-productivity,ghostfolio,kavita,paperless-ngx,squidex,openproject,dspace,ever-gauzy
       metrics:
-        description: Metrics, comma-separated (dev-cold, dev-warm, edit, build, typecheck)
-        default: dev-cold,dev-warm,edit,build
+        description: >-
+          Metrics, comma-separated (dev-cold, dev-warm, edit, build, typecheck, test-cold, test-warm,
+          test-one)
+        default: dev-cold,dev-warm,edit,build,test-cold,test-warm,test-one
       runs:
         description: Measured runs per start or build
         default: '5'
