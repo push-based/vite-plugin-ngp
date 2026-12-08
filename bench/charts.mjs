@@ -36,6 +36,13 @@ const LEGEND_H = 22;
 const TOP = 6;
 const AXIS_H = 22;
 
+// A tool whose row label carries a warning triangle, and the tooltip the triangle shows. The pages
+// that embed these figures say what the triangle means.
+const EXPERIMENTAL = {
+  oxc: 'Experimental: VoidZero built it to show Angular could compile in Rust. It misses features and is looking for maintainers.',
+};
+const WARN = '\u26A0\uFE0E'; // ⚠, drawn as text rather than as an emoji
+
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const plain = (s) => String(s).replace(/`/g, '');
 
@@ -55,7 +62,7 @@ function ticks(max) {
  * @param {{
  *   title: string, unit: 'time'|'memory'|'size',
  *   series: {id: string, label: string, emphasis?: boolean}[],
- *   panels: {title: string, groups: {label: string, bars: {series: string, value?: number, min?: number, noise?: number, suffix?: string, na?: string, tooltip?: string}[]}[]}[],
+ *   panels: {title: string, groups: {label: string, warn?: string, bars: {series: string, value?: number, min?: number, noise?: number, suffix?: string, na?: string, tooltip?: string}[]}[]}[],
  *   marker?: string,
  * }} spec
  */
@@ -132,7 +139,10 @@ function figure(spec) {
     const {group, bar} = row;
     const series = spec.series.find((s) => s.id === bar.series);
     const cy = row.y + ROW_H / 2;
-    if (row.first) out.push(`<text class="label" x="0" y="${cy + 4}">${esc(plain(group.label))}</text>`);
+    if (row.first) {
+      const warn = group.warn ? ` <tspan class="warn">${WARN}<title>${esc(group.warn)}</title></tspan>` : '';
+      out.push(`<text class="label" x="0" y="${cy + 4}">${esc(plain(group.label))}${warn}</text>`);
+    }
     if (bar.value == null) {
       out.push(`<text class="na" x="${plotX}" y="${cy + 4}">${esc(bar.na ?? 'n/a')}</text>`);
       continue;
@@ -157,6 +167,7 @@ function figure(spec) {
     .tick{font-size:12px;fill:var(--color-text-muted);font-variant-numeric:tabular-nums}
     .value{font-variant-numeric:tabular-nums}
     .suffix,.na{fill:var(--color-text-muted)}
+    .warn{fill:var(--color-warning-600)}
     .grid{stroke:var(--color-border);stroke-width:1;shape-rendering:crispEdges}
     .bar--plugin{fill:var(--color-brand)}
     .bar--other{fill:var(--color-neutral-400)}
@@ -213,7 +224,7 @@ if (args.generated) {
     series: [...series, ...extraTools.map((t) => ({id: t, label: TOOL_LABEL[t], emphasis: t === 'ngp'}))],
     panels: apps.map((a) => ({
       title: panelTitle(a),
-      groups: [...tools, ...extraTools].map((t) => ({label: TOOL_LABEL[t], bars: [barFrom(R.get(a, t, metric), key, t, opts)]})),
+      groups: [...tools, ...extraTools].map((t) => ({label: TOOL_LABEL[t], warn: EXPERIMENTAL[t], bars: [barFrom(R.get(a, t, metric), key, t, opts)]})),
     })),
   });
   // One bar per tool, so the legend is the row labels: a single series for the renderer.
@@ -231,7 +242,7 @@ if (args.generated) {
   write('build', {title: 'Production build time, by tool and app size', unit: 'time', ...single(build)});
   const sizes = (part) => ({
     series,
-    panels: apps.map((a) => ({title: panelTitle(a), groups: tools.map((t) => ({label: TOOL_LABEL[t], bars: [sizeBar(R.get(a, t, 'build'), part, t)]}))})),
+    panels: apps.map((a) => ({title: panelTitle(a), groups: tools.map((t) => ({label: TOOL_LABEL[t], warn: EXPERIMENTAL[t], bars: [sizeBar(R.get(a, t, 'build'), part, t)]}))})),
   });
   write('bundle', {title: 'All the JavaScript a production build writes, gzipped, by tool and app size', unit: 'size', ...single(sizes('total'))});
   write('bundle-initial', {title: 'The initial JavaScript a production build writes, gzipped, by tool and app size', unit: 'size', ...single(sizes('initial'))});

@@ -14,6 +14,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - A browser extension's pages under WXT, and any page on another origin than the dev server, now get their component stylesheets and the type-check overlay. Before, a `styleUrl` file and the overlay's script were asked for by URLs the browser resolved against the page, so they got a 404: components rendered unstyled, on the first load and again after every template edit, and type errors never showed in the page. With Vite's `server.origin` set, which WXT does for you, both now come from the dev server. [How it works](how-it-works#pages-on-another-origin)
 - With a `base` other than `/`, type errors show in Vite's overlay again. The overlay's script was added to the page without the base, so the dev server answered 404 and errors showed in the terminal only. [Type-checking](type-checking)
 
+### Docs
+
+- `@oxc-angular/vite` carries a warning triangle in every table and figure on the Performance page, and in the home page's figure. VoidZero built it as an experiment: it's missing features, may not behave as `ng build` does on a real app, and is looking for maintainers. Its numbers show what a compiler in Rust can reach, not a tool to rely on. [Performance](performance)
+
 ## 7 December 2026
 
 ### Docs

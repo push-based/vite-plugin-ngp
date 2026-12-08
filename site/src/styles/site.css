@@ -1576,6 +1576,10 @@ code {
   color: var(--color-text-muted);
 }
 
+.measured__warn {
+  color: var(--color-warning-600);
+}
+
 @media (max-width: 64rem) {
   .measured__detail {
     grid-template-columns: minmax(0, 1fr);
