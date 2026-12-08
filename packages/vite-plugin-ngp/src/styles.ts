@@ -100,8 +100,8 @@ export function stylesPlugin(context: StylesPluginContext): Plugin {
           return null;
         }
         if (context.linkStyles()) {
-          const listen = context.hmr() && this.environment.config.consumer === 'client';
-          return rewriteToUrls(code, devStylesheetUrl(config), listen ? CLIENT_ID : undefined);
+          const consumer = this.environment.config.consumer;
+          return rewriteToUrls(code, devStylesheetUrl(config, consumer), context.hmr() && consumer === 'client' ? CLIENT_ID : undefined);
         }
         const ngp = await context.getCompiler(this.environment.config.consumer);
         return inlineStylesheets(code, await ngp.encapsulations(file));
@@ -164,17 +164,21 @@ export function stylesheetName(file: string): string {
 }
 
 /**
- * The URL a component asks for a dev stylesheet at, as a JavaScript expression. Without
- * `server.origin` it's the flat name, which the browser resolves against the page. With it, the
- * page may be on another origin, as a browser extension's pages are, and the name would resolve to
- * a host that doesn't serve it. There the URL is `server.origin` + `base` + name, what Vite gives
- * its own asset URLs. A page on the dev server's origin keeps the bare name, because Angular only
- * adopts server-rendered <link>s under that. Outside a browser there is no page, so server
- * rendering writes the full URL, and the adoption key, its last segment, stays the same.
+ * The URL a component asks for a dev stylesheet at, as a JavaScript expression. It's the flat name,
+ * which the browser resolves against the page, in every setup but one: Vite's `server.origin` is
+ * set, and the page in the browser is on another origin, as a browser extension's pages are. There
+ * the name would resolve to a host that doesn't serve it, so the URL is `server.origin` + `base` +
+ * name, what Vite gives its own asset URLs. Only the browser knows the page's origin, so the
+ * choice is made there. A page on the dev server's origin has to keep the bare name, because
+ * Angular only adopts server-rendered <link>s under that, and for the same reason the server
+ * always renders the bare name.
  */
-export function devStylesheetUrl(config: {base: string; server: {origin?: string}}): (file: string) => string {
+export function devStylesheetUrl(
+  config: {base: string; server: {origin?: string}},
+  consumer: 'client' | 'server',
+): (file: string) => string {
   const origin = config.server.origin?.replace(/\/$/, '');
-  if (!origin) {
+  if (!origin || consumer === 'server') {
     return (file) => JSON.stringify(stylesheetName(file));
   }
   const prefix = origin + config.base.replace(/\/?$/, '/');

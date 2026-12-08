@@ -56,8 +56,9 @@ async function until(condition) {
 }
 
 /**
- * Serves the app with `config`, and resolves to the compiled component and to the update module
- * the browser fetches after a template edit.
+ * Serves the app with `config`, and resolves to the component as compiled for the browser, the
+ * update module the browser fetches after a template edit, and the component as compiled for the
+ * server.
  */
 async function compiledAndUpdate(config) {
   await fs.writeFile(path.join(root, 'src/app.html'), '<p class="styled">Before</p>\n');
@@ -86,6 +87,7 @@ async function compiledAndUpdate(config) {
       return send(payload, ...rest);
     };
     const compiled = (await server.environments.client.transformRequest('/src/app.ts')).code;
+    const rendered = (await server.environments.ssr.transformRequest('/src/app.ts')).code;
     await fs.writeFile(path.join(root, 'src/app.html'), '<p class="styled">After</p>\n');
     await until(() => updates.length > 0);
     assert.equal(updates.length, 1, 'expected the template edit to update the component in place');
@@ -105,7 +107,7 @@ async function compiledAndUpdate(config) {
       const req = {url: `/src/@ng/component?c=${updates[0]}`, method: 'GET', headers: {}};
       server.middlewares.handle(req, res, (error) => reject(error ?? new Error(`${req.url} wasn't served`)));
     });
-    return {compiled, update};
+    return {compiled, update, rendered};
   } finally {
     await server.close();
   }
@@ -120,12 +122,15 @@ test('without server.origin, the component and its update name the stylesheet by
 });
 
 test('with server.origin, the component and its update point the stylesheet at the dev server', async () => {
-  const {compiled, update} = await compiledAndUpdate({server: {origin: ORIGIN}});
+  const {compiled, update, rendered} = await compiledAndUpdate({server: {origin: ORIGIN}});
   for (const code of [compiled, update]) {
     assert.match(code, new RegExp(`"${ORIGIN}/${NAME.source}"`));
     // A page on the dev server's own origin still asks by the flat name.
     assert.match(code, new RegExp(`location\\?\\.origin === "${ORIGIN}" \\? "${NAME.source}" :`));
   }
+  // The server renders the flat name alone, the same HTML as without server.origin.
+  assert.match(rendered, new RegExp(`ɵɵExternalStylesFeature\\(\\["${NAME.source}"\\]\\)`));
+  assert.doesNotMatch(rendered, /https?:\/\/[^"]*\.ngp-/);
 });
 
 test('with server.origin and a base, the stylesheet URL carries the base', async () => {

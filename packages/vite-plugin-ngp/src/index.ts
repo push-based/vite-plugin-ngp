@@ -576,7 +576,7 @@ function compilerPlugin(
   async function sendUpdates(environment: DevEnvironment, tsFile: string, updates: HmrUpdate[], timestamp: number, spans?: Spans) {
     // Update modules name external stylesheets by path too. The browser fetches them from a
     // middleware, past every plugin's transform, so they get their URLs here.
-    const urlFor = devStylesheetUrl(config);
+    const urlFor = devStylesheetUrl(config, 'client');
     for (const update of updates) {
       const js = await transformWithOxc(rewriteToUrls(update.code, urlFor).code, `${tsFile}.hmr.ts`, {lang: 'ts'});
       componentUpdates.set(decodeURIComponent(update.id), js.code);

@@ -44,7 +44,22 @@ export default defineConfig({
 });
 ```
 
-A page on any other origin then asks for `http://localhost:5173/card.ngp-de07cd19.css`, with [`base`](https://vite.dev/config/shared-options#base) in front of the name if you set one. That holds on the first load and after a template edit, and a stylesheet edit still updates the `<link>` in place. A page on `server.origin` itself keeps the bare name, so server-rendered `<link>`s are reused as before. Without `server.origin` nothing changes.
+A page on any other origin then asks for `http://localhost:5173/card.ngp-de07cd19.css`, with [`base`](https://vite.dev/config/shared-options#base) in front of the name if you set one. That holds on the first load and after a template edit, and a stylesheet edit still updates the `<link>` in place.
+
+The full URL is the exception. Everywhere else the URL is the bare name, the same one with or without `server.origin`:
+
+| Setup | The `href` Angular adds |
+|---|---|
+| Dev server, rendered in the browser | `card.ngp-de07cd19.css?ngcomp=ng-c1189429506&e=0` |
+| Dev server with [`ssr`](server-rendering), in the HTML and after hydration | The same, and the browser reuses the server's `<link>` |
+| `server.origin` set, page on that origin | The same in both |
+| `server.origin` set, page on another origin, like an extension's | `http://localhost:5173/card.ngp-de07cd19.css?ngcomp=ng-c1189429506&e=0` |
+| `ng serve` | None: component styles are in the JavaScript |
+| `ng serve` with `NG_HMR_CSTYLES=1` | `d970dfc8266009de.css?ngcomp=ng-c4013187372&e=0` |
+
+The plugin has no option of its own for this. `server.origin` is the setting, and the browser picks between the two URLs by comparing it with the page's origin. The `ng serve` rows are from `@angular/build` 22.3.0-rc.0, where links for component styles are off unless you set that variable. Its name is a hash alone and ours has the file's name in front; both have no directory and the same query, which is what Angular's runtime goes by.
+
+One setup gets each stylesheet twice: a server-rendered page that reaches the browser on another origin than `server.origin`. The HTML has the bare name, the browser asks for the full URL, and Angular doesn't match the two. Both load.
 
 Checked in Chromium in a WXT extension's popup, on a page served from one port that loads the app from a dev server on another, and on the playground with server rendering. [How it works](how-it-works#pages-on-another-origin) lists what else such a page loads, and from where.
 

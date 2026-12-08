@@ -78,7 +78,9 @@ Some pages aren't served by the dev server that serves their code. A browser ext
 
 So everything that is JavaScript follows the dev server by itself, and the two URLs the page resolves need Vite's [`server.origin`](https://vite.dev/config/server-options#server-origin), the setting Vite has for the URLs it generates in dev. WXT sets it. With it, the plugin writes those two URLs as `server.origin` + [`base`](https://vite.dev/config/shared-options#base) + name. [Component styles](styles#pages-on-another-origin) has the details for stylesheets.
 
-The Angular CLI has nothing to compare with here. `ng serve` always serves the page itself, resolves stylesheet names against `<base href>`, and drops `deployUrl` in the dev server. That's read from `@angular/build` 22.3. What the plugin shares with the CLI is Angular's own protocol, which this doesn't change: a stylesheet URL with no directory before the name, the `ngcomp` query, and `/@ng/component`.
+A page on the dev server's own origin isn't affected: there both URLs stay as they are without `server.origin`, in the browser and in server-rendered HTML.
+
+The Angular CLI has nothing to compare with here. `ng serve` always serves the page itself and drops `deployUrl` in the dev server. By default it has no stylesheet URLs at all, because component styles are in the JavaScript; with `NG_HMR_CSTYLES=1` it links `<hash>.css` and the browser resolves that against `<base href>`. That's from `@angular/build` 22.3.0-rc.0, read and run. What the plugin shares with the CLI is Angular's own protocol, which this doesn't change: a stylesheet URL with no directory before the name, the `ngcomp` query, and `/@ng/component`.
 
 Checked with WXT 0.21.5 and an Angular popup loaded as an unpacked extension in Chromium: the stylesheet on the first load, a template edit that keeps component state, a stylesheet edit in place, a lazy component with its own stylesheet, and a type error that opens the overlay and closes it when fixed. No request failed. The production build of the same extension was loaded too: its stylesheets are in the JavaScript and its lazy chunk loads by a relative import.
 
