@@ -382,3 +382,37 @@ test('a class change reported between the save truncating it and writing it relo
   assert.equal(updates().length, 0);
   assert.equal(reloads().length, 1);
 });
+
+// DSpace's themes do this: a subclass in another folder points its templateUrl at its base
+// class's template. Each class compiles the template on its own, so an edit has to update both,
+// and ngp lists the two in an order that changes from one edit to the next.
+test('a template two components share updates both of them, edit after edit', async () => {
+  await fs.mkdir(path.join(root, 'src/theme'), {recursive: true});
+  await write('shared.html', '<p>Shared 0</p>\n');
+  await write(
+    'base.ts',
+    "import {Component} from '@angular/core';\n\n@Component({selector: 'app-base', templateUrl: './shared.html'})\nexport class Base {}\n",
+  );
+  await write(
+    'theme/themed.ts',
+    "import {Component} from '@angular/core';\nimport {Base} from '../base';\n\n" +
+      "@Component({selector: 'app-themed', templateUrl: '../shared.html'})\nexport class Themed extends Base {}\n",
+  );
+  await until(() => server.watcher.getWatched()[path.join(root, 'src/theme')]?.includes('themed.ts'));
+  await server.environments.client.transformRequest('/src/base.ts');
+  await server.environments.client.transformRequest('/src/theme/themed.ts');
+  for (let edit = 1; edit <= 3; edit++) {
+    sent = [];
+    await write('shared.html', `<p>Shared ${edit}</p>\n`);
+    await settle(() => updates().length >= 2);
+    assert.deepEqual(
+      updates().map((p) => decodeURIComponent(p.data.id)).sort(),
+      ['src/base.ts@Base', 'src/theme/themed.ts@Themed'],
+      `edit ${edit}`,
+    );
+    assert.equal(reloads().length, 0, `edit ${edit}`);
+    for (const p of updates()) {
+      assert.match(await served(p.data.id), new RegExp(`Shared ${edit}`), `edit ${edit}, ${decodeURIComponent(p.data.id)}`);
+    }
+  }
+});

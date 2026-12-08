@@ -539,7 +539,7 @@ function compilerPlugin(
     }
     // Read synchronously, so the update is queued before Vitest's debounced rerun transforms.
     const content = fs.readFileSync(file, 'utf8');
-    let owner: string | null = null;
+    let owners: string[] | null = null;
     for (const [consumer, compiler] of compilers) {
       const ngp = await compiler;
       const replacedFile = replacements.byReplacement.get(file);
@@ -547,19 +547,19 @@ function compilerPlugin(
       if (replacedFile) {
         stale.push(replacedFile);
       }
-      owner ??= file.endsWith('.html') ? await ngp.componentForTemplate(file) : null;
+      owners ??= file.endsWith('.html') ? await ngp.componentsForTemplate(file) : [];
       for (const environment of Object.values(server.environments)) {
         if (environment.config.consumer !== consumer) {
           continue;
         }
-        for (const f of new Set([...stale, ...(owner ? [owner] : [])])) {
+        for (const f of new Set([...stale, ...owners])) {
           for (const mod of environment.moduleGraph.getModulesByFile(f) ?? []) {
             environment.moduleGraph.invalidateModule(mod);
           }
         }
       }
     }
-    if (owner) {
+    for (const owner of owners ?? []) {
       vitest?.watcher.onFileChange(owner);
     }
   }
@@ -598,24 +598,26 @@ function compilerPlugin(
   }
 
   /**
-   * Sends an edited template to the running component, or reloads the page when it can't. An
-   * update module runs against the class already on the page. If the class changed too, the new
-   * template may use members the page's class doesn't have yet, so the class's own change reloads
-   * the page instead. A `.ts` change that was itself applied in place left the class as it was,
-   * so the template update still goes out.
+   * Sends an edited template to each running component that uses it, or reloads the page when
+   * it can't. An update module runs against the class already on the page. If a class changed
+   * too, the new template may use members the page's class doesn't have yet, so the class's own
+   * change reloads the page instead. A `.ts` change that was itself applied in place left the
+   * class as it was, so the template update still goes out. A template can have several owners,
+   * such as a subclass that points its `templateUrl` at its base class's template: each compiles
+   * the template on its own, so each gets its own update, or none does.
    */
   async function updateTemplate(
     environment: DevEnvironment,
     ngp: NgpCompiler,
     file: string,
-    owner: string,
+    owners: string[],
     stale: string[],
     timestamp: number,
     spans?: Spans,
   ) {
     const graph = environment.moduleGraph;
     const invalidate = () => {
-      for (const f of new Set([...stale, owner])) {
+      for (const f of new Set([...stale, ...owners])) {
         for (const mod of graph.getModulesByFile(f) ?? []) {
           graph.invalidateModule(mod);
         }
@@ -631,21 +633,28 @@ function compilerPlugin(
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
     spans?.lap('wait');
-    const page = await pageClass(owner);
+    const pages = await Promise.all(owners.map(pageClass));
     spans?.lap('class');
-    if (page === 'reloading') {
+    if (pages.includes('reloading')) {
       // The page reloads for the class change, and then loads this template with it.
       invalidate();
       return;
     }
     try {
-      if (page === 'unknown') {
-        throw new Error(`${path.basename(owner)} changed on disk, and the watcher never reported it`);
+      const unknown = owners.find((_, i) => pages[i] === 'unknown');
+      if (unknown) {
+        throw new Error(`${path.basename(unknown)} changed on disk, and the watcher never reported it`);
       }
-      const updates = await ngp.hmrUpdates(owner, file);
+      const updates: HmrUpdate[][] = [];
+      for (const owner of owners) {
+        updates.push(await ngp.hmrUpdates(owner, file));
+      }
       spans?.lap('emit');
-      if (updates.length > 0) {
-        await sendUpdates(environment, owner, updates, timestamp, spans);
+      if (updates.every((u) => u.length > 0)) {
+        for (const [i, owner] of owners.entries()) {
+          // The spans go with the last owner's updates, which close them.
+          await sendUpdates(environment, owner, updates[i], timestamp, i === owners.length - 1 ? spans : undefined);
+        }
         return;
       }
     } catch (error) {
@@ -1133,17 +1142,17 @@ function compilerPlugin(
       spans?.lap('read');
       const {stale, previous} = await ngp.update(file, content, 'watcher');
       spans?.lap('analyze');
-      const owner = file.endsWith('.html') ? await ngp.componentForTemplate(file) : null;
+      const owners = file.endsWith('.html') ? await ngp.componentsForTemplate(file) : [];
       spans?.lap('owner');
       // The watcher reported a write this compiler already has. The report that brought it
       // handled it.
       const repeat = previous === content;
 
-      if (owner && hmr && this.environment.name === 'client' && !failed.has(owner)) {
+      if (owners.length > 0 && hmr && this.environment.name === 'client' && !owners.some((owner) => failed.has(owner))) {
         // Decided in the background: Vite runs the other environments' hotUpdate only after this
         // one returns, and the server has to see the new template before the page reloads.
         if (!repeat) {
-          void updateTemplate(this.environment, ngp, file, owner, stale, timestamp, spans);
+          void updateTemplate(this.environment, ngp, file, owners, stale, timestamp, spans);
         }
         // Returning [] would make Vite reload: it treats every changed .html file with no modules
         // as a page. A node for the template that Vite has never transformed stops update
@@ -1171,7 +1180,7 @@ function compilerPlugin(
         }
       }
 
-      return invalidateAll(graph, modulesOf(graph, [...stale, ...(owner ? [owner] : [])]), modules);
+      return invalidateAll(graph, modulesOf(graph, [...stale, ...owners]), modules);
     },
   };
 }

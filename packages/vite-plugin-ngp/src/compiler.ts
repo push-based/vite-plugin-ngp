@@ -458,10 +458,15 @@ export class NgpCompiler {
     return [...this.known.keys()];
   }
 
-  /** The component file for an external template, or null if no component uses it. */
-  async componentForTemplate(templateFile: string): Promise<string | null> {
+  /**
+   * Every component file that uses an external template, or none. Several can: a subclass may
+   * point its `templateUrl` at its base class's template, and each class compiles the template
+   * on its own. ngp lists them in no fixed order, since it moves a file to the end of the list
+   * each time it analyzes the file again, so this sorts them.
+   */
+  async componentsForTemplate(templateFile: string): Promise<string[]> {
     const result = await this.analyzer.getTsFileForTemplate(templateFile);
-    return result?.[0] ? path.resolve(result[0].tsFilePath) : null;
+    return [...new Set((result ?? []).map((usage) => path.resolve(usage.tsFilePath)))].sort();
   }
 
   /**
