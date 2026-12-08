@@ -61,8 +61,21 @@ function resolvePath(cwd: string, file: string): string {
  */
 const IGNORED_IN_TCB = new Set(['TS6133', 'TS6199', 'TS2695', 'TS7006']);
 
-export function isIgnoredInTcb(code: string): boolean {
-  return IGNORED_IN_TCB.has(code);
+/**
+ * Whether Angular drops an error with `code` at `line`:`column` of a type-check block, by
+ * compiler-cli's `shouldReportDiagnostic`. Besides the codes above, that's TS2341, a private
+ * member, read on `this`: a template or host binding may use its component's private members.
+ */
+export function isIgnoredInTcb(code: string, tcb?: string, line?: number, column?: number): boolean {
+  if (IGNORED_IN_TCB.has(code)) {
+    return true;
+  }
+  if (code !== 'TS2341' || tcb === undefined || !line || !column) {
+    return false;
+  }
+  const lines = tcb.split('\n');
+  const before = (lines[line - 1] ?? '').slice(0, column - 1);
+  return before.endsWith('this.') || before.endsWith('(this).');
 }
 
 type TemplateSource = {templateFile: string} | {templateExpression: {start: number; end: number}};
@@ -75,10 +88,11 @@ const TEMPLATE_SOURCES = /\/\*ngp-tcb-template-sources:(.*)\*\/\s*$/;
  *
  * - A location in the template file, or in the component's .ts for an inline template or a host
  *   binding. Span offsets for inline templates are already offsets into the .ts file.
- * - `'ignore'` when Angular would not report it: it sits under a `D:ignore` marker, or it's
- *   outside every `_tcbN` function in a block that inlines the component's own source. TypeScript
- *   reports those on the source file itself.
- * - `null` when the block isn't one ngp wrote, or has no span for the error.
+ * - `'ignore'` when Angular would not report it, as compiler-cli's `translateDiagnostic` decides:
+ *   a `D:ignore` marker follows it or any node around it up to its `_tcbN` function, or no span
+ *   does. Or it's outside every `_tcbN` function in a block that inlines the component's own
+ *   source; TypeScript reports those on the source file itself.
+ * - `null` when the block isn't one ngp wrote.
  */
 export function locateInTemplate(tcb: string, line: number, column: number): SourceLocation | 'ignore' | null {
   const componentFile = /^ \* TCB for (.+\.[cm]?ts)$/m.exec(tcb)?.[1];
@@ -92,21 +106,19 @@ export function locateInTemplate(tcb: string, line: number, column: number): Sou
   }
   let node: TS.Node | undefined = tokenAt(sf, lineStarts[line - 1]! + column - 1);
   let span: {start: number; end: number} | null = null;
-  while (node && !ts.isFunctionDeclaration(node) && !ts.isSourceFile(node)) {
-    const comment = trailingComment(tcb, node);
-    if (comment === 'D:ignore') {
-      return 'ignore';
-    }
-    const match = comment && SPAN.exec(comment);
-    if (match) {
-      span = {start: Number(match[1]), end: Number(match[2])};
-      break;
-    }
-    node = node.parent;
-  }
-  // Walk on to the block's function, noting whether the span is in its host bindings block.
+  // Up to the block's function: the first span, any ignore marker, and whether the span is in the
+  // host bindings block. A marker on a node around the span counts too: for a static attribute,
+  // ngp marks the whole assignment to the input, `_t1.input /*1,6*/ = ("" as any) /*D:ignore*/`.
   let inHostBindings = false;
   while (node && !ts.isFunctionDeclaration(node) && !ts.isSourceFile(node)) {
+    const comments = trailingComments(tcb, node);
+    if (comments.includes('D:ignore')) {
+      return 'ignore';
+    }
+    const match: RegExpExecArray | null | undefined = span ? null : comments.map((c) => SPAN.exec(c)).find((m) => m !== null);
+    if (match) {
+      span = {start: Number(match[1]), end: Number(match[2])};
+    }
     if (ts.isIfStatement(node) && tcb.slice(node.expression.pos, node.expression.end).includes('/*hostBindingsBlockGuard*/')) {
       inHostBindings = true;
     }
@@ -117,8 +129,11 @@ export function locateInTemplate(tcb: string, line: number, column: number): Sou
     // An inline block carries the component's own classes. Anywhere else, report it as it is.
     return sf.statements.some(ts.isClassDeclaration) ? 'ignore' : null;
   }
+  // Angular drops what it can't place in a template, such as the type ngp gives an input with a
+  // `transform` that's read from another file: `typeof Cmp.ngAcceptInputType_value`, a member only
+  // a declaration file has.
   if (!span) {
-    return null;
+    return 'ignore';
   }
   const source = templateSources(tcb)[fn.name!.text.slice(1)];
   if (inHostBindings || !source) {
@@ -156,13 +171,15 @@ function tokenAt(sf: TS.SourceFile, pos: number): TS.Node {
   }
 }
 
-/** The text of the first `/* *\/` comment right after `node`, if any. */
-function trailingComment(text: string, node: TS.Node): string | null {
-  return (
-    ts.forEachTrailingCommentRange(text, node.end, (pos, end, kind) =>
-      kind === ts.SyntaxKind.MultiLineCommentTrivia ? text.slice(pos + 2, end - 2) : undefined,
-    ) ?? null
-  );
+/** The text of each `/* *\/` comment right after `node`. */
+function trailingComments(text: string, node: TS.Node): string[] {
+  const out: string[] = [];
+  ts.forEachTrailingCommentRange(text, node.end, (pos, end, kind) => {
+    if (kind === ts.SyntaxKind.MultiLineCommentTrivia) {
+      out.push(text.slice(pos + 2, end - 2));
+    }
+  });
+  return out;
 }
 
 /** Converts a character offset to a 1-based line and column. */
