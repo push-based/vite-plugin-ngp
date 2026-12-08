@@ -11,6 +11,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Fixes
 
+- `vite build` no longer fails with Lightning CSS's "Invalid empty selector" on a component stylesheet with a comment inside a `::ng-deep { }` block. Scoping left that block as a rule with no selector; the plugin now drops it. [Component styles](styles#in-builds)
 - A browser extension's pages under WXT, and any page on another origin than the dev server, now get their component stylesheets and the type-check overlay. Before, a `styleUrl` file and the overlay's script were asked for by URLs the browser resolved against the page, so they got a 404: components rendered unstyled, on the first load and again after every template edit, and type errors never showed in the page. With Vite's `server.origin` set, which WXT does for you, both now come from the dev server. [How it works](how-it-works#pages-on-another-origin)
 - With a `base` other than `/`, type errors show in Vite's overlay again. The overlay's script was added to the page without the base, so the dev server answered 404 and errors showed in the terminal only. [Type-checking](type-checking)
 

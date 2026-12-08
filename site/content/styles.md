@@ -67,7 +67,7 @@ Without server rendering, a `<link>` added by script doesn't block rendering, so
 
 ## In builds
 
-`vite build` puts each stylesheet into the JavaScript, as `ng build` does: no separate CSS files and no extra requests. Vite compiles and minifies it, and the plugin scopes it for the component. Server bundles get the same, so server-rendered pages carry the scoped CSS in `<style>` elements.
+`vite build` puts each stylesheet into the JavaScript, as `ng build` does: no separate CSS files and no extra requests. Vite compiles and minifies it, and the plugin scopes it for the component. Scoping can leave a rule with no selector: Sass writes `::ng-deep { /* note */ }` for a `::ng-deep` block that holds a comment, and scoping removes `::ng-deep`. The plugin drops such rules, which a browser ignores anyway, because the minifier rejects them with "Invalid empty selector". Server bundles get the same, so server-rendered pages carry the scoped CSS in `<style>` elements.
 
 Measured on the playground, a chunk with stylesheet files is 3 to 5% smaller than when ngp inlined the files itself, because Vite minifies the CSS. Gzipped, the difference is under 1%.
 
