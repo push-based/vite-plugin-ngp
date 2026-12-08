@@ -81,5 +81,6 @@
       "node_modules/@fortawesome/fontawesome-free/css/all.min.css"
     ],
     "entry": "src/main.ts"
-  }
+  },
+  "testNotes": "No specs to run: the web UI in UI/Web has no spec files at this commit, and Kavita's tests are the .NET projects (Kavita.*.Tests) for its API."
 }

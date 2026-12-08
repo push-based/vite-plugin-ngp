@@ -1,0 +1,17 @@
+# Ghostfolio's spec files that pass under both runners, for the bench's test-cold and test-warm.
+# Made on 8 December 2026 by running every spec in the client app and the two libraries the bench
+# compiles with it (apps/client, libs/ui, libs/common) under Nx (nx run-many -t test, @nx/jest,
+# jest-preset-angular and ts-jest, jsdom) and under Vitest with vite-plugin-ngp
+# (vitest.config.ngp.mjs), and keeping the files that passed on both: all 6, 183 tests.
+#
+# apps/client has no spec files at this commit, so the list is the libraries'. Only one file
+# renders a component; the other five test plain functions and a service. A small suite: what it
+# measures is mostly each runner's start-up.
+#
+# Excluded: none.
+libs/common/src/lib/calculation-helper.spec.ts
+libs/common/src/lib/helper.spec.ts
+libs/common/src/lib/scopes.spec.ts
+libs/common/src/lib/validator-constraints/is-valid-account-balance-date.spec.ts
+libs/ui/src/lib/fire-calculator/fire-calculator.service.spec.ts
+libs/ui/src/lib/historical-market-data-editor/historical-market-data-editor.component.spec.ts

@@ -1,5 +1,5 @@
-OpenProject's frontend, patched so vite-plugin-ngp can build and serve it. Five groups of changes,
-none of which changes what the app does:
+OpenProject's frontend, patched so vite-plugin-ngp can build and serve it, and so `ng test` can
+run its specs. Six groups of changes, none of which changes what the app or a spec does:
 
 1. Two components move their inline Sass to a stylesheet file: OpActionMenuComponent
    (op-action-menu.component.sass) and ChartDescriptionContentComponent
@@ -41,6 +41,13 @@ none of which changes what the app does:
 5. sprint-work-package-graph.component.ts casts ChartDataLabels to Plugin<'bar'>. The plugin's
    type-check runs TypeScript 7, which reports TS2322 for assigning Plugin<keyof
    ChartTypeRegistry> to Plugin<'bar'>; TypeScript 6, which ng build uses, accepts it.
+
+6. table-tooltip-display-fields.spec.ts casts the RegExp it passes to toHaveTextContent to
+   `string`, twice. `ng test` type-checks every spec file in tsconfig.spec.json together, and
+   with @vitest/browser 5.1.1's own toHaveTextContent(text?: string | number) declared next to
+   jest-dom's, TypeScript 6 rejects the RegExp with TS2345, so the CLI builds no spec at all. The
+   matcher that runs is jest-dom's, which takes a RegExp, so the test checks what it did. The
+   plugin's side doesn't type-check specs and passes either way; both run the patched file.
 
 Both toolchains compile the patched files; `ng build` and `ng serve` measure the same sources.
 Two more workarounds live in the bench's Vite setup and don't touch the sources:
@@ -265,3 +272,25 @@ index 10795419..90bbd377 100644
  
  // SPOT styles
  @import "app/spot/styles/sass/common";
+diff --git a/frontend/src/app/shared/components/fields/display/field-types/table-tooltip-display-fields.spec.ts b/frontend/src/app/shared/components/fields/display/field-types/table-tooltip-display-fields.spec.ts
+index b5713b70..6bc78f3d 100644
+--- a/frontend/src/app/shared/components/fields/display/field-types/table-tooltip-display-fields.spec.ts
++++ b/frontend/src/app/shared/components/fields/display/field-types/table-tooltip-display-fields.spec.ts
+@@ -112,7 +112,7 @@ describe('table field tooltips', () => {
+     expect(link).toHaveAttribute('title', '');
+     expect(field.title).toBeNull();
+     expect(container.title).toBe('');
+-    expect(container.querySelector('tool-tip')).toHaveTextContent(/^Value derived from children$/);
++    expect(container.querySelector('tool-tip')).toHaveTextContent(/^Value derived from children$/ as unknown as string);
+   });
+ 
+   it('renders historic derived work without a link', () => {
+@@ -124,7 +124,7 @@ describe('table field tooltips', () => {
+     expect(within(container).queryByRole('link')).toBeNull();
+     expect(derived).toHaveTextContent('Σ 4 h');
+     expect(derived).not.toHaveClass('__ui-state-link');
+-    expect(container.querySelector('tool-tip')).toHaveTextContent(/^Value derived from children$/);
++    expect(container.querySelector('tool-tip')).toHaveTextContent(/^Value derived from children$/ as unknown as string);
+   });
+ 
+   it('does not restore a compound container title through DisplayFieldRenderer', () => {

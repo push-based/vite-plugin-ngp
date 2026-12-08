@@ -114,5 +114,47 @@
     "port": 3410,
     "proxy": [],
     "notes": "Answers /api (the reachability check the app makes before it renders), and the eight requests the sign-in and register pages make, as a fresh API answers a visitor. The app calls it directly at API_BASE_URL, which the install writes into the environment files."
+  },
+  "test": {
+    "notes": "The app's own runner is Jest through Nx: every workspace project has an @nx/jest test target (jest-preset-angular, jsdom, the zone test env, the preset's maxWorkers 50%). The monorepo has 3,269 spec files; the bench runs the 582 in apps/gauzy and the 34 Angular workspace projects the app's sources import, which is what it compiles for serve and build (bench-specs.txt says what's left out and why). bench-nx-test.mjs (real/shared/) runs nx run-many -t test over the projects that own the listed files, with --skip-nx-cache, Jest's cache in .jest-cache, one --testPathPatterns per file, and adds up Nx's per-project Jest summaries. The plugin side is vitest.config.ngp.mjs: one Vitest project, jsdom, globals, the shared Jest-compat setup, each spec's own project setup files (bench-jest-projects.mjs), the plugin's JIT switches for specs (jitCompat, runtimeScopes, extendedDiagnostics as warnings), zone.js as a polyfill so async functions are lowered for Zone.js, every Angular library in the workspaces' node_modules inlined, and dangerouslyIgnoreUnhandledErrors for 26 errors thrown after tests that pass on both. 581 of the 582 files pass on both; 580 are in the list, without one whose timing assertions fail when the machine is loaded. Coverage is off on both sides by default. Each runner uses its default parallelism (Nx's 8 tasks with Jest's 50% of the cores each, Vitest's own).",
+    "specs": "bench-specs.txt",
+    "one": "packages/ui-auth/src/lib/components/delete-account/delete-account-confirm.component.spec.ts",
+    "cli": {
+      "run": [
+        "bench-nx-test.mjs"
+      ],
+      "spec": [
+        "{spec}"
+      ],
+      "env": {
+        "NX_DAEMON": "false"
+      },
+      "caches": [
+        ".jest-cache",
+        ".nx/cache",
+        ".nx/workspace-data"
+      ],
+      "passed": "^bench-nx-test: (\\d+) passed",
+      "failed": "^bench-nx-test: \\d+ passed, (\\d+) failed",
+      "notes": "nx run-many -t test through real/shared/bench-nx-test.mjs, which prints the total of Nx's per-project Jest summaries as its last line."
+    },
+    "ngp": {
+      "run": [
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--config",
+        "vitest.config.ngp.mjs"
+      ],
+      "spec": [
+        "{spec}"
+      ],
+      "caches": [
+        "apps/gauzy/node_modules/.vite-ngp-test",
+        "node_modules/.vitest-cache"
+      ],
+      "passed": "^\\s+Tests\\s+.*?(\\d+) passed",
+      "failed": "^\\s+Tests\\s+.*?(\\d+) failed",
+      "notes": "vitest run with the bench's config. Its cacheDir, apps/gauzy/node_modules/.vite-ngp-test, holds the plugin's output cache; Vitest 5 keeps its module cache in node_modules/.vitest-cache. test-cold clears both."
+    }
   }
 }

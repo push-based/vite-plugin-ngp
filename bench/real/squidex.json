@@ -86,5 +86,44 @@
       "src/styles.scss"
     ],
     "entry": "src/main.ts"
+  },
+  "test": {
+    "notes": "Squidex runs its specs with ng test: @angular/build's unit-test builder, which bundles every spec with esbuild and hands the bundles to Vitest 4 on jsdom (the builder picks it because it is installed), with the builder's defaults, globals on and isolate off, and vitest.config.js changing neither. The plugin's side is Vitest 5 with vitest.config.ngp.mjs, on jsdom too, with the same globals, isolation and setup files: the builder's zone.js polyfills and TestBed init written out in bench-test-init.ngp.ts, then the app's src/test-setup.ts. Coverage is off on both sides, as angular.json leaves it. Every spec file passes under both, so bench-specs.txt lists all 156. 25 spec files import a helper from another spec file, which brings that file's tests along: the builder bundles each spec on its own, so they run again in every importer, while with isolate off Vitest evaluates the imported spec once per worker, so the plugin's side counts a different number of tests, and the count moves a little with how files land on workers. test-one runs the history component's spec, which renders a shared component through the app's @app/shared barrel.",
+    "specs": "bench-specs.txt",
+    "one": "src/app/shared/components/history/history.component.spec.ts",
+    "cli": {
+      "run": [
+        "node_modules/@angular/cli/bin/ng.js",
+        "test",
+        "--watch=false"
+      ],
+      "spec": [
+        "--include",
+        "{spec}"
+      ],
+      "caches": [
+        ".angular"
+      ],
+      "passed": "^\\s*Tests\\s+[^\\n]*?(\\d+) passed",
+      "failed": "^\\s*Tests\\s+[^\\n]*?(\\d+) failed",
+      "notes": "npm test, which is ng test, with --watch=false so it exits after one run. --include names each file of the list."
+    },
+    "ngp": {
+      "run": [
+        "../../../../node_modules/vitest/vitest.mjs",
+        "run",
+        "--config",
+        "vitest.config.ngp.mjs"
+      ],
+      "spec": [
+        "{spec}"
+      ],
+      "caches": [
+        "node_modules/.vite-ngp-test"
+      ],
+      "passed": "^\\s*Tests\\s+[^\\n]*?(\\d+) passed",
+      "failed": "^\\s*Tests\\s+[^\\n]*?(\\d+) failed",
+      "notes": "Vitest 5.0.4 from the bench's own node_modules (the path is from the app's folder in .work/real.noindex), not the app's Vitest 4.0.18: that one runs on Vite 7, and the plugin needs Vite 8. Vitest 5 is also what the plugin is documented and tested with. Its module cache and the plugin's output cache are both under the cacheDir, node_modules/.vite-ngp-test. jsdom comes with it: Vitest 5 imports jsdom from its own location, so the plugin's side runs on the bench's jsdom 30.1.2, the CLI's on the app's 28.0.0."
+    }
   }
 }

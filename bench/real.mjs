@@ -138,11 +138,12 @@ for (const extras of [path.join(BENCH, 'real/shared'), path.join(BENCH, 'real', 
 // (OpenProject: generating the translations its Rails server writes).
 for (const cmd of pin.setup ?? []) sh(cmd);
 // The plugin comes from bench/node_modules, linked into the app's node_modules under its own name.
-// The app's own packages stay as they are; `vite` is linked only when the app doesn't have it.
-for (const dep of ['@push-based/vite-plugin-ngp', 'vite']) {
+// The app's own packages stay as they are; `vite`, and what the plugin's side of the spec runs
+// needs (Vitest, its browser mode, jsdom), are linked only when the app doesn't have them.
+for (const dep of ['@push-based/vite-plugin-ngp', 'vite', 'vitest', '@vitest/browser-playwright', 'jsdom']) {
   const target = path.join(dest, 'node_modules', dep);
   fs.mkdirSync(path.dirname(target), {recursive: true});
-  if (dep === 'vite' && fs.existsSync(target) && !fs.lstatSync(target).isSymbolicLink()) continue;
+  if (dep !== '@push-based/vite-plugin-ngp' && fs.existsSync(target) && !fs.lstatSync(target).isSymbolicLink()) continue;
   fs.rmSync(target, {recursive: true, force: true});
   fs.symlinkSync(path.join(BENCH, 'node_modules', dep), target, 'dir');
 }

@@ -109,5 +109,45 @@
       "src/vendor/ckeditor/ckeditor.css"
     ],
     "entry": "src/main.ts"
+  },
+  "test": {
+    "notes": "OpenProject runs its specs with ng test: @angular-builders/custom-esbuild's unit-test builder, which is @angular/build's with the app's esbuild plugins. It bundles the specs with esbuild and runs them in Vitest 5.1.1's browser mode, in Chromium through Playwright, with the app's vitest-base.config.ts (isolate on, a console filter, no `node` resolve condition in the browser). The plugin's side is the same Vitest in the same browser mode, with vitest.config.ngp.mjs: the app's runner config merged in, the builder's defaults (globals on, setup files in its order, its TestBed init with src/test-providers.ts written out in bench-test-init.ngp.ts, the global stylesheets on the page, its resolve settings, the dot reporter angular.json asks for), and the build options it takes from OpenProject:build (production's environment.prod.ts). Both sides run in the installed Google Chrome, headless: bench-ng-test.mjs sets CHROME_BIN for the CLI, the config sets Playwright's executablePath, both from CHROME_PATH where it's set. Coverage is off on both sides, as angular.json leaves it. The patch's item 6 casts one spec's matcher argument, without which ng test builds no spec at all. 440 of the 443 spec files pass under both; the 3 left out fail on the plugin's side only, on one plugin bug (see bench-specs.txt). test-one runs the global search input's spec, the component the edit metrics change.",
+    "specs": "bench-specs.txt",
+    "one": "src/app/core/global_search/input/global-search-input.component.spec.ts",
+    "cli": {
+      "run": [
+        "bench-ng-test.mjs",
+        "test",
+        "--watch=false",
+        "--headless"
+      ],
+      "spec": [
+        "--include",
+        "{spec}"
+      ],
+      "caches": [
+        ".angular"
+      ],
+      "passed": "^\\s*Tests\\s+[^\\n]*?(\\d+) passed",
+      "failed": "^\\s*Tests\\s+[^\\n]*?(\\d+) failed",
+      "notes": "npm test, which is ng test --watch=false, through bench-ng-test.mjs, which points the builder at the installed Chrome (CHROME_BIN) and runs ng.js in the same process. --headless because outside CI the builder runs Chromium headed, with Vitest's UI; OpenProject's CI sets CI, which makes it headless. --include names each file of the list."
+    },
+    "ngp": {
+      "run": [
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--config",
+        "vitest.config.ngp.mjs"
+      ],
+      "spec": [
+        "{spec}"
+      ],
+      "caches": [
+        "node_modules/.vite-ngp-test"
+      ],
+      "passed": "^\\s*Tests\\s+[^\\n]*?(\\d+) passed",
+      "failed": "^\\s*Tests\\s+[^\\n]*?(\\d+) failed",
+      "notes": "The app's own Vitest 5.1.1 and @vitest/browser-playwright 5.1.1, on Vite 8: the runner the CLI side drives too. Vitest's module cache, its pre-bundled dependencies and the plugin's output cache are all under the cacheDir, node_modules/.vite-ngp-test. Two things in the config work around the plugin, each with a comment: nestedHmrInitializers(), for components declared inside a describe, which keep an HMR import nothing serves; and optimizeDeps.entries naming src/main.ts and the NgModules: a run loads modules no spec's source imports, so Vite's scan of the specs misses their dependencies (hammerjs, mime and nine more) and reloads the page when it meets them mid-run, failing the files in flight."
+    }
   }
 }

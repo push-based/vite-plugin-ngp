@@ -3,8 +3,13 @@
 import {spawn} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
 
+// Every timed command runs as it would on a developer's machine. GitHub's runners set CI=true,
+// and the Angular CLI turns its persistent build cache off when it sees that, so a CLI restart
+// there would be a second cold start. Custom webpack configs that set a filesystem cache also
+// fail schema validation once Angular has chosen a memory cache.
+const {CI: _ci, ...inherited} = process.env;
 const ENV = {
-  ...process.env,
+  ...inherited,
   NG_CLI_ANALYTICS: 'false',
   NO_COLOR: '1',
   FORCE_COLOR: '0',

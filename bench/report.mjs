@@ -54,6 +54,11 @@ out += table('Dev server: restart to first contentful paint', 'dev-warm', 'fcp',
 out += table('Template edit to DOM', 'edit-template', 'latency', 'Writing an external template until the new element is in the page. "reload" means the page reloaded to show it; otherwise the component updated in place. Median, and the fastest edit in brackets.', modeNote);
 out += table('.ts edit to DOM', 'edit-ts', 'latency', "Changing a string in a page component's class (a signal's initial value in the generated apps, a testimonial in Ghostfolio) until the new text is in the page. Every tool reloads the page for this. Median, and the fastest edit in brackets.", modeNote);
 out += table('Production build', 'build', 'time', 'Process start to exit, caches deleted first.');
+// Specs: the app's own runner against Vitest with the plugin, on the same spec files.
+const testsNote = (r) => (r?.ok && r.passed != null ? ` (${r.passed} tests)` : '');
+out += table('Specs, cold', 'test-cold', 'time', "The app's spec files that pass under both runners, under its own runner and under Vitest with vite-plugin-ngp: process start to exit, every cache deleted first. Median, and in brackets the tests that passed.", testsNote);
+out += table('Specs, warm', 'test-warm', 'time', 'The same, keeping the caches the previous run wrote.', testsNote);
+out += table('One spec file', 'test-one', 'time', 'One spec file, caches kept: the run you repeat while working on a component.', testsNote);
 out += table('Type error reported in the dev server', 'typecheck', 'error', "Planting a template type error until the dev server's terminal names it. Only the tools that type-check in dev.");
 out += table('Type error cleared in the dev server', 'typecheck', 'clean', 'Removing it until the dev server reports the app clean again.');
 
@@ -77,6 +82,7 @@ if (editMemRows.length) {
   }
   out += lines.join('\n') + '\n\n';
 }
+out += table('Specs memory, cold', 'test-cold', 'memoryPeak', "Peak resident memory of the test run's whole process tree, browsers included where the runner starts one. Median.", () => '', mem);
 out += table('Production build memory', 'build', 'memoryPeak', "Peak resident memory of the build's whole process tree, sampled every 100 ms. Median.", () => '', mem);
 
 // Sizes: one table per app.
