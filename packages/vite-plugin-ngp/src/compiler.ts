@@ -1,7 +1,9 @@
+import {readFileSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {readConfiguration} from '@angular/compiler-cli';
 import {hmrCandidates} from './hmr-candidates.js';
+import {DeclarationPool, withDeclarationPool} from './analyzer-memory.js';
 import {FileUpdateType, loadNgp, type Analyzer, type ClassMetadata, type Engine, type HybridCompiler, type NgpDiagnostic} from './ngp-api.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {blankHmrInitializers} from './static-defer.js';
@@ -57,7 +59,19 @@ export interface CompilerOptions {
    * (`test.jitCompat`). Compiles with ngp's HMR mode, without its HMR code: see static-defer.ts.
    */
   staticDefer?: boolean;
+  /**
+   * How many files the analyzer may answer for before the plugin drops its cached answers. See
+   * `evict`. Default: `EVICT_AFTER`. Tests set it low.
+   */
+  evictAfter?: number;
 }
+
+/**
+ * The default for `evictAfter`. The native analyzer keeps its answer for every file it's asked
+ * about, which on ThingsBoard is about 8 MB a file; 200 files bound that near 1.6 GB, and dropping
+ * them costs one re-analysis per file asked about again.
+ */
+export const EVICT_AFTER = 200;
 
 /** One component's HMR update: Angular's id for it, and the update module as TypeScript. */
 export interface HmrUpdate {
@@ -106,6 +120,11 @@ export class NgpCompiler {
   private readonly tcbs = new Map<string, string | null>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
+  /** Files whose content the analyzer holds in memory, from updateFileContent. See `evict`. */
+  private readonly overlaid = new Set<string>();
+  /** Files the analyzer answered for since the last eviction, to the plugin or to ngp. */
+  private readonly answered = new Set<string>();
+  private evicting = false;
 
   private constructor(
     private readonly analyzer: Analyzer,
@@ -124,6 +143,7 @@ export class NgpCompiler {
     private readonly cacheIdentity: string,
     private readonly runtimeScopes: boolean,
     private readonly staticDefer: boolean,
+    private readonly evictAfter: number,
   ) {}
 
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
@@ -131,14 +151,18 @@ export class NgpCompiler {
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
     const ngOptions = readConfiguration(options.tsconfig).options;
-    const engineAnalyzer = await api.createAnalyzer(options.analyzerTsconfig, {
+    const nativeAnalyzer = await api.createAnalyzer(options.analyzerTsconfig, {
       optimize: true,
       enableHmr,
       backend: options.engine,
       ...binding,
     });
     // On Windows the engine returns verbatim paths, which Vite can't resolve: see windows-paths.ts.
-    const analyzer = process.platform === 'win32' ? withoutVerbatimPaths(engineAnalyzer) : engineAnalyzer;
+    const engineAnalyzer = process.platform === 'win32' ? withoutVerbatimPaths(nativeAnalyzer) : nativeAnalyzer;
+    // Every file the analyzer answers for, to ngp or the plugin, is noted for `evict`. `compiler`
+    // is set below, before the first request.
+    let compiler: NgpCompiler | undefined;
+    const analyzer = withDeclarationPool(engineAnalyzer, new DeclarationPool(), (file) => compiler?.noteAnswer(file));
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
     const hybridOptions = {
@@ -154,6 +178,10 @@ export class NgpCompiler {
       enableI18nLegacyMessageIdFormat: ngOptions['enableI18nLegacyMessageIdFormat'] as boolean | undefined,
       i18nNormalizeLineEndingsInICUs: ngOptions['i18nNormalizeLineEndingsInICUs'] as boolean | undefined,
       i18nUseExternalIds: ngOptions['i18nUseExternalIds'] as boolean | undefined,
+      // ngp's incremental mode keeps each file's output, bound templates and metadata to decide
+      // what a whole-program rebuild re-emits. The plugin never runs one: Vite asks again for what
+      // changed. See `transform` for what's dropped after each file instead.
+      incremental: false,
     };
     const hybrid = new api.HybridCompiler(analyzer, hybridOptions);
     // A mistyped `extendedDiagnostics` check or category, or `extendedDiagnostics` next to
@@ -177,7 +205,7 @@ export class NgpCompiler {
           ngOptions: stableJson(withoutLocation(ngOptions)),
         })
       : '';
-    const compiler = new NgpCompiler(
+    compiler = new NgpCompiler(
       analyzer,
       hybrid,
       typeCheckHybrid,
@@ -187,6 +215,7 @@ export class NgpCompiler {
       cacheIdentity,
       options.runtimeScopes ?? false,
       options.staticDefer === true,
+      options.evictAfter ?? EVICT_AFTER,
     );
     // The analyzer follows imports on disk, so it would read the replaced file. Giving it the
     // replacement's content under the replaced file's path makes every file that imports it, and
@@ -212,6 +241,7 @@ export class NgpCompiler {
       }
     }
     const processed = await this.hybrid.processFile(file, code, metadata ?? undefined);
+    releaseBindings(this.hybrid, metadata && metadata.filePath !== file ? [file, metadata.filePath] : [file]);
     const result = processed.magicString.hasChanged()
       ? {
           code: this.staticDefer ? blankHmrInitializers(processed.magicString.toString(), file) : processed.magicString.toString(),
@@ -341,6 +371,7 @@ export class NgpCompiler {
         ? await this.analyzer.invalidateFiles([{filePath: file, updateType: FileUpdateType.Created}])
         : [];
       invalidated.push(...(await this.analyzer.updateFileContent([{filePath: file, content}])));
+      this.overlaid.add(file);
       if (created) {
         invalidated.push(...(await this.resendImporters(file)));
       }
@@ -361,6 +392,7 @@ export class NgpCompiler {
     return this.enqueue(async () => {
       this.known.delete(file);
       const invalidated = await this.analyzer.invalidateFiles([{filePath: file, updateType: FileUpdateType.Deleted}]);
+      this.overlaid.delete(file);
       const importers = invalidated.map((f) => path.resolve(f)).filter((f) => f !== file);
       if (importers.length > 0) {
         this.importersOfRemoved.set(file, importers);
@@ -390,6 +422,7 @@ export class NgpCompiler {
       const content = this.known.get(importer) ?? (await fs.readFile(importer, 'utf8').catch(() => undefined));
       if (content !== undefined) {
         updates.push({filePath: importer, content});
+        this.overlaid.add(importer);
       }
     }
     return updates.length > 0 ? this.analyzer.updateFileContent(updates) : [];
@@ -445,12 +478,74 @@ export class NgpCompiler {
         await new Promise((resolve) => setImmediate(resolve));
         tcb = await this.typeCheckHybrid.getTcbForFile(file);
         this.tcbs.set(file, tcb);
+        // The block is kept in `tcbs`; what ngp bound to make it isn't.
+        releaseBindings(this.typeCheckHybrid, [file]);
       }
       if (tcb) {
         blocks.set(file, tcb);
       }
     }
     return blocks;
+  }
+
+  /**
+   * Called with each file the analyzer answers for. A single compile can ask about hundreds:
+   * ngp reads the template of every component in scope. So evictions run between those answers
+   * too, not only between compiles.
+   */
+  noteAnswer(file: string): void {
+    this.answered.add(file);
+    this.evictIfDue();
+  }
+
+  /** Queues `evict` once the analyzer has answered for `evictAfter` files since the last one. */
+  private evictIfDue(): void {
+    if (this.evicting || this.answered.size < this.evictAfter) {
+      return;
+    }
+    this.evicting = true;
+    // A failed eviction only leaves memory where it was; the next one tries again.
+    void this.enqueue(() => this.evict())
+      .catch(() => {})
+      .finally(() => {
+        this.evicting = false;
+      });
+  }
+
+  /**
+   * Drops the analyzer's cached answers for the files it answered for since the last eviction.
+   *
+   * The native analyzer keeps the metadata it computed for every file it's asked about, scope and
+   * all, for as long as it runs: about 8 MB a file on ThingsBoard, whose login page loads 1,400
+   * modules. ngp has no call that drops only that cache. Telling the analyzer each file changed
+   * does, and costs one analysis for each file asked about again. The content stays the same, so
+   * whatever the analyzer reports stale is left alone.
+   *
+   * It also drops the content the analyzer was sent for a file and reads it from disk again, so
+   * files in `overlaid` are left out. A file saved since the analyzer last read it, whose edit
+   * the watcher hasn't reported yet, would now be read in its new form, ahead of the plugin: its
+   * importers would never be told it changed. So each such file gets the content the plugin last
+   * sent back, and the watcher's report then goes through `update` as usual.
+   */
+  private async evict(): Promise<void> {
+    const files = [...this.answered].filter((f) => !this.overlaid.has(f));
+    this.answered.clear();
+    if (files.length === 0) {
+      return;
+    }
+    await this.analyzer.invalidateFiles(files.map((filePath) => ({filePath, updateType: FileUpdateType.Changed})));
+    // Read synchronously: the native analyzer's requests run on libuv's thread pool too, and an
+    // async read waits behind every one of them, seconds at a time in a large app.
+    const restore = files.flatMap((filePath) => {
+      const content = this.known.get(filePath);
+      return content === undefined || readIfExists(filePath) === content ? [] : [{filePath, content}];
+    });
+    if (restore.length > 0) {
+      await this.analyzer.updateFileContent(restore);
+      for (const {filePath} of restore) {
+        this.overlaid.add(filePath);
+      }
+    }
   }
 
   /** Every file the analyzer has been sent, by a transform or an edit. */
@@ -556,6 +651,47 @@ export class NgpCompiler {
 
   close(): void {
     this.analyzer.close();
+  }
+}
+
+function readIfExists(file: string): string | undefined {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+/** The part of ngp's per-file cache `releaseBindings` drops. Not in ngp's API: see there. */
+interface FileAnalysis {
+  preparedTcbData?: unknown;
+  tcb?: unknown;
+}
+
+/**
+ * Drops what `hybrid` bound to compile or type-check `files`, and keeps the rest.
+ *
+ * To compile a file, ngp binds each template against its scope, and keeps the result, with a copy
+ * of every directive in scope, until the file is invalidated: 2.7 MB a file in a 600-declaration
+ * scope. Nothing reads it again before the file's next compile, which binds afresh, as ngp's
+ * incremental mode is off. The same cache holds the file's parsed templates, which ngp reads
+ * whenever another component has this one in scope: `applyInvalidations` would drop them too, and
+ * each would cost a metadata request to get back, 20 ms on ThingsBoard. So this clears only the
+ * bindings, through a field ngp's API doesn't offer, and falls back to `applyInvalidations` if a
+ * later ngp doesn't have it.
+ */
+export function releaseBindings(hybrid: HybridCompiler, files: string[]): void {
+  const cache = (hybrid as {fileCache?: unknown}).fileCache;
+  if (!(cache instanceof Map)) {
+    hybrid.applyInvalidations([], files);
+    return;
+  }
+  for (const file of files) {
+    const analysis = cache.get(file) as FileAnalysis | undefined;
+    if (analysis) {
+      analysis.preparedTcbData = undefined;
+      analysis.tcb = undefined;
+    }
   }
 }
 

@@ -11,6 +11,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Fixes
 
+- Apps whose components sit in NgModules that share a large module no longer run out of memory. ngp kept a fresh copy of each component's whole compilation scope for every file it compiled, and its analyzer kept its own copy too, so ThingsBoard's UI grew past 10 GB and stopped before the login page loaded. The plugin now shares one copy of each declaration, drops what ngp keeps after a compile, and has the analyzer forget its answers every 200 files. On a generated app of 600 components with a shared module of 300, a full compile peaks at 2.2 GB, where it crashed after 7.9 GB. [How it works](how-it-works#memory)
 - A browser extension's pages under WXT, and any page on another origin than the dev server, now get their component stylesheets and the type-check overlay. Before, a `styleUrl` file and the overlay's script were asked for by URLs the browser resolved against the page, so they got a 404: components rendered unstyled, on the first load and again after every template edit, and type errors never showed in the page. With Vite's `server.origin` set, which WXT does for you, both now come from the dev server. [How it works](how-it-works#pages-on-another-origin)
 - With a `base` other than `/`, type errors show in Vite's overlay again. The overlay's script was added to the page without the base, so the dev server answered 404 and errors showed in the terminal only. [Type-checking](type-checking)
 
