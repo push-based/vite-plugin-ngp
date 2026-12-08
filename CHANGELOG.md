@@ -1,3 +1,13 @@
+## 0.4.7 (2026-12-08)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** load dev stylesheets and the type-check overlay on a page of another origin ([#184](https://github.com/push-based/vite-plugin-ngp/pull/184), [#183](https://github.com/push-based/vite-plugin-ngp/issues/183))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
 ## 0.4.6 (2026-12-05)
 
 ### 🚀 Features
