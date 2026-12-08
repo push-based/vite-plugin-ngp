@@ -108,6 +108,11 @@ export interface HybridCompilerOptions {
   i18nNormalizeLineEndingsInICUs?: boolean;
   /** Closure Compiler message names only (`MSG_EXTERNAL_<id>`); no effect on `$localize`. */
   i18nUseExternalIds?: boolean;
+  /**
+   * Keep what a whole-program rebuild needs to decide what to re-emit: each file's output, bound
+   * templates and metadata. Default true.
+   */
+  incremental?: boolean;
 }
 
 export interface NgpApi {

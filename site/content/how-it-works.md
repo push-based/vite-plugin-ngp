@@ -21,7 +21,7 @@ When the browser asks for a `.ts` file, Vite hands its code to the plugin's `tra
 2. Calls ngp's `processFile` for that one file, in optimize mode.
 3. Returns ngp's TypeScript and a source map. Vite's transform then strips the types, as it does for any TypeScript file.
 
-Files without Angular decorators come back unchanged. One compiler lives as long as the dev server, so nothing is analyzed twice.
+Files without Angular decorators come back unchanged. One compiler lives as long as the dev server. It forgets some of what it worked out to keep its memory flat, as [Keeping memory flat](how-it-works#memory) explains.
 
 The plugin always uses ngp's **optimize mode**, in development and in production. ngp's other mode, local, compiled 745 of 1,089 modules differently when they were compiled one at a time: components lost `ChangeDetectionStrategy.OnPush`, which changes how an app behaves at runtime. Optimize mode matched a full build for every module.
 
@@ -38,6 +38,21 @@ A transform can carry code from before a save: Vite read the module, you saved, 
 ### Keeping edits cheap in large apps
 
 After every update, ngp's analyzer reloads its tsconfig and walks the whole source tree to re-expand the `include` globs. At 5,000 components that made a one-line edit cost 172 ms. So the plugin gives the analyzer a generated tsconfig that extends yours and lists only the entry points. The analyzer finds every other file by following imports, and the same edit costs about 1 ms, with identical output. Turn this off with [`entryOnlyTsconfig: false`](configuration).
+
+### Keeping memory flat in large NgModule scopes {#memory}
+
+ngp's analyzer describes a component with every declaration in its compilation scope: selector, inputs, outputs and import path. A standalone component's scope is what it imports. A component declared in an NgModule that imports a shared module gets everything that module exports. ThingsBoard's `SharedModule` exports about 500 declarations, so each of its 1,400 components comes with a description of about 1.7 MB.
+
+Until 8 December 2026 ngp kept all of that, file after file. Each answer from the analyzer is a fresh copy, so the JavaScript heap held one per compiled file, plus one for every component whose template ngp read to compile another. The native analyzer also kept its own answer for every file it was asked about, about 7 MB each. On ThingsBoard the dev server and `vite build` grew past 10 GB and stopped before the login page loaded. Nothing in your code causes this. An app of standalone components with small `imports` never got near it.
+
+Now the plugin keeps what ngp holds roughly flat:
+
+- **One copy of each declaration.** Every file's metadata shares the same object for the same declaration. Two declarations that differ in anything stay apart, an import path relative to another folder included. The shared objects are frozen, so if ngp ever changed one in place it would fail loudly rather than leak the change into another file.
+- **No bindings kept after a compile.** After compiling a file, ngp keeps each template bound against its scope. The plugin drops those bindings, and keeps the parsed templates, which ngp reads again whenever another component has this one in scope. ngp's incremental mode is off too: it keeps every file's output to decide what a whole-program rebuild re-emits, and the plugin never runs one.
+- **The analyzer forgets every 200 answers.** After the analyzer has answered for 200 files, the plugin tells it those files changed, which is the only way ngp offers to drop its cached answers. Their content hasn't changed, so nothing is recompiled. A file the analyzer is asked about again costs one more analysis. Files whose content the analyzer got from the plugin rather than from disk are left alone. A file saved since the analyzer last read it, before Vite's watcher has reported the save, gets the content the plugin last sent back, so the edit still reaches every file that uses it.
+- **At most 16 requests at a time.** Compiling one component asks for every component in its scope at once, and the native analyzer holds each answer until JavaScript has taken it.
+
+On a generated app of 600 components, 300 of them exported by one shared module, compiling every component and its type-check block went from a crash after 7.9 GB to a peak of 2.2 GB, with a JavaScript heap of 80 MB instead of more than 3 GB. The output is the same. On ThingsBoard, compiling all 1,395 component files one after another now peaks at 3.0 GB, with a JavaScript heap of 422 MB at the end; before, the JavaScript heap alone was 4.5 GB after 300 of them. Its dev server renders the login page, and `vite build` completes. What it costs is a little CPU: each answer's declarations are compared as JSON, and an answer the analyzer forgot is worked out again when it's needed.
 
 ## Component HMR
 
