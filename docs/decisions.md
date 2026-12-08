@@ -1215,3 +1215,15 @@ The update module needs the rewrite in the plugin because the browser fetches it
 Checked with WXT 0.21.5 and an Angular popup loaded as an unpacked extension in Chromium, in dev and as a production build, on a two-origin page without WXT, and on the playground with server rendering. The CLI's server-rendered URL wasn't run, only its browser-rendered one.
 
 **Revisit when** Angular keys adopted links by their full URL, or ngp gets an option for the URL of an external stylesheet. Either would let this go back to a string. Also when an extension tool that doesn't set `server.origin` comes up: the `import.meta.url` way would cover it.
+
+## 92. Open each benchmark page with an at-a-glance table, drawn from the result files
+
+*8 December 2026*
+
+**Decision.** Adds to [decision 51](#51-draw-the-benchmark-figures-as-inline-svg-from-the-sites-tokens). The Performance and Benchmarks pages open with one figure, before any prose: a table with a row per metric (cold start, restart, template edit, production build, dev-server memory) and a column per tool, each cell the median with a short bar under it, and a last column with how many times lower the plugin's median is than the CLI's. `bench/charts.mjs` draws it as `glance.svg` and `real-glance.svg`, from the same result files and medians as the tables further down. Performance shows its largest app, 5,000 components, with all four tools; Benchmarks shows each real app against its own CLI, on GitHub's runners.
+
+**Why.** Both pages opened with a paragraph of numbers and then the method, and the first figure came after several screens. A reader deciding whether to read on wants the result first. The form differs from decision 51 on purpose: each row has its own scale, because a row of times and a row of memory can't share one, and a figure that answers "how much better, at each thing" needs the ratio spelled out, not read off two bar lengths. The largest generated app is where the differences are biggest, and it's the size a reader with a slow `ng serve` has; the smaller sizes stay in the tables.
+
+**Cost.** Per-row scales mean bars can't be compared between rows, and the figure hides how the CLI grows with the app, which the per-section figures still show. The ratio column picks the CLI as the baseline, so Analog and `@oxc-angular/vite` get no ratio; their medians are in the cells. A ratio rounds, and on the noisy edit medians it carries their spread.
+
+**Revisit when** the bench is rerun with numbers that change the story, so the metrics in the table still pick the ones the page is about, or when a page needs a baseline other than the CLI.

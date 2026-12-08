@@ -176,9 +176,97 @@ function figure(spec) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(spec.title)}"><style>${style}</style>${out.join('')}</svg>\n`;
 }
 
-function write(name, spec) {
+/**
+ * The at-a-glance figure that opens a benchmark page: a table of metrics by tool, each cell its
+ * median with a bar on its row's own scale, so a time and a memory can share the table, and a last
+ * column with how many times the plugin's number is below the baseline tool's. Lower is better on
+ * every row.
+ * @param {{
+ *   title: string,
+ *   columns: {id: string, label: string, emphasis?: boolean, warn?: string}[],
+ *   ratio: {of: string, to: string, label: string},
+ *   panels: {title?: string, labels?: Record<string, string>, rows: {label: string, unit: 'time'|'memory', cells: Record<string, {value?: number, suffix?: string, na?: string, tooltip?: string}>}[]}[],
+ * }} spec
+ */
+function glance(spec) {
+  const LABEL = 128;
+  const RATIO = 76;
+  const colW = (W - LABEL - RATIO) / spec.columns.length;
+  const HEAD = 40;
+  const ROW = 42;
+  const out = [];
+  let y = 0;
+  const header = (labels = {}) => {
+    spec.columns.forEach((c, i) => {
+      const x = LABEL + i * colW;
+      out.push(`<text class="head${c.emphasis ? ' head--plugin' : ''}" x="${x.toFixed(1)}" y="${y + 16}">${esc(plain(labels[c.id] ?? c.label))}</text>`);
+      if (c.warn) out.push(`<text class="sub warn" x="${x.toFixed(1)}" y="${y + 32}">${WARN} experimental<title>${esc(c.warn)}</title></text>`);
+    });
+    out.push(`<text class="head" x="${W}" y="${y + 16}" text-anchor="end">${esc(spec.ratio.label)}</text>`);
+    y += HEAD;
+  };
+  for (const panel of spec.panels) {
+    if (panel.title) {
+      out.push(`<text class="panel" x="0" y="${y + 18}">${esc(panel.title)}</text>`);
+      y += 28;
+    }
+    header(panel.labels);
+    for (const row of panel.rows) {
+      const fmt = row.unit === 'memory' ? mem : time;
+      const max = Math.max(...Object.values(row.cells).map((c) => c.value ?? 0), 1);
+      out.push(`<line class="grid" x1="0" x2="${W}" y1="${y}" y2="${y}"/>`);
+      out.push(`<text class="label" x="0" y="${y + 18}">${esc(row.label)}</text>`);
+      spec.columns.forEach((col, i) => {
+        const x = LABEL + i * colW;
+        const cell = row.cells[col.id] ?? {};
+        if (cell.value == null) {
+          out.push(`<text class="na" x="${x.toFixed(1)}" y="${y + 18}">${esc(cell.na ?? 'n/a')}</text>`);
+          return;
+        }
+        const tip = cell.tooltip ? `<title>${esc(cell.tooltip)}</title>` : '';
+        const suffix = cell.suffix ? `<tspan class="suffix">, ${esc(cell.suffix)}</tspan>` : '';
+        out.push(`<text class="value${col.emphasis ? ' value--plugin' : ''}" x="${x.toFixed(1)}" y="${y + 18}">${esc(fmt(cell.value))}${suffix}${tip}</text>`);
+        const w = Math.max((cell.value / max) * (colW - 14), 2);
+        out.push(`<rect class="bar ${col.emphasis ? 'bar--plugin' : 'bar--other'}" x="${x.toFixed(1)}" y="${y + 26}" width="${w.toFixed(1)}" height="6" rx="2">${tip}</rect>`);
+      });
+      const of = row.cells[spec.ratio.of]?.value;
+      const to = row.cells[spec.ratio.to]?.value;
+      if (of && to) {
+        const r = to / of;
+        const shown = r >= 10 ? `${Math.round(r)}×` : `${r.toFixed(1)}×`;
+        const word = row.unit === 'memory' ? 'less' : 'faster';
+        out.push(`<text class="ratio" x="${W}" y="${y + 20}" text-anchor="end">${shown}</text>`);
+        out.push(`<text class="sub" x="${W}" y="${y + 34}" text-anchor="end">${word}</text>`);
+      } else {
+        out.push(`<text class="na" x="${W}" y="${y + 18}" text-anchor="end">n/a</text>`);
+      }
+      y += ROW;
+    }
+    out.push(`<line class="grid" x1="0" x2="${W}" y1="${y}" y2="${y}"/>`);
+    y += 20;
+  }
+  const H = y - 20 + 2;
+  const style = `
+    text{font-family:${FONT};font-size:13px;fill:var(--color-text)}
+    .panel{font-weight:600;fill:var(--color-text-heading)}
+    .head{font-weight:600;fill:var(--color-text-heading)}
+    .head--plugin,.value--plugin{fill:var(--color-brand)}
+    .value{font-variant-numeric:tabular-nums}
+    .value--plugin{font-weight:600}
+    .sub{font-size:11px;fill:var(--color-text-muted)}
+    .suffix,.na{fill:var(--color-text-muted)}
+    .warn{fill:var(--color-warning-600)}
+    .ratio{font-weight:700;font-size:17px;fill:var(--color-brand);font-variant-numeric:tabular-nums}
+    .grid{stroke:var(--color-border);stroke-width:1;shape-rendering:crispEdges}
+    .bar--plugin{fill:var(--color-brand)}
+    .bar--other{fill:var(--color-neutral-400)}
+  `.replace(/\s+/g, ' ').trim();
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(spec.title)}"><style>${style}</style>${out.join('')}</svg>\n`;
+}
+
+function write(name, spec, draw = figure) {
   const file = path.join(args.out, `${name}.svg`);
-  fs.writeFileSync(file, figure(spec));
+  fs.writeFileSync(file, draw(spec));
   console.log(`wrote ${path.relative(process.cwd(), file)}`);
 }
 
@@ -246,6 +334,35 @@ if (args.generated) {
   });
   write('bundle', {title: 'All the JavaScript a production build writes, gzipped, by tool and app size', unit: 'size', ...single(sizes('total'))});
   write('bundle-initial', {title: 'The initial JavaScript a production build writes, gzipped, by tool and app size', unit: 'size', ...single(sizes('initial'))});
+  // The page's opening table: the largest app, where the differences are largest and most
+  // relevant to the reader deciding, every row the median its section's table lists.
+  const big = 'standalone-5000-s1';
+  const cell = (t, metric, key, opts) => {
+    const b = barFrom(R.get(big, t, metric), key, t, opts);
+    return {value: b.value, suffix: b.suffix?.replace(/^, /, ''), na: b.na || undefined, tooltip: b.tooltip};
+  };
+  const glanceTools = tools.map((t) => ({id: t, label: t === 'cli' ? 'Angular CLI' : TOOL_LABEL[t], emphasis: t === 'ngp', warn: EXPERIMENTAL[t]}));
+  const glanceRow = (label, unit, metric, key, opts) => ({label, unit, cells: Object.fromEntries(tools.map((t) => [t, cell(t, metric, key, opts)]))});
+  write(
+    'glance',
+    {
+      title: `At a glance, ${R.appLabel[big]} components: medians per tool, and how many times lower the plugin's are than the Angular CLI's`,
+      columns: glanceTools,
+      ratio: {of: 'ngp', to: 'cli', label: 'vs CLI'},
+      panels: [
+        {
+          rows: [
+            glanceRow('Cold start', 'time', 'dev-cold', 'fcp'),
+            glanceRow('Restart', 'time', 'dev-warm', 'fcp'),
+            glanceRow('Template edit', 'time', 'edit-template', 'latency', {mode: true}),
+            glanceRow('Production build', 'time', 'build', 'time'),
+            ...([...R.latest.values()].some((r) => r.memorySettled) ? [glanceRow('Dev server memory', 'memory', 'dev-warm', 'memorySettled')] : []),
+          ],
+        },
+      ],
+    },
+    glance,
+  );
   if ([...R.latest.values()].some((r) => r.memorySettled)) {
     write('memory-dev', {title: 'Dev server memory after a restart, once the page has rendered, by tool and app size', unit: 'memory', ...single(byTool('dev-warm', 'memorySettled'))});
     write('memory-build', {title: 'Peak memory of a production build, by tool and app size', unit: 'memory', ...single(byTool('build', 'memoryPeak'))});
@@ -260,6 +377,38 @@ if (args.real) {
   ];
   const pair = (a, metric, key, opts) => [barFrom(R.get(a, 'ngp', metric), key, 'ngp', opts), barFrom(R.own(a, metric), key, 'own', opts)];
   const panels = (groups) => R.apps.map((a) => ({title: R.appLabel[a], groups: groups(a)}));
+  const realCell = (r, key, opts) => {
+    const b = barFrom(r, key, 'x', opts);
+    return {value: b.value, suffix: b.suffix?.replace(/^, /, ''), na: b.na || undefined, tooltip: b.tooltip};
+  };
+  const realRow = (a, label, unit, metric, key, opts) => ({
+    label,
+    unit,
+    cells: {ngp: realCell(R.get(a, 'ngp', metric), key, opts), own: realCell(R.own(a, metric), key, opts)},
+  });
+  write(
+    'real-glance',
+    {
+      title: "At a glance: medians on each real app, plugin against the app's own CLI, and how many times lower the plugin's are",
+      columns: [
+        {id: 'ngp', label: 'vite-plugin-ngp', emphasis: true},
+        {id: 'own', label: "the app's own CLI"},
+      ],
+      ratio: {of: 'ngp', to: 'own', label: 'vs CLI'},
+      panels: R.apps.map((a) => ({
+        title: R.appLabel[a],
+        labels: {own: R.own(a, 'build')?.tool === 'nx' ? 'Nx' : 'Angular CLI'},
+        rows: [
+          realRow(a, 'Cold start', 'time', 'dev-cold', 'fcp'),
+          realRow(a, 'Restart', 'time', 'dev-warm', 'fcp'),
+          realRow(a, 'Template edit', 'time', 'edit-template', 'latency', {mode: true}),
+          realRow(a, 'Production build', 'time', 'build', 'time'),
+          realRow(a, 'Dev server memory', 'memory', 'dev-warm', 'memorySettled'),
+        ],
+      })),
+    },
+    glance,
+  );
   write('real-waits', {
     title: 'Dev server cold start, restart and production build on the real apps, plugin against the app\'s own CLI',
     unit: 'time',

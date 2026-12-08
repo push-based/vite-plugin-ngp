@@ -16,6 +16,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Docs
 
+- The Performance and Benchmarks pages now open with an at-a-glance table: cold start, restart, template edit, production build and dev-server memory, one column per tool, with how many times lower the plugin's medians are than the CLI's. At 5,000 components that's 17 times on a cold start and 49 on a restart; on the real apps, 24 to 27 times on a template edit. [Performance](performance), [Benchmarks on real apps](benchmarks)
 - `@oxc-angular/vite` carries a warning triangle in every table and figure on the Performance page, and in the home page's figure. VoidZero built it as an experiment: it's missing features, may not behave as `ng build` does on a real app, and is looking for maintainers. Its numbers show what a compiler in Rust can reach, not a tool to rely on. [Performance](performance)
 
 ## 7 December 2026
