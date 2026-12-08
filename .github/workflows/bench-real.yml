@@ -92,18 +92,21 @@ jobs:
         run: node real.mjs ${{ matrix.app }}
         working-directory: bench
 
+      # The result goes outside the checkout: bench/results/ holds the committed ci-<app>.json of an
+      # earlier run, and a job that fails before run.mjs writes would otherwise upload that file.
       - name: Benchmark ${{ matrix.app }}
         run: |
           node run.mjs --apps ${{ matrix.app }} --tools ngp,cli,nx \
             --metrics "${{ inputs.metrics }}" --runs "${{ inputs.runs }}" --warmup "${{ inputs.warmup }}" \
-            --edits "${{ inputs.edits }}" --out "results/ci-${{ matrix.app }}.json"
+            --edits "${{ inputs.edits }}" --out "$RUNNER_TEMP/bench-real/ci-${{ matrix.app }}.json"
         working-directory: bench
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: bench-real-${{ matrix.app }}
-          path: bench/results/ci-${{ matrix.app }}.json
+          path: ${{ runner.temp }}/bench-real/ci-${{ matrix.app }}.json
+          if-no-files-found: warn
           retention-days: 90
 
   report:
