@@ -63,6 +63,27 @@ ngp compiles with `externalRuntimeStyles`, so it leaves `styleUrl` files out of 
 
 In the dev server, each stylesheet is a `<link>` the runtime adds, and an edit reloads only that `<link>`, so the component keeps its state. In builds, each stylesheet is compiled, scoped and inlined into the component's JavaScript. Inline `styles` stay with ngp and can't use Sass. [Component styles](styles) has the details and the differences from the CLI.
 
+## Pages on another origin {#pages-on-another-origin}
+
+Some pages aren't served by the dev server that serves their code. A browser extension's popup under [WXT](https://wxt.dev) is at `chrome-extension://<id>/popup.html` and loads its scripts from `http://localhost:3000`. A page your own backend renders, with a `<script>` pointing at Vite, is the same case. What works there depends on what each URL is resolved against:
+
+| What the page loads | Resolved against | On another origin |
+|---|---|---|
+| Your modules, lazy chunks and pre-bundled dependencies | The module that imports them | Works |
+| A component's update after a template edit, `/@ng/component` | The component's module: Angular's runtime builds the URL from `import.meta.url` | Works |
+| The listener for stylesheet edits | The component's module, which imports it | Works |
+| Component stylesheets | The page | Needs `server.origin` |
+| The type-check overlay's script | The page, which carries the tag | Needs `server.origin`, and a page that went through Vite's HTML transform |
+| `src` and `href` you write in a template | The page | Yours to serve. The plugin leaves them as written |
+
+So everything that is JavaScript follows the dev server by itself, and the two URLs the page resolves need Vite's [`server.origin`](https://vite.dev/config/server-options#server-origin), the setting Vite has for the URLs it generates in dev. WXT sets it. With it, the plugin writes those two URLs as `server.origin` + [`base`](https://vite.dev/config/shared-options#base) + name. [Component styles](styles#pages-on-another-origin) has the details for stylesheets.
+
+A page on the dev server's own origin isn't affected: there both URLs stay as they are without `server.origin`, in the browser and in server-rendered HTML.
+
+The Angular CLI has nothing to compare with here. `ng serve` always serves the page itself and drops `deployUrl` in the dev server. By default it has no stylesheet URLs at all, because component styles are in the JavaScript; with `NG_HMR_CSTYLES=1` it links `<hash>.css` and the browser resolves that against `<base href>`. That's from `@angular/build` 22.3.0-rc.0, read and run. What the plugin shares with the CLI is Angular's own protocol, which this doesn't change: a stylesheet URL with no directory before the name, the `ngcomp` query, and `/@ng/component`.
+
+Checked with WXT 0.21.5 and an Angular popup loaded as an unpacked extension in Chromium: the stylesheet on the first load, a template edit that keeps component state, a stylesheet edit in place, a lazy component with its own stylesheet, and a type error that opens the overlay and closes it when fixed. No request failed. The production build of the same extension was loaded too: its stylesheets are in the JavaScript and its lazy chunk loads by a relative import.
+
 ## Type-checking
 
 Compiling a module doesn't check its types. Separately, after startup and after each edit, the plugin asks ngp for a type-check block per component file, and runs TypeScript 7 over your app and those blocks in another process. It maps errors in a block back to your template. Angular's extended diagnostics, the NG81xx template checks, do come out of the compile itself, as warnings. [Type-checking](type-checking) has the details.

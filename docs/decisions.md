@@ -1178,3 +1178,40 @@ A fix in the plugin would wrap every path that goes into or comes out of ngp's a
 **Cost.** A fifth runner in every release, and a Windows Rust build in every CI run, cached on `versions.env` like the others. Git Bash rewrites arguments that start with `/` into Windows paths: the toolchain passes git's sparse patterns on stdin, and CI's app steps set `MSYS_NO_PATHCONV`. CI checks building, specs, and serving pages; it doesn't edit files, so HMR on Windows is unchecked, and so are Vite+ and every speed figure. Windows on arm64 has no engine yet, and the wasm engine still fails on Windows.
 
 **Revisit when** a Windows user reports an edit or HMR bug (add an edit to the CI job), when GitHub's arm64 Windows runners are worth a sixth platform, or when ngp's wasm engine reads Windows paths, which would make `engine: 'wasm'` work there too.
+
+## 91. With `server.origin`, pick a dev stylesheet's URL in the browser, by the page's origin
+
+*8 December 2026*
+
+**Decision.** Adds to [decision 33](#33-serve-dev-stylesheets-under-flat-names). The flat name stays the URL of a dev stylesheet in every setup but one. When Vite's `server.origin` is set, the plugin replaces each stylesheet path in `ɵɵExternalStylesFeature` with an expression in the modules it compiles for the browser: `globalThis.location?.origin === <server.origin> ? <flat name> : <server.origin + base + flat name>`. It does so in the compiled component and in the update module served from `/@ng/component`. The modules it compiles for the server keep the flat name, and so does everything without `server.origin`. The plugin gets no option of its own. The type-check overlay's script tag, the only other URL the plugin leaves for the page to resolve, becomes `server.origin` + `base` + `@ngp/type-check-client.js` ([#183](https://github.com/push-based/vite-plugin-ngp/issues/183)).
+
+So the URL by setup, read from the page in Chromium:
+
+| Setup | `href` |
+|---|---|
+| Dev server, rendered in the browser | `app.ngp-c46ddd8e.css?ngcomp=ng-c4013187372&e=0` |
+| Dev server with `ssr`, in the HTML and after hydration | `card.ngp-3eef565f.css?ngcomp=…&e=0`, reused |
+| The same two with `server.origin` set, page on that origin | Unchanged |
+| `server.origin` set, page on another origin (a WXT popup) | `http://localhost:<port>/styled.ngp-29b2af3e.css?ngcomp=…&e=0` |
+| `ng serve`, `@angular/build` 22.3.0-rc.0 | No link: styles are in the JavaScript |
+| `ng serve` with `NG_HMR_CSTYLES=1`, the same component as the first row | `d970dfc8266009de.css?ngcomp=ng-c4013187372&e=0` |
+
+**Why.** A flat name resolves against the page. A page on another origin than the dev server, such as a WXT extension page at `chrome-extension://<id>/`, asked its own host for the file and got a 404. The fix had to leave the URL alone wherever it already worked: a normal dev server, rendered in the browser or on the server. Three ways were on the table:
+
+- *The full URL as a string*, as the issue proposed. It changes the URL on the dev server's own pages too, and that breaks server rendering in dev for an app that sets `server.origin`: `SharedStylesHost` keys an adopted `<link>` by the part of its `href` after the last slash and looks it up by the URL the runtime would add, so a full URL never matches, and every server-rendered link is added a second time and never removed. Measured on the playground's Styles page: 13 links where there should be 7.
+- *The component module's own URL*, `import.meta.url`, which is how Angular's runtime finds `/@ng/component` and how Vite's client finds its socket. It needs no setting. But it changes the compiled output of every app, the script tag in the page has no module to ask, and the URLs Vite writes for imported assets need `server.origin` on such a page anyway, so the setting would still be required.
+- *`server.origin`, checked against the page's origin in the browser.* Chosen: one setting decides every URL, apps that don't set it compile to what they did before, and the bare name survives where Angular needs it.
+
+An option of the plugin's own was considered and left out. It would say what `server.origin` already says, a tool like WXT sets `server.origin` and wouldn't set ours, and the one thing an option could add, keeping the bare name on the dev server's own pages, the comparison in the browser does without one.
+
+The server renders the bare name even with `server.origin` set. It can't know the page's origin, and the bare name is what its HTML had before, what the browser on the same origin asks for, and so what Angular adopts.
+
+The Angular CLI gives nothing to copy for the other origin. In `@angular/build` 22.3.0-rc.0, `ng serve` always serves the page itself and deletes `deployUrl` from the options before the dev server starts. Links for component styles are off unless `NG_HMR_CSTYLES=1`; with it, a stylesheet is `<16 hex of a hash of its path>.css`, resolved against `<base href>` and served by that exact path. What the plugin shares with the CLI is Angular's protocol, which stays as it was: a name with no directory, the `ngcomp` and `e` query, with the same component id for the same component, and `/@ng/component` resolved against the component's module. In builds both inline component styles into the JavaScript, and chunks load by relative imports, so an extension's build has no such URL at all.
+
+The update module needs the rewrite in the plugin because the browser fetches it from a middleware, where no other plugin's transform could fix it. The script tag needed `base` as well: Vite adds the base to the URLs already in a page, not to a tag a plugin returns, so with `base: '/app/'` the overlay's script got a 404 on any page.
+
+**Cost.** With `server.origin` set, the browser's compiled output carries a conditional per stylesheet, and both URLs. A server-rendered page that reaches the browser on another origin than `server.origin` gets each link twice, the bare one from the HTML and the full one from the browser: 13 links for 7 on the playground's Styles page opened on `127.0.0.1` with `localhost` as the setting, with no failed request. The comparison is by string, so a `server.origin` with a path in it never equals `location.origin`, and every page uses the full URL. A page on another origin whose tool doesn't set `server.origin` stays broken until the user sets it. A page that never goes through Vite's HTML transform gets no overlay.
+
+Checked with WXT 0.21.5 and an Angular popup loaded as an unpacked extension in Chromium, in dev and as a production build, on a two-origin page without WXT, and on the playground with server rendering. The CLI's server-rendered URL wasn't run, only its browser-rendered one.
+
+**Revisit when** Angular keys adopted links by their full URL, or ngp gets an option for the URL of an external stylesheet. Either would let this go back to a string. Also when an extension tool that doesn't set `server.origin` comes up: the `import.meta.url` way would cover it.

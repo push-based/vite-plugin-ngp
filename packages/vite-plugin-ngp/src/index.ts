@@ -48,7 +48,7 @@ import {
   type TypeCheckResult,
 } from './type-check.js';
 import {lineAndColumn} from './type-check-diagnostics.js';
-import {rewriteToUrls, stylesPlugin, type StylesPluginContext} from './styles.js';
+import {devStylesheetUrl, rewriteToUrls, stylesPlugin, type StylesPluginContext} from './styles.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 
 export type {Budget} from './budgets.js';
@@ -574,9 +574,11 @@ function compilerPlugin(
 
   /** Stores update modules, invalidates `tsFile` without a reload, and tells the page. */
   async function sendUpdates(environment: DevEnvironment, tsFile: string, updates: HmrUpdate[], timestamp: number, spans?: Spans) {
+    // Update modules name external stylesheets by path too. The browser fetches them from a
+    // middleware, past every plugin's transform, so they get their URLs here.
+    const urlFor = devStylesheetUrl(config, 'client');
     for (const update of updates) {
-      // Update modules name external stylesheets by path too.
-      const js = await transformWithOxc(rewriteToUrls(update.code).code, `${tsFile}.hmr.ts`, {lang: 'ts'});
+      const js = await transformWithOxc(rewriteToUrls(update.code, urlFor).code, `${tsFile}.hmr.ts`, {lang: 'ts'});
       componentUpdates.set(decodeURIComponent(update.id), js.code);
     }
     spans?.lap('transform');
@@ -982,7 +984,11 @@ function compilerPlugin(
     },
     transformIndexHtml() {
       if (typeCheckOverlay) {
-        return [{tag: 'script', attrs: {type: 'module', src: OVERLAY_CLIENT_URL}, injectTo: 'head'}];
+        // Vite adds `base` only to the URLs already in the page, not to a tag a plugin returns. And
+        // a page on another origin than the dev server, which `server.origin` says there may be,
+        // would resolve a root-relative URL against its own host.
+        const src = (config.server.origin ?? '') + config.base + OVERLAY_CLIENT_URL.slice(1);
+        return [{tag: 'script', attrs: {type: 'module', src}, injectTo: 'head'}];
       }
     },
 

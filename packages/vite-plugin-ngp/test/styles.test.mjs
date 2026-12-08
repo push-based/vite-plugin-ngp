@@ -8,7 +8,7 @@ import * as path from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createBuilder, createServer} from 'vite';
-import {inlineStylesheets, rewriteToUrls, scopeStylesheet, stylesheetName} from '../dist/styles.js';
+import {devStylesheetUrl, inlineStylesheets, rewriteToUrls, scopeStylesheet, stylesheetName} from '../dist/styles.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const playground = path.join(repo, 'playground');
@@ -37,13 +37,34 @@ test('scopes a stylesheet to the id the runtime asks for', () => {
 });
 
 test('dev: points every external stylesheet at a flat name', () => {
-  const {code} = rewriteToUrls(COMPILED);
+  const flatNames = devStylesheetUrl({base: '/', server: {}}, 'client');
+  const {code} = rewriteToUrls(COMPILED, flatNames);
   assert.match(code, /ɵɵExternalStylesFeature\(\["a\.ngp-[0-9a-f]{8}\.scss", "shared\.ngp-[0-9a-f]{8}\.css"\]\)/);
   assert.match(code, /ɵɵExternalStylesFeature\(\["b\.ngp-[0-9a-f]{8}\.css"\]\)/);
   assert.doesNotMatch(code, /\/app\//);
   assert.equal(stylesheetName('/app/a.scss'), stylesheetName('/app/a.scss'));
-  assert.match(rewriteToUrls(COMPILED, undefined, '/@ng/styles-hmr').code, /^import "\/@ng\/styles-hmr";\n/);
+  assert.match(rewriteToUrls(COMPILED, flatNames, '/@ng/styles-hmr').code, /^import "\/@ng\/styles-hmr";\n/);
   assert.notEqual(stylesheetName('/app/a.scss'), stylesheetName('/other/a.scss'));
+});
+
+test('dev: with server.origin, only a page on another origin asks the dev server', () => {
+  const name = stylesheetName('/app/a.scss');
+  // What the expression in the compiled component gives in a browser on a page at `origin`.
+  const urlOn = (config, origin) => new Function('globalThis', `return ${devStylesheetUrl(config, 'client')('/app/a.scss')}`)({location: {origin}});
+  const config = {base: '/', server: {origin: 'http://localhost:5173'}};
+  assert.equal(urlOn(config, 'chrome-extension://abcdef'), `http://localhost:5173/${name}`);
+  // Angular adopts server-rendered <link>s under the bare name, so the dev server's own pages keep it.
+  assert.equal(urlOn(config, 'http://localhost:5173'), name);
+  // Vite strips `base` from every request, so the URL carries it, as Vite's own asset URLs do.
+  assert.equal(urlOn({base: '/app/', server: {origin: 'http://localhost:5173'}}, 'http://localhost:8080'), `http://localhost:5173/app/${name}`);
+  assert.equal(urlOn({base: '/', server: {}}, 'http://localhost:8080'), name);
+  // The server renders the bare name whatever the setting, the same HTML as without it.
+  assert.equal(devStylesheetUrl(config, 'server')('/app/a.scss'), JSON.stringify(name));
+
+  const {code} = rewriteToUrls(COMPILED, devStylesheetUrl(config, 'client'));
+  assert.equal(code.match(/"http:\/\/localhost:5173\/\w+\.ngp-[0-9a-f]{8}\.s?css"/g)?.length, 3);
+  assert.doesNotMatch(code, /\/app\//);
+  assert.doesNotMatch(rewriteToUrls(COMPILED, devStylesheetUrl(config, 'server')).code, /localhost/);
 });
 
 test('build: imports each stylesheet and scopes only the emulated ones', () => {

@@ -100,8 +100,8 @@ export function stylesPlugin(context: StylesPluginContext): Plugin {
           return null;
         }
         if (context.linkStyles()) {
-          const listen = context.hmr() && this.environment.config.consumer === 'client';
-          return rewriteToUrls(code, stylesheetName, listen ? CLIENT_ID : undefined);
+          const consumer = this.environment.config.consumer;
+          return rewriteToUrls(code, devStylesheetUrl(config, consumer), context.hmr() && consumer === 'client' ? CLIENT_ID : undefined);
         }
         const ngp = await context.getCompiler(this.environment.config.consumer);
         return inlineStylesheets(code, await ngp.encapsulations(file));
@@ -164,6 +164,31 @@ export function stylesheetName(file: string): string {
 }
 
 /**
+ * The URL a component asks for a dev stylesheet at, as a JavaScript expression. It's the flat name,
+ * which the browser resolves against the page, in every setup but one: Vite's `server.origin` is
+ * set, and the page in the browser is on another origin, as a browser extension's pages are. There
+ * the name would resolve to a host that doesn't serve it, so the URL is `server.origin` + `base` +
+ * name, what Vite gives its own asset URLs. Only the browser knows the page's origin, so the
+ * choice is made there. A page on the dev server's origin has to keep the bare name, because
+ * Angular only adopts server-rendered <link>s under that, and for the same reason the server
+ * always renders the bare name.
+ */
+export function devStylesheetUrl(
+  config: {base: string; server: {origin?: string}},
+  consumer: 'client' | 'server',
+): (file: string) => string {
+  const origin = config.server.origin?.replace(/\/$/, '');
+  if (!origin || consumer === 'server') {
+    return (file) => JSON.stringify(stylesheetName(file));
+  }
+  const prefix = origin + config.base.replace(/\/?$/, '/');
+  return (file) => {
+    const name = stylesheetName(file);
+    return `(globalThis.location?.origin === ${JSON.stringify(origin)} ? ${JSON.stringify(name)} : ${JSON.stringify(prefix + name)})`;
+  };
+}
+
+/**
  * Scopes a compiled stylesheet for its component, or returns null to leave it alone. Dev
  * requests carry the runtime's `ngcomp` id, which is empty for `None` and `ShadowDom`. Build
  * imports of emulated stylesheets carry `ngp-scoped`, and get a placeholder id.
@@ -183,17 +208,17 @@ export function scopeStylesheet(css: string, params: URLSearchParams): string | 
 }
 
 /**
- * Dev: replaces the absolute paths in every ɵɵExternalStylesFeature call with served names, and
- * imports `client` if given.
+ * Dev: replaces the absolute paths in every ɵɵExternalStylesFeature call with the URLs they're
+ * served at, each the expression `urlFor` returns, and imports `client` if given.
  */
-export function rewriteToUrls(code: string, urlFor: (file: string) => string = stylesheetName, client?: string) {
+export function rewriteToUrls(code: string, urlFor: (file: string) => string, client?: string) {
   const s = new MagicString(code);
   if (client) {
     s.prepend(`import ${JSON.stringify(client)};\n`);
   }
   for (const call of findFeatureCalls(code)) {
     for (const literal of call.paths) {
-      s.overwrite(literal.start, literal.end, JSON.stringify(urlFor(literal.value)));
+      s.overwrite(literal.start, literal.end, urlFor(literal.value));
     }
   }
   return {code: s.toString(), map: s.generateMap({hires: 'boundary'})};
