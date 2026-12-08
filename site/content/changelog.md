@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 8 December 2026
+
+### Fixes
+
+- With Vite's `server.origin` set, a page on another origin than the dev server gets its component stylesheets. Before, a `styleUrl` file was asked for by a bare name that the browser resolved against the page, so a browser extension's popup under WXT, or a page served by your own backend, got a 404 and rendered unstyled, on the first load and again after every template edit. Those pages now ask the dev server. [Component styles](styles#pages-on-another-origin)
+
 ## 7 December 2026
 
 ### Docs

@@ -31,6 +31,23 @@ Angular's runtime adds a `<link>` for each of a component's stylesheets, with th
 
 When you save a stylesheet, or a Sass partial it uses, the plugin reloads that stylesheet's `<link>`s in place and nothing else. Component state survives. On the playground's Styles page, a meter set to level 3 stays at level 3 while its colors change. `ShadowDom` components update in place too, where `ng serve` reloads the page for them.
 
+### Pages on another origin {#pages-on-another-origin}
+
+The browser resolves that name against the page, which is right when the dev server serves the page. A browser extension's popup doesn't work that way: [WXT](https://wxt.dev) serves it from `chrome-extension://<id>/` and loads its scripts from the dev server, and so does any page a backend of yours serves with a `<script>` pointing at Vite. There the name resolves to a host that doesn't have the file, and the component renders unstyled.
+
+Set Vite's [`server.origin`](https://vite.dev/config/server-options#server-origin) to the dev server's URL, as you already do for asset URLs. WXT sets it for you.
+
+```ts
+export default defineConfig({
+  plugins: [ngp()],
+  server: {origin: 'http://localhost:5173'},
+});
+```
+
+A page on any other origin then asks for `http://localhost:5173/card.ngp-de07cd19.css`, with [`base`](https://vite.dev/config/shared-options#base) in front of the name if you set one. That holds on the first load and after a template edit, and a stylesheet edit still updates the `<link>` in place. A page on `server.origin` itself keeps the bare name, so server-rendered `<link>`s are reused as before. Without `server.origin` nothing changes.
+
+Checked in Chromium on a page served from one port that loads the app from a dev server on another, and on the playground with server rendering.
+
 Without server rendering, a `<link>` added by script doesn't block rendering, so a component can appear unstyled for a moment the first time it renders. With [`ssr`](server-rendering) on, the server-rendered page already has the `<link>`s, and the browser reuses them.
 
 ## In builds

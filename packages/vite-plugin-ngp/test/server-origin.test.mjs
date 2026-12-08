@@ -1,0 +1,136 @@
+// Vite's `server.origin` in a real dev server: a page on another origin than the dev server, such
+// as a browser extension's, has to load component stylesheets from the dev server, on the first
+// load and again after a template edit (issue 183). Run `pnpm build` first; needs an ngp toolchain
+// build.
+
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import {after, before, test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {createServer} from 'vite';
+import {ngp} from '../dist/index.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = path.resolve(here, '../../..');
+const toolchain = process.env.NGP_TOOLCHAIN ?? path.join(repo, 'toolchain/out');
+
+const ORIGIN = 'http://localhost:5173';
+const NAME = /app\.ngp-[0-9a-f]{8}\.css/;
+
+let root;
+
+before(async () => {
+  // Inside the repo, so Angular resolves from the root node_modules.
+  root = await fs.mkdtemp(path.join(here, '.origin-'));
+  await fs.mkdir(path.join(root, 'src'));
+  await fs.writeFile(
+    path.join(root, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: {strict: true, target: 'ES2022', module: 'preserve', experimentalDecorators: true, skipLibCheck: true},
+      include: ['src/**/*.ts'],
+    }),
+  );
+  await fs.writeFile(
+    path.join(root, 'src/main.ts'),
+    "import {bootstrapApplication} from '@angular/platform-browser';\nimport {App} from './app';\n\nbootstrapApplication(App);\n",
+  );
+  await fs.writeFile(
+    path.join(root, 'src/app.ts'),
+    "import {Component} from '@angular/core';\n\n@Component({selector: 'app-root', templateUrl: './app.html', styleUrl: './app.css'})\nexport class App {}\n",
+  );
+  await fs.writeFile(path.join(root, 'src/app.css'), '.styled { color: rgb(221, 0, 49); }\n');
+});
+
+after(async () => {
+  if (root) {
+    await fs.rm(root, {recursive: true, force: true, maxRetries: 3, retryDelay: 50});
+  }
+});
+
+async function until(condition) {
+  const deadline = Date.now() + 10_000;
+  while (!condition() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+/**
+ * Serves the app with `config`, and resolves to the compiled component and to the update module
+ * the browser fetches after a template edit.
+ */
+async function compiledAndUpdate(config) {
+  await fs.writeFile(path.join(root, 'src/app.html'), '<p class="styled">Before</p>\n');
+  const server = await createServer({
+    ...config,
+    root,
+    cacheDir: path.join(root, '.vite'),
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [ngp({toolchain, typeCheck: false})],
+    server: {...config.server, middlewareMode: true, ws: false},
+    // No dependency scan: it outlives `close()` and writes into the root while the suite removes
+    // it. Nothing here runs in a browser, so nothing needs a pre-bundle.
+    optimizeDeps: {noDiscovery: true},
+  });
+  try {
+    // Edits made before the watcher has seen the files would go unreported.
+    await until(() => server.watcher.getWatched()[path.join(root, 'src')]?.includes('app.html'));
+    const hot = server.environments.client.hot;
+    const send = hot.send.bind(hot);
+    const updates = [];
+    hot.send = (payload, ...rest) => {
+      if (payload.type === 'custom' && payload.event === 'angular:component-update') {
+        updates.push(payload.data.id);
+      }
+      return send(payload, ...rest);
+    };
+    const compiled = (await server.environments.client.transformRequest('/src/app.ts')).code;
+    await fs.writeFile(path.join(root, 'src/app.html'), '<p class="styled">After</p>\n');
+    await until(() => updates.length > 0);
+    assert.equal(updates.length, 1, 'expected the template edit to update the component in place');
+    // The update module comes from a middleware, not from a transform.
+    const update = await new Promise((resolve, reject) => {
+      const headers = {};
+      let onClose = null;
+      const res = {
+        getHeader: (name) => headers[name],
+        setHeader: (name, value) => (headers[name] = value),
+        once: (_event, listener) => (onClose = listener),
+        end: (body) => {
+          resolve(body);
+          onClose?.();
+        },
+      };
+      const req = {url: `/src/@ng/component?c=${updates[0]}`, method: 'GET', headers: {}};
+      server.middlewares.handle(req, res, (error) => reject(error ?? new Error(`${req.url} wasn't served`)));
+    });
+    return {compiled, update};
+  } finally {
+    await server.close();
+  }
+}
+
+test('without server.origin, the component and its update name the stylesheet by its flat name', async () => {
+  const {compiled, update} = await compiledAndUpdate({});
+  for (const code of [compiled, update]) {
+    assert.match(code, new RegExp(`ɵɵExternalStylesFeature\\(\\["${NAME.source}"\\]\\)`));
+    assert.doesNotMatch(code, /https?:\/\/[^"]*\.ngp-/);
+  }
+});
+
+test('with server.origin, the component and its update point the stylesheet at the dev server', async () => {
+  const {compiled, update} = await compiledAndUpdate({server: {origin: ORIGIN}});
+  for (const code of [compiled, update]) {
+    assert.match(code, new RegExp(`"${ORIGIN}/${NAME.source}"`));
+    // A page on the dev server's own origin still asks by the flat name.
+    assert.match(code, new RegExp(`location\\?\\.origin === "${ORIGIN}" \\? "${NAME.source}" :`));
+  }
+});
+
+test('with server.origin and a base, the stylesheet URL carries the base', async () => {
+  const {compiled, update} = await compiledAndUpdate({base: '/app/', server: {origin: ORIGIN}});
+  for (const code of [compiled, update]) {
+    assert.match(code, new RegExp(`"${ORIGIN}/app/${NAME.source}"`));
+  }
+});
