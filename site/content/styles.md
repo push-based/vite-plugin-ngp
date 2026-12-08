@@ -46,7 +46,7 @@ export default defineConfig({
 
 A page on any other origin then asks for `http://localhost:5173/card.ngp-de07cd19.css`, with [`base`](https://vite.dev/config/shared-options#base) in front of the name if you set one. That holds on the first load and after a template edit, and a stylesheet edit still updates the `<link>` in place. A page on `server.origin` itself keeps the bare name, so server-rendered `<link>`s are reused as before. Without `server.origin` nothing changes.
 
-Checked in Chromium on a page served from one port that loads the app from a dev server on another, and on the playground with server rendering.
+Checked in Chromium in a WXT extension's popup, on a page served from one port that loads the app from a dev server on another, and on the playground with server rendering. [How it works](how-it-works#pages-on-another-origin) lists what else such a page loads, and from where.
 
 Without server rendering, a `<link>` added by script doesn't block rendering, so a component can appear unstyled for a moment the first time it renders. With [`ssr`](server-rendering) on, the server-rendered page already has the `<link>`s, and the browser reuses them.
 

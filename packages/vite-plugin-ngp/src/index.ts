@@ -984,7 +984,11 @@ function compilerPlugin(
     },
     transformIndexHtml() {
       if (typeCheckOverlay) {
-        return [{tag: 'script', attrs: {type: 'module', src: OVERLAY_CLIENT_URL}, injectTo: 'head'}];
+        // Vite adds `base` only to the URLs already in the page, not to a tag a plugin returns. And
+        // a page on another origin than the dev server, which `server.origin` says there may be,
+        // would resolve a root-relative URL against its own host.
+        const src = (config.server.origin ?? '') + config.base + OVERLAY_CLIENT_URL.slice(1);
+        return [{tag: 'script', attrs: {type: 'module', src}, injectTo: 'head'}];
       }
     },
 

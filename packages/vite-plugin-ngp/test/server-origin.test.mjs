@@ -1,7 +1,7 @@
 // Vite's `server.origin` in a real dev server: a page on another origin than the dev server, such
 // as a browser extension's, has to load component stylesheets from the dev server, on the first
-// load and again after a template edit (issue 183). Run `pnpm build` first; needs an ngp toolchain
-// build.
+// load and again after a template edit, and the type-check overlay's script with them (issue 183).
+// Run `pnpm build` first; needs an ngp toolchain build.
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
@@ -133,4 +133,32 @@ test('with server.origin and a base, the stylesheet URL carries the base', async
   for (const code of [compiled, update]) {
     assert.match(code, new RegExp(`"${ORIGIN}/app/${NAME.source}"`));
   }
+});
+
+/** The `src` of the type-check overlay's script in a page the dev server transforms with `config`. */
+async function overlayScript(config) {
+  const server = await createServer({
+    ...config,
+    root,
+    cacheDir: path.join(root, '.vite'),
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [ngp({toolchain})],
+    server: {...config.server, middlewareMode: true, ws: false},
+    optimizeDeps: {noDiscovery: true},
+  });
+  try {
+    const html = await server.transformIndexHtml('/index.html', '<!doctype html><html><head></head><body></body></html>');
+    return /<script type="module" src="([^"]*type-check-client[^"]*)">/.exec(html)?.[1];
+  } finally {
+    await server.close();
+  }
+}
+
+test("the type-check overlay's script carries the base, and server.origin when set", async () => {
+  assert.equal(await overlayScript({}), '/@ngp/type-check-client.js');
+  // Vite adds the base to the page's own URLs only, so a tag from a plugin has to carry it.
+  assert.equal(await overlayScript({base: '/app/'}), '/app/@ngp/type-check-client.js');
+  assert.equal(await overlayScript({server: {origin: ORIGIN}}), `${ORIGIN}/@ngp/type-check-client.js`);
+  assert.equal(await overlayScript({base: '/app/', server: {origin: ORIGIN}}), `${ORIGIN}/app/@ngp/type-check-client.js`);
 });

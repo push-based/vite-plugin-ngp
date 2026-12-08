@@ -22,6 +22,8 @@ src/app/pages/overview/overview.html:18:30 - error TS2551: Property 'modee' does
 
 The check never holds anything up. Your edit is compiled and sent to the page first, and template edits still update in place. Errors are reported when they change, so an unrelated edit doesn't print the same list again. When you fix the last one, the terminal says `type-check: no errors` and the overlay closes. A page you open later shows the current errors straight away.
 
+The overlay needs a script the plugin adds to the page, at `base` + `@ngp/type-check-client.js`, with [`server.origin`](https://vite.dev/config/server-options#server-origin) in front when you set it. A page that doesn't go through Vite's HTML transform, like one your own backend renders, doesn't get the tag, and its errors show in the terminal only. See [Pages on another origin](how-it-works#pages-on-another-origin).
+
 `vite build` runs the same check and fails if there's any error, with the same list. On this site and on the repo's playground, 4 and 19 components when this was measured, the check adds about 110 ms to the build.
 
 ## What it checks
