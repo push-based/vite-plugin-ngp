@@ -2,8 +2,20 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {readConfiguration} from '@angular/compiler-cli';
 import {hmrCandidates} from './hmr-candidates.js';
-import {FileUpdateType, loadNgp, type Analyzer, type ClassMetadata, type Engine, type HybridCompiler, type NgpDiagnostic} from './ngp-api.js';
+import {
+  FileUpdateType,
+  loadNgp,
+  type AnalysisResult,
+  type Analyzer,
+  type ClassMetadata,
+  type DeclaringNgModule,
+  type Engine,
+  type HybridCompiler,
+  type NgpDiagnostic,
+  type ScopeDeclaration,
+} from './ngp-api.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
+import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
 import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {withWindowsPaths} from './windows-paths.js';
@@ -38,7 +50,10 @@ export interface CompilerOptions {
   rootDir?: string;
   /** The tsconfig the analyzer reads. See writeEntryTsconfig for why it can differ. */
   analyzerTsconfig: string;
-  /** Emit component HMR code, as the CLI's dev server does. */
+  /**
+   * Emit component HMR code, as the CLI's dev server does. An NgModule's file then sets the scope
+   * of the components it declares: see remote-scopes.ts.
+   */
   enableHmr: boolean;
   /**
    * File replacements, from replaced file to replacement, as absolute paths. The analyzer reads
@@ -135,6 +150,11 @@ export class NgpCompiler {
    * and class name. Only components whose styles read any are listed.
    */
   private readonly styleDependencies = new Map<string, Map<string, string[]>>();
+  /**
+   * For an NgModule's file, a file with a component it declares, which is where its scope is read
+   * from: the first place `moduleScope` looks. Empty without HMR.
+   */
+  private readonly scopeSources = new Map<string, string>();
 
   private constructor(
     private readonly analyzer: Analyzer,
@@ -154,6 +174,11 @@ export class NgpCompiler {
     private readonly runtimeScopes: boolean,
     private readonly staticDefer: boolean,
     private readonly preprocessInlineStyle: InlineStylePreprocessor | null,
+    /**
+     * With HMR: the components an NgModule declares, as ngp keys them. ngp compiles them, and
+     * their update modules, without `dependencies`. Null when the compiler emits no HMR code.
+     */
+    private readonly remoteScoped: Set<string> | null,
   ) {}
 
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
@@ -211,6 +236,11 @@ export class NgpCompiler {
     // On the analyzer as it is: a type-check block has no styles in it, and the check covers every
     // file of the program, most of which the page never asks for.
     const typeCheckHybrid = new api.HybridCompiler(analyzer, {...hybridOptions, enableHmr: false, preserveWhitespaces: true});
+    // Not under `staticDefer`, which compiles in HMR mode for another reason and runs no HMR.
+    const remoteScoped = options.enableHmr ? new Set<string>() : null;
+    if (remoteScoped) {
+      hybrid.remoteScopedClasses = remoteScoped;
+    }
     const replacements = options.fileReplacements ?? new Map<string, string>();
     // The ngp build, the engine, and every option that reaches ngp. `tcbConfig` is left out of
     // `hybrid` because it follows from the compiler options below. The root stays in: ngp writes
@@ -235,6 +265,7 @@ export class NgpCompiler {
       options.runtimeScopes ?? false,
       options.staticDefer === true,
       options.preprocessInlineStyle ?? null,
+      remoteScoped,
     );
     // The analyzer follows imports on disk, so it would read the replaced file. Giving it the
     // replacement's content under the replaced file's path makes every file that imports it, and
@@ -259,10 +290,12 @@ export class NgpCompiler {
         return hit.result && this.reported({...hit.result, cached: true}, file, metadata);
       }
     }
+    // Before the compile: ngp reads which components are remote-scoped while it compiles.
+    const scopes = await this.remoteScopes(metadata);
     const processed = await this.hybrid.processFile(file, code, metadata ?? undefined);
     const result = processed.magicString.hasChanged()
       ? {
-          code: this.staticDefer ? blankHmrInitializers(processed.magicString.toString(), file) : processed.magicString.toString(),
+          code: (this.staticDefer ? blankHmrInitializers(processed.magicString.toString(), file) : processed.magicString.toString()) + scopes,
           map: processed.magicString.generateMap({hires: 'boundary', source: file, includeContent: true}).toString(),
           diagnostics: [...(processed.diagnostics ?? []), ...(await this.missingTemplates(file, metadata))],
         }
@@ -271,6 +304,113 @@ export class NgpCompiler {
       await this.cache!.put(key, {result});
     }
     return result && this.reported(result, file, metadata);
+  }
+
+  /**
+   * Marks each component in `file` that an NgModule declares as remote-scoped, and resolves to
+   * the code to append to the file's output: what gives those components a scope that warns, and
+   * what sets the scope of the components `file`'s own NgModules declare. Empty without HMR, and
+   * for a file with neither.
+   */
+  private async remoteScopes(metadata: FileMetadata): Promise<string> {
+    if (!this.remoteScoped || !metadata) {
+      return '';
+    }
+    const components: string[] = [];
+    for (const cls of metadata.classes) {
+      if (!cls.className || !cls.component) {
+        continue;
+      }
+      const owner = cls.component.declaringNgModule;
+      const key = classKey(metadata.filePath, cls.className);
+      if (owner) {
+        this.remoteScoped.add(key);
+        this.scopeSources.set(owner.filePath, metadata.filePath);
+        components.push(cls.className);
+      } else {
+        // Standalone, or declared nowhere: it keeps its own dependencies.
+        this.remoteScoped.delete(key);
+      }
+    }
+    const modules: ModuleScope[] = [];
+    for (const cls of metadata.classes) {
+      const declarations = cls.ngModule?.declarations ?? [];
+      const scope = declarations.length > 0 ? await this.moduleScope(metadata, cls.symbolId, declarations.length) : null;
+      if (scope) {
+        modules.push({declarations, scope});
+      }
+    }
+    return setScopesCode(components, modules);
+  }
+
+  /**
+   * The compilation scope of the components that one NgModule of the file `module` declares, or
+   * null if it declares none. The scope is the module's, but the analyzer only reports it with
+   * each component, and an NgModule's metadata names its declarations by import, not by file. So
+   * this looks for one component the module declares, and every component, directive and pipe
+   * says which NgModule declares it.
+   *
+   * It looks in a file whose component named this module before, then at each declaration's own
+   * path, which the analyzer gives without the extension, then through the module file's imports,
+   * nearest first. The walk is what finds a declaration behind a barrel or an alias. It ends at
+   * the first component, or once every declaration has turned up as a directive or a pipe.
+   */
+  private async moduleScope(module: AnalysisResult, symbolId: number, declarations: number): Promise<ScopeDeclaration[] | null> {
+    const declaredHere = (owner: DeclaringNgModule | undefined) => owner?.filePath === module.filePath && owner.symbolId === symbolId;
+    /** Declarations not found yet. A file's classes are counted once, however often it's reached. */
+    let missing = declarations;
+    /** Each file read so far, and the local files it imports. */
+    const importsOf = new Map<string, string[]>();
+    /** The scope, if `file` has a component the module declares, and the files `file` imports. */
+    const read = async (file: string | AnalysisResult): Promise<{scope: ScopeDeclaration[] | null; imports: string[]}> => {
+      const result = typeof file === 'string' ? await this.analyzer.getMetadataForFile(file) : file;
+      if (!result) {
+        return {scope: null, imports: []};
+      }
+      const imports = importsOf.get(result.filePath);
+      if (imports) {
+        return {scope: null, imports};
+      }
+      importsOf.set(result.filePath, result.staticDependencies ?? []);
+      for (const cls of result.classes) {
+        if (cls.component && declaredHere(cls.component.declaringNgModule)) {
+          this.scopeSources.set(module.filePath, result.filePath);
+          return {scope: cls.component.resolvedDeclarations ?? [], imports: []};
+        }
+        if (declaredHere(cls.directive?.declaringNgModule) || declaredHere(cls.pipe?.declaringNgModule)) {
+          missing--;
+        }
+      }
+      return {scope: null, imports: result.staticDependencies ?? []};
+    };
+
+    const ngModule = module.classes.find((cls) => cls.symbolId === symbolId)?.ngModule;
+    const guesses = (ngModule?.declarations ?? []).flatMap((ref) => {
+      const specifier = ref.typecheckImport?.specifier;
+      return specifier?.startsWith('.') ? [`${path.resolve(path.dirname(module.filePath), specifier)}.ts`] : [];
+    });
+    const source = this.scopeSources.get(module.filePath);
+    for (const file of source ? [source, ...guesses] : guesses) {
+      const {scope} = await read(file);
+      if (scope || missing <= 0) {
+        return scope;
+      }
+    }
+    const queued = new Set([module.filePath]);
+    const queue: (string | AnalysisResult)[] = [module];
+    for (let i = 0; i < queue.length; i++) {
+      const {scope, imports} = await read(queue[i]!);
+      if (scope || missing <= 0) {
+        return scope;
+      }
+      for (const file of imports) {
+        if (!queued.has(file)) {
+          queued.add(file);
+          queue.push(file);
+        }
+      }
+    }
+    return null;
   }
 
   /**

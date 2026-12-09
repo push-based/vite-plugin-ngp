@@ -1304,6 +1304,54 @@ Twelve of the plugin's other test files still fail on Windows with this change, 
 
 **Revisit when** ngp's engine canonicalizes the paths it's asked about, or returns paths without the verbatim prefix: either makes half of the wrapper unnecessary. Also when the twelve test files above are read, which would say what else is broken on Windows and replace the list of eight with the whole suite.
 
+## 98. With HMR, give an NgModule's components their scope from the NgModule's file
+
+*9 December 2026*
+
+**Decision.** In the dev server with HMR, the plugin compiles every component an NgModule declares the way Angular's compiler compiles one caught in an import cycle: remote-scoped. Before a file compiles, the plugin adds each such component to `remoteScopedClasses` on ngp's `HybridCompiler`, and ngp then writes no `dependencies` for it and none of the imports that came with them, in the module and in its HMR update modules alike. To the output of the NgModule's file the plugin appends code of its own ([remote-scopes.ts](../packages/vite-plugin-ngp/src/remote-scopes.ts)): one function that lists the module's directives, one that lists its pipes, and a loop that hands both to Angular's `ɵɵsetComponentScope` for each declaration that is a compiled component. The lists come from the analyzer. Every component a module declares carries the whole scope in its metadata (`resolvedDeclarations`), named the way the module's file imports each entry, so the plugin reads it from one of them. To a component's own file it appends one more call, which gives the component an empty scope that warns in the console when a render reads it. The NgModule's file replaces that scope when it runs.
+
+Standalone components, builds, Vitest, server environments and `hmr: false` compile as before: none has HMR code. Neither does `test.jitCompat`, which turns ngp's HMR mode on for another reason ([decision 71](#71-put-test-only-behaviour-behind-a-test-option-one-switch-per-risk)).
+
+**Why.** [Issue #198](https://github.com/push-based/vite-plugin-ngp/issues/198): an app with two components in one NgModule didn't start with HMR on. An HMR update replaces a component's template, and Angular's runtime keeps a non-standalone component's directives and pipes across the update (`mergeWithExistingDefinition` in `@angular/core` 22.3.2). So in HMR mode ngp, like ngtsc, lists a component's whole compilation scope in `dependencies`, used or not, and imports each entry's file. For an NgModule's component the scope is the module's, so the module's components all import each other. In a bundle that's harmless. Under the dev server's native ES modules, of two files that import each other the one asked for first runs second, and the other reads its class before it exists: `Cannot access 'AComponent' before initialization`, and an empty page. The issue names three real apps that hit it: the bench runs Bitwarden's web vault and Ever Gauzy with `hmr: false`, and OpenProject with a workaround plugin.
+
+ngtsc never emits such a cycle. It leaves out the import that would close one and has the NgModule's file call `ɵɵsetComponentScope`. ngp does that too, but only across a chunk of files compiled together (`chunkContext`), and the plugin compiles one file at a time. It does read the set from the compiler instance when no chunk passes one, which is what this decision uses. ngp can't be patched ([decision 89](#89-restate-the-users-tsconfig-file-lists-for-the-analyzer-when-it-reads-the-full-config)), so the rest is in the plugin.
+
+What was tried or weighed, and dropped:
+
+- *Reading `dependencies` lazily*, by wrapping the array in a function. The imports stay, and they close cycles through code that runs while a module loads. `class Sub extends Base` fails when `base.ts` imports `sub.ts` for being in its scope and is asked for first.
+- *Letting ngp emit the scope calls*, by passing it a chunk context. It writes both lists again for every component, as ngtsc does: 300 components that each see 300 declarations make 90,000 references, where one list holds 300. It also needs the metadata of every declaration to compile the module's file.
+- *Listing only what a template uses*, as without HMR. An update couldn't bring in a component the template didn't use before, since Angular keeps the old list.
+- *Scopes worked out in the browser*, with `ngJitMode` on. That needs the JIT-linked libraries of [PR #188](https://github.com/push-based/vite-plugin-ngp/pull/188), and is a different product.
+
+**Cost.** A component has its scope once its NgModule's file has run. Rendered before that, it shows with its child components empty and its directives idle. It takes code that imports a component's file on its own, such as a dialog loaded with `import()`, on a page where nothing has imported the NgModule's file. ngtsc's output has the same gap for the components it remote-scopes, but under `ng serve` that's only the ones in a cycle, and here it's every NgModule's component. Angular says nothing when it happens, which is why the component's file sets the warning scope. The warning also fires for a component whose template uses nothing from the module, where nothing is missing.
+
+It's a third place where the plugin depends on ngp below its surface: the `remoteScopedClasses` property, the `<file>#<Class>` form of its keys, and the fact that update modules are compiled with a copy of the compiler's own properties. An Angular release that changes any of them brings the cycle back, and `remote-scopes.test.mjs` fails on it.
+
+The NgModule's file has to compile again whenever its scope changes. Nothing in the plugin tracks that. The analyzer reports every file that imports an edited one as stale, however far up, and a scope changes only through the module's imports. A test holds the analyzer to it.
+
+An NgModule's metadata names its declarations by import, not by file, so to find one component the plugin reads the metadata of the files the module's file imports, nearest first, until one turns up. With every declaration behind a barrel that is a walk. On the generated app below it didn't show: the NgModule's file took 87 ms to transform before and 93 ms after, at 300 components.
+
+Each component's file grows by one call and the warning's text, 527 bytes for a class named `AComponent`.
+
+**Measured.** On an M4 Max laptop, with a generated app: one NgModule that declares N components and imports `CommonModule`, `typeCheck: false`, a script that asks the dev server's client environment to transform the entry, the NgModule's file, the root component and all N components, as a page load would. The same build of the plugin with this change switched off and on, five runs each in turn, medians:
+
+| Components | Transforming every module | Output for the page | The NgModule's file |
+|---|---|---|---|
+| 100, before | 802 ms | 1.15 MB | 9.5 kB |
+| 100, after | 551 ms | 0.33 MB | 13.7 kB |
+| 300, before | 4,679 ms | 8.6 MB | 26.7 kB |
+| 300, after | 2,549 ms | 1.0 MB | 37.7 kB |
+
+"Before" is what the dev server would send. The page never ran it.
+
+**Checked.** `remote-scopes.test.mjs` serves an app with components behind a barrel and a path alias, a renamed export, a subclass, a pipe and a directive, and runs the served modules in Node in six load orders. With the change switched off, seven of its nine tests fail. In Chromium, the issue's case as a small app, two components in one NgModule, showed an empty page and the error before, and renders after; a template edit that adds `<app-b />` shows B with no reload. Ever Gauzy, as the bench prepares it, with HMR on: before, the sign-in page never rendered, with `Cannot access 'AlertModalComponent' before initialization`; after, it rendered, an edit to the sign-in template showed without a reload, and the console had no warning.
+
+Not checked: Bitwarden's web vault and OpenProject, the other two apps the issue names, and any page of Ever Gauzy behind the sign-in.
+
+Not fixed, and not from this change: a component whose file imports its own NgModule's file, on a page that asks for the component's file first, fails with HMR on and off. The NgModule's file runs first there, and Angular's own `ɵsetClassMetadata` call in it reads the declarations. Seen on the same small app with that import added.
+
+**Revisit when** ngp remote-scopes in `processFile` without a chunk, or takes the set as an option: then the property goes. Also when Angular lets an HMR update replace a non-standalone component's directives, which would let `dependencies` shrink to what the template uses and close the gap. And when the gap shows up in a real app: the warning names the component, and a report would say how common the pattern is.
+
 ## 99. Stack the tools' bars in the at-a-glance figures
 
 *9 December 2026*

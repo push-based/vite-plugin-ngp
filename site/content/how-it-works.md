@@ -57,6 +57,18 @@ The comparison is strict, and that's deliberate. It doesn't try to tell a harmle
 
 If one save changes both a component's template and its `.ts` file, and the `.ts` change needs a reload, the page reloads once, without trying the template update first. The new template may use a field the running class doesn't have yet. If the `.ts` change only touched inline templates or styles, both update in place. The plugin holds a template update until 50 ms after the template was written, by its modification time, to see whether the `.ts` file changed too. On macOS, Vite's watcher usually reports a write about 110 ms after it, so the 50 ms has passed by then and the update goes out at once. When the watcher reports within about 10 ms, the update waits out the remaining 40 ms. It then compares the class the page last loaded with the latest one on disk, so it doesn't matter in which order, or how far apart, the watcher reports the two files.
 
+### Components an NgModule declares
+
+An update swaps in a new template, and the new template may use a component the old one didn't. Angular keeps the list of what an NgModule's component can use across updates, so for HMR its compiler puts everything on that list up front: the module's other declarations and whatever the modules it imports export, with an import of each one's file. Two components of one NgModule then import each other.
+
+`ng serve` bundles the app, and in a bundle that's harmless. Vite's dev server hands the browser each file as its own ES module. Of two files that import each other, the one the page asks for first runs second, and the other reads its class before the class exists. Until 9 December 2026 an app with two components in one NgModule showed an empty page and `Cannot access 'AComponent' before initialization`, and needed `hmr: false` ([#198](https://github.com/push-based/vite-plugin-ngp/issues/198)).
+
+Now the plugin compiles such a component without the list and without those imports. The NgModule's file holds the list once, and hands it to every component the module declares when the file runs, through the call Angular's own compiler emits for a component whose imports would close a cycle (`ɵɵsetComponentScope`). Standalone components keep their own lists. Builds, Vitest, server environments and `hmr: false` have no HMR code, and compile as before.
+
+The dev server also sends less. With 300 components in one NgModule, each of them carried 300 references and imports. On a generated app of that shape the dev server's output for the page went from 8.6 MB to 1.0 MB, and transforming it from 4.7 s to 2.5 s. [Decision 98](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#98-with-hmr-give-an-ngmodules-components-their-scope-from-the-ngmodules-file) says how that was measured.
+
+One case is left. A component has its list once its NgModule's file has run. Code that imports a component's file on its own, like `await import('./help-dialog.component')`, can render it on a page where nothing has imported the NgModule's file yet. The component then shows with its child components empty. Angular says nothing about that, so the plugin warns in the browser console and names the component. `ng serve` and `hmr: false` don't have this gap. [Troubleshooting](troubleshooting#ngmodule-not-loaded) has the ways out.
+
 ## Component stylesheets
 
 ngp compiles with `externalRuntimeStyles`, so it leaves `styleUrl` files out of the component and lists their paths instead. The plugin hands those files to Vite's CSS pipeline, which runs Sass and PostCSS on them like on any stylesheet, and then applies Angular's view encapsulation to Vite's output with Angular's own code.

@@ -14,7 +14,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - [Benchmarks on real apps](benchmarks) now covers nine open-source apps, up from two: Kavita, paperless-ngx, Squidex, OpenProject, DSpace, Ever Gauzy and Bitwarden's web vault join Super Productivity and Ghostfolio, up to 1,162 components, against the Angular CLI, Nx or webpack, on GitHub's runners only. The plugin restarts the dev server 1.7 to 15 times faster on seven of them and builds faster on all of them.
 - The page now times each app's specs too: the spec files that pass under both, under the app's own Karma, Jest or `ng test` and under Vitest with the plugin. A whole suite runs about twice as fast as `ng test` on Squidex and OpenProject; the comparisons with Karma and Jest are being measured again. [Running the specs](benchmarks#running-the-specs)
 - The CLIs' restarts on the runners were cold starts in the last run. GitHub sets `CI=true`, and the Angular CLI turns its build cache off when it sees that; the harness now runs every timed command without it. Ghostfolio's Nx restart is 11.8 seconds where the last run had 21. [What changed since 2 December](benchmarks#what-changed-since-2-december)
-- [Status and limits](status#where-its-weakest) now says where NgModule apps are weak: HMR import cycles, build memory on large shared modules, and no dev-server gain when the first page loads nearly everything.
+- [Status and limits](status#where-its-weakest) now says where NgModule apps are weak: a component rendered before its NgModule's file has loaded, build memory on large shared modules, and no dev-server gain when the first page loads nearly everything.
 
 ### Component styles
 
@@ -23,6 +23,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Fixes
 
+- An app with two or more components in one NgModule starts in the dev server with HMR on. Before, the page stayed empty with `Cannot access '...' before initialization`, and such an app needed `hmr: false`. For HMR, each component imported every other component of its NgModule, and in the dev server two files that import each other can't both run first. Now the NgModule's file gives its components what their templates can use. One case is left, and it warns in the browser console: a component rendered before the page loaded its NgModule's file. [#198](https://github.com/push-based/vite-plugin-ngp/issues/198), [Components an NgModule declares](how-it-works#components-an-ngmodule-declares)
 - An app without `@angular/localize` type-checks with `skipLibCheck: false`. The plugin's type declarations imported it for the `i18n` option's types, though it's an optional peer, so `tsc` and the plugin's own check in `vite build` stopped with `TS2307: Cannot find module '@angular/localize'` in `dist/i18n.d.ts`. The declarations no longer import an optional peer. [Compatibility](compatibility#what-the-package-accepts)
 
 ### Docs
