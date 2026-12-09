@@ -1,0 +1,1551 @@
+{
+  "environment": {
+    "date": "2026-12-08T22:40:21.644Z",
+    "commit": "1d72aaf",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1020-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/158.0.8127.88",
+    "versions": {
+      "@angular/core": "22.3.2",
+      "@angular/compiler-cli": "22.3.2",
+      "@angular/build": "22.3.0",
+      "@angular/cli": "22.3.0",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.3.1",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485",
+      "runner": "GitHub Actions 1000011814",
+      "image": "ubuntu26 20261129.15.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from. a16abcc is the commit the 22.3.2 release was cut at.\nANGULAR_SHA=a16abcc45717019eeac3dbac099ed79a5fc5847d\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.3.2, so it stays on the CLI's\n# newest 22.3 release (packages/vite-plugin-ngp/package.json holds that version). The plugin's\n# peer range is wider: site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.3.2\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "1d72aaf"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null
+  },
+  "apps": [
+    {
+      "id": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "repo": "https://github.com/DSpace/dspace-angular.git",
+      "sha": "bc555df39ac93d89927b275436577059981ad7a7",
+      "angularVersion": "22.3.2",
+      "angularCliVersion": "22.3.0",
+      "cli": "Angular CLI",
+      "patch": "real/dspace.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "api-stub-responses.json",
+        "api-stub.mjs",
+        "bench-angular22-libs.mjs",
+        "bench-specs-excluded.txt",
+        "bench-specs.txt",
+        "bench-vitest-setup.ts",
+        "config",
+        "karma.bench.cjs",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));for(const o of Object.values(p.overrides))if(o&&typeof o==='object')for(const k of Object.keys(o))if(k.startsWith('@angular/'))o[k]='22.3.2';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')\"",
+        "npm install --legacy-peer-deps --no-audit --no-fund @popperjs/core@2.11.8"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 19519,
+          "firstPaint": 19519,
+          "rendered": 21380,
+          "answered": 3480,
+          "documents": 2,
+          "memory": {
+            "peak": 2238717952,
+            "peakProcesses": 4,
+            "settled": 2238717952,
+            "settledProcesses": 4
+          },
+          "load": [
+            5.01,
+            2.57,
+            1.12
+          ]
+        },
+        {
+          "fcp": 16557,
+          "firstPaint": 16557,
+          "rendered": 18439,
+          "answered": 3442,
+          "documents": 2,
+          "memory": {
+            "peak": 2268659712,
+            "peakProcesses": 4,
+            "settled": 2268659712,
+            "settledProcesses": 4
+          },
+          "load": [
+            5.49,
+            3.47,
+            1.7
+          ]
+        },
+        {
+          "fcp": 16574.89990234375,
+          "firstPaint": 16574.89990234375,
+          "rendered": 18409,
+          "answered": 3618,
+          "documents": 2,
+          "memory": {
+            "peak": 2271150080,
+            "peakProcesses": 4,
+            "settled": 2271150080,
+            "settledProcesses": 4
+          },
+          "load": [
+            5.55,
+            3.89,
+            2.15
+          ]
+        },
+        {
+          "fcp": 15179.10009765625,
+          "firstPaint": 15179.10009765625,
+          "rendered": 16881,
+          "answered": 3199,
+          "documents": 2,
+          "memory": {
+            "peak": 2244857856,
+            "peakProcesses": 4,
+            "settled": 2244857856,
+            "settledProcesses": 4
+          },
+          "load": [
+            6.1,
+            4.31,
+            2.59
+          ]
+        },
+        {
+          "fcp": 16093.199951171875,
+          "firstPaint": 16093.199951171875,
+          "rendered": 17781,
+          "answered": 3302,
+          "documents": 2,
+          "memory": {
+            "peak": 2197417984,
+            "peakProcesses": 4,
+            "settled": 2197417984,
+            "settledProcesses": 4
+          },
+          "load": [
+            5.24,
+            4.13,
+            2.78
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 16557,
+        "min": 15179.10009765625,
+        "max": 19519,
+        "madPct": 2.801232402175062
+      },
+      "rendered": {
+        "n": 5,
+        "median": 18409,
+        "min": 16881,
+        "max": 21380,
+        "madPct": 3.411374870987017
+      },
+      "answered": {
+        "n": 5,
+        "median": 3442,
+        "min": 3199,
+        "max": 3618,
+        "madPct": 4.067402672864613
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2244857856,
+        "min": 2197417984,
+        "max": 2271150080,
+        "madPct": 1.0602834356029711
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2244857856,
+        "min": 2197417984,
+        "max": 2271150080,
+        "madPct": 1.0602834356029711
+      }
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 153841.5,
+          "firstPaint": 153841.5,
+          "rendered": 154152,
+          "answered": 153044,
+          "documents": 1,
+          "memory": {
+            "peak": 4104224768,
+            "peakProcesses": 2,
+            "settled": 4082778112,
+            "settledProcesses": 2
+          },
+          "load": [
+            5.52,
+            2.9,
+            1.27
+          ]
+        },
+        {
+          "fcp": 149680.10009765625,
+          "firstPaint": 149680.10009765625,
+          "rendered": 149943,
+          "answered": 148908,
+          "documents": 1,
+          "memory": {
+            "peak": 4202725376,
+            "peakProcesses": 2,
+            "settled": 4149518336,
+            "settledProcesses": 2
+          },
+          "load": [
+            6.41,
+            3.83,
+            1.87
+          ]
+        },
+        {
+          "fcp": 148686.39990234375,
+          "firstPaint": 148686.39990234375,
+          "rendered": 149067,
+          "answered": 146977,
+          "documents": 1,
+          "memory": {
+            "peak": 4187238400,
+            "peakProcesses": 2,
+            "settled": 4075704320,
+            "settledProcesses": 2
+          },
+          "load": [
+            5.9,
+            4.11,
+            2.27
+          ]
+        },
+        {
+          "fcp": 150180.60009765625,
+          "firstPaint": 150180.60009765625,
+          "rendered": 150476,
+          "answered": 149396,
+          "documents": 1,
+          "memory": {
+            "peak": 3944542208,
+            "peakProcesses": 2,
+            "settled": 3944542208,
+            "settledProcesses": 2
+          },
+          "load": [
+            5.21,
+            4.24,
+            2.61
+          ]
+        },
+        {
+          "fcp": 149475.5,
+          "firstPaint": 149475.5,
+          "rendered": 149828,
+          "answered": 147654,
+          "documents": 1,
+          "memory": {
+            "peak": 4241850368,
+            "peakProcesses": 2,
+            "settled": 4214624256,
+            "settledProcesses": 2
+          },
+          "load": [
+            5.65,
+            4.3,
+            2.87
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 149680.10009765625,
+        "min": 148686.39990234375,
+        "max": 153841.5,
+        "madPct": 0.33437978707487315
+      },
+      "rendered": {
+        "n": 5,
+        "median": 149943,
+        "min": 149067,
+        "max": 154152,
+        "madPct": 0.3554684113296386
+      },
+      "answered": {
+        "n": 5,
+        "median": 148908,
+        "min": 146977,
+        "max": 153044,
+        "madPct": 0.8421307115803046
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4187238400,
+        "min": 3944542208,
+        "max": 4241850368,
+        "madPct": 1.3042478785062728
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 4082778112,
+        "min": 3944542208,
+        "max": 4214624256,
+        "madPct": 1.6346767365054395
+      }
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 8512.5,
+          "firstPaint": 8512.5,
+          "rendered": 10483,
+          "answered": 3332,
+          "documents": 1,
+          "memory": {
+            "peak": 1586446336,
+            "peakProcesses": 4,
+            "settled": 1586446336,
+            "settledProcesses": 4
+          },
+          "load": [
+            6.25,
+            4.58,
+            3.42
+          ]
+        },
+        {
+          "fcp": 8437,
+          "firstPaint": 8437,
+          "rendered": 10442,
+          "answered": 3265,
+          "documents": 1,
+          "memory": {
+            "peak": 1541492736,
+            "peakProcesses": 4,
+            "settled": 1541492736,
+            "settledProcesses": 4
+          },
+          "load": [
+            5.36,
+            4.42,
+            3.49
+          ]
+        },
+        {
+          "fcp": 8267.199951171875,
+          "firstPaint": 8267.199951171875,
+          "rendered": 10279,
+          "answered": 3273,
+          "documents": 1,
+          "memory": {
+            "peak": 1464819712,
+            "peakProcesses": 4,
+            "settled": 1464819712,
+            "settledProcesses": 4
+          },
+          "load": [
+            4.35,
+            4.11,
+            3.49
+          ]
+        },
+        {
+          "fcp": 8513.199951171875,
+          "firstPaint": 8513.199951171875,
+          "rendered": 10533,
+          "answered": 3228,
+          "documents": 1,
+          "memory": {
+            "peak": 1429037056,
+            "peakProcesses": 4,
+            "settled": 1429037056,
+            "settledProcesses": 4
+          },
+          "load": [
+            4.98,
+            4.15,
+            3.58
+          ]
+        },
+        {
+          "fcp": 8294.89990234375,
+          "firstPaint": 8294.89990234375,
+          "rendered": 10276,
+          "answered": 3297,
+          "documents": 1,
+          "memory": {
+            "peak": 1397948416,
+            "peakProcesses": 4,
+            "settled": 1397948416,
+            "settledProcesses": 4
+          },
+          "load": [
+            4.54,
+            3.91,
+            3.54
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 8437,
+        "min": 8267.199951171875,
+        "max": 8513.199951171875,
+        "madPct": 0.903164053240192
+      },
+      "rendered": {
+        "n": 5,
+        "median": 10442,
+        "min": 10276,
+        "max": 10533,
+        "madPct": 0.8714805592798315
+      },
+      "answered": {
+        "n": 5,
+        "median": 3273,
+        "min": 3228,
+        "max": 3332,
+        "madPct": 0.7332722273143905
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1464819712,
+        "min": 1397948416,
+        "max": 1586446336,
+        "madPct": 4.565155387532087
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1464819712,
+        "min": 1397948416,
+        "max": 1586446336,
+        "madPct": 4.565155387532087
+      }
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 123863.30004882812,
+          "firstPaint": 123863.30004882812,
+          "rendered": 124262,
+          "answered": 122385,
+          "documents": 1,
+          "memory": {
+            "peak": 4176240640,
+            "peakProcesses": 2,
+            "settled": 4176240640,
+            "settledProcesses": 2
+          },
+          "load": [
+            5.38,
+            4.47,
+            3.4
+          ]
+        },
+        {
+          "fcp": 125869.10009765625,
+          "firstPaint": 125869.10009765625,
+          "rendered": 126231,
+          "answered": 124108,
+          "documents": 1,
+          "memory": {
+            "peak": 4132569088,
+            "peakProcesses": 2,
+            "settled": 4094435328,
+            "settledProcesses": 2
+          },
+          "load": [
+            4.93,
+            4.37,
+            3.49
+          ]
+        },
+        {
+          "fcp": 131222.19995117188,
+          "firstPaint": 131222.19995117188,
+          "rendered": 131516,
+          "answered": 130384,
+          "documents": 1,
+          "memory": {
+            "peak": 4012920832,
+            "peakProcesses": 2,
+            "settled": 3841277952,
+            "settledProcesses": 2
+          },
+          "load": [
+            4.63,
+            4.17,
+            3.52
+          ]
+        },
+        {
+          "fcp": 123433.10009765625,
+          "firstPaint": 123433.10009765625,
+          "rendered": 123683,
+          "answered": 122648,
+          "documents": 1,
+          "memory": {
+            "peak": 4013539328,
+            "peakProcesses": 2,
+            "settled": 3950116864,
+            "settledProcesses": 2
+          },
+          "load": [
+            4.17,
+            4.01,
+            3.54
+          ]
+        },
+        {
+          "fcp": 123958.5,
+          "firstPaint": 123958.5,
+          "rendered": 124208,
+          "answered": 123211,
+          "documents": 1,
+          "memory": {
+            "peak": 4057821184,
+            "peakProcesses": 2,
+            "settled": 4057821184,
+            "settledProcesses": 2
+          },
+          "load": [
+            4.98,
+            4.03,
+            3.58
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 123958.5,
+        "min": 123433.10009765625,
+        "max": 131222.19995117188,
+        "madPct": 0.4238514521745181
+      },
+      "rendered": {
+        "n": 5,
+        "median": 124262,
+        "min": 123683,
+        "max": 131516,
+        "madPct": 0.46595097455376544
+      },
+      "answered": {
+        "n": 5,
+        "median": 123211,
+        "min": 122385,
+        "max": 130384,
+        "madPct": 0.6703946887859038
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4057821184,
+        "min": 4012920832,
+        "max": 4176240640,
+        "madPct": 1.1065138152721516
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 4057821184,
+        "min": 3841277952,
+        "max": 4176240640,
+        "madPct": 2.654240172649264
+      }
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-template",
+      "ok": false,
+      "errors": [
+        "bench-mark-2 never reached the DOM in 120000 ms\n  VITE v8.3.4  ready in 3205 ms\n  \u279c  Local:   http://127.0.0.1:4310/\nWARNING: math.div() will only support number arguments in a future release.\nUse list.slash() instead for a slash separator.\n  \u2577\n4 \u2502     $remSize: math.div($size, 16px);\n  \u2502               ^^^^^^^^^^^^^^^^^^^^^\n  \u2575\n    ../../../../src/styles/_functions.scss 4:15           calculateRem()\n    ../../../../src/styles/_custom_variables.scss 4:79    @import\n    ../../../../src/themes/dspace/styles/theme.scss 11:9  root stylesheet\n11:14:46 PM [vite] hmr update src/app/home-page/home-page.component.ts@HomePageComponent\n11:14:47 PM [vite] hmr update src/themes/custom/app/home-page/home-page.component.ts@HomePageComponent"
+      ],
+      "samples": [],
+      "latency": null,
+      "mode": "",
+      "typeChecks": [],
+      "memory": null
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-ts",
+      "ok": false,
+      "errors": [
+        "bench-mark-2 never reached the DOM in 120000 ms\n  VITE v8.3.4  ready in 3205 ms\n  \u279c  Local:   http://127.0.0.1:4310/\nWARNING: math.div() will only support number arguments in a future release.\nUse list.slash() instead for a slash separator.\n  \u2577\n4 \u2502     $remSize: math.div($size, 16px);\n  \u2502               ^^^^^^^^^^^^^^^^^^^^^\n  \u2575\n    ../../../../src/styles/_functions.scss 4:15           calculateRem()\n    ../../../../src/styles/_custom_variables.scss 4:79    @import\n    ../../../../src/themes/dspace/styles/theme.scss 11:9  root stylesheet\n11:14:46 PM [vite] hmr update src/app/home-page/home-page.component.ts@HomePageComponent\n11:14:47 PM [vite] hmr update src/themes/custom/app/home-page/home-page.component.ts@HomePageComponent"
+      ],
+      "samples": [],
+      "latency": null,
+      "mode": "",
+      "typeChecks": [],
+      "memory": null
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 10188,
+          "mode": "reload",
+          "load": [
+            4.77,
+            3.44,
+            3.34
+          ]
+        },
+        {
+          "ms": 8997,
+          "mode": "reload",
+          "load": [
+            4.26,
+            3.37,
+            3.32
+          ]
+        },
+        {
+          "ms": 10190,
+          "mode": "reload",
+          "load": [
+            3.91,
+            3.33,
+            3.3
+          ]
+        },
+        {
+          "ms": 12308,
+          "mode": "reload",
+          "load": [
+            3.47,
+            3.25,
+            3.28
+          ]
+        },
+        {
+          "ms": 9343,
+          "mode": "reload",
+          "load": [
+            3.76,
+            3.32,
+            3.3
+          ]
+        },
+        {
+          "ms": 10044,
+          "mode": "reload",
+          "load": [
+            3.81,
+            3.34,
+            3.31
+          ]
+        },
+        {
+          "ms": 9697,
+          "mode": "reload",
+          "load": [
+            3.93,
+            3.38,
+            3.32
+          ]
+        },
+        {
+          "ms": 9378,
+          "mode": "reload",
+          "load": [
+            3.96,
+            3.4,
+            3.33
+          ]
+        },
+        {
+          "ms": 10379,
+          "mode": "reload",
+          "load": [
+            3.51,
+            3.32,
+            3.3
+          ]
+        },
+        {
+          "ms": 9926,
+          "mode": "reload",
+          "load": [
+            3.57,
+            3.35,
+            3.31
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 9985,
+        "min": 8997,
+        "max": 12308,
+        "madPct": 3.415122684026039
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 5750882304,
+        "afterEdits": 4533309440,
+        "processes": 6
+      }
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 16249,
+          "mode": "reload",
+          "load": [
+            3.36,
+            3.31,
+            3.3
+          ]
+        },
+        {
+          "ms": 17365,
+          "mode": "reload",
+          "load": [
+            3.16,
+            3.26,
+            3.28
+          ]
+        },
+        {
+          "ms": 16328,
+          "mode": "reload",
+          "load": [
+            2.68,
+            3.15,
+            3.24
+          ]
+        },
+        {
+          "ms": 16465,
+          "mode": "reload",
+          "load": [
+            2.7,
+            3.12,
+            3.23
+          ]
+        },
+        {
+          "ms": 16044,
+          "mode": "reload",
+          "load": [
+            2.93,
+            3.16,
+            3.25
+          ]
+        },
+        {
+          "ms": 16074,
+          "mode": "reload",
+          "load": [
+            3.47,
+            3.27,
+            3.28
+          ]
+        },
+        {
+          "ms": 16338,
+          "mode": "reload",
+          "load": [
+            3.25,
+            3.22,
+            3.26
+          ]
+        },
+        {
+          "ms": 17215,
+          "mode": "reload",
+          "load": [
+            2.82,
+            3.13,
+            3.23
+          ]
+        },
+        {
+          "ms": 16107,
+          "mode": "reload",
+          "load": [
+            2.7,
+            3.07,
+            3.21
+          ]
+        },
+        {
+          "ms": 16250,
+          "mode": "reload",
+          "load": [
+            2.33,
+            2.97,
+            3.17
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 16289,
+        "min": 16044,
+        "max": 17365,
+        "madPct": 1.098901098901099
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 5750882304,
+        "afterEdits": 4533309440,
+        "processes": 6
+      }
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 38274.30732099991,
+          "load": [
+            4.8,
+            3.5,
+            3.32
+          ],
+          "memory": {
+            "peak": 3591565312,
+            "peakProcesses": 3
+          }
+        },
+        {
+          "ms": 38983.7761959997,
+          "load": [
+            4.59,
+            3.58,
+            3.36
+          ],
+          "memory": {
+            "peak": 3634212864,
+            "peakProcesses": 3
+          }
+        },
+        {
+          "ms": 38176.50079500023,
+          "load": [
+            4.92,
+            3.72,
+            3.43
+          ],
+          "memory": {
+            "peak": 3659554816,
+            "peakProcesses": 3
+          }
+        },
+        {
+          "ms": 38947.89238899993,
+          "load": [
+            5.36,
+            4.01,
+            3.58
+          ],
+          "memory": {
+            "peak": 3656572928,
+            "peakProcesses": 3
+          }
+        },
+        {
+          "ms": 39290.29266800033,
+          "load": [
+            5.02,
+            3.79,
+            3.53
+          ],
+          "memory": {
+            "peak": 3749138432,
+            "peakProcesses": 3
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 38947.89238899993,
+        "min": 38176.50079500023,
+        "max": 39290.29266800033,
+        "madPct": 0.8791240244288694
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3656572928,
+        "min": 3591565312,
+        "max": 3749138432,
+        "madPct": 0.6115032966737536
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "community-list"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 776,
+            "raw": 6526910,
+            "gzip": 2114311
+          },
+          "css": {
+            "files": 3,
+            "raw": 845276,
+            "gzip": 135668
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 196,
+            "raw": 2662364,
+            "gzip": 748239
+          },
+          "css": {
+            "files": 1,
+            "raw": 16291,
+            "gzip": 6601
+          }
+        }
+      }
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 162456.61933200015,
+          "load": [
+            4.53,
+            3.59,
+            3.36
+          ],
+          "memory": {
+            "peak": 4771909632,
+            "peakProcesses": 7
+          }
+        },
+        {
+          "ms": 167090.95405599987,
+          "load": [
+            5.03,
+            3.77,
+            3.43
+          ],
+          "memory": {
+            "peak": 4717834240,
+            "peakProcesses": 7
+          }
+        },
+        {
+          "ms": 165298.02259099996,
+          "load": [
+            5.4,
+            3.95,
+            3.52
+          ],
+          "memory": {
+            "peak": 5089566720,
+            "peakProcesses": 7
+          }
+        },
+        {
+          "ms": 170906.77765099984,
+          "load": [
+            4.15,
+            3.86,
+            3.54
+          ],
+          "memory": {
+            "peak": 4846981120,
+            "peakProcesses": 7
+          }
+        },
+        {
+          "ms": 168590.3333660001,
+          "load": [
+            5.2,
+            3.94,
+            3.59
+          ],
+          "memory": {
+            "peak": 5017673728,
+            "peakProcesses": 7
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 167090.95405599987,
+        "min": 162456.61933200015,
+        "max": 170906.77765099984,
+        "madPct": 1.0730272474229936
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4846981120,
+        "min": 4717834240,
+        "max": 5089566720,
+        "madPct": 2.664480772724776
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "community-list"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 393,
+            "raw": 6656672,
+            "gzip": 2027600
+          },
+          "css": {
+            "files": 4,
+            "raw": 1222071,
+            "gzip": 194410
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 3,
+            "raw": 2749645,
+            "gzip": 770582
+          },
+          "css": {
+            "files": 1,
+            "raw": 11727,
+            "gzip": 2899
+          }
+        }
+      }
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 198876.74031899963,
+          "passed": 5566,
+          "files": 741,
+          "load": [
+            2.96,
+            4.81,
+            4.28
+          ],
+          "memory": {
+            "peak": 6239977472,
+            "peakProcesses": 18
+          }
+        },
+        {
+          "ms": 194953.89886000007,
+          "passed": 5566,
+          "files": 741,
+          "load": [
+            2.74,
+            5.18,
+            4.8
+          ],
+          "memory": {
+            "peak": 6089269248,
+            "peakProcesses": 19
+          }
+        },
+        {
+          "ms": 188962.66664799955,
+          "passed": 5566,
+          "files": 741,
+          "load": [
+            3.2,
+            5.56,
+            5.27
+          ],
+          "memory": {
+            "peak": 5691969536,
+            "peakProcesses": 19
+          }
+        },
+        {
+          "ms": 194239.9543150002,
+          "passed": 5566,
+          "files": 741,
+          "load": [
+            3.2,
+            5.7,
+            5.59
+          ],
+          "memory": {
+            "peak": 6502551552,
+            "peakProcesses": 18
+          }
+        },
+        {
+          "ms": 199077.78573300038,
+          "passed": 5566,
+          "files": 741,
+          "load": [
+            3.6,
+            5.9,
+            5.9
+          ],
+          "memory": {
+            "peak": 6047334400,
+            "peakProcesses": 19
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 194953.89886000007,
+        "min": 188962.66664799955,
+        "max": 199077.78573300038,
+        "madPct": 2.012189282665547
+      },
+      "passed": 5566,
+      "files": 741,
+      "memoryPeak": {
+        "n": 5,
+        "median": 6089269248,
+        "min": 5691969536,
+        "max": 6502551552,
+        "madPct": 2.474980459264461
+      }
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 132581.15019400045,
+          "passed": 4623,
+          "files": 741,
+          "load": [
+            9.51,
+            7.01,
+            5.24
+          ],
+          "memory": {
+            "peak": 5769957376,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 131905.05149899982,
+          "passed": 4623,
+          "files": 741,
+          "load": [
+            9.11,
+            7.3,
+            5.71
+          ],
+          "memory": {
+            "peak": 5851987968,
+            "peakProcesses": 19
+          }
+        },
+        {
+          "ms": 128678.98576900084,
+          "passed": 4623,
+          "files": 741,
+          "load": [
+            9.68,
+            7.56,
+            6.1
+          ],
+          "memory": {
+            "peak": 5813260288,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 131260.07714600023,
+          "passed": 4623,
+          "files": 741,
+          "load": [
+            9.46,
+            7.71,
+            6.41
+          ],
+          "memory": {
+            "peak": 5821353984,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 132033.60998900048,
+          "passed": 4623,
+          "files": 741,
+          "load": [
+            9.28,
+            7.56,
+            6.55
+          ],
+          "memory": {
+            "peak": 5784449024,
+            "peakProcesses": 17
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 131905.05149899982,
+        "min": 128678.98576900084,
+        "max": 132581.15019400045,
+        "madPct": 0.4889686525799817
+      },
+      "passed": 4623,
+      "files": 741,
+      "memoryPeak": {
+        "n": 5,
+        "median": 5813260288,
+        "min": 5769957376,
+        "max": 5851987968,
+        "madPct": 0.49561283294803676
+      }
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 186294.77475799993,
+          "passed": 5566,
+          "files": 741,
+          "load": [
+            4.68,
+            7.09,
+            6.78
+          ],
+          "memory": {
+            "peak": 5847007232,
+            "peakProcesses": 19
+          }
+        },
+        {
+          "ms": 182079.0342939999,
+          "passed": 5566,
+          "files": 741,
+          "load": [
+            5.23,
+            7.36,
+            7.05
+          ],
+          "memory": {
+            "peak": 5690183680,
+            "peakProcesses": 18
+          }
+        },
+        {
+          "ms": 183650.15371799935,
+          "passed": 5566,
+          "files": 741,
+          "load": [
+            5.31,
+            7.63,
+            7.33
+          ],
+          "memory": {
+            "peak": 5371441152,
+            "peakProcesses": 18
+          }
+        },
+        {
+          "ms": 181429.78435700014,
+          "passed": 5566,
+          "files": 741,
+          "load": [
+            5.17,
+            7.43,
+            7.39
+          ],
+          "memory": {
+            "peak": 5194440704,
+            "peakProcesses": 18
+          }
+        },
+        {
+          "ms": 187543.3335859999,
+          "passed": 5566,
+          "files": 741,
+          "load": [
+            4.57,
+            7.04,
+            7.34
+          ],
+          "memory": {
+            "peak": 5384822784,
+            "peakProcesses": 18
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 183650.15371799935,
+        "min": 181429.78435700014,
+        "max": 187543.3335859999,
+        "madPct": 1.2090212374167963
+      },
+      "passed": 5566,
+      "files": 741,
+      "memoryPeak": {
+        "n": 5,
+        "median": 5384822784,
+        "min": 5194440704,
+        "max": 5847007232,
+        "madPct": 3.535531021850616
+      }
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 56060.54920700006,
+          "passed": 4623,
+          "files": 741,
+          "load": [
+            9.86,
+            8.39,
+            7.34
+          ],
+          "memory": {
+            "peak": 5398355968,
+            "peakProcesses": 16
+          }
+        },
+        {
+          "ms": 54284.80592100043,
+          "passed": 4623,
+          "files": 741,
+          "load": [
+            9.56,
+            8.64,
+            7.61
+          ],
+          "memory": {
+            "peak": 5309136896,
+            "peakProcesses": 16
+          }
+        },
+        {
+          "ms": 54183.77486000024,
+          "passed": 4623,
+          "files": 741,
+          "load": [
+            9.32,
+            8.44,
+            7.7
+          ],
+          "memory": {
+            "peak": 5284757504,
+            "peakProcesses": 16
+          }
+        },
+        {
+          "ms": 58661.73385100067,
+          "passed": 4623,
+          "files": 741,
+          "load": [
+            8.3,
+            8.07,
+            7.67
+          ],
+          "memory": {
+            "peak": 5432041472,
+            "peakProcesses": 16
+          }
+        },
+        {
+          "ms": 58421.52313099988,
+          "passed": 4623,
+          "files": 741,
+          "load": [
+            10.23,
+            8.57,
+            7.88
+          ],
+          "memory": {
+            "peak": 5303427072,
+            "peakProcesses": 16
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 56060.54920700006,
+        "min": 54183.77486000024,
+        "max": 58661.73385100067,
+        "madPct": 3.347763041118189
+      },
+      "passed": 4623,
+      "files": 741,
+      "memoryPeak": {
+        "n": 5,
+        "median": 5309136896,
+        "min": 5284757504,
+        "max": 5432041472,
+        "madPct": 0.4591968991865302
+      }
+    }
+  ]
+}

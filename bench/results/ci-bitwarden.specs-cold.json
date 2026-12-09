@@ -1,0 +1,290 @@
+{
+  "environment": {
+    "date": "2026-12-09T04:36:32.340Z",
+    "commit": "939f57f",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) 6975P-C",
+      "cores": 4,
+      "memoryGB": 15,
+      "os": "Linux 7.0.0-1018-aws x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/158.0.8127.88",
+    "versions": {
+      "@angular/core": "22.3.2",
+      "@angular/compiler-cli": "22.3.2",
+      "@angular/build": "22.3.0",
+      "@angular/cli": "22.3.0",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.3.1",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/48229480644",
+      "runner": "GitHub Actions 1000011965",
+      "image": "ubuntu26 20261129.15.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from. a16abcc is the commit the 22.3.2 release was cut at.\nANGULAR_SHA=a16abcc45717019eeac3dbac099ed79a5fc5847d\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.3.2, so it stays on the CLI's\n# newest 22.3 release (packages/vite-plugin-ngp/package.json holds that version). The plugin's\n# peer range is wider: site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.3.2\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "939f57f"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null
+  },
+  "apps": [
+    {
+      "id": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "repo": "https://github.com/bitwarden/clients.git",
+      "sha": "9693c4bff544b0d732514ecf453194668513965b",
+      "angularVersion": "22.3.2",
+      "angularCliVersion": "22.3.0",
+      "cli": "webpack",
+      "patch": "real/bitwarden.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "api-stub.mjs",
+        "apps",
+        "bench-bitwarden-jest-globals.cjs",
+        "bench-bitwarden-jest-setup.mjs",
+        "bench-jest.mjs",
+        "bench-specs.txt",
+        "bench-webpack.mjs",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "npm pkg set overrides.vite=8.3.4",
+        "npm install --legacy-peer-deps --ignore-scripts --no-audit --no-fund"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 662710.484155,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            16.27,
+            15.61,
+            10.4
+          ],
+          "memory": {
+            "peak": 3784486912,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 656860.3970369999,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            16.09,
+            15.96,
+            12.68
+          ],
+          "memory": {
+            "peak": 3833106432,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 655060.7473800005,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            16.43,
+            17.41,
+            15.37
+          ],
+          "memory": {
+            "peak": 3796082688,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 659489.4068050003,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            16.91,
+            16.2,
+            13.92
+          ],
+          "memory": {
+            "peak": 3801034752,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 654279.1258079996,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            17.94,
+            16.71,
+            13.83
+          ],
+          "memory": {
+            "peak": 3754995712,
+            "peakProcesses": 5
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 656860.3970369999,
+        "min": 654279.1258079996,
+        "max": 662710.484155,
+        "madPct": 0.39297105452604986
+      },
+      "passed": 15953,
+      "files": 964,
+      "memoryPeak": {
+        "n": 5,
+        "median": 3796082688,
+        "min": 3754995712,
+        "max": 3833106432,
+        "madPct": 0.3054668971425735
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "cli",
+      "toolLabel": "webpack",
+      "metric": "test-cold",
+      "ok": false,
+      "errors": [
+        "tests exited 1, 15952 passed, 1 failed\nlt/src/components/vault-organization-user-notifications/vault-organization-user-notifications.component.spec.ts\", \"libs/vault/src/components/vault-pinned-nav/pinned-shared-folder-nodes.spec.ts\", \"libs/vault/src/components/vault-pinned-nav/vault-pinned-nav.component.spec.ts\", \"libs/vault/src/directives/readonly-textarea.directive.spec.ts\", \"libs/vault/src/directives/remount-on.directive.spec.ts\", \"libs/vault/src/directives/table-row-name.directive.spec.ts\", \"libs/vault/src/models/filter-function.spec.ts\", \"libs/vault/src/models/folder-table-row.spec.ts\", \"libs/vault/src/models/routed-vault-filter-bridge.model.spec.ts\", \"libs/vault/src/models/vault-filter.model.spec.ts\", \"libs/vault/src/models/vault-icon-tile.spec.ts\", \"libs/vault/src/models/vault-scope.spec.ts\", \"libs/vault/src/pipes/credit-card-number.pipe.spec.ts\", \"libs/vault/src/pipes/vfo1-i18n.pipe.spec.ts\", \"libs/vault/src/pipes/vfo1-icon.pipe.spec.ts\", \"libs/vault/src/routing/import-return.spec.ts\", \"libs/vault/src/routing/vault-filter-legacy-redirect.guard.spec.ts\", \"libs/vault/src/routing/vault-filter-memory.router.spec.ts\", \"libs/vault/src/routing/vault-filter-memory.service.spec.ts\", \"libs/vault/src/routing/vault-filter-restore.guard.spec.ts\", \"libs/vault/src/routing/vault-filter-scope.spec.ts\", \"libs/vault/src/routing/vault-scope.guard.spec.ts\", \"libs/vault/src/services/archive-cipher-utilities.service.spec.ts\", \"libs/vault/src/services/at-risk-password-callout.service.spec.ts\", \"libs/vault/src/services/bulk-delete.service.spec.ts\", \"libs/vault/src/services/cipher-action.service.spec.ts\", \"libs/vault/src/services/cipher-row-menu.service.spec.ts\", \"libs/vault/src/services/copy-cipher-field.service.spec.ts\", \"libs/vault/src/services/default-vault-items-transfer.service.spec.ts\", \"libs/vault/src/services/default-vault-nav.service.spec.ts\", \"libs/vault/src/services/my-folder-actions.service.spec.ts\", \"libs/vault/src/services/new-experience-dialog.service.spec.ts\", \"libs/vault/src/services/password-reprompt.service.spec.ts\", \"libs/vault/src/services/pinned-shared-folders.service.spec.ts\", \"libs/vault/src/services/routed-vault-filter-bridge.service.spec.ts\", \"libs/vault/src/services/routed-vault-filter.service.spec.ts\", \"libs/vault/src/services/ssh-import-prompt.service.spec.ts\", \"libs/vault/src/services/vault-batch-bar.service.spec.ts\", \"libs/vault/src/services/vault-filter.service.spec.ts\", \"libs/vault/src/services/vault-organization-user-notifications.service.spec.ts\", \"libs/vault/src/services/vfo1-terminology.service.spec.ts\", \"libs/vault/src/services/vfo1-tour-callout.service.spec.ts\", \"libs/vault/src/services/view-password-history.service.spec.ts\", \"libs/vault/src/utils/delete-failure-message.spec.ts\", \"libs/vault/src/utils/my-folder-trail.spec.ts\", \"libs/vault/src/utils/row-activation.spec.ts\", \"libs/vault/src/utils/shared-folder-name.spec.ts\", \"libs/vault/src/utils/vault-filter-predicates.spec.ts\", \"libs/vault/src/vault-item-dialog/vault-item-dialog.component.spec.ts\" in 25 projects."
+      ],
+      "retried": [
+        "tests exited 1, 15952 passed, 1 failed\nlt/src/components/vault-organization-user-notifications/vault-organization-user-notifications.component.spec.ts\", \"libs/vault/src/components/vault-pinned-nav/pinned-shared-folder-nodes.spec.ts\", \"libs/vault/src/components/vault-pinned-nav/vault-pinned-nav.component.spec.ts\", \"libs/vault/src/directives/readonly-textarea.directive.spec.ts\", \"libs/vault/src/directives/remount-on.directive.spec.ts\", \"libs/vault/src/directives/table-row-name.directive.spec.ts\", \"libs/vault/src/models/filter-function.spec.ts\", \"libs/vault/src/models/folder-table-row.spec.ts\", \"libs/vault/src/models/routed-vault-filter-bridge.model.spec.ts\", \"libs/vault/src/models/vault-filter.model.spec.ts\", \"libs/vault/src/models/vault-icon-tile.spec.ts\", \"libs/vault/src/models/vault-scope.spec.ts\", \"libs/vault/src/pipes/credit-card-number.pipe.spec.ts\", \"libs/vault/src/pipes/vfo1-i18n.pipe.spec.ts\", \"libs/vault/src/pipes/vfo1-icon.pipe.spec.ts\", \"libs/vault/src/routing/import-return.spec.ts\", \"libs/vault/src/routing/vault-filter-legacy-redirect.guard.spec.ts\", \"libs/vault/src/routing/vault-filter-memory.router.spec.ts\", \"libs/vault/src/routing/vault-filter-memory.service.spec.ts\", \"libs/vault/src/routing/vault-filter-restore.guard.spec.ts\", \"libs/vault/src/routing/vault-filter-scope.spec.ts\", \"libs/vault/src/routing/vault-scope.guard.spec.ts\", \"libs/vault/src/services/archive-cipher-utilities.service.spec.ts\", \"libs/vault/src/services/at-risk-password-callout.service.spec.ts\", \"libs/vault/src/services/bulk-delete.service.spec.ts\", \"libs/vault/src/services/cipher-action.service.spec.ts\", \"libs/vault/src/services/cipher-row-menu.service.spec.ts\", \"libs/vault/src/services/copy-cipher-field.service.spec.ts\", \"libs/vault/src/services/default-vault-items-transfer.service.spec.ts\", \"libs/vault/src/services/default-vault-nav.service.spec.ts\", \"libs/vault/src/services/my-folder-actions.service.spec.ts\", \"libs/vault/src/services/new-experience-dialog.service.spec.ts\", \"libs/vault/src/services/password-reprompt.service.spec.ts\", \"libs/vault/src/services/pinned-shared-folders.service.spec.ts\", \"libs/vault/src/services/routed-vault-filter-bridge.service.spec.ts\", \"libs/vault/src/services/routed-vault-filter.service.spec.ts\", \"libs/vault/src/services/ssh-import-prompt.service.spec.ts\", \"libs/vault/src/services/vault-batch-bar.service.spec.ts\", \"libs/vault/src/services/vault-filter.service.spec.ts\", \"libs/vault/src/services/vault-organization-user-notifications.service.spec.ts\", \"libs/vault/src/services/vfo1-terminology.service.spec.ts\", \"libs/vault/src/services/vfo1-tour-callout.service.spec.ts\", \"libs/vault/src/services/view-password-history.service.spec.ts\", \"libs/vault/src/utils/delete-failure-message.spec.ts\", \"libs/vault/src/utils/my-folder-trail.spec.ts\", \"libs/vault/src/utils/row-activation.spec.ts\", \"libs/vault/src/utils/shared-folder-name.spec.ts\", \"libs/vault/src/utils/vault-filter-predicates.spec.ts\", \"libs/vault/src/vault-item-dialog/vault-item-di",
+        "tests exited 1, 15952 passed, 1 failed\nlt/src/components/vault-organization-user-notifications/vault-organization-user-notifications.component.spec.ts\", \"libs/vault/src/components/vault-pinned-nav/pinned-shared-folder-nodes.spec.ts\", \"libs/vault/src/components/vault-pinned-nav/vault-pinned-nav.component.spec.ts\", \"libs/vault/src/directives/readonly-textarea.directive.spec.ts\", \"libs/vault/src/directives/remount-on.directive.spec.ts\", \"libs/vault/src/directives/table-row-name.directive.spec.ts\", \"libs/vault/src/models/filter-function.spec.ts\", \"libs/vault/src/models/folder-table-row.spec.ts\", \"libs/vault/src/models/routed-vault-filter-bridge.model.spec.ts\", \"libs/vault/src/models/vault-filter.model.spec.ts\", \"libs/vault/src/models/vault-icon-tile.spec.ts\", \"libs/vault/src/models/vault-scope.spec.ts\", \"libs/vault/src/pipes/credit-card-number.pipe.spec.ts\", \"libs/vault/src/pipes/vfo1-i18n.pipe.spec.ts\", \"libs/vault/src/pipes/vfo1-icon.pipe.spec.ts\", \"libs/vault/src/routing/import-return.spec.ts\", \"libs/vault/src/routing/vault-filter-legacy-redirect.guard.spec.ts\", \"libs/vault/src/routing/vault-filter-memory.router.spec.ts\", \"libs/vault/src/routing/vault-filter-memory.service.spec.ts\", \"libs/vault/src/routing/vault-filter-restore.guard.spec.ts\", \"libs/vault/src/routing/vault-filter-scope.spec.ts\", \"libs/vault/src/routing/vault-scope.guard.spec.ts\", \"libs/vault/src/services/archive-cipher-utilities.service.spec.ts\", \"libs/vault/src/services/at-risk-password-callout.service.spec.ts\", \"libs/vault/src/services/bulk-delete.service.spec.ts\", \"libs/vault/src/services/cipher-action.service.spec.ts\", \"libs/vault/src/services/cipher-row-menu.service.spec.ts\", \"libs/vault/src/services/copy-cipher-field.service.spec.ts\", \"libs/vault/src/services/default-vault-items-transfer.service.spec.ts\", \"libs/vault/src/services/default-vault-nav.service.spec.ts\", \"libs/vault/src/services/my-folder-actions.service.spec.ts\", \"libs/vault/src/services/new-experience-dialog.service.spec.ts\", \"libs/vault/src/services/password-reprompt.service.spec.ts\", \"libs/vault/src/services/pinned-shared-folders.service.spec.ts\", \"libs/vault/src/services/routed-vault-filter-bridge.service.spec.ts\", \"libs/vault/src/services/routed-vault-filter.service.spec.ts\", \"libs/vault/src/services/ssh-import-prompt.service.spec.ts\", \"libs/vault/src/services/vault-batch-bar.service.spec.ts\", \"libs/vault/src/services/vault-filter.service.spec.ts\", \"libs/vault/src/services/vault-organization-user-notifications.service.spec.ts\", \"libs/vault/src/services/vfo1-terminology.service.spec.ts\", \"libs/vault/src/services/vfo1-tour-callout.service.spec.ts\", \"libs/vault/src/services/view-password-history.service.spec.ts\", \"libs/vault/src/utils/delete-failure-message.spec.ts\", \"libs/vault/src/utils/my-folder-trail.spec.ts\", \"libs/vault/src/utils/row-activation.spec.ts\", \"libs/vault/src/utils/shared-folder-name.spec.ts\", \"libs/vault/src/utils/vault-filter-predicates.spec.ts\", \"libs/vault/src/vault-item-dialog/vault-item-di"
+      ],
+      "samples": [
+        {
+          "ms": 749357.4416010003,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            5.11,
+            6.28,
+            7.67
+          ],
+          "memory": {
+            "peak": 14529789952,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 739811.4868470002,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            16.99,
+            16.01,
+            13.06
+          ],
+          "memory": {
+            "peak": 14065573888,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 764149.7553409999,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            6.24,
+            6.84,
+            10.23
+          ],
+          "memory": {
+            "peak": 14545813504,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 765030.44099,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            4.97,
+            6.33,
+            9.33
+          ],
+          "memory": {
+            "peak": 13728186368,
+            "peakProcesses": 17
+          }
+        }
+      ],
+      "time": {
+        "n": 4,
+        "median": 756753.5984710001,
+        "min": 739811.4868470002,
+        "max": 765030.44099,
+        "madPct": 1.035541781411191
+      },
+      "passed": 15953,
+      "files": 964,
+      "memoryPeak": {
+        "n": 4,
+        "median": 14297681920,
+        "min": 13728186368,
+        "max": 14545813504,
+        "madPct": 1.6794317382604074
+      }
+    }
+  ]
+}
