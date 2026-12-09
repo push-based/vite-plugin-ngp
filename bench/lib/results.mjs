@@ -21,7 +21,7 @@ export const TOOL_LABEL = {
 export function loadResults(files) {
   const loaded = files.map((f) => ({file: f, ...JSON.parse(fs.readFileSync(f, 'utf8'))}));
   const latest = new Map();
-  for (const f of loaded) for (const r of f.results) latest.set(`${r.app}|${r.tool}|${r.metric}`, {...r, file: f.file});
+  for (const f of loaded) for (const r of f.results) latest.set(`${r.app}|${r.tool}|${r.metric}`, {...r, file: f.file, env: f.environment});
   const appLabel = {
     'standalone-100-s1': '100',
     'standalone-1000-s1': '1,000',

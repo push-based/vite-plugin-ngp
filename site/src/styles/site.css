@@ -1031,6 +1031,27 @@ code {
   white-space: nowrap;
 }
 
+/* A column the markdown right-aligns holds numbers: they line up on their last digit, in figures
+   of one width, so a column of times or sizes can be scanned. The renderer keeps a number and
+   its unit on one line, and a cell with several values still wraps between them. Its heading may
+   wrap, so a long one, like an app's name and a machine, doesn't make a column of short numbers
+   wide enough to push the table past the page. */
+.prose th[align='right'],
+.prose td[align='right'] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.prose th[align='right'] {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+.prose th[align='center'],
+.prose td[align='center'] {
+  text-align: center;
+}
+
 /* Inline code in a cell never breaks inside a word, so `toolchain` can't become `toolchai` + `n`.
    A type with spaces, like `boolean | {entry?: string}`, may still wrap at a space; an option name
    never wraps. The last column holds the prose, so it keeps room to wrap, and a table that's
@@ -1066,18 +1087,35 @@ code {
   font-size: inherit;
 }
 
-/* Figures: the benchmark charts, inline SVGs drawn by bench/charts.mjs against the tokens. Like
-   a wide table, a figure scrolls sideways on a phone rather than shrinking its text. */
+/* Figures: the benchmark charts, inline SVGs drawn by bench/charts.mjs against the tokens. A
+   figure is drawn at the docs column's width and shown at that size, so its text is the size it
+   was drawn at and nothing is cut on a desktop. A column a little narrower, as on a tablet, shrinks
+   it by up to a twelfth. Narrower than that, on a phone, the plot scrolls sideways like a wide
+   table rather than shrinking its text further, and the edge that still has something beyond it
+   fades: the two cover gradients scroll with the plot and hide the fade at the end that's been
+   reached. */
 
 .prose .figure {
   margin: 0 0 var(--space-6);
+}
+
+.prose .figure__plot,
+.measured__plot {
+  --figure-surface: var(--color-surface);
+  --figure-fade: color-mix(in srgb, var(--color-text-heading) 18%, transparent);
   overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--figure-surface) 40%, transparent) left / var(--space-10) 100% no-repeat local,
+    linear-gradient(to left, var(--figure-surface) 40%, transparent) right / var(--space-10) 100% no-repeat local,
+    linear-gradient(to right, var(--figure-fade), transparent) left / var(--space-3) 100% no-repeat scroll,
+    linear-gradient(to left, var(--figure-fade), transparent) right / var(--space-3) 100% no-repeat scroll;
 }
 
 .prose .figure svg {
   display: block;
-  width: 100%;
-  min-width: 36rem;
+  width: 34.5rem;
+  min-width: 31.5rem;
+  max-width: 100%;
   height: auto;
 }
 
@@ -1550,14 +1588,15 @@ code {
   border-radius: var(--radius-lg);
 }
 
+/* The plot scrolls and fades at its edges like a docs figure (.figure__plot), on the card's color. */
 .measured__plot {
-  overflow-x: auto;
+  --figure-surface: var(--color-neutral-50);
 }
 
 .measured__plot svg {
   display: block;
   width: 100%;
-  min-width: 36rem;
+  min-width: 34.5rem;
   height: auto;
 }
 

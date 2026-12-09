@@ -44,6 +44,15 @@ function slugify(text: string): string {
     .replace(/^-|-$/g, '');
 }
 
+/** A number and the unit after it: `784 ms`, `1.64 s`, `9,296 kB`, `4.67 GB`. */
+const VALUE_AND_UNIT = /(\d) (ms|s|kB|MB|GB|%)(?![\w-])/g;
+
+/**
+ * A table cell's text with each value unbreakable: a no-break space between a number and its
+ * unit, so a narrow column never shows `8,518` over `kB`.
+ */
+const keepTogether = (token: Tokens.Text): Tokens.Text => ({...token, text: token.text.replace(VALUE_AND_UNIT, '$1\u00A0$2')});
+
 function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
@@ -121,7 +130,9 @@ export async function renderMarkdown(source: string, page = '', file?: string) {
           return `<img src="${token.href}" alt="${escapeHtml(token.text)}"${token.title ? ` title="${escapeHtml(token.title)}"` : ''}>`;
         }
         const svg = readFileSync(path.resolve(path.dirname(file), token.href), 'utf8').trim();
-        return `<figure class="figure">${svg}<figcaption>${this.parser.parseInline(token.tokens)}</figcaption></figure>\n`;
+        // The plot scrolls sideways on its own where the column is narrower than the figure, so
+        // the caption stays put.
+        return `<figure class="figure"><div class="figure__plot">${svg}</div><figcaption>${this.parser.parseInline(token.tokens)}</figcaption></figure>\n`;
       },
       link(token) {
         const inner = this.parser.parseInline(token.tokens);
@@ -131,14 +142,16 @@ export async function renderMarkdown(source: string, page = '', file?: string) {
       },
       // Each body cell carries its column's header, so on a phone the stylesheet can stack a row
       // into labeled lines instead of scrolling the table sideways. data-cols lets it leave
-      // two-column tables alone.
+      // two-column tables alone. A narrow column must not break a value from its unit, so the
+      // two are kept in one piece: `8,518 kB` never becomes `8,518` over `kB`.
       table(token) {
         const labels = token.header.map((cell) => cell.text.replace(/[`*_]/g, ''));
         const render = (cell: Tokens.TableCell, label?: string) => {
           const tag = cell.header ? 'th' : 'td';
           const align = cell.align ? ` align="${cell.align}"` : '';
           const data = label ? ` data-label="${escapeHtml(label)}"` : '';
-          return `<${tag}${align}${data}>${this.parser.parseInline(cell.tokens)}</${tag}>`;
+          const inner = this.parser.parseInline(cell.tokens.map((t) => (t.type === 'text' && !('tokens' in t && t.tokens) ? keepTogether(t as Tokens.Text) : t)));
+          return `<${tag}${align}${data}>${inner}</${tag}>`;
         };
         const head = `<thead>\n<tr>${token.header.map((cell) => render(cell)).join('')}</tr>\n</thead>`;
         const body = token.rows.map((row) => `<tr>${row.map((cell, i) => render(cell, labels[i])).join('')}</tr>`).join('\n');
