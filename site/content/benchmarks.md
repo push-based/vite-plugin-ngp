@@ -5,7 +5,7 @@ description: vite-plugin-ngp against each app's own build tool on nine open-sour
 
 # Benchmarks on real apps
 
-![Each app on GitHub's 4-core runners, December 2026: medians from the tables below. Each row has its own scale, and a shorter bar is better. The last column is how many times lower the plugin's median is than the app's own tool's.](charts/real-glance.svg)
+![Each app on GitHub's 4-core runners, December 2026: medians from the tables below. Each metric has its own scale, the plugin's bar sits over the app's own tool's, and a shorter bar is better. The last column is how many times lower the plugin's median is than the app's own tool's.](charts/real-glance.svg)
 
 > [!NOTE]
 > An empty cell on this page is a result that isn't ready yet. Here is each one and why:

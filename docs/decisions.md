@@ -1303,3 +1303,17 @@ ngp can't be patched ([decision 89](#89-restate-the-users-tsconfig-file-lists-fo
 Twelve of the plugin's other test files still fail on Windows with this change, as they did before it, and this change doesn't look into them. Some fail on the test's own assumptions: expected output with forward slashes, a URL built with `path.join`, a temp folder under an 8.3 name. Others may be the plugin, and are worth a Windows user's caution until someone reads them: `fileReplacements` (the replacement doesn't reach the output), the `polyfills` option (`NG0908`, Zone.js not loaded), a per-locale build, and the dev server with `@angular/ssr` (a 500).
 
 **Revisit when** ngp's engine canonicalizes the paths it's asked about, or returns paths without the verbatim prefix: either makes half of the wrapper unnecessary. Also when the twelve test files above are read, which would say what else is broken on Windows and replace the list of eight with the whole suite.
+
+## 99. Stack the tools' bars in the at-a-glance figures
+
+*9 December 2026*
+
+**Decision.** Supersedes the form in [decision 92](#92-open-each-benchmark-page-with-an-at-a-glance-table-drawn-from-the-result-files); what the figure shows, where it sits and where its numbers come from stay as decided there and in [decision 95](#95-draw-the-benchmark-figures-at-the-docs-columns-width-with-ratios-a-direction-and-their-provenance). A metric is still a row with its own scale, but its tools are no longer columns. Each tool's bar is drawn under the one before, from the same left edge, the plugin's first, with the median at the bar's tip. The longest bar of every metric is the same length. The last column keeps how many times lower the plugin's median is than the baseline's, beside the two bars it divides. On the Benchmarks page, where a metric has two bars, a legend over each app names them. On the Performance page, where it has four, each bar has its tool's name in a column of its own, because gray says only "not the plugin".
+
+**Why.** The figure exists to show how much smaller the plugin's number is. In the table each tool's bar started in its own column, so a reader had to compare two lengths that began at different places. Two bars from one edge, one over the other, show the difference before anything is read. It's also the form of every other figure on both pages, so the opening figure no longer needs its own way of reading. Giving up the columns frees their width for the bars: a metric's longest bar went from 88 pixels to 158 on the Performance page and from 161 to 248 on the Benchmarks page.
+
+The plugin's name and median are set in bold in the heading color, not in violet as before. The bar carries the color; text in a series color is harder to read and says the same thing twice.
+
+**Cost.** The Performance page's figure is 482 pixels tall where it was 296, since four bars take four lines. The Benchmarks page's is 26 pixels taller, at 2,456. A tool's medians no longer line up in a column, so reading one tool down the metrics is slower; the tables below do that. On the Performance page the tool names repeat in every metric.
+
+**Revisit when** a page compares enough tools that a metric's stack is too tall for a figure meant to be read at a glance, or when the Benchmarks page has so many apps that its opening figure should show a few and leave the rest to the sections.

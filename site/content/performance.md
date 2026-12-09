@@ -5,7 +5,7 @@ description: How fast vite-plugin-ngp starts, updates and builds Angular apps of
 
 # Performance
 
-![At 5,000 components, the largest generated app: medians from the tables below, measured on one laptop on 17 October 2026. Each row has its own scale, and a shorter bar is better. The last column is how many times lower the plugin's median is than the Angular CLI's.](charts/glance.svg)
+![At 5,000 components, the largest generated app: medians from the tables below, measured on one laptop on 17 October 2026. Each metric has its own scale, the tools' bars start from the same edge, and a shorter bar is better. The last column is how many times lower the plugin's median is than the Angular CLI's.](charts/glance.svg)
 
 > [!NOTE]
 > Every figure on this page is from 17 October 2026, on Angular `22.3.0-next.2`, when the plugin linked libraries with Angular's Babel linker. Two changes have landed since, and the bench hasn't been rerun after either: on 9 November the plugin moved to Angular's linker over Vite's oxc parser ([How it works](how-it-works#linking-libraries)), and its ngp is now built from Angular `22.3.2`. [Issue #158](https://github.com/push-based/vite-plugin-ngp/issues/158) tracks the rerun. [Benchmarks on real apps](benchmarks) has a newer run, from 8 and 9 December 2026 on `22.3.2` and the plugin's 0.4.7.
