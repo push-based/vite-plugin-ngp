@@ -2,12 +2,14 @@
 
 # vite-plugin-ngp
 
+[![npm](https://img.shields.io/npm/v/%40push-based%2Fvite-plugin-ngp.svg)](https://www.npmjs.com/package/@push-based/vite-plugin-ngp)
 [![ci](https://github.com/push-based/vite-plugin-ngp/actions/workflows/ci.yml/badge.svg)](https://github.com/push-based/vite-plugin-ngp/actions/workflows/ci.yml)
 [![pages](https://github.com/push-based/vite-plugin-ngp/actions/workflows/pages.yml/badge.svg)](https://github.com/push-based/vite-plugin-ngp/actions/workflows/pages.yml)
+[![license](https://img.shields.io/npm/l/%40push-based%2Fvite-plugin-ngp.svg)](LICENSE)
 
 **vite-plugin-ngp** lets Vite compile Angular one module at a time, with ngp, the Rust-and-TypeScript preprocessor Angular merged on 8 October 2026. Vite owns the module graph and asks for each file when the browser needs it. No whole-program compile runs first, unlike `ng serve` or Analog.
 
-**Docs: https://push-based.github.io/vite-plugin-ngp/**
+**[Docs](https://push-based.github.io/vite-plugin-ngp/)** · [Getting started](https://push-based.github.io/vite-plugin-ngp/getting-started/) · [Status](https://push-based.github.io/vite-plugin-ngp/status/) · [Changelog](https://push-based.github.io/vite-plugin-ngp/changelog/) · [Contributing](.github/CONTRIBUTING.md) · [Report an issue](https://github.com/push-based/vite-plugin-ngp/issues/new/choose)
 
 ## Why it exists
 
@@ -72,12 +74,19 @@ To run the playground in this repo, or to work on the plugin, [docs/building.md]
 
 [How it works](https://push-based.github.io/vite-plugin-ngp/how-it-works/) has the details, and [Compared with alternatives](https://push-based.github.io/vite-plugin-ngp/comparison/) sets the plugin next to `ng serve`, Analog and `@oxc-angular/vite`.
 
-## What's in this repo
+## Packages
+
+| Package | What it is | Version |
+|---|---|---|
+| [@push-based/vite-plugin-ngp](packages/vite-plugin-ngp) | The plugin and its tests | [![npm](https://img.shields.io/npm/v/%40push-based%2Fvite-plugin-ngp.svg?label=%20)](https://www.npmjs.com/package/@push-based/vite-plugin-ngp) |
+| [@push-based/create-ngp](packages/create-ngp) | The scaffolder behind `npm create @push-based/ngp`, and its two templates | [![npm](https://img.shields.io/npm/v/%40push-based%2Fcreate-ngp.svg?label=%20)](https://www.npmjs.com/package/@push-based/create-ngp) |
+
+The two are released together, at the same version. The site's [Changelog](https://push-based.github.io/vite-plugin-ngp/changelog/) says what changed for people using the plugin, and [CHANGELOG.md](CHANGELOG.md) lists the commits in each release.
+
+## What else is in this repo
 
 | Path | What it is |
 |---|---|
-| [packages/vite-plugin-ngp](packages/vite-plugin-ngp) | The plugin and its tests |
-| [packages/create-ngp](packages/create-ngp) | `@push-based/create-ngp`, the scaffolder behind `npm create @push-based/ngp`, and its two templates |
 | [playground](playground) | A demo app with one page per Angular feature area. Its [README](playground/README.md) says what each page exercises |
 | [site](site) | The docs site, an Angular app built with the plugin. Its pages are Markdown in [site/content](site/content) |
 | [bench](bench) | The benchmark behind the Performance and Benchmarks pages |
@@ -88,7 +97,19 @@ To run the playground in this repo, or to work on the plugin, [docs/building.md]
 
 [CONTRIBUTING.md](.github/CONTRIBUTING.md) covers what a change needs: building ngp from a clone, running the tests, which docs page each change updates, the commit message format, and how pull requests get merged. To report a bug or ask for a feature, [open an issue](https://github.com/push-based/vite-plugin-ngp/issues/new/choose). Everyone taking part agrees to the [Code of Conduct](.github/CODE_OF_CONDUCT.md).
 
+## Support
+
+A question goes in an issue too. [SUPPORT.md](.github/SUPPORT.md) says which docs pages to check first and what a question needs for a quick answer. A security problem doesn't go in an issue: [SECURITY.md](.github/SECURITY.md) says where to send it.
+
 ## Related
 
 - [angular/angular#71259](https://github.com/angular/angular/pull/71259): the pull request that merged ngp into Angular.
 - [ng-hybrid-preprocessor-bench](https://github.com/push-based/ng-hybrid-preprocessor-bench): PushBased's benchmark of ngp against ngc, and the investigation this plugin started from.
+
+## License
+
+[MIT](LICENSE). The published plugin carries a build of ngp, which is Angular's code under Angular's MIT licence. The package has that licence in `ngp/LICENSE`.
+
+---
+
+Built and maintained by [PushBased](https://push-based.io).
