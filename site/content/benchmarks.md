@@ -141,11 +141,15 @@ Writing a template of the first page, until the new element is in the DOM. Each 
 | paperless-ngx | 68 ms (66 ms) | 1.75 s |
 | Squidex | 122 ms ±12% (79 ms) | 1.53 s |
 | OpenProject | 160 ms ±23% (120 ms) | 3.36 s |
-| Bitwarden | 3.92 s, reload | 7.85 s ±7%, reload |
 
-On the six apps where its HMR works, the plugin's template edit lands in 68 to 160 ms, in place, keeping the page's state: one component's update is regenerated and nothing else. The CLIs take 1.0 to 3.4 seconds, and reload the page on Super Productivity and Kavita, losing whatever state it had. DSpace's webpack takes 10 seconds and reloads.
+On the six apps where its HMR works, the plugin's template edit lands in 68 to 160 ms, in place, keeping the page's state: one component's update is regenerated and nothing else. The CLIs take 1.0 to 3.4 seconds. DSpace's webpack takes 10 seconds and reloads.
 
-Bitwarden runs with HMR off, as Ever Gauzy does, because the plugin's HMR breaks on their NgModule scopes: the scope adds import cycles that fail at module evaluation ([Status](status)). With HMR off an edit reloads the page, which then compiles what it needs again: 3.9 seconds on Bitwarden, where webpack's dev server reloads too and takes 7.9.
+On two apps the CLI reloads the page for a template edit, losing whatever state it had, because of the app's own settings, which the bench keeps:
+
+- **Super Productivity**: its development configuration is a JIT build (`aot: false`), and `ng serve` replaces templates in place only in an AOT build.
+- **Kavita**: its build options set `outputHashing: "all"`, which the development configuration it serves with doesn't turn off, and `ng serve` turns HMR off when output is hashed. It says so in a warning when it starts.
+
+Changing that one setting for development should give either app the CLI's template HMR, though the bench didn't try it. The edit would then skip the reload, but the CLI would still rebuild, as it does on the other four apps.
 
 The `.ts` edit changes a string in a component class the first page renders. Every tool reloads the page for a class change. Three apps have such a string: Ghostfolio, where the plugin takes 361 ms against Nx's 1.28 s; paperless-ngx, 455 ms against 2.15 s; and OpenProject, 3.04 against 4.89 seconds, where the reload pulls the whole eager app again. On the others, every string the first page renders comes from translation files, the API or a template. DSpace's `.ts` edits ran in the same session as its failed template edits and failed with them.
 
@@ -247,7 +251,7 @@ What the dev server held once the page had rendered after a restart, its peak du
 | OpenProject | 4.13 GB | 3.77 GB | 5.84 GB | 5.95 GB | 7.71 GB | 5.54 GB |
 | DSpace | 1.36 GB | 3.78 GB | — | — | 3.41 GB | 4.51 GB |
 | Ever Gauzy | — | — | — | — | 10.3 GB | 8.48 GB |
-| Bitwarden | 2.04 GB | 3.82 GB | 3.33 GB | 5.79 GB | 6.86 GB | 9.54 GB |
+| Bitwarden | 2.04 GB | 3.82 GB | — | — | 6.86 GB | 9.54 GB |
 
 While you work, the plugin's dev server holds a third to three fifths of what the app's own tool holds on seven of the apps, because it has compiled only what you've opened. OpenProject is the exception again: its first page holds nearly the whole app, and the plugin's server holds a little more than `ng serve`'s after a restart, 4.1 against 3.8 GB. A cold start peaks higher than a restart for both tools; the result files have those peaks too.
 
@@ -286,9 +290,10 @@ Getting each app to run under the plugin took a day or two, and most of it wasn'
 - **One run each.** Each number is the median of five samples from one job on one runner. Nobody ran the workflow a second time to see how far the medians move.
 - **The runner's CPU varies.** GitHub assigns each job a machine, and the jobs here landed on six CPU models. Compare the two tools within a row, not one app's row with another's, and not a number here with one from another run.
 - **Four cores.** A developer's laptop has more, and the full spec runs came out differently on 16 cores. The dev-server and build comparisons held up on a laptop in the page's earlier runs; the spec comparison hasn't been run on a quiet laptop.
-- **Comparisons that broke are left out.** A row where either side failed or couldn't run compares nothing, so it isn't in the tables or figures:
+- **Comparisons that broke are left out.** A row where either side failed, couldn't run, or ran only through a workaround for a plugin bug doesn't compare the tools, so it isn't in the tables or figures:
   - Ever Gauzy's dev server, edits and specs: Nx's dev server peaks at 21 to 25 GB and its Jest run near 30 GB, more than a runner's 16 GB.
   - DSpace's template edits: a plugin bug, fixed in [#186](https://github.com/push-based/vite-plugin-ngp/pull/186) but not released.
+  - Bitwarden's template edits: the plugin's HMR breaks on its NgModule scopes, which add import cycles that fail at module evaluation ([Status](status)), so the bench runs it with HMR off. Every edit then reloads the page, 3.9 seconds against webpack's reload at 7.9, which measures a workaround, not the plugin's edit path.
   - Super Productivity's warm spec run: Vitest's browser page closed partway through 4 of 22 full runs on the runners, and in the warm series twice in a row.
   - Bitwarden's specs: Jest failed one of its 15,953 tests now and then, in two of six cold runs and in the warm series.
 - **ThingsBoard, the largest app tried, isn't here at all**, because it needs [#187](https://github.com/push-based/vite-plugin-ngp/pull/187), [#189](https://github.com/push-based/vite-plugin-ngp/pull/189) and [#190](https://github.com/push-based/vite-plugin-ngp/pull/190).

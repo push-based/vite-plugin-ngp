@@ -498,7 +498,16 @@ if (args.generated) {
 }
 
 if (args.real) {
-  const R = loadResults(args.real.split(','));
+  const loaded = loadResults(args.real.split(','));
+  // Comparisons left out though both sides ran, because one side ran crippled. Bitwarden's
+  // template edit ran with the plugin's HMR off over a plugin bug, so it measures a reload
+  // against webpack's reload, not the plugin's edit path.
+  const LEFT_OUT = new Set(['bitwarden|edit-template']);
+  const R = {
+    ...loaded,
+    get: (a, tool, metric) => (LEFT_OUT.has(`${a}|${metric}`) ? undefined : loaded.get(a, tool, metric)),
+    own: (a, metric) => (LEFT_OUT.has(`${a}|${metric}`) ? undefined : loaded.own(a, metric)),
+  };
   const series = [
     {id: 'ngp', label: 'vite-plugin-ngp', emphasis: true},
     {id: 'own', label: "the app's own tool"},
