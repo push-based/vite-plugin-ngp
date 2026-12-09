@@ -373,7 +373,7 @@ if (args.real) {
   const R = loadResults(args.real.split(','));
   const series = [
     {id: 'ngp', label: 'vite-plugin-ngp', emphasis: true},
-    {id: 'own', label: "the app's own CLI"},
+    {id: 'own', label: "the app's own tool"},
   ];
   const pair = (a, metric, key, opts) => [barFrom(R.get(a, 'ngp', metric), key, 'ngp', opts), barFrom(R.own(a, metric), key, 'own', opts)];
   const panels = (groups) => R.apps.map((a) => ({title: R.appLabel[a], groups: groups(a)}));
@@ -389,28 +389,29 @@ if (args.real) {
   write(
     'real-glance',
     {
-      title: "At a glance: medians on each real app, plugin against the app's own CLI, and how many times lower the plugin's are",
+      title: "At a glance: medians on each real app, plugin against the app's own tool, and how many times lower the plugin's are",
       columns: [
         {id: 'ngp', label: 'vite-plugin-ngp', emphasis: true},
-        {id: 'own', label: "the app's own CLI"},
+        {id: 'own', label: "the app's own tool"},
       ],
-      ratio: {of: 'ngp', to: 'own', label: 'vs CLI'},
+      ratio: {of: 'ngp', to: 'own', label: 'vs own tool'},
       panels: R.apps.map((a) => ({
         title: R.appLabel[a],
-        labels: {own: R.own(a, 'build')?.tool === 'nx' ? 'Nx' : 'Angular CLI'},
+        labels: {own: R.own(a, 'build')?.tool === 'nx' ? 'Nx' : (R.own(a, 'build')?.toolLabel ?? 'Angular CLI')},
         rows: [
           realRow(a, 'Cold start', 'time', 'dev-cold', 'fcp'),
           realRow(a, 'Restart', 'time', 'dev-warm', 'fcp'),
           realRow(a, 'Template edit', 'time', 'edit-template', 'latency', {mode: true}),
           realRow(a, 'Production build', 'time', 'build', 'time'),
           realRow(a, 'Dev server memory', 'memory', 'dev-warm', 'memorySettled'),
+          realRow(a, 'Specs, warm', 'time', 'test-warm', 'time'),
         ],
       })),
     },
     glance,
   );
   write('real-waits', {
-    title: 'Dev server cold start, restart and production build on the real apps, plugin against the app\'s own CLI',
+    title: 'Dev server cold start, restart and production build on the real apps, plugin against the app\'s own tool',
     unit: 'time',
     series,
     panels: panels((a) => [
@@ -420,7 +421,7 @@ if (args.real) {
     ]),
   });
   write('real-edits', {
-    title: 'Template and .ts edit to DOM on the real apps, plugin against the app\'s own CLI',
+    title: 'Template and .ts edit to DOM on the real apps, plugin against the app\'s own tool',
     unit: 'time',
     series,
     marker: 'fastest edit',
@@ -430,13 +431,30 @@ if (args.real) {
     ]),
   });
   write('real-bundle', {
-    title: 'JavaScript a production build writes for the real apps, gzipped: all of it, and the initial part, plugin against the app\'s own CLI',
+    title: 'JavaScript a production build writes for the real apps, gzipped: all of it, and the initial part, plugin against the app\'s own tool',
     unit: 'size',
     series,
     panels: panels((a) => [
       {label: 'All JS, gzipped', bars: [sizeBar(R.get(a, 'ngp', 'build'), 'total', 'ngp'), sizeBar(R.own(a, 'build'), 'total', 'own')]},
       {label: 'Initial JS, gzipped', bars: [sizeBar(R.get(a, 'ngp', 'build'), 'initial', 'ngp'), sizeBar(R.own(a, 'build'), 'initial', 'own')]},
     ]),
+  });
+  // Only the apps with specs: Kavita's web UI has none.
+  const withSpecs = R.apps.filter((a) => !R.get(a, 'ngp', 'test-cold')?.unsupported);
+  write('real-specs', {
+    title: "The app's specs on the real apps: the spec files that pass under both, under the app's own runner and under Vitest with the plugin",
+    unit: 'time',
+    series: [
+      {id: 'ngp', label: 'Vitest with vite-plugin-ngp', emphasis: true},
+      {id: 'own', label: "the app's own runner"},
+    ],
+    panels: withSpecs.map((a) => ({
+      title: R.appLabel[a],
+      groups: [
+        {label: 'All, cold', bars: pair(a, 'test-cold', 'time')},
+        {label: 'All, warm', bars: pair(a, 'test-warm', 'time')},
+      ],
+    })),
   });
   const editMem = (a, s) => {
     const r = s === 'ngp' ? R.get(a, 'ngp', 'edit-template') : R.own(a, 'edit-template');

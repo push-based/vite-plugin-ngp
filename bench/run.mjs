@@ -10,7 +10,6 @@
 //   test-cold  (real apps) the app's specs under its own runner and under Vitest with the plugin,
 //              process start to exit, every cache deleted first; the same spec files on both sides
 //   test-warm  the same, keeping the caches the previous run wrote
-//   test-one   one spec file, caches kept: the run a developer repeats while working on a component
 //
 // Every start, edit series and build also records memory: the peak resident set of the tool's
 // whole process tree while it ran, sampled every 100 ms (lib/memory.mjs), and for a dev server
@@ -23,7 +22,7 @@
 //
 // Usage: node run.mjs [--apps standalone-100-s1,...,super-productivity,ghostfolio]
 //          [--tools ngp,cli,nx,analog,oxc]
-//          [--metrics dev-cold,dev-warm,edit,build,typecheck,test-cold,test-warm,test-one]
+//          [--metrics dev-cold,dev-warm,edit,build,typecheck,test-cold,test-warm]
 //          [--runs 5] [--warmup 1] [--edits 10] [--edit-warmup 2] [--max-load 4]
 //          [--out results/<name>.json]
 
@@ -380,14 +379,13 @@ async function typecheckSeries(app, tool) {
 /**
  * A real app's specs, under its own test runner and under Vitest with the plugin. The pin's `test`
  * says how each side runs them (`cli` for the app's own runner, Nx included, and `ngp`), which
- * spec files both run (`specs`, a list in the app's folder: the files that pass under both), and
- * the one file `test-one` runs. A run counts if it exits 0 and its summary names passed tests and
+ * spec files both run (`specs`, a list in the app's folder: the files that pass under both). A run counts if it exits 0 and its summary names passed tests and
  * no failed ones.
  */
-function testCommand(app, tool, metric) {
+function testCommand(app, tool) {
   const t = app.pin.test;
   const side = t[tool.id === 'ngp' ? 'ngp' : 'cli'];
-  const specs = metric === 'test-one' ? [t.one] : t.specs ? fs.readFileSync(path.join(app.dir, t.specs), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')) : [];
+  const specs = t.specs ? fs.readFileSync(path.join(app.dir, t.specs), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')) : [];
   const specArgs = specs.flatMap((spec) => (side.spec ?? ['{spec}']).map((a) => a.replace('{spec}', spec)));
   const [script, ...rest] = side.run;
   return {command: {cmd: process.execPath, args: [path.join(app.dir, script), ...rest, ...specArgs], env: side.env ?? {}}, side, files: specs.length || null};
@@ -408,7 +406,7 @@ async function testSeries(app, active, metric) {
   const samples = new Map(active.map((t) => [t.id, []]));
   const failed = new Map();
   const once = async (tool) => {
-    const {command, side, files} = testCommand(app, tool, metric);
+    const {command, side, files} = testCommand(app, tool);
     if (metric === 'test-cold') for (const c of side.caches ?? []) fs.rmSync(path.join(app.dir, c), {recursive: true, force: true});
     const load = await waitForQuiet(MAX_LOAD);
     let memory;

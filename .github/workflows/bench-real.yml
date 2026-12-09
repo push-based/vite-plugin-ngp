@@ -17,9 +17,8 @@ on:
         default: super-productivity,ghostfolio,kavita,paperless-ngx,squidex,openproject,dspace,ever-gauzy,bitwarden
       metrics:
         description: >-
-          Metrics, comma-separated (dev-cold, dev-warm, edit, build, typecheck, test-cold, test-warm,
-          test-one)
-        default: dev-cold,dev-warm,edit,build,test-cold,test-warm,test-one
+          Metrics, comma-separated (dev-cold, dev-warm, edit, build, typecheck, test-cold, test-warm)
+        default: dev-cold,dev-warm,edit,build,test-cold,test-warm
       runs:
         description: Measured runs per start or build
         default: '5'

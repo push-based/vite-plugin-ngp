@@ -12,17 +12,17 @@ const {values: args, positionals} = parseArgs({allowPositionals: true, options: 
 if (positionals.length === 0) throw new Error('Usage: node report.mjs <results.json> [...]');
 
 const {files, latest, apps: APPS, appLabel: APP_LABEL, get: getRaw} = loadResults(positionals);
-// Once `cli` stands for "the app's own CLI", it answers for Nx too.
+// Once `cli` stands for "the app's own tool", it answers for Nx too.
 const get = (app, tool, metric) => getRaw(app, tool, metric) ?? (tool === 'cli' && realOnly ? getRaw(app, 'nx', metric) : undefined);
 const TOOLS = TOOL_ORDER.filter((t) => [...latest.values()].some((r) => r.tool === t));
 const TOOL_LABEL = {...TOOL_LABELS};
 // A real app's own CLI is both "its CLI" and a tool: one row for `cli` and `nx` together when
 // only real apps are in the tables, so Super Productivity's Angular CLI and Ghostfolio's Nx share
-// the row "the app's own CLI".
+// the row "the app's own tool".
 const realOnly = APPS.every((a) => [...latest.values()].some((r) => r.app === a && r.kind === 'real'));
 if (realOnly && TOOLS.includes('cli') && TOOLS.includes('nx')) {
   TOOLS.splice(TOOLS.indexOf('nx'), 1);
-  TOOL_LABEL.cli = "the app's own CLI";
+  TOOL_LABEL.cli = "the app's own tool";
 }
 
 function cell(r, key, extra = '', format = time) {
@@ -58,7 +58,6 @@ out += table('Production build', 'build', 'time', 'Process start to exit, caches
 const testsNote = (r) => (r?.ok && r.passed != null ? ` (${r.passed} tests)` : '');
 out += table('Specs, cold', 'test-cold', 'time', "The app's spec files that pass under both runners, under its own runner and under Vitest with vite-plugin-ngp: process start to exit, every cache deleted first. Median, and in brackets the tests that passed.", testsNote);
 out += table('Specs, warm', 'test-warm', 'time', 'The same, keeping the caches the previous run wrote.', testsNote);
-out += table('One spec file', 'test-one', 'time', 'One spec file, caches kept: the run you repeat while working on a component.', testsNote);
 out += table('Type error reported in the dev server', 'typecheck', 'error', "Planting a template type error until the dev server's terminal names it. Only the tools that type-check in dev.");
 out += table('Type error cleared in the dev server', 'typecheck', 'clean', 'Removing it until the dev server reports the app clean again.');
 
@@ -109,16 +108,21 @@ const seen = new Set();
 for (const r of unsupported) {
   // One line per app and tool, or per app when the reason is the app's (every tool says the same).
   const perApp = unsupported.filter((u) => u.app === r.app && u.metric === r.metric).length > 1;
-  const key = r.ciSkip ? `${r.app}|${r.tool}|ci` : perApp ? `${r.app}|${r.metric}` : `${r.app}|${r.tool}`;
+  const key = r.ciSkip ? `${r.app}|${r.unsupported}|ci` : perApp ? `${r.app}|${r.unsupported}` : `${r.app}|${r.tool}`;
   if (seen.has(key)) continue;
   seen.add(key);
   if (r.ciSkip) {
-    const metrics = unsupported.filter((u) => u.ciSkip && u.app === r.app && u.tool === r.tool).map((u) => u.metric);
-    out += `\nn/a: ${TOOL_LABEL[r.tool]} on ${APP_LABEL[r.app] ?? r.app}, not run on CI (${metrics.join(', ')}): ${r.unsupported}\n`;
+    // One line per reason: a skip of both tools names both.
+    const same = unsupported.filter((u) => u.ciSkip && u.app === r.app && u.unsupported === r.unsupported);
+    const tools = [...new Set(same.map((u) => TOOL_LABEL[u.tool]))].join(' and ');
+    const metrics = [...new Set(same.map((u) => u.metric))].join(', ');
+    out += `\nn/a: ${tools} on ${APP_LABEL[r.app] ?? r.app}, not run on CI (${metrics}): ${r.unsupported}\n`;
     continue;
   }
+  // One line per reason: the metrics an app has no setup for share it.
+  const sameReason = [...new Set(unsupported.filter((u) => !u.ciSkip && u.app === r.app && u.unsupported === r.unsupported).map((u) => u.metric))];
   out += perApp
-    ? `\nn/a: ${APP_LABEL[r.app] ?? r.app}, ${r.metric}: ${r.unsupported}\n`
+    ? `\nn/a: ${APP_LABEL[r.app] ?? r.app}, ${sameReason.join(', ')}: ${r.unsupported}\n`
     : `\nn/a: ${TOOL_LABEL[r.tool]} can't run the ${r.app}: it ${r.unsupported}.\n`;
 }
 const retried = [...latest.values()].filter((r) => r.ok && r.retried?.length);

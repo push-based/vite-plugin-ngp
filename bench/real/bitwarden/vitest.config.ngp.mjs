@@ -124,6 +124,10 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
+    // Jest's model: a worker process keeps one jsdom and gives each spec file a fresh VM context.
+    // Vitest's default pool builds a new jsdom for every file, over a third of paperless-ngx's run.
+    // Forks, not threads: specs that change process.env.TZ only change the zone in a process.
+    pool: 'vmForks',
     include: PROJECTS.map((p) => `${p}/**/*.spec.ts`),
     exclude: ['**/node_modules/**', '**/*.type.spec.ts'],
     setupFiles: [JEST_SETUP, 'bench-bitwarden-jest-setup.mjs'],

@@ -3,7 +3,22 @@
 
 import * as fs from 'node:fs';
 
-export const KNOWN_APPS = ['standalone-100-s1', 'standalone-1000-s1', 'standalone-5000-s1', 'playground'];
+// The order tables and figures show apps in: the generated ones by size, then the real apps as the Benchmarks page lists them.
+export const KNOWN_APPS = [
+  'standalone-100-s1',
+  'standalone-1000-s1',
+  'standalone-5000-s1',
+  'playground',
+  'super-productivity',
+  'ghostfolio',
+  'kavita',
+  'paperless-ngx',
+  'squidex',
+  'openproject',
+  'dspace',
+  'ever-gauzy',
+  'bitwarden',
+];
 export const TOOL_ORDER = ['ngp', 'ngp-notc', 'ngp-tsrs', 'cli', 'nx', 'analog', 'analog-hmr', 'oxc'];
 
 export const TOOL_LABEL = {

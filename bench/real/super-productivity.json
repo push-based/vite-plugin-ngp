@@ -70,7 +70,6 @@
   "test": {
     "notes": "Super Productivity's specs are Jasmine specs that `npm run test:once` runs under Karma in Chrome: cross-env TZ='Europe/Berlin' ng test --watch=false, on the CLI's esbuild-based @angular/build:karma. That's the cli side, through super-productivity/karma.bench.cjs, which is its src/karma.conf.js (already a headless Chrome with --no-sandbox) plus the bench's reporter (shared/bench-karma.cjs). The ngp side is Vitest 5 in browser mode on the same system Chrome (super-productivity/vitest.config.ngp.mjs): the app's Vite config and typia transform, the test build's polyfills, src/test.ts and global stylesheet as setup files, and shared/bench-jasmine.mjs for the Jasmine API the specs use (createSpyObj, spyOn(...).and, jasmine.clock(), expectAsync, done callbacks, fakeAsync in zone.js's ProxyZone). Both sides run in Europe/Berlin, as the script sets, keep the CLI's default source maps and collect no coverage; each runs at its default parallelism, which for Karma is one browser running every file in one page, in Jasmine's random order, and for Vitest one browser with a page per worker and an iframe per file. bench-specs.txt lists the spec files that pass under both, and its header says how it was made and what was left out.",
     "specs": "bench-specs.txt",
-    "one": "src/app/features/tasks/dialog-deadline/dialog-deadline.component.spec.ts",
     "cli": {
       "run": [
         "node_modules/@angular/cli/bin/ng.js",

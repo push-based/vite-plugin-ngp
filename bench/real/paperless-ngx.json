@@ -88,7 +88,6 @@
   "test": {
     "notes": "The app's own runner is Jest through ng test (@angular-builders/jest 22 with jest-preset-angular's ESM preset, zoneless, jsdom), which is what package.json's test script runs. angular.json's test target sets coverage: true; both sides run with coverage off (--coverage=false here, Vitest's default there). Jest's cache goes to .jest-cache in the app, so test-cold clears it; by default it sits in the OS temp folder. Spec files go to Jest as --test-path-patterns, one per file, anchored with $. The plugin side is vitest.config.ngp.mjs: jsdom, globals, the shared Jest-compat setup (real/shared/bench-jest-compat.mjs) ahead of the app's own setup-jest.ts, jest.config.js's module mappings, and dangerouslyIgnoreUnhandledErrors: 20 files leave timers that throw after their last test, which Jest never runs because it tears the environment down first, and Vitest would fail the run on them although every test passed (the config says more). 200 of the 201 spec files pass on both; bench-specs.txt says why the other doesn't. Both runners use their default number of workers.",
     "specs": "bench-specs.txt",
-    "one": "src/app/components/dashboard/dashboard.component.spec.ts",
     "cli": {
       "run": [
         "node_modules/@angular/cli/bin/ng.js",
