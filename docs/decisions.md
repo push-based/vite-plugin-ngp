@@ -1247,3 +1247,37 @@ The table rules come from the same review: the renderer wrote `align="right"`, t
 **Cost.** The figure's width is tied to the docs layout: change the column and `W` in `charts.mjs` changes with it, and every figure is redrawn. Text widths are estimated from character classes, because Node has no font metrics, so a label can sit a few pixels off where the browser would put it; the estimate errs wide. Every inline SVG's `<style>` applies to the whole page, so a class name must mean one thing across both drawing functions: the bar figures' factor is `.times` because the at-a-glance figure's is `.ratio`. A factor is a ratio of two medians and carries the spread of both, which the figure shows only as "±N%" on the noisy ones. On a phone a figure still scrolls sideways; the fade at its edge says so, and the tables, which do reflow, carry the same numbers.
 
 **Revisit when** the docs column changes width, when a figure has to reflow on a phone instead of scrolling, or when the figures draw each sample, which would show the spread a factor hides.
+
+## 96. Compile inline styles in the analyzer's metadata, with Vite's `preprocessCSS`
+
+*9 December 2026*
+
+**Decision.** Adds to [decision 32](#32-send-stylesheets-through-vites-css-pipeline-as-links-in-dev-and-inlined-in-builds), which left inline `styles` as plain CSS. A new option, `inlineStyleLanguage`, takes angular.json's values: `'css'`, the default, `'scss'`, `'sass'` and `'less'`. With a preprocessor's language, the plugin compiles each entry of a component's `styles` with Vite's `preprocessCSS` and puts the CSS where ngp reads `styles` from: the analyzer's metadata for the file ([#194](https://github.com/push-based/vite-plugin-ngp/issues/194)). ngp is built as it is, and the source text is never rewritten.
+
+ngp doesn't take `styles` from the decorator's text. `processFile` and `emitHmrUpdateModule` both ask the analyzer for the file's metadata, then scope and print whatever strings `component.styles` holds. So the `HybridCompiler` that compiles modules gets the analyzer behind a proxy, whose `getMetadataForFile` answers with each style compiled ([compiler.ts](../packages/vite-plugin-ngp/src/compiler.ts), `metadata`). The same metadata is part of the output cache's key, and it's what `anyComponentStyle` measures. The compiler that generates type-check blocks keeps the analyzer as it is: a block has no styles in it, and the check covers every file of the program, most of which no page asks for.
+
+Each style is compiled under the name `<component file>.inline-<n>.<language>`, a file that doesn't exist, next to the component. A relative `@use` then resolves from the component's folder, where the CLI resolves it. The last result for each style is kept, and reused while the style's text and the modification time of every file it read are the same ([styles.ts](../packages/vite-plugin-ngp/src/styles.ts), `inlineStylePreprocessor`).
+
+A file a style read, such as a Sass partial, isn't a module Vite knows. With HMR on, `hotUpdate` finds the components whose styles read it and sends each one's update module, the path a template edit takes. Without HMR, which means `hmr: false`, `vite build --watch` and Vitest, the file is a watched file of the component's module (`addWatchFile`), so Vite reloads the page and Vitest reruns the specs.
+
+**Why.** Three other ways were open, and each costs more.
+
+- **Rewrite the source before ngp sees it.** The analyzer would hold text that differs from disk, and every span after the first style would shift: template diagnostics, type-check errors and source maps would point at the wrong place. The plugin also compares a transform's code with disk to tell a stale read ([decision 46](#46-a-transform-leaves-the-analyzer-alone-when-vite-read-its-code-before-the-watchers-last-edit)), and rewritten text never matches.
+- **Fix ngp's output.** By then ngp has scoped the uncompiled SCSS as if it were CSS and printed it into `ɵɵdefineComponent` and `ɵsetClassMetadata`. Finding it again is one more pattern over generated code, on text that's already wrong.
+- **Make each inline style a stylesheet module**, as the CLI does with `externalRuntimeStyles`. Every Vite plugin would see it, and `url()`s would be rewritten. But ngp prints inline styles into `styles` whatever the options say, so they'd have to be cut out of its output, and in the dev server each would become a `<link>`, which gives inline styles the moment of unstyled content they don't have today.
+
+The metadata is an interface ngp already has: `processFile` takes it as an argument, and the plugin already passes it.
+
+`'css'` compiles nothing, so an app that doesn't set the option runs the code it ran before.
+
+**Cost.**
+
+- `<style>` elements in templates stay plain CSS. They aren't in the metadata: ngp finds them when it parses the template. ngtsc hands them to the same hook as `styles` (`preprocessInline`, in its component handler), so this differs from `ng build`.
+- `preprocessCSS` isn't the module pipeline. No plugin's `transform` runs, so `@tailwindcss/vite` skips inline styles, and `url()`s aren't rewritten. Vite marks the function experimental.
+- With `'css'`, PostCSS doesn't run on inline styles. With a preprocessor it does.
+- The proxy depends on ngp asking for metadata through `getMetadataForFile` and nothing else. The tests fail if it stops, but nothing in ngp says it won't.
+- A compile per inline style. On 200 generated components with a six-line inline style each, compiling all of them in the dev server took 226 ms as plain CSS and 407 ms as SCSS, about 0.9 ms a style, and 431 ms when each also used a partial. Medians of three runs, `sass` 1.105.2, Node 26.14, Apple M4 Max.
+- A Sass error names the component and the style's place in `styles`, and gives a line counted from the start of the style, not of the `.ts` file.
+- The plugin learns a style's partials when the style compiles. If the first compile fails on an error in a partial, fixing the partial does nothing until the page is reloaded.
+
+**Revisit when** ngp grows a resource hook, which would cover `<style>` elements too; when `preprocessCSS` changes or goes; or when someone needs plain-CSS inline styles to go through PostCSS.

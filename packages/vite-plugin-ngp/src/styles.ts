@@ -1,9 +1,10 @@
 import {createHash} from 'node:crypto';
+import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {encapsulateStyle} from '@angular/compiler';
 import MagicString from 'magic-string';
-import type {EnvironmentModuleNode, Plugin, ResolvedConfig} from 'vite';
-import type {NgpCompiler} from './compiler.js';
+import {normalizePath, preprocessCSS, type EnvironmentModuleNode, type Plugin, type ResolvedConfig} from 'vite';
+import type {InlineStyle, InlineStylePreprocessor, NgpCompiler} from './compiler.js';
 
 // Component stylesheets (`styleUrl`, `styleUrls`, `<link rel="stylesheet">` in a template) go
 // through Vite's CSS pipeline, so preprocessors, PostCSS and `url()` rewriting all apply.
@@ -19,6 +20,10 @@ import type {NgpCompiler} from './compiler.js';
 // - Build, and Vitest: each stylesheet is imported as a CSS string (`?inline`), scoped with a
 //   placeholder for emulated encapsulation, and prepended to the component's `styles`. The bundle
 //   has no extra requests, like ngp's own output without externalRuntimeStyles.
+//
+// Inline `styles` never leave the component: ngp scopes them and prints them into its code. With
+// `inlineStyleLanguage` set, `inlineStylePreprocessor` compiles each one first, with the same
+// Vite pipeline called as a function.
 
 /** The file extensions Vite's CSS pipeline handles. Matches Vite's own CSS_LANGS_RE. */
 const CSS_LANGS = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)/;
@@ -142,6 +147,67 @@ export function stylesPlugin(context: StylesPluginContext): Plugin {
       // Everything else, a global stylesheet importing the same partial for one, Vite handles.
       return modules.filter((mod) => !onlyReachesComponentStylesheets(mod));
     },
+  };
+}
+
+/** What `inlineStyleLanguage` takes: the Angular CLI's list. */
+export const INLINE_STYLE_LANGUAGES = ['css', 'scss', 'sass', 'less'] as const;
+export type InlineStyleLanguage = (typeof INLINE_STYLE_LANGUAGES)[number];
+
+interface CompiledInlineStyle {
+  css: string;
+  /** The files the style read, as Vite writes paths: the form `hotUpdate` reports a change in. */
+  dependencies: string[];
+  /** Each dependency's size and when it was last written, to tell a later edit by. */
+  written: {at: number; size: number}[];
+  /** When the compile started. A dependency written since may have been read before the write. */
+  started: number;
+}
+
+/**
+ * Compiles inline styles in `language` with Vite's `preprocessCSS`: the preprocessor, then
+ * `@import` inlining and the app's PostCSS config, under Vite's `css` options, as for a
+ * `styleUrl` file. It isn't a module, so no plugin's `transform` sees it, and `url()`s stay as
+ * written, as they do in a plain inline style.
+ *
+ * The style is compiled as a file next to the component, so a relative `@use` resolves from the
+ * component's folder, as under `ng build`.
+ *
+ * Each style's last result is kept, and reused while the style's text and every file it read
+ * are unchanged: the browser's compiler and the server's ask for the same style, and so does every
+ * HMR update of its component.
+ */
+export function inlineStylePreprocessor(config: ResolvedConfig, language: Exclude<InlineStyleLanguage, 'css'>): InlineStylePreprocessor {
+  const last = new Map<string, {css: string; result: Promise<CompiledInlineStyle>}>();
+
+  const written = (files: string[]) =>
+    Promise.all(files.map((file) => fs.stat(file).then((stat) => ({at: stat.mtimeMs, size: stat.size}), () => ({at: -1, size: -1}))));
+
+  async function compile(style: InlineStyle): Promise<CompiledInlineStyle> {
+    const started = Date.now();
+    try {
+      const result = await preprocessCSS(style.css, `${style.file}.inline-${style.index + 1}.${language}`, config);
+      const dependencies = [...(result.deps ?? [])].map(normalizePath);
+      return {css: result.code, dependencies, written: await written(dependencies), started};
+    } catch (error) {
+      const where = `${path.relative(config.root, style.file).split(path.sep).join('/')} (${style.className} inline style ${style.index + 1})`;
+      throw new Error(`[vite-plugin-ngp] ${where}: ${error instanceof Error ? error.message : String(error)}`, {cause: error});
+    }
+  }
+
+  return async (style) => {
+    const key = `${style.file}\0${style.className}\0${style.index}`;
+    const kept = last.get(key);
+    if (kept?.css === style.css) {
+      const result = await kept.result.catch(() => null);
+      const now = result && (await written(result.dependencies));
+      if (result && now!.every(({at, size}, i) => at === result.written[i]!.at && size === result.written[i]!.size && at < result.started)) {
+        return result;
+      }
+    }
+    const result = compile(style);
+    last.set(key, {css: style.css, result});
+    return result;
   };
 }
 

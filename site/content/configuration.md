@@ -24,6 +24,7 @@ description: Every option vite-plugin-ngp accepts, its default, and when to chan
 | [`fileReplacements`](configuration#filereplacements) | `{replace: string; with: string}[]`<br>Default `[]` | Swaps one source file for another, as angular.json does |
 | [`budgets`](configuration#budgets) | `Budget[]`<br>Default `[]` | Checks angular.json's size budgets after `vite build` |
 | [`polyfills`](configuration#polyfills) | `string[]`<br>Default `[]` | Imports packages or files before your app, zone.js among them |
+| [`inlineStyleLanguage`](configuration#inlinestylelanguage) | `'css' \| 'scss' \| 'sass' \| 'less'`<br>Default `'css'` | Compiles Sass or Less in components' inline `styles`, as angular.json does |
 | [`cache`](configuration#cache) | `boolean \| {dir?: string}`<br>Default `true` | Reuses compiled output between builds and test runs |
 | [`workspaceRoot`](configuration#workspaceroot) | `string`<br>Default: the folder of your tsconfig | Starts paths in compiled code at the workspace root, so projects share it |
 | [`test`](configuration#test) | `TestOptions`<br>Default: every switch off | Switches for specs, applied under Vitest only |
@@ -50,6 +51,7 @@ export default defineConfig({
       fileReplacements: [],
       budgets: [],
       polyfills: [],
+      inlineStyleLanguage: 'css',
       cache: true,
       workspaceRoot: undefined, // the folder of your tsconfig
       test: {}, // every switch off
@@ -289,6 +291,21 @@ ngp({polyfills: ['zone.js']});
 
 On the server, `zone.js` becomes `zone.js/node`. A zoneless app, which is what `ng new` creates since Angular 21, leaves this empty. See [Polyfills and zone.js](migrating-from-ng-build#polyfills-and-zone-js).
 
+### `inlineStyleLanguage`
+
+- Type: `'css' | 'scss' | 'sass' | 'less'`
+- Default: `'css'`
+
+angular.json's `inlineStyleLanguage`: the language your components' inline `styles` are written in. With `'css'` they ship as you wrote them. With a preprocessor's language, Vite compiles each one before ngp scopes it, under your `css` options, in the dev server, in builds and under Vitest.
+
+**`inlineStyleLanguage: 'scss'`** is what an app made with `ng new --style=scss` has in angular.json. Install the preprocessor, as for `styleUrl` files (`npm install -D sass`), and set:
+
+```ts
+ngp({inlineStyleLanguage: 'scss'});
+```
+
+Sass in `styles` then works, a relative `@use` included, and edits still update the component in place. It costs about a millisecond per inline style, which plain CSS doesn't pay. `<style>` elements in templates stay plain CSS. See [Inline styles](styles#inline-styles).
+
 ### `cache`
 
 - Type: `boolean | {dir?: string}`
@@ -395,7 +412,7 @@ Sharing is safe for most options, because the plugin knows when it runs under Vi
 
 - **Ignored under Vitest:** `ssr`, `hmr` and `budgets`. Keep them in the shared file.
 - **Ignored outside Vitest:** `test`. It can sit in the shared file too.
-- **Applied to both:** `fileReplacements`, `engine`, `toolchain`, `cache` and `workspaceRoot`, which is what you want.
+- **Applied to both:** `fileReplacements`, `inlineStyleLanguage`, `engine`, `toolchain`, `cache` and `workspaceRoot`, which is what you want.
 - **A different default under Vitest:** `tsconfig`, where Vitest looks for `tsconfig.spec.json` first; `entries`, none; and `typeCheck`, off. Setting one of these in the shared file sets it for specs too. `tsconfig: 'tsconfig.app.json'` hands specs a tsconfig that leaves them out, and `typeCheck: true` runs the type-check under Vitest too. Set them where they apply, or leave them out.
 
 ## What the package exports

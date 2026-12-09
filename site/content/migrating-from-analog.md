@@ -874,7 +874,7 @@ Some of Analog's features are part of its platform, not of compiling Angular, an
 | `@analogjs/vitest-angular` | The plugin itself, under Vitest ([Moving the specs off Analog](migrating-from-analog#moving-the-specs-off-analog)). Its Zone.js setup has no replacement yet |
 | `angular.json` builders | `vite`, `vite build`, `vitest`, and [`ngp-generate`](generating-code) |
 | Analog's Nx plugin | [Migrating inside Nx](nx) |
-| Sass in inline `styles` (`inlineStylesExtension`) | None: move the Sass into a `styleUrl` file ([Component styles](styles)) |
+| Sass in inline `styles` (`inlineStylesExtension`) | [`inlineStyleLanguage`](configuration#inlinestylelanguage) ([Inline styles](styles#inline-styles)) |
 | Other source formats, through `angular()`'s API | None |
 
 ## angular()'s options
@@ -888,7 +888,7 @@ Some of Analog's features are part of its platform, not of compiling Angular, an
 | `fileReplacements` | [`fileReplacements`](configuration#filereplacements), same shape |
 | `include` | [`entries`](configuration#entries), roughly: the modules the analyzer starts from. Files no entry reaches still compile when Vite asks for them |
 | `workspaceRoot` | [`workspaceRoot`](configuration#workspaceroot), which here only sets where paths in compiled code start |
-| `inlineStylesExtension` | None. Move Sass out of inline `styles` into a `styleUrl` file |
+| `inlineStylesExtension` | [`inlineStyleLanguage`](configuration#inlinestylelanguage): `'scss'`, `'sass'` or `'less'` |
 | `jit` | None: always AOT. For specs written for JIT, [`test.jitCompat`](testing#specs-written-for-jit) |
 | `fastCompile`, `fastCompileMode`, `compilation` | None: there's one compiler |
 | `debug` | `DEBUG=vite-plugin-ngp` ([Configuration](configuration#environment-variables)) |

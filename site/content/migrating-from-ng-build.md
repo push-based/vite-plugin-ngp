@@ -67,7 +67,7 @@ A warning leaves the build passing. An error fails it, after every failure has b
 
 Sizes are of the files on disk, before compression, as with the CLI. Only the browser build is checked, and only `.js` and `.css` files count. Three things differ:
 
-- **Inline styles are measured as written.** `anyComponentStyle` measures a `styleUrl` file as `ng build` does: compiled, then minified, before view encapsulation rewrites its selectors. In the repo's playground, `app.css` is 4,282 bytes as written and measures 3,339. Inline `styles` are different: ngp compiles them and ships them as written, so that's what they're measured at, and a long inline style can trip a budget that `ng build` wouldn't.
+- **Inline styles are measured unminified.** `anyComponentStyle` measures a `styleUrl` file as `ng build` does: compiled, then minified, before view encapsulation rewrites its selectors. In the repo's playground, `app.css` is 4,282 bytes as written and measures 3,339. Inline `styles` are different: ngp ships them as written, or as [`inlineStyleLanguage`](configuration#inlinestylelanguage) compiled them, and never minified. That's what they're measured at, so a long inline style can trip a budget that `ng build` wouldn't.
 - **Bundle names are Vite's.** A `bundle` budget matches a chunk by its Rolldown name. Lazy chunks are named after their file, like `feature-detail`. The chunk holding `src/main.ts` also answers to `main`. Polyfills go into the entry chunk, so a `bundle` budget named `polyfills` measures nothing.
 - **Initial means what index.html loads before your app runs**: the entry chunk, the chunks it imports statically, and their CSS. That's the CLI's meaning too, but Vite splits chunks differently, so expect a different total for the same app.
 
@@ -124,7 +124,7 @@ Every option of `@angular/build:application`, as of Angular 22.3:
 | `webWorkerTsConfig` | Vite's `new Worker(new URL('./app.worker.ts', import.meta.url), {type: 'module'})`. Untested with the plugin |
 | `statsJson` | No equivalent. `build.manifest` lists the chunks; a bundle visualizer plugin shows their contents |
 | `stylePreprocessorOptions` | Vite's `css.preprocessorOptions`, for example `scss: {loadPaths: ['src/styles']}`. `styleUrl` files go through Vite's CSS pipeline. See [Component styles](styles) |
-| `inlineStyleLanguage` | Not supported: inline `styles` are plain CSS, because ngp compiles them. Move preprocessed styles to a `styleUrl` file |
+| `inlineStyleLanguage` | The plugin's [`inlineStyleLanguage`](configuration#inlinestylelanguage), with the same values. `<style>` elements in templates stay plain CSS. See [Inline styles](styles#inline-styles) |
 | `localize`, `i18nMissingTranslation` | The plugin's `i18n` option: `locales` names the locales to build, `missingTranslation` replaces `i18nMissingTranslation`. See [Internationalization](i18n) |
 | `i18nDuplicateTranslation` | No equivalent. A message id that appears twice in one translation file is an error. When a locale has several files, the last file's translation wins, with no warning |
 | `server`, `ssr`, `prerender`, `outputMode` | With `@angular/ssr`, `ssr: true` in the plugin. It finds `src/main.server.ts` and `src/server.ts` by name, and `vite build` prerenders what your server routes ask for, as `outputMode: 'server'` does. Change `browserDistFolder` in `server.ts` to `../client`. See [Server rendering](server-rendering#with-angular-ssr) |
@@ -260,7 +260,7 @@ Deleting `emitDecoratorMetadata` from your tsconfig works too, unless something 
 If your production build relies on any of these, it can't move to the plugin today:
 
 - **`@angular/ssr` with i18n, or the app shell.** `@angular/ssr` itself works, render modes and prerendering included, for one locale ([Server rendering](server-rendering#with-angular-ssr)).
-- **Sass, Less or other preprocessors in inline `styles`.** `styleUrl` files and global styles are fine: Vite compiles those.
+- **Sass or Less in a template's `<style>` element.** Inline `styles`, `styleUrl` files and global styles are fine: Vite compiles those ([Inline styles](styles#inline-styles)).
 - **The service worker.** `@angular/service-worker`'s manifest isn't generated.
 - **Critical CSS inlining, subresource integrity and `autoCsp`.**
 - **A library project.** `ng build my-lib` runs ng-packagr, and the plugin doesn't replace it: it compiles apps, and a library an app imports compiles with the app. Keep ng-packagr for a library you publish. See [Buildable and publishable libraries](nx#buildable-and-publishable-libraries).
