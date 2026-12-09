@@ -61,7 +61,9 @@ If one save changes both a component's template and its `.ts` file, and the `.ts
 
 ngp compiles with `externalRuntimeStyles`, so it leaves `styleUrl` files out of the component and lists their paths instead. The plugin hands those files to Vite's CSS pipeline, which runs Sass and PostCSS on them like on any stylesheet, and then applies Angular's view encapsulation to Vite's output with Angular's own code.
 
-In the dev server, each stylesheet is a `<link>` the runtime adds, and an edit reloads only that `<link>`, so the component keeps its state. In builds, each stylesheet is compiled, scoped and inlined into the component's JavaScript. Inline `styles` stay with ngp and can't use Sass. [Component styles](styles) has the details and the differences from the CLI.
+In the dev server, each stylesheet is a `<link>` the runtime adds, and an edit reloads only that `<link>`, so the component keeps its state. In builds, each stylesheet is compiled, scoped and inlined into the component's JavaScript. [Component styles](styles) has the details and the differences from the CLI.
+
+Inline `styles` stay with ngp, which scopes them and writes them into the component. ngp takes them from what its analyzer reports for the file, not from the decorator's text. The plugin processes each one with Vite first, as CSS or in the language [`inlineStyleLanguage`](configuration#inlinestylelanguage) names, and hands ngp the result in that report. So PostCSS and Sass work there too, and the source is never rewritten. [`processInlineCss: false`](configuration#processinlinecss) leaves plain CSS out of it. A partial an inline style uses isn't a module Vite knows, so the plugin remembers which components read it, and an edit to it sends each of them an update module, as a template edit does.
 
 ## Pages on another origin {#pages-on-another-origin}
 
@@ -83,6 +85,20 @@ A page on the dev server's own origin isn't affected: there both URLs stay as th
 The Angular CLI has nothing to compare with here. `ng serve` always serves the page itself and drops `deployUrl` in the dev server. By default it has no stylesheet URLs at all, because component styles are in the JavaScript; with `NG_HMR_CSTYLES=1` it links `<hash>.css` and the browser resolves that against `<base href>`. That's from `@angular/build` 22.3.0-rc.0, read and run. What the plugin shares with the CLI is Angular's own protocol, which this doesn't change: a stylesheet URL with no directory before the name, the `ngcomp` query, and `/@ng/component`.
 
 Checked with WXT 0.21.5 and an Angular popup loaded as an unpacked extension in Chromium: the stylesheet on the first load, a template edit that keeps component state, a stylesheet edit in place, a lazy component with its own stylesheet, and a type error that opens the overlay and closes it when fixed. No request failed. The production build of the same extension was loaded too: its stylesheets are in the JavaScript and its lazy chunk loads by a relative import.
+
+## Paths on Windows {#paths-on-windows}
+
+On Windows, Vite and ngp's engine spell the same file differently. Vite names it `D:/app/src/app.ts`. The engine is written in Rust and names it by the path Windows resolves it to, a verbatim path: `\\?\D:\app\src\app.ts`. The engine files what it knows about a file under the path it's asked with, so two spellings are two files to it.
+
+The plugin wraps the engine so neither side sees the other's spelling. Every path the plugin hands the engine is first turned into the engine's own, by the engine. Every path in an answer loses the `\\?\` prefix and gets forward slashes, before the plugin or ngp's code generation reads it. Nothing changes on macOS or Linux, where there's one spelling, and there's nothing to configure.
+
+Before the wrapper translated paths going in, three things broke on Windows, and they're what to look for if a case is missing:
+
+- An edit to an inline template that changed the file's length compiled against the old positions, so the module failed with `NG5002` or a parse error until the edit was reverted. The engine filed the edit under its own spelling and kept answering from the analysis it had under Vite's.
+- A type-check block imported a child component as `//?/D:/app/src/child`, which TypeScript can't resolve: `TS2307`.
+- A component another file imports listened for an HMR id made of its full path, and the plugin sent `src/app/child.ts@Child`, so the update was logged and never applied.
+
+One limit is the same on every platform: Vite's `root` has to be the folder's real path. Behind a symlink the engine reports files by their real paths, and Vite doesn't know them by those. On Windows a `subst` drive, a short `PROGRA~1`-style name in the root's path, or a root spelled in another case than the folder has on disk (`d:/app` for `D:\app`) should be the same case; none has been tried.
 
 ## Type-checking
 

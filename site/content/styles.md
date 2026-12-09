@@ -1,13 +1,13 @@
 ---
 title: Component styles
-description: How styleUrl files go through Vite's CSS pipeline, so SCSS works, styles stay encapsulated, and a style edit updates the page in place.
+description: How styleUrl files and inline styles go through Vite's CSS pipeline, so SCSS works, styles stay encapsulated, and a style edit updates in place.
 ---
 
 # Component styles
 
 A component's `styleUrl` and `styleUrls` files go through Vite like any imported stylesheet. Vite compiles them, Sass or Less included, runs your PostCSS config and rewrites `url()`s. Then the plugin applies Angular's view encapsulation, so the selectors only match inside the component, as under `ng build`. In the dev server, editing a stylesheet updates the page without a reload, and the component keeps its state.
 
-This page is for you if your components use stylesheet files, and especially if they're SCSS.
+This page is for you if your components use stylesheet files or inline `styles`, and especially if they're SCSS.
 
 ## What you need to do
 
@@ -17,13 +17,77 @@ Install the preprocessor, as for any Vite app:
 pnpm add -D sass
 ```
 
-That's all. Vite's `css` options apply to component stylesheets too, so a Sass load path goes in `css.preprocessorOptions.scss`, where angular.json had `stylePreprocessorOptions`. Global stylesheets work the Vite way: import them from `main.ts` or link them from `index.html`.
+That's all for stylesheet files. Vite's `css` options apply to component stylesheets too, so a Sass load path goes in `css.preprocessorOptions.scss`, where angular.json had `stylePreprocessorOptions`. Global stylesheets work the Vite way: import them from `main.ts` or link them from `index.html`.
 
-## Inline styles stay plain CSS
+Inline `styles` go through Vite as well. Sass or Less in them needs one option more, [below](styles#inline-styles).
 
-The `styles` field and `<style>` elements in templates are compiled by ngp, not Vite, and ngp has no hook to run a preprocessor on them. They're shipped as plain CSS: Sass variables, mixins and `@use` don't work there. The Angular CLI's `inlineStyleLanguage` option has no equivalent. Move anything that needs Sass into a file.
+## Inline styles {#inline-styles}
 
-Inline styles still update in place when you edit them, as [How it works](how-it-works#component-hmr) describes.
+The `styles` field never becomes a file. The plugin hands each inline style to Vite, which processes it as CSS and runs your PostCSS config on it, then ngp scopes it and writes it into the component's code. That's the same in the dev server and in builds, and it's what `ng serve` and `ng build` do with an inline style. [Plain CSS through Vite](styles#plain-css-through-vite) has the details.
+
+If yours are Sass or Less, say so with [`inlineStyleLanguage`](configuration#inlinestylelanguage), the option angular.json has under the same name:
+
+```ts
+export default defineConfig({
+  plugins: [ngp({inlineStyleLanguage: 'scss'})],
+});
+```
+
+The plugin then compiles each inline style with Vite before ngp scopes it: the preprocessor first, then `@import` inlining and your PostCSS config, under the same `css` options as a `styleUrl` file. A style is compiled as if it were a file next to its component, so `@use './theme'` finds `_theme.scss` in the component's folder, as under `ng build`:
+
+```ts
+@Component({
+  selector: 'app-card',
+  template: `<p class="title">Card</p>`,
+  styles: `
+    @use './theme';
+    $gap: 4px;
+    :host {
+      display: block;
+      .title { color: theme.$accent; padding: $gap * 2; }
+    }
+  `,
+})
+export class Card {}
+```
+
+That holds in the dev server, in `vite build`, in server bundles and under Vitest. The values are angular.json's: `'css'`, `'scss'`, `'sass'` and `'less'`.
+
+Edits update in place, as [How it works](how-it-works#component-hmr) describes: an edit to the style itself, and an edit to a partial it uses, which updates only the components whose inline styles read that partial. A Sass error fails the component's module and names the style it's in:
+
+```text
+[vite-plugin-ngp] src/app/card.ts (Card inline style 1): [sass] Undefined variable.
+```
+
+The line Sass gives is counted from the start of the style, not of the `.ts` file.
+
+An inline style has three limits a `styleUrl` file doesn't, in any language:
+
+- **`<style>` elements in templates stay plain CSS.** ngp finds them when it parses the template, after the plugin's turn. `ng build` compiles those too.
+- **Only PostCSS sees an inline style, not Vite plugins.** The plugin calls Vite's CSS compiler as a function, so no module is loaded and no plugin's `transform` runs. `@tailwindcss/vite` skips inline styles; a PostCSS plugin doesn't.
+- **`url()`s stay as written**, with or without a preprocessor. Put a stylesheet that refers to assets in a file.
+
+A preprocessor costs a compile per inline style. On 200 generated components with a six-line inline style each, compiling them all in the dev server took 226 ms as plain CSS and 407 ms as SCSS, so about 0.9 ms a style, and 431 ms when each also used a partial. Those are medians of three runs with `sass` 1.105.2 on an Apple M4 Max.
+
+### Plain CSS through Vite {#plain-css-through-vite}
+
+An inline style written in CSS takes the same path, minus the preprocessor. Vite inlines an `@import` of a file, found from the component's folder, and runs your PostCSS config, or Lightning CSS if `css.transformer` says so. So autoprefixer reaches inline styles, and so does Tailwind's `@apply` through `@tailwindcss/postcss`. An edit to an imported file updates the components that import it, in place.
+
+The Angular CLI sends inline styles through its stylesheet pipeline too, PostCSS config included, under `ng serve` and `ng build` alike. The plugin does it by default to match.
+
+Most apps see no difference. With no PostCSS config and no Lightning CSS, Vite returns a style untouched unless it has an `@import` or a `url()`. If you do have a PostCSS config, every plugin in it sees every inline style, and a PostCSS error in one fails that component's module and names the style, as a Sass error does.
+
+To ship inline CSS exactly as you wrote it, turn it off with [`processInlineCss`](configuration#processinlinecss):
+
+```ts
+export default defineConfig({
+  plugins: [ngp({processInlineCss: false})],
+});
+```
+
+Your PostCSS config then never sees an inline style, and an `@import` in one reaches the browser, which resolves it against the page. That only works for plain CSS. Sass and Less inline styles go through PostCSS whatever you set, because Vite's function has no way to skip it.
+
+The cost depends on what your PostCSS config does. On 200 generated components with a four-line plain-CSS inline style each, compiling them all in the dev server took 211 ms with `processInlineCss: false` and 213 ms by default, 241 ms with autoprefixer 10.7.1 in the PostCSS config, 224 ms with `@tailwindcss/postcss` 4.3.5 and styles that use nothing of Tailwind's, and 498 ms when each style started with `@reference "tailwindcss"` and used `@apply`. So the path itself costs nothing we could measure, autoprefixer about 0.15 ms a style, Tailwind about 0.06 ms on a style that doesn't use it, and about 1.4 ms on one that does. An `@import` of a file cost about 0.15 ms a style in an earlier run. Those are medians of five runs with Vite 8.3.4 on an Apple M4 Max.
 
 ## In the dev server
 
@@ -75,12 +139,16 @@ Measured on the playground, a chunk with stylesheet files is 3 to 5% smaller tha
 
 Specs get stylesheets the build way, inlined, because nothing would load a `<link>` in Node or jsdom. Vitest stubs CSS to empty strings by default, so components render unstyled. Set `test.css: true` if a spec checks styles: the scoped SCSS then reaches the page, and `getComputedStyle` sees it. See [Testing with Vitest](testing).
 
+Inline `styles` aren't stubbed: they're in the component's code, compiled with `inlineStyleLanguage` if you set it. In watch mode, editing a partial an inline style uses reruns the specs of that component.
+
 ## Differences from the Angular CLI
 
 | | Angular CLI | vite-plugin-ngp |
 |---|---|---|
 | SCSS, Sass, Less in `styleUrl` files | Yes | Yes, through Vite |
-| Preprocessor in inline `styles` | With `inlineStyleLanguage` | No |
+| Preprocessor in inline `styles` | With `inlineStyleLanguage` | With [`inlineStyleLanguage`](configuration#inlinestylelanguage) |
+| Preprocessor in a template's `<style>` element | With `inlineStyleLanguage` | No |
+| PostCSS and `@import` inlining in plain-CSS inline `styles` | Yes | Yes, unless [`processInlineCss`](configuration#processinlinecss) is `false` |
 | Preprocessor options | `stylePreprocessorOptions` | Vite's `css.preprocessorOptions` |
 | Global stylesheets | `styles` in `angular.json` | Imported from `main.ts` or linked from `index.html` |
 | Editing a stylesheet of a `ShadowDom` component | Reloads the page | Updates in place |
@@ -91,4 +159,6 @@ Specs get stylesheets the build way, inlined, because nothing would load a `<lin
 - **Dev and builds take different paths.** The dev server serves `<link>`s and builds inline the CSS, as the CLI does. Tests cover both, but a bug can show in one and not the other, so check a build before you ship.
 - **The plugin finds stylesheets in ngp's output by pattern.** It looks for `ɵɵExternalStylesFeature([...])` in the compiled code. If ngp changes how it prints that call, the tests fail, but your build could too, until the plugin catches up.
 - **Source maps for scoped stylesheets aren't adjusted.** With `css.devSourcemap` on, a rule maps to the right line, but the attributes scoping adds can shift columns.
+- **Inline styles are compiled through ngp's metadata.** ngp takes a component's `styles` from what its analyzer reports for the file, and the plugin puts the compiled CSS there. Nothing in ngp promises that it will keep reading them from there. The tests fail if it stops.
+- **A partial that breaks the first compile isn't watched yet.** The plugin learns which files an inline style reads when the style compiles. If the dev server's first compile of a component fails on an error in a partial, fixing the partial does nothing: reload the page, or save the component. After one good compile, the fix reloads the page by itself.
 - **Style updates use their own event.** Vite's built-in CSS update drops the `ngcomp` query and updates only the first matching `<link>`, so the plugin sends `angular:stylesheet-update` and swaps the links itself, with a few lines of script it imports into components in the dev server.

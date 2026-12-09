@@ -19,6 +19,8 @@ These are the plugin's peer dependencies and its `engines` field, as its `packag
 | Node | `>=26.0.0` | 26 |
 | tsrs, only with [`typeChecker: 'tsrs'`](type-checking#checking-with-tsrs) | `>=0.16.0-0` | `0.16.0-ts7.1.0-dev.20260929` |
 
+`@angular/localize` and tsrs are optional peers: an app that doesn't use i18n or `typeChecker: 'tsrs'` doesn't install them. The package's type declarations import neither, so such an app type-checks with `skipLibCheck: false` too. A test reads every declaration file the package ships and fails on an import of anything but Node, a dependency or a required peer.
+
 Keep every `@angular/*` package in your app on one version. That's Angular's rule, not the plugin's: `@angular/compiler` writes instructions for the `@angular/core` of the same release.
 
 ## Angular, by plugin version

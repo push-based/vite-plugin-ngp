@@ -6,7 +6,7 @@ import {FileUpdateType, loadNgp, type Analyzer, type ClassMetadata, type Engine,
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
-import {withoutVerbatimPaths} from './windows-paths.js';
+import {withWindowsPaths} from './windows-paths.js';
 
 /**
  * Compiler options that only say where a project's tsconfig is and where `tsc` would write. They
@@ -57,7 +57,26 @@ export interface CompilerOptions {
    * (`test.jitCompat`). Compiles with ngp's HMR mode, without its HMR code: see static-defer.ts.
    */
   staticDefer?: boolean;
+  /**
+   * Compiles each inline style before ngp scopes it (`inlineStyleLanguage`, `processInlineCss`).
+   * Without it, inline styles reach ngp as written: the plugin leaves it out only for plain CSS
+   * with `processInlineCss: false`.
+   */
+  preprocessInlineStyle?: InlineStylePreprocessor;
 }
+
+/** One entry of a component's `styles`, as written. */
+export interface InlineStyle {
+  css: string;
+  /** The component's file, which relative imports in the style resolve from. */
+  file: string;
+  className: string;
+  /** Its place in `styles`, from 0. */
+  index: number;
+}
+
+/** Resolves to an inline style's CSS, and the files it read to get there, such as Sass partials. */
+export type InlineStylePreprocessor = (style: InlineStyle) => Promise<{css: string; dependencies: string[]}>;
 
 /** One component's HMR update: Angular's id for it, and the update module as TypeScript. */
 export interface HmrUpdate {
@@ -75,7 +94,7 @@ export interface FileUpdate {
 /** What the analyzer knows about one file, or null for a file it has nothing on. */
 type FileMetadata = Awaited<ReturnType<Analyzer['getMetadataForFile']>>;
 
-/** A component stylesheet: a `styleUrl` file, or an inline style and its size. */
+/** A component stylesheet: a `styleUrl` file, or an inline style and its size once compiled. */
 export type ComponentStyle = {label: string; file: string} | {label: string; size: number};
 
 export interface TransformResult {
@@ -89,6 +108,11 @@ export interface TransformResult {
    * loads them and, outside its root, never watches them unless the plugin says so.
    */
   templates?: string[];
+  /**
+   * The files the module's inline styles read when they were compiled, such as Sass partials.
+   * Vite never loads them either. Empty without `preprocessInlineStyle`.
+   */
+  styleDependencies?: string[];
 }
 
 /**
@@ -106,6 +130,11 @@ export class NgpCompiler {
   private readonly tcbs = new Map<string, string | null>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
+  /**
+   * The files each component's inline styles read when they were last compiled, by component file
+   * and class name. Only components whose styles read any are listed.
+   */
+  private readonly styleDependencies = new Map<string, Map<string, string[]>>();
 
   private constructor(
     private readonly analyzer: Analyzer,
@@ -124,6 +153,7 @@ export class NgpCompiler {
     private readonly cacheIdentity: string,
     private readonly runtimeScopes: boolean,
     private readonly staticDefer: boolean,
+    private readonly preprocessInlineStyle: InlineStylePreprocessor | null,
   ) {}
 
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
@@ -137,8 +167,8 @@ export class NgpCompiler {
       backend: options.engine,
       ...binding,
     });
-    // On Windows the engine returns verbatim paths, which Vite can't resolve: see windows-paths.ts.
-    const analyzer = process.platform === 'win32' ? withoutVerbatimPaths(engineAnalyzer) : engineAnalyzer;
+    // On Windows the engine and Vite spell a file's path differently: see windows-paths.ts.
+    const analyzer = process.platform === 'win32' ? withWindowsPaths(engineAnalyzer) : engineAnalyzer;
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
     const hybridOptions = {
@@ -155,7 +185,22 @@ export class NgpCompiler {
       i18nNormalizeLineEndingsInICUs: ngOptions['i18nNormalizeLineEndingsInICUs'] as boolean | undefined,
       i18nUseExternalIds: ngOptions['i18nUseExternalIds'] as boolean | undefined,
     };
-    const hybrid = new api.HybridCompiler(analyzer, hybridOptions);
+    // ngp asks the analyzer for a file's metadata and compiles the `styles` it finds there, in a
+    // module and in an HMR update alike. So the analyzer it's given answers with each inline style
+    // already compiled to CSS. `compiler` exists by the time ngp asks.
+    let compiler: NgpCompiler | undefined;
+    const styledAnalyzer: Analyzer = options.preprocessInlineStyle
+      ? new Proxy(analyzer, {
+          get(target, key) {
+            if (key === 'getMetadataForFile') {
+              return (file: string) => compiler!.metadata(file);
+            }
+            const member = Reflect.get(target, key, target) as unknown;
+            return typeof member === 'function' ? member.bind(target) : member;
+          },
+        })
+      : analyzer;
+    const hybrid = new api.HybridCompiler(styledAnalyzer, hybridOptions);
     // A mistyped `extendedDiagnostics` check or category, or `extendedDiagnostics` next to
     // `strictTemplates: false`. ngc reports these and compiles nothing; ngp compiles on but turns
     // every extended diagnostic off, which would hide the lot without a word. Fail as ngc does.
@@ -163,6 +208,8 @@ export class NgpCompiler {
       analyzer.close();
       throw new Error(hybrid.optionDiagnostics.map((d) => `NG${d.code}: ${d.messageText}`).join('\n\n') + seeTroubleshooting('angular-compiler-options'));
     }
+    // On the analyzer as it is: a type-check block has no styles in it, and the check covers every
+    // file of the program, most of which the page never asks for.
     const typeCheckHybrid = new api.HybridCompiler(analyzer, {...hybridOptions, enableHmr: false, preserveWhitespaces: true});
     const replacements = options.fileReplacements ?? new Map<string, string>();
     // The ngp build, the engine, and every option that reaches ngp. `tcbConfig` is left out of
@@ -177,7 +224,7 @@ export class NgpCompiler {
           ngOptions: stableJson(withoutLocation(ngOptions)),
         })
       : '';
-    const compiler = new NgpCompiler(
+    compiler = new NgpCompiler(
       analyzer,
       hybrid,
       typeCheckHybrid,
@@ -187,6 +234,7 @@ export class NgpCompiler {
       cacheIdentity,
       options.runtimeScopes ?? false,
       options.staticDefer === true,
+      options.preprocessInlineStyle ?? null,
     );
     // The analyzer follows imports on disk, so it would read the replaced file. Giving it the
     // replacement's content under the replaced file's path makes every file that imports it, and
@@ -203,7 +251,7 @@ export class NgpCompiler {
    */
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
     await this.update(file, code, 'transform', readAt);
-    const metadata = await this.analyzer.getMetadataForFile(file);
+    const metadata = await this.metadata(file);
     const key = await this.cacheKey(file, code, metadata);
     if (key) {
       const hit = await this.cache!.get<{result: TransformResult | null}>(key);
@@ -231,11 +279,61 @@ export class NgpCompiler {
    */
   private reported(result: TransformResult, file: string, metadata: FileMetadata): TransformResult {
     const templates = (metadata?.classes ?? []).flatMap((cls) => (cls.component?.templateUrl ? [cls.component.templateUrl.resolvedPath] : []));
+    const styleDependencies = [...new Set([...(this.styleDependencies.get(file)?.values() ?? [])].flat())];
     return {
       ...result,
       templates,
+      styleDependencies,
       ...(this.runtimeScopes ? {diagnostics: dropRuntimeScoped(result.diagnostics, file, metadata)} : {}),
     };
+  }
+
+  /**
+   * The analyzer's metadata for a file, with each inline style compiled to CSS when there's a
+   * preprocessor (`inlineStyleLanguage`, `processInlineCss`). ngp scopes and emits whatever
+   * `styles` holds, and it never looks at the decorator's own text for them.
+   *
+   * `<style>` elements in a template aren't in the metadata: ngp finds them when it parses the
+   * template, so they stay as written.
+   */
+  async metadata(file: string): Promise<FileMetadata> {
+    const metadata = await this.analyzer.getMetadataForFile(file);
+    const preprocess = this.preprocessInlineStyle;
+    if (!preprocess || !metadata) {
+      return metadata;
+    }
+    const dependencies = new Map<string, string[]>();
+    const classes = await Promise.all(
+      metadata.classes.map(async (cls) => {
+        const {className, component} = cls;
+        if (!className || !component?.styles?.length) {
+          return cls;
+        }
+        const compiled = await Promise.all(
+          component.styles.map((css, index) => (css.trim() === '' ? {css, dependencies: []} : preprocess({css, file, className, index}))),
+        );
+        const read = [...new Set(compiled.flatMap((style) => style.dependencies))];
+        if (read.length > 0) {
+          dependencies.set(className, read);
+        }
+        return {...cls, component: {...component, styles: compiled.map((style) => style.css)}};
+      }),
+    );
+    if (dependencies.size > 0) {
+      this.styleDependencies.set(file, dependencies);
+    } else {
+      this.styleDependencies.delete(file);
+    }
+    return {...metadata, classes};
+  }
+
+  /**
+   * The component files with an inline style that read `file` when it was compiled, as a Sass
+   * partial is read. Their output is stale once `file` changes. Nothing has to be dropped for
+   * that: ngp reuses a file's output only while its metadata is the same, compiled styles included.
+   */
+  inlineStyleOwners(file: string): string[] {
+    return [...this.styleDependencies].filter(([, classes]) => [...classes.values()].some((read) => read.includes(file))).map(([owner]) => owner);
   }
 
   /**
@@ -247,9 +345,10 @@ export class NgpCompiler {
    * and the analyzer's metadata for the file, which carries the selector, inputs, outputs,
    * standalone flag and host directives of every declaration its templates use, and the value of
    * every constant its decorators read. So a change to a used component's public shape misses,
-   * and a comment edit in that component's file hits. The analyzer runs either way: only ngp's
-   * code generation is skipped. A missing input here would serve a wrong module with no error,
-   * which is why there's a test for each kind.
+   * and a comment edit in that component's file hits. With `preprocessInlineStyle` the metadata
+   * holds each inline style compiled, so an edit to a Sass partial one of them uses misses too.
+   * The analyzer runs either way: only ngp's code generation is skipped. A missing input here
+   * would serve a wrong module with no error, which is why there's a test for each kind.
    */
   private async cacheKey(file: string, code: string, metadata: FileMetadata): Promise<string | null> {
     if (!this.cache) {
@@ -361,7 +460,7 @@ export class NgpCompiler {
     return this.enqueue(async () => {
       this.known.delete(file);
       const invalidated = await this.analyzer.invalidateFiles([{filePath: file, updateType: FileUpdateType.Deleted}]);
-      const importers = invalidated.map((f) => path.resolve(f)).filter((f) => f !== file);
+      const importers = invalidated.map(vitePath).filter((f) => f !== file);
       if (importers.length > 0) {
         this.importersOfRemoved.set(file, importers);
       }
@@ -421,7 +520,7 @@ export class NgpCompiler {
    * generated from the file as it was.
    */
   private dropStale(file: string, invalidated: string[]): string[] {
-    const stale = invalidated.filter((f) => f.endsWith('.ts')).map((f) => path.resolve(f));
+    const stale = invalidated.filter((f) => f.endsWith('.ts')).map(vitePath);
     const dropped = [...stale, file];
     this.hybrid.applyInvalidations([], dropped);
     this.typeCheckHybrid.applyInvalidations([], dropped);
@@ -432,14 +531,19 @@ export class NgpCompiler {
   }
 
   /**
-   * The type-check block of each file that has one, generated only for files that changed since
-   * the last call. Most of a block's work is synchronous even though ngp's call is async, so this
-   * yields to the event loop between files to keep transforms flowing.
+   * The type-check block of each file that has one, by the path Vite names the file by, generated
+   * only for files that changed since the last call. Most of a block's work is synchronous even
+   * though ngp's call is async, so this yields to the event loop between files to keep transforms
+   * flowing.
    */
   async typeCheckBlocks(files: Iterable<string>): Promise<Map<string, string>> {
     await this.updates;
     const blocks = new Map<string, string>();
-    for (const file of files) {
+    // Kept by the path Vite names each file by, which is how dropStale finds the ones to drop. A
+    // tsconfig's file list spells them with backslashes on Windows; elsewhere they're in that form
+    // already, and resolving each one again would cost every check about 0.5 µs a file.
+    const named = path.sep === '/' ? files : new Set(Array.from(files, vitePath));
+    for (const file of named) {
       let tcb = this.tcbs.get(file);
       if (tcb === undefined) {
         await new Promise((resolve) => setImmediate(resolve));
@@ -461,19 +565,21 @@ export class NgpCompiler {
   /** The component file for an external template, or null if no component uses it. */
   async componentForTemplate(templateFile: string): Promise<string | null> {
     const result = await this.analyzer.getTsFileForTemplate(templateFile);
-    return result?.[0] ? path.resolve(result[0].tsFilePath) : null;
+    return result?.[0] ? vitePath(result[0].tsFilePath) : null;
   }
 
   /**
-   * Update modules for the components in `tsFile` that use `templateFile` as their external
-   * template. Resolves to an empty list when no component in the file uses it.
+   * Update modules for the components in `tsFile` that use `file`: as their external template, or
+   * as a file one of their inline styles read when it was compiled. Resolves to an empty list
+   * when no component in the file uses it.
    */
-  async hmrUpdates(tsFile: string, templateFile: string): Promise<HmrUpdate[]> {
+  async hmrUpdates(tsFile: string, file: string): Promise<HmrUpdate[]> {
     await this.updates;
     const metadata = await this.analyzer.getMetadataForFile(tsFile);
+    const styleDependencies = this.styleDependencies.get(tsFile);
     const classes = (metadata?.classes ?? []).filter((cls) => {
       const template = cls.component?.templateUrl?.resolvedPath;
-      return template && path.resolve(template) === templateFile;
+      return (template && vitePath(template) === file) || (cls.className && styleDependencies?.get(cls.className)?.includes(file));
     });
     return (await this.emitUpdates(tsFile, classes.map((cls) => cls.className))) ?? [];
   }
@@ -520,16 +626,17 @@ export class NgpCompiler {
 
   /**
    * Each component stylesheet in `tsFile`: one per `styleUrl` file, with its path, and one per
-   * inline style, with its size in bytes as written. ngp compiles inline styles itself, so they
-   * reach the bundle as written. `styleUrl` files go through Vite's CSS pipeline.
+   * inline style, with its size in bytes. ngp compiles inline styles itself, so they reach the
+   * bundle as written, or as `inlineStyleLanguage` compiled them. `styleUrl` files go through
+   * Vite's CSS pipeline.
    */
   async componentStyles(tsFile: string): Promise<ComponentStyle[]> {
     await this.updates;
-    const metadata = await this.analyzer.getMetadataForFile(tsFile);
+    const metadata = await this.metadata(tsFile);
     const styles: ComponentStyle[] = [];
     for (const cls of metadata?.classes ?? []) {
       for (const url of cls.component?.styleUrls ?? []) {
-        styles.push({label: this.relative(url.resolvedPath), file: path.resolve(url.resolvedPath)});
+        styles.push({label: this.relative(url.resolvedPath), file: vitePath(url.resolvedPath)});
       }
       cls.component?.styles?.forEach((css, i) => {
         styles.push({label: `${this.relative(tsFile)} (${cls.className} inline style ${i + 1})`, size: Buffer.byteLength(css)});
@@ -557,6 +664,17 @@ export class NgpCompiler {
   close(): void {
     this.analyzer.close();
   }
+}
+
+/**
+ * A path as Vite names the file: absolute, with forward slashes on Windows too. The module graph,
+ * the watcher and every id a hook receives use that form, so a path in any other finds nothing
+ * there. On Windows the analyzer's paths already have it (windows-paths.ts), and a tsconfig's
+ * don't.
+ */
+function vitePath(file: string): string {
+  const resolved = path.resolve(file);
+  return path.sep === '/' ? resolved : resolved.replaceAll(path.sep, '/');
 }
 
 /** NG8001 to NG8004: unknown element, property, reference target and pipe. */

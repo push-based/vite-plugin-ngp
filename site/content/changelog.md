@@ -16,11 +16,27 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - The CLIs' restarts on the runners were cold starts in the last run. GitHub sets `CI=true`, and the Angular CLI turns its build cache off when it sees that; the harness now runs every timed command without it. Ghostfolio's Nx restart is 11.8 seconds where the last run had 21. [What changed since 2 December](benchmarks#what-changed-since-2-december)
 - [Status and limits](status#where-its-weakest) now says where NgModule apps are weak: HMR import cycles, build memory on large shared modules, and no dev-server gain when the first page loads nearly everything.
 
+### Component styles
+
+- Sass and Less now work in a component's inline `styles`. Set `inlineStyleLanguage: 'scss'`, angular.json's option under the same name, and Vite compiles each inline style before ngp scopes it, in the dev server, in builds and under Vitest. A relative `@use` resolves from the component's folder, and an edit to the style or to a partial it uses updates the component in place. Before, inline styles had to be plain CSS, and an app made with `ng new --style=scss` had to move each one into a file. `<style>` elements in templates are still plain CSS. [Inline styles](styles#inline-styles)
+- Plain-CSS inline `styles` now go through Vite too, in the dev server and in builds, as they go through the CLI's pipeline under `ng serve` and `ng build`. Your PostCSS config runs on them, and an `@import` of a file is inlined, found from the component's folder. Before, they shipped as written. If you have a PostCSS config, check your inline styles after updating; an app without one ships what it shipped. `processInlineCss: false` brings the old behavior back. [Plain CSS through Vite](styles#plain-css-through-vite)
+
+### Fixes
+
+- An app without `@angular/localize` type-checks with `skipLibCheck: false`. The plugin's type declarations imported it for the `i18n` option's types, though it's an optional peer, so `tsc` and the plugin's own check in `vite build` stopped with `TS2307: Cannot find module '@angular/localize'` in `dist/i18n.d.ts`. The declarations no longer import an optional peer. [Compatibility](compatibility#what-the-package-accepts)
+
 ### Docs
 
 - [Testing](testing#limits) says to set `polyfills: ['zone.js']` for a Zone.js app under Vitest, even when a setup file loads Zone.js, so `fakeAsync` works after an `await`.
 - [Setup: jsdom](testing#setup-jsdom) suggests `pool: 'vmForks'` for a large suite, and what it costs: Vitest's default pool builds a jsdom window per spec file, and on paperless-ngx's 200 files `vmForks` took 10.2 seconds where the default took 31.5, but spec files then share a window.
 - The figures on the Performance and Benchmarks pages fit the page. They were drawn wider than the docs column, so each was cut on the right, and the at-a-glance table lost its last column, the one with how many times faster the plugin is. Each bar now also carries how many times the plugin's number it is, at every app size and where the plugin loses too, and each figure says under its axis that shorter is better and when and on what it was measured. In the tables, numbers are right-aligned and a value stays on one line with its unit. [Performance](performance#starting-the-dev-server), [Benchmarks on real apps](benchmarks#starting-the-dev-server)
+
+### Windows
+
+- Edits update the page on Windows. A template edit logged `hmr update` and the page stayed as it was: a component that another file imports listened for an id made of its full path, and the plugin sent the path from the root. An edit to an external template wasn't sent at all. [#181](https://github.com/push-based/vite-plugin-ngp/issues/181), [Paths on Windows](how-it-works#paths-on-windows)
+- An edit to an inline `template` that makes the file longer or shorter compiles on Windows. Before, the module answered 500 with `NG5002` or a parse error, on every request, until the edit was reverted. [#182](https://github.com/push-based/vite-plugin-ngp/issues/182), [Paths on Windows](how-it-works#paths-on-windows)
+- `vite build` type-checks a template that binds a child component's `input()` or `output()` on Windows. Before, the check failed with `TS2307: Cannot find module '//?/C:/...'`. [#185](https://github.com/push-based/vite-plugin-ngp/issues/185), [Paths on Windows](how-it-works#paths-on-windows)
+- All three had one cause: ngp's engine and Vite spell a file's path differently on Windows, and the engine took each spelling for a file of its own. The plugin now translates paths in both directions, and CI runs the plugin's edit tests on Windows on every change. [Status](status)
 
 ## 8 December 2026
 
