@@ -109,12 +109,22 @@ const seen = new Set();
 for (const r of unsupported) {
   // One line per app and tool, or per app when the reason is the app's (every tool says the same).
   const perApp = unsupported.filter((u) => u.app === r.app && u.metric === r.metric).length > 1;
-  const key = perApp ? `${r.app}|${r.metric}` : `${r.app}|${r.tool}`;
+  const key = r.ciSkip ? `${r.app}|${r.tool}|ci` : perApp ? `${r.app}|${r.metric}` : `${r.app}|${r.tool}`;
   if (seen.has(key)) continue;
   seen.add(key);
+  if (r.ciSkip) {
+    const metrics = unsupported.filter((u) => u.ciSkip && u.app === r.app && u.tool === r.tool).map((u) => u.metric);
+    out += `\nn/a: ${TOOL_LABEL[r.tool]} on ${APP_LABEL[r.app] ?? r.app}, not run on CI (${metrics.join(', ')}): ${r.unsupported}\n`;
+    continue;
+  }
   out += perApp
     ? `\nn/a: ${APP_LABEL[r.app] ?? r.app}, ${r.metric}: ${r.unsupported}\n`
     : `\nn/a: ${TOOL_LABEL[r.tool]} can't run the ${r.app}: it ${r.unsupported}.\n`;
+}
+const retried = [...latest.values()].filter((r) => r.ok && r.retried?.length);
+if (retried.length) {
+  out += '\nRetried once: a spec run that failed and passed when run again, which the harness allows once per series and keeps the failure of.\n\n';
+  for (const r of retried) out += `- ${APP_LABEL[r.app] ?? r.app}, ${TOOL_LABEL[r.tool]}, ${r.metric}: ${r.retried.length} retry, first failure "${String(r.retried[0]).split('\n')[0]}"\n`;
 }
 
 // The real apps, pinned.

@@ -428,10 +428,19 @@ async function testSeries(app, active, metric) {
       if (error) failed.set(tool.id, [error]);
     }
   }
+  // A spec suite of thousands of tests has a timing-sensitive test or a browser page that closes
+  // now and then, on either side. A failed run is retried once, and the retry is recorded; a
+  // second failure in a row fails the series.
+  const retried = new Map(active.map((t) => [t.id, []]));
   for (let round = 0; round < WARMUP + RUNS; round++) {
     for (const tool of active) {
       if (failed.has(tool.id)) continue;
-      const {sample, error} = await once(tool);
+      let {sample, error} = await once(tool);
+      if (error) {
+        console.log(`  ${tool.id} ${metric}: failed once, retrying\n    ${error.slice(0, 600)}`);
+        retried.get(tool.id).push(error.slice(0, 3000));
+        ({sample, error} = await once(tool));
+      }
       if (error) {
         failed.set(tool.id, [error]);
         console.log(`  ${tool.id} ${metric}: FAILED\n    ${error.slice(0, 2000)}`);
@@ -447,6 +456,7 @@ async function testSeries(app, active, metric) {
     record(app, tool, metric, {
       ok: !failed.has(tool.id),
       errors: failed.get(tool.id) ?? [],
+      retried: retried.get(tool.id),
       samples: s,
       time: summarize(s.map((x) => x.ms)),
       passed: s[0]?.passed ?? null,
@@ -552,7 +562,7 @@ try {
         const runnable = active.filter((tool) => {
           const why = ciSkip(tool);
           if (!why) return true;
-          for (const m of metric === 'edit' ? ['edit-template', 'edit-ts'] : [metric]) record(app, tool, m, {ok: false, unsupported: why});
+          for (const m of metric === 'edit' ? ['edit-template', 'edit-ts'] : [metric]) record(app, tool, m, {ok: false, unsupported: why, ciSkip: true});
           console.log(`  ${tool.id} ${metric}: not run on CI, ${why}`);
           return false;
         });
