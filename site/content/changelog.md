@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 9 December 2026
+
+### Docs
+
+- The figures on the Performance and Benchmarks pages fit the page. They were drawn wider than the docs column, so each was cut on the right, and the at-a-glance table lost its last column, the one with how many times faster the plugin is. Each bar now also carries how many times the plugin's number it is, at every app size and where the plugin loses too, and each figure says under its axis that shorter is better and when and on what it was measured. In the tables, numbers are right-aligned and a value stays on one line with its unit. [Performance](performance#starting-the-dev-server), [Benchmarks on real apps](benchmarks#starting-the-dev-server)
+
 ## 8 December 2026
 
 ### Fixes
