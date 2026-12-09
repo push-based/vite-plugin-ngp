@@ -86,6 +86,20 @@ The Angular CLI has nothing to compare with here. `ng serve` always serves the p
 
 Checked with WXT 0.21.5 and an Angular popup loaded as an unpacked extension in Chromium: the stylesheet on the first load, a template edit that keeps component state, a stylesheet edit in place, a lazy component with its own stylesheet, and a type error that opens the overlay and closes it when fixed. No request failed. The production build of the same extension was loaded too: its stylesheets are in the JavaScript and its lazy chunk loads by a relative import.
 
+## Paths on Windows {#paths-on-windows}
+
+On Windows, Vite and ngp's engine spell the same file differently. Vite names it `D:/app/src/app.ts`. The engine is written in Rust and names it by the path Windows resolves it to, a verbatim path: `\\?\D:\app\src\app.ts`. The engine files what it knows about a file under the path it's asked with, so two spellings are two files to it.
+
+The plugin wraps the engine so neither side sees the other's spelling. Every path the plugin hands the engine is first turned into the engine's own, by the engine. Every path in an answer loses the `\\?\` prefix and gets forward slashes, before the plugin or ngp's code generation reads it. Nothing changes on macOS or Linux, where there's one spelling, and there's nothing to configure.
+
+Before the wrapper translated paths going in, three things broke on Windows, and they're what to look for if a case is missing:
+
+- An edit to an inline template that changed the file's length compiled against the old positions, so the module failed with `NG5002` or a parse error until the edit was reverted. The engine filed the edit under its own spelling and kept answering from the analysis it had under Vite's.
+- A type-check block imported a child component as `//?/D:/app/src/child`, which TypeScript can't resolve: `TS2307`.
+- A component another file imports listened for an HMR id made of its full path, and the plugin sent `src/app/child.ts@Child`, so the update was logged and never applied.
+
+One limit is the same on every platform: Vite's `root` has to be the folder's real path. Behind a symlink the engine reports files by their real paths, and Vite doesn't know them by those. On Windows a `subst` drive, a short `PROGRA~1`-style name in the root's path, or a root spelled in another case than the folder has on disk (`d:/app` for `D:\app`) should be the same case; none has been tried.
+
 ## Type-checking
 
 Compiling a module doesn't check its types. Separately, after startup and after each edit, the plugin asks ngp for a type-check block per component file, and runs TypeScript 7 over your app and those blocks in another process. It maps errors in a block back to your template. Angular's extended diagnostics, the NG81xx template checks, do come out of the compile itself, as warnings. [Type-checking](type-checking) has the details.

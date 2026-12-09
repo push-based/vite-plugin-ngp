@@ -6,7 +6,7 @@ import {FileUpdateType, loadNgp, type Analyzer, type ClassMetadata, type Engine,
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
-import {withoutVerbatimPaths} from './windows-paths.js';
+import {withWindowsPaths} from './windows-paths.js';
 
 /**
  * Compiler options that only say where a project's tsconfig is and where `tsc` would write. They
@@ -166,8 +166,8 @@ export class NgpCompiler {
       backend: options.engine,
       ...binding,
     });
-    // On Windows the engine returns verbatim paths, which Vite can't resolve: see windows-paths.ts.
-    const analyzer = process.platform === 'win32' ? withoutVerbatimPaths(engineAnalyzer) : engineAnalyzer;
+    // On Windows the engine and Vite spell a file's path differently: see windows-paths.ts.
+    const analyzer = process.platform === 'win32' ? withWindowsPaths(engineAnalyzer) : engineAnalyzer;
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
     const hybridOptions = {
@@ -459,7 +459,7 @@ export class NgpCompiler {
     return this.enqueue(async () => {
       this.known.delete(file);
       const invalidated = await this.analyzer.invalidateFiles([{filePath: file, updateType: FileUpdateType.Deleted}]);
-      const importers = invalidated.map((f) => path.resolve(f)).filter((f) => f !== file);
+      const importers = invalidated.map(vitePath).filter((f) => f !== file);
       if (importers.length > 0) {
         this.importersOfRemoved.set(file, importers);
       }
@@ -519,7 +519,7 @@ export class NgpCompiler {
    * generated from the file as it was.
    */
   private dropStale(file: string, invalidated: string[]): string[] {
-    const stale = invalidated.filter((f) => f.endsWith('.ts')).map((f) => path.resolve(f));
+    const stale = invalidated.filter((f) => f.endsWith('.ts')).map(vitePath);
     const dropped = [...stale, file];
     this.hybrid.applyInvalidations([], dropped);
     this.typeCheckHybrid.applyInvalidations([], dropped);
@@ -530,14 +530,19 @@ export class NgpCompiler {
   }
 
   /**
-   * The type-check block of each file that has one, generated only for files that changed since
-   * the last call. Most of a block's work is synchronous even though ngp's call is async, so this
-   * yields to the event loop between files to keep transforms flowing.
+   * The type-check block of each file that has one, by the path Vite names the file by, generated
+   * only for files that changed since the last call. Most of a block's work is synchronous even
+   * though ngp's call is async, so this yields to the event loop between files to keep transforms
+   * flowing.
    */
   async typeCheckBlocks(files: Iterable<string>): Promise<Map<string, string>> {
     await this.updates;
     const blocks = new Map<string, string>();
-    for (const file of files) {
+    // Kept by the path Vite names each file by, which is how dropStale finds the ones to drop. A
+    // tsconfig's file list spells them with backslashes on Windows; elsewhere they're in that form
+    // already, and resolving each one again would cost every check about 0.5 µs a file.
+    const named = path.sep === '/' ? files : new Set(Array.from(files, vitePath));
+    for (const file of named) {
       let tcb = this.tcbs.get(file);
       if (tcb === undefined) {
         await new Promise((resolve) => setImmediate(resolve));
@@ -559,7 +564,7 @@ export class NgpCompiler {
   /** The component file for an external template, or null if no component uses it. */
   async componentForTemplate(templateFile: string): Promise<string | null> {
     const result = await this.analyzer.getTsFileForTemplate(templateFile);
-    return result?.[0] ? path.resolve(result[0].tsFilePath) : null;
+    return result?.[0] ? vitePath(result[0].tsFilePath) : null;
   }
 
   /**
@@ -573,7 +578,7 @@ export class NgpCompiler {
     const styleDependencies = this.styleDependencies.get(tsFile);
     const classes = (metadata?.classes ?? []).filter((cls) => {
       const template = cls.component?.templateUrl?.resolvedPath;
-      return (template && path.resolve(template) === file) || (cls.className && styleDependencies?.get(cls.className)?.includes(file));
+      return (template && vitePath(template) === file) || (cls.className && styleDependencies?.get(cls.className)?.includes(file));
     });
     return (await this.emitUpdates(tsFile, classes.map((cls) => cls.className))) ?? [];
   }
@@ -630,7 +635,7 @@ export class NgpCompiler {
     const styles: ComponentStyle[] = [];
     for (const cls of metadata?.classes ?? []) {
       for (const url of cls.component?.styleUrls ?? []) {
-        styles.push({label: this.relative(url.resolvedPath), file: path.resolve(url.resolvedPath)});
+        styles.push({label: this.relative(url.resolvedPath), file: vitePath(url.resolvedPath)});
       }
       cls.component?.styles?.forEach((css, i) => {
         styles.push({label: `${this.relative(tsFile)} (${cls.className} inline style ${i + 1})`, size: Buffer.byteLength(css)});
@@ -658,6 +663,17 @@ export class NgpCompiler {
   close(): void {
     this.analyzer.close();
   }
+}
+
+/**
+ * A path as Vite names the file: absolute, with forward slashes on Windows too. The module graph,
+ * the watcher and every id a hook receives use that form, so a path in any other finds nothing
+ * there. On Windows the analyzer's paths already have it (windows-paths.ts), and a tsconfig's
+ * don't.
+ */
+function vitePath(file: string): string {
+  const resolved = path.resolve(file);
+  return path.sep === '/' ? resolved : resolved.replaceAll(path.sep, '/');
 }
 
 /** NG8001 to NG8004: unknown element, property, reference target and pipe. */
