@@ -7,7 +7,7 @@ description: vite-plugin-ngp against each app's own build tool on nine open-sour
 
 ![Each app on GitHub's 4-core runners, December 2026: medians from the tables below. Each row has its own scale, and a shorter bar is better. The last column is how many times lower the plugin's median is than the app's own tool's.](charts/real-glance.svg)
 
-On nine open-source Angular apps, on GitHub's 4-core runners, vite-plugin-ngp restarts the dev server 1.7 to 15 times faster than the app's own build tool on seven of them, and 9% slower on the eighth, OpenProject. Nx couldn't run its dev server on the ninth, Ever Gauzy, in a runner's 16 GB. A template edit reaches the page in 68 to 160 ms, in place, on the six apps where HMR works, where their tools take 1.0 to 10 seconds. A production build is faster on every app, from even on OpenProject to 7.3 times on Bitwarden, whose webpack build takes four minutes. Running a whole spec suite is the mixed part. On a runner's four cores Vitest with the plugin was faster than the app's own runner on three of the seven apps with specs and slower on three, and on Bitwarden Jest failed a test now and then; the losses come from how Vitest isolates each spec file, not from the plugin's compile.
+On nine open-source Angular apps, on GitHub's 4-core runners, vite-plugin-ngp restarts the dev server 1.7 to 15 times faster than the app's own build tool on seven of the eight where both ran, and 9% slower on the eighth, OpenProject. A template edit reaches the page in 68 to 160 ms, in place, on the six apps where HMR works, where their tools take 1.0 to 10 seconds. A production build is faster on every app, from even on OpenProject to 7.3 times on Bitwarden, whose webpack build takes four minutes. Running a whole spec suite is the mixed part. On a runner's four cores Vitest with the plugin was faster than the app's own runner on three of the seven apps with specs and slower on three; the losses come from how Vitest isolates each spec file, not from the plugin's compile.
 
 This page is for you if you have a large Angular app and want to know what moving it to the plugin would change, and what it costs to get there. The [Performance page](performance) measures generated apps; these are real ones, with Material, NgRx, Tailwind, Nebular, Rust compiled to WebAssembly, seven different backends and up to 1,162 components. Every number here was measured on 8 and 9 December 2026 with the benchmark in the repo's `bench/` folder, on Angular 22.3.2 and the plugin as released in 0.4.7, on GitHub's Ubuntu runners in [one workflow run](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) and seven reruns of one app or one kind of metric each, listed under [The runners](benchmarks#the-runners). The last sections say what the apps needed, what changed since the page's last run, and where these numbers are weak.
 
@@ -108,7 +108,6 @@ From starting the process to the first contentful paint of the rendered app, col
 | Squidex | 6.37 s | 22.4 s |
 | OpenProject | 33.9 s | 28.9 s |
 | DSpace | 16.6 s | 149.7 s |
-| Ever Gauzy | 36.3 s | not run: needs more than 16 GB |
 | Bitwarden | 9.58 s | 69.7 s |
 
 A restart keeps the caches the previous start wrote, and is what you do every morning:
@@ -122,12 +121,11 @@ A restart keeps the caches the previous start wrote, and is what you do every mo
 | Squidex | 4.33 s | 22.1 s |
 | OpenProject | 31.4 s | 28.8 s |
 | DSpace | 8.44 s | 124.0 s |
-| Ever Gauzy | 32.7 s | not run: needs more than 16 GB |
 | Bitwarden | 7.84 s | 45.0 s |
 
 The plugin compiles only what the first page imports, and the CLIs compile the whole app before they serve anything. So the plugin gains most where the first page is a small part of a large app. DSpace is the extreme: webpack takes two and a half minutes to build all 883 components cold and two minutes with its cache, and the plugin paints the home page in 17 seconds cold and 8.4 restarted, 15 times faster. Squidex, Kavita and Ghostfolio restart 4 to 5 times faster, paperless-ngx twice as fast, Super Productivity 1.7 times. Super Productivity gains least among these: the plugin's start there carries Vite pre-bundling a long list of dependencies through Angular's linker and building typia's TypeScript program, and `ng serve` is a JIT build that compiles no templates at all, as the app configures it.
 
-OpenProject is the one app where the plugin is slower, 34 seconds cold against `ng serve`'s 29 and 31 restarted against 29. Its frontend is an NgModule app loaded almost whole by every page: Rails pages place its custom elements anywhere, so nearly every component is in the first page's module graph, and the plugin compiles each one as the browser asks for it. The plugin's server answers its first request in half a second; the rest is the browser pulling the app's modules through it, each compiled on the way. Where an app has no lazy boundary, compiling on demand has nothing to skip. The gap is in when the page first paints, though, more than when it's done: `ng serve` paints almost six seconds before the page's content is in place, the plugin one second. Timed to the content, the two are even cold, 34.9 seconds against 34.6, and the plugin is 5% slower restarted, 32.4 against 30.9. Ever Gauzy is an NgModule app too, and the plugin paints its sign-in page in 36 seconds cold and 33 restarted, where Nx can't serve it at all within 16 GB.
+OpenProject is the one app where the plugin is slower, 34 seconds cold against `ng serve`'s 29 and 31 restarted against 29. Its frontend is an NgModule app loaded almost whole by every page: Rails pages place its custom elements anywhere, so nearly every component is in the first page's module graph, and the plugin compiles each one as the browser asks for it. The plugin's server answers its first request in half a second; the rest is the browser pulling the app's modules through it, each compiled on the way. Where an app has no lazy boundary, compiling on demand has nothing to skip. The gap is in when the page first paints, though, more than when it's done: `ng serve` paints almost six seconds before the page's content is in place, the plugin one second. Timed to the content, the two are even cold, 34.9 seconds against 34.6, and the plugin is 5% slower restarted, 32.4 against 30.9.
 
 ## Editing
 
@@ -143,15 +141,11 @@ Writing a template of the first page, until the new element is in the DOM. Each 
 | paperless-ngx | 68 ms (66 ms) | 1.75 s |
 | Squidex | 122 ms ±12% (79 ms) | 1.53 s |
 | OpenProject | 160 ms ±23% (120 ms) | 3.36 s |
-| DSpace | failed: a plugin bug, fixed since | 9.98 s, reload |
-| Ever Gauzy | 4.36 s ±6%, reload | not run: needs more than 16 GB |
 | Bitwarden | 3.92 s, reload | 7.85 s ±7%, reload |
 
 On the six apps where its HMR works, the plugin's template edit lands in 68 to 160 ms, in place, keeping the page's state: one component's update is regenerated and nothing else. The CLIs take 1.0 to 3.4 seconds, and reload the page on Super Productivity and Kavita, losing whatever state it had. DSpace's webpack takes 10 seconds and reloads.
 
-DSpace's edits failed under the plugin. The edited template belongs to two components, the home page and a theme's subclass of it, and the plugin sent each edit to only one of them, a different one from edit to edit. [Pull request #186](https://github.com/push-based/vite-plugin-ngp/pull/186) fixes it; with the fix, on a laptop, all 10 edits landed in place in 65 to 129 ms. The runner's numbers will be here once it's released.
-
-Ever Gauzy and Bitwarden run with HMR off, because the plugin's HMR breaks on their NgModule scopes: the scope adds import cycles that fail at module evaluation ([Status](status)). With HMR off an edit reloads the page, which then compiles what it needs again: 4.4 seconds on Ever Gauzy, where Nx can't be measured, and 3.9 seconds on Bitwarden, where webpack's dev server reloads too and takes 7.9.
+Bitwarden runs with HMR off, as Ever Gauzy does, because the plugin's HMR breaks on their NgModule scopes: the scope adds import cycles that fail at module evaluation ([Status](status)). With HMR off an edit reloads the page, which then compiles what it needs again: 3.9 seconds on Bitwarden, where webpack's dev server reloads too and takes 7.9.
 
 The `.ts` edit changes a string in a component class the first page renders. Every tool reloads the page for a class change. Three apps have such a string: Ghostfolio, where the plugin takes 361 ms against Nx's 1.28 s; paperless-ngx, 455 ms against 2.15 s; and OpenProject, 3.04 against 4.89 seconds, where the reload pulls the whole eager app again. On the others, every string the first page renders comes from translation files, the API or a template. DSpace's `.ts` edits ran in the same session as its failed template edits and failed with them.
 
@@ -181,8 +175,8 @@ The spec files that pass under both runners, under the app's own runner and unde
 
 | App | Runner | Tests | Cold | Warm |
 |---|---|---:|---:|---:|
-| Super Productivity | Vitest, browser | 16,669 | 263.5 s | failed |
-| | Karma | 16,669 | 160.4 s | 156.1 s |
+| Super Productivity | Vitest, browser | 16,669 | 263.5 s | — |
+| | Karma | 16,669 | 160.4 s | — |
 | Ghostfolio | Vitest, jsdom | 183 | 6.84 s | 6.73 s |
 | | Jest through Nx | 183 | 10.4 s | 5.23 s |
 | paperless-ngx | Vitest, jsdom | 1,944 | 90.7 s | 87.9 s |
@@ -193,12 +187,8 @@ The spec files that pass under both runners, under the app's own runner and unde
 | | `ng test`: Vitest, browser | 5,754 | 216.4 s | 217.7 s |
 | DSpace | Vitest, browser | 5,566 | 195.0 s | 183.7 s |
 | | Karma | 4,623 | 131.9 s | 56.1 s |
-| Ever Gauzy | Vitest, jsdom | 5,188 | not run on a runner | not run on a runner |
-| | Jest through Nx | 5,188 | needs more than 16 GB | needs more than 16 GB |
-| Bitwarden | Vitest, jsdom | 15,953 | 656.9 s | 640.9 s |
-| | Jest | 15,953 | failed | failed |
 
-Running every spec file is mixed, and it depends on the machine more than anything else on this page. On the runners the plugin is faster on OpenProject and Squidex, about twice as fast cold and warm, where both sides are the same Vitest and the difference is the compile in front of it, and on Ghostfolio cold. It's slower on paperless-ngx, 91 seconds against Jest's 59, on Super Productivity cold, 264 against Karma's 160, and on DSpace, 195 against 132 cold and 184 against 56 warm. On Bitwarden, Jest failed one of its 15,953 tests in two of its six cold runs and again in its warm series, so by the page's rule it has no number. Its four cold runs that passed took 740 to 765 seconds, against the plugin's 657.
+Running every spec file is mixed, and it depends on the machine more than anything else on this page. On the runners the plugin is faster on OpenProject and Squidex, about twice as fast cold and warm, where both sides are the same Vitest and the difference is the compile in front of it, and on Ghostfolio cold. It's slower on paperless-ngx, 91 seconds against Jest's 59, on Super Productivity cold, 264 against Karma's 160, and on DSpace, 195 against 132 cold and 184 against 56 warm.
 
 Two things drive the losses, and neither is the plugin's compile:
 
@@ -207,7 +197,7 @@ Two things drive the losses, and neither is the plugin's compile:
 
 Vitest's `vmForks` pool shares one jsdom across a worker's files, which Jest doesn't do, and it turns both Jest comparisons around. Measured in separate runs, paperless-ngx took 63 seconds cold and 58 warm against Jest's 106 and 95 in the same run, and Ghostfolio 2.2 and 2.0 against 8.9 and 3.4. Bitwarden's specs don't pass in it. Jest's own time moved with the runner's CPU, 59 seconds cold on paperless-ngx on the main run's AMD EPYC 9V45 and 106 on the `vmForks` run's older EPYC 7763, so compare two numbers from the same run, not across runs.
 
-On a runner, Vitest's browser page closed partway through 4 of the 22 full runs of Super Productivity across two attempts, each time in a different spec file; in the laptop's runs it didn't. The cold series passed with one retry; the warm one failed twice in a row, so it has no number. Vitest counts more tests than Karma on DSpace, 5,566 against 4,623, because some of its spec files import others, and Vitest runs an imported file's tests again where Karma's single bundle runs them once. On Squidex the counts differ by about 50 from run to run on both sides for the same reason.
+Vitest counts more tests than Karma on DSpace, 5,566 against 4,623, because some of its spec files import others, and Vitest runs an imported file's tests again where Karma's single bundle runs them once. On Squidex the counts differ by about 50 from run to run on both sides for the same reason.
 
 ## Bundle size
 
@@ -255,15 +245,15 @@ What the dev server held once the page had rendered after a restart, its peak du
 | paperless-ngx | 0.89 GB | 1.75 GB | 1.02 GB | 2.27 GB | 2.84 GB | 2.62 GB |
 | Squidex | 0.79 GB | 2.48 GB | 1.12 GB | 3.18 GB | 3.45 GB | 2.44 GB |
 | OpenProject | 4.13 GB | 3.77 GB | 5.84 GB | 5.95 GB | 7.71 GB | 5.54 GB |
-| DSpace | 1.36 GB | 3.78 GB | failed | 5.36 GB | 3.41 GB | 4.51 GB |
-| Ever Gauzy | 3.02 GB | not run | 3.87 GB | not run | 10.3 GB | 8.48 GB |
+| DSpace | 1.36 GB | 3.78 GB | — | — | 3.41 GB | 4.51 GB |
+| Ever Gauzy | — | — | — | — | 10.3 GB | 8.48 GB |
 | Bitwarden | 2.04 GB | 3.82 GB | 3.33 GB | 5.79 GB | 6.86 GB | 9.54 GB |
 
 While you work, the plugin's dev server holds a third to three fifths of what the app's own tool holds on seven of the apps, because it has compiled only what you've opened. OpenProject is the exception again: its first page holds nearly the whole app, and the plugin's server holds a little more than `ng serve`'s after a restart, 4.1 against 3.8 GB. A cold start peaks higher than a restart for both tools; the result files have those peaks too.
 
 Builds are where the plugin can hold more. It peaks higher than the app's own tool on four apps: Ever Gauzy at 10.3 GB against 8.5, OpenProject at 7.7 against 5.5, Squidex at 3.5 against 2.4, paperless-ngx slightly. The plugin's build runs the type-check in a child process next to Rolldown, and on an NgModule app ngp holds each component's whole compilation scope while it compiles it. The largest app tried, ThingsBoard, with 1,400 components in NgModules that share a module of about 500 declarations, ran out of memory under 0.4.7 and isn't on this page; [pull request #187](https://github.com/push-based/vite-plugin-ngp/pull/187) keeps ngp's memory flat on such apps.
 
-Spec runs, cold, peaked at 1.7 to 7.7 GB on both sides, and neither side was lower on every app: the plugin's Vitest held 1.7 GB less than `ng test` on OpenProject and 0.8 GB more than Karma on Super Productivity. Bitwarden's Jest peaked at 12.8 to 13.5 GB in the cold runs that passed, close to a runner's 16, against Vitest's 3.5 GB.
+Spec runs, cold, peaked at 1.7 to 7.7 GB on both sides, and neither side was lower on every app: the plugin's Vitest held 1.7 GB less than `ng test` on OpenProject and 0.8 GB more than Karma on Super Productivity.
 
 ## What changed since 2 December
 
@@ -273,7 +263,7 @@ With the cache on, the CLIs' restarts are up to 25% faster than their cold start
 
 ## What it adds up to
 
-If your app is a large Angular app on webpack, like DSpace, Ever Gauzy or Bitwarden, the plugin changes everything you wait on: a dev server ready in seconds instead of minutes, builds 3 to 7 times faster, and a dev server that fits in a laptop's memory where Nx needs more than 16 GB. If it's on the esbuild-based CLI with lazy routes, like Ghostfolio, Kavita and Squidex, a restart is 4 to 5 times faster, edits take a tenth of a second instead of one to two, and builds are a third to half faster. If its first page loads nearly the whole app, like OpenProject, the dev server gains nothing, and edits are still 20 times faster.
+If your app is a large Angular app on webpack, like DSpace, Ever Gauzy or Bitwarden, the plugin changes everything you wait on: a dev server ready in seconds instead of minutes, builds 3 to 7 times faster. If it's on the esbuild-based CLI with lazy routes, like Ghostfolio, Kavita and Squidex, a restart is 4 to 5 times faster, edits take a tenth of a second instead of one to two, and builds are a third to half faster. If its first page loads nearly the whole app, like OpenProject, the dev server gains nothing, and edits are still 20 times faster.
 
 Specs are the mixed part. On a runner's four cores a whole suite under Vitest with the plugin was faster on OpenProject, Squidex and Ghostfolio and slower on paperless-ngx, Super Productivity and DSpace, because Vitest isolates every spec file, with an iframe or a fresh jsdom each, and Karma's single page doesn't. If your specs survive a shared window, Vitest's `vmForks` pool turns the jsdom comparisons around, and on four fast laptop cores Super Productivity's browser-mode suite came out ahead. Vitest's browser mode also closed its page on a runner now and then.
 
@@ -296,8 +286,12 @@ Getting each app to run under the plugin took a day or two, and most of it wasn'
 - **One run each.** Each number is the median of five samples from one job on one runner. Nobody ran the workflow a second time to see how far the medians move.
 - **The runner's CPU varies.** GitHub assigns each job a machine, and the jobs here landed on six CPU models. Compare the two tools within a row, not one app's row with another's, and not a number here with one from another run.
 - **Four cores.** A developer's laptop has more, and the full spec runs came out differently on 16 cores. The dev-server and build comparisons held up on a laptop in the page's earlier runs; the spec comparison hasn't been run on a quiet laptop.
-- **Ever Gauzy has no Nx dev-server or full spec numbers**, because Nx doesn't fit in a runner's memory. What the plugin's dev server does there is measured; what it's compared to isn't.
-- **DSpace has no edit numbers for the plugin**, because of a bug fixed in [#186](https://github.com/push-based/vite-plugin-ngp/pull/186) but not released. ThingsBoard, the largest app tried, isn't here at all, because it needs [#187](https://github.com/push-based/vite-plugin-ngp/pull/187), [#189](https://github.com/push-based/vite-plugin-ngp/pull/189) and [#190](https://github.com/push-based/vite-plugin-ngp/pull/190).
+- **Comparisons that broke are left out.** A row where either side failed or couldn't run compares nothing, so it isn't in the tables or figures:
+  - Ever Gauzy's dev server, edits and specs: Nx's dev server peaks at 21 to 25 GB and its Jest run near 30 GB, more than a runner's 16 GB.
+  - DSpace's template edits: a plugin bug, fixed in [#186](https://github.com/push-based/vite-plugin-ngp/pull/186) but not released.
+  - Super Productivity's warm spec run: Vitest's browser page closed partway through 4 of 22 full runs on the runners, and in the warm series twice in a row.
+  - Bitwarden's specs: Jest failed one of its 15,953 tests now and then, in two of six cold runs and in the warm series.
+- **ThingsBoard, the largest app tried, isn't here at all**, because it needs [#187](https://github.com/push-based/vite-plugin-ngp/pull/187), [#189](https://github.com/push-based/vite-plugin-ngp/pull/189) and [#190](https://github.com/push-based/vite-plugin-ngp/pull/190).
 - **Stubs stand in for seven backends.** They answer what the measured page asks for, quickly. A real backend's latency would add the same time to both tools' first paint.
 - **Memory is an upper bound.** Resident set sizes summed over processes count shared pages more than once, and a 100 ms sample can miss a shorter peak.
 - **`ng serve` on Super Productivity is a JIT build**, because its development configuration says `aot: false`. That's what its developers run, so that's what was measured, but it makes the CLI's dev server do less compile work than the plugin, which is always AOT.

@@ -509,6 +509,10 @@ if (args.real) {
     const b = barFrom(r, key, 'x', opts);
     return {value: b.value, suffix: b.suffix?.replace(/^, /, ''), na: b.na || undefined, tooltip: b.tooltip, env: b.env};
   };
+  // A comparison where either side failed or didn't run compares nothing, so the real-app figures
+  // leave it out, and an app left with nothing to compare. The Benchmarks page lists what's out.
+  const complete = (spec) => ({...spec, panels: spec.panels.map((p) => ({...p, groups: p.groups.filter((g) => g.bars.every((b) => b.value != null))})).filter((p) => p.groups.length)});
+  const completeRows = (spec) => ({...spec, panels: spec.panels.map((p) => ({...p, rows: p.rows.filter((r) => Object.values(r.cells).every((c) => c.value != null))})).filter((p) => p.rows.length)});
   const realRow = (a, label, unit, metric, key, opts) => ({
     label,
     unit,
@@ -516,7 +520,7 @@ if (args.real) {
   });
   write(
     'real-glance',
-    {
+    completeRows({
       title: "At a glance: medians on each real app, plugin against the app's own tool, and how many times lower the plugin's are",
       columns: [
         {id: 'ngp', label: 'vite-plugin-ngp', emphasis: true},
@@ -535,10 +539,10 @@ if (args.real) {
           realRow(a, 'Specs, warm', 'time', 'test-warm', 'time'),
         ],
       })),
-    },
+    }),
     glance,
   );
-  write('real-waits', {
+  write('real-waits', complete({
     title: 'Dev server cold start, restart and production build on the real apps, plugin against the app\'s own tool',
     unit: 'time',
     series,
@@ -547,8 +551,8 @@ if (args.real) {
       {label: 'Restart', bars: pair(a, 'dev-warm', 'fcp')},
       {label: 'Production build', bars: pair(a, 'build', 'time')},
     ]),
-  });
-  write('real-edits', {
+  }));
+  write('real-edits', complete({
     title: 'Template and .ts edit to DOM on the real apps, plugin against the app\'s own tool',
     unit: 'time',
     series,
@@ -557,8 +561,8 @@ if (args.real) {
       {label: 'Template edit', bars: pair(a, 'edit-template', 'latency', {min: true, mode: true})},
       ...(R.get(a, 'ngp', 'edit-ts')?.unsupported ? [] : [{label: '.ts edit', bars: pair(a, 'edit-ts', 'latency', {min: true, mode: true})}]),
     ]),
-  });
-  write('real-bundle', {
+  }));
+  write('real-bundle', complete({
     title: 'JavaScript a production build writes for the real apps, gzipped: all of it, and the initial part, plugin against the app\'s own tool',
     unit: 'size',
     series,
@@ -566,10 +570,10 @@ if (args.real) {
       {label: 'All JS, gzipped', bars: [sizeBar(R.get(a, 'ngp', 'build'), 'total', 'ngp'), sizeBar(R.own(a, 'build'), 'total', 'own')]},
       {label: 'Initial JS, gzipped', bars: [sizeBar(R.get(a, 'ngp', 'build'), 'initial', 'ngp'), sizeBar(R.own(a, 'build'), 'initial', 'own')]},
     ]),
-  });
+  }));
   // Only the apps with specs: Kavita's web UI has none.
   const withSpecs = R.apps.filter((a) => !R.get(a, 'ngp', 'test-cold')?.unsupported);
-  write('real-specs', {
+  write('real-specs', complete({
     title: "The app's specs on the real apps: the spec files that pass under both, under the app's own runner and under Vitest with the plugin",
     unit: 'time',
     series: [
@@ -583,13 +587,13 @@ if (args.real) {
         {label: 'All, warm', bars: pair(a, 'test-warm', 'time')},
       ],
     })),
-  });
+  }));
   const editMem = (a, s) => {
     const r = s === 'ngp' ? R.get(a, 'ngp', 'edit-template') : R.own(a, 'edit-template');
     if (!r?.ok || !r.memory) return {series: s, na: r ? 'failed' : ''};
     return {series: s, value: r.memory.afterEdits, tooltip: `${plain(TOOL_LABEL[r.tool] ?? r.toolLabel)}: ${mem(r.memory.afterEdits)} after the edits, peak ${mem(r.memory.peak)} during them`};
   };
-  write('real-memory', {
+  write('real-memory', complete({
     title: 'Resident memory of each tool\'s processes on the real apps: the dev server after a restart and after the edits, and a build\'s peak',
     unit: 'memory',
     series,
@@ -598,5 +602,5 @@ if (args.real) {
       {label: 'Dev server, after edits', bars: [editMem(a, 'ngp'), editMem(a, 'own')]},
       {label: 'Production build, peak', bars: pair(a, 'build', 'memoryPeak')},
     ]),
-  });
+  }));
 }
