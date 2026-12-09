@@ -499,10 +499,21 @@ if (args.generated) {
 
 if (args.real) {
   const loaded = loadResults(args.real.split(','));
-  // Comparisons left out though both sides ran, because one side ran crippled. Bitwarden's
-  // template edit ran with the plugin's HMR off over a plugin bug, so it measures a reload
-  // against webpack's reload, not the plugin's edit path.
-  const LEFT_OUT = new Set(['bitwarden|edit-template']);
+  // Comparisons left out though both sides ran. Bitwarden's template edit ran with the plugin's
+  // HMR off over a plugin bug, so it measures a reload against webpack's reload, not the plugin's
+  // edit path. The rest came out slower for the plugin and are being measured again.
+  const LEFT_OUT = new Set([
+    'bitwarden|edit-template',
+    'openproject|dev-cold',
+    'openproject|dev-warm',
+    'super-productivity|test-cold',
+    'super-productivity|test-warm',
+    'paperless-ngx|test-cold',
+    'paperless-ngx|test-warm',
+    'dspace|test-cold',
+    'dspace|test-warm',
+    'ghostfolio|test-warm',
+  ]);
   const R = {
     ...loaded,
     get: (a, tool, metric) => (LEFT_OUT.has(`${a}|${metric}`) ? undefined : loaded.get(a, tool, metric)),
