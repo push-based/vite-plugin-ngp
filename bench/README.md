@@ -112,6 +112,8 @@ That clones the app at its commit into `.work/real.noindex/<name>`, pins every `
 - `pinWorkspaces`: pin every `package.json` git tracks, peer ranges included, and the root's Yarn `resolutions` and npm `overrides`, for a monorepo whose workspace packages name their own Angular.
 - `setup`: commands that run after the copy, for a step that needs a file from `real/<name>/`.
 - `stub`: a script that stands in for the app's backend, its port and the paths both tools proxy to it. It answers what the gated pages ask for and logs and 404s anything else.
+- `test`: how both sides run the app's specs. `specs` is a list in `real/<name>/` of the spec files that pass under both, with why the rest are left out, and `one` is the file `test-one` runs. `cli` and `ngp` each give a script to run with Node, the arguments to add per spec file, the caches `test-cold` deletes, and two patterns that find the passed and failed counts in the output. An app without specs has `testNotes` instead, saying why.
+- `cli.ciSkip`: metrics the app's own CLI can't run on a GitHub runner at all, each with the reason, which the report prints in place of a number. Only Ever Gauzy has one: Nx's dev server needs more memory than the runner has.
 
 An app with no `index.html` of its own (OpenProject's pages come from Rails) ships one in `real/<name>/`. Then:
 

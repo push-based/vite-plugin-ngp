@@ -546,11 +546,21 @@ try {
     if (stub) await sleep(500);
     try {
       for (const metric of metrics) {
-        if (metric === 'dev-cold' || metric === 'dev-warm') await devSeries(app, active, metric);
-        else if (metric === 'edit') for (const tool of active) await editSeries(app, tool);
-        else if (metric === 'build') await buildSeries(app, active);
-        else if (metric === 'typecheck') for (const tool of active) await typecheckSeries(app, tool);
-        else if (metric.startsWith('test-')) await testSeries(app, active, metric);
+        // A pin can keep a tool off a metric on CI, with the reason, when it can't run on the
+        // runner at all: Nx's dev server on Ever Gauzy needs more memory than a runner has.
+        const ciSkip = (tool) => (process.env['GITHUB_ACTIONS'] && tool.id !== 'ngp' ? app.pin?.cli?.ciSkip?.[metric] : null);
+        const runnable = active.filter((tool) => {
+          const why = ciSkip(tool);
+          if (!why) return true;
+          for (const m of metric === 'edit' ? ['edit-template', 'edit-ts'] : [metric]) record(app, tool, m, {ok: false, unsupported: why});
+          console.log(`  ${tool.id} ${metric}: not run on CI, ${why}`);
+          return false;
+        });
+        if (metric === 'dev-cold' || metric === 'dev-warm') await devSeries(app, runnable, metric);
+        else if (metric === 'edit') for (const tool of runnable) await editSeries(app, tool);
+        else if (metric === 'build') await buildSeries(app, runnable);
+        else if (metric === 'typecheck') for (const tool of runnable) await typecheckSeries(app, tool);
+        else if (metric.startsWith('test-')) await testSeries(app, runnable, metric);
         else throw new Error(`unknown metric ${metric}`);
       }
     } finally {
