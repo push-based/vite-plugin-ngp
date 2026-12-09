@@ -16,6 +16,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Fixes
 
+- An app with two or more components in one NgModule starts in the dev server with HMR on. Before, the page stayed empty with `Cannot access '...' before initialization`, and such an app needed `hmr: false`. For HMR, each component imported every other component of its NgModule, and in the dev server two files that import each other can't both run first. Now the NgModule's file gives its components what their templates can use. One case is left, and it warns in the browser console: a component rendered before the page loaded its NgModule's file. [#198](https://github.com/push-based/vite-plugin-ngp/issues/198), [Components an NgModule declares](how-it-works#components-an-ngmodule-declares)
 - An app without `@angular/localize` type-checks with `skipLibCheck: false`. The plugin's type declarations imported it for the `i18n` option's types, though it's an optional peer, so `tsc` and the plugin's own check in `vite build` stopped with `TS2307: Cannot find module '@angular/localize'` in `dist/i18n.d.ts`. The declarations no longer import an optional peer. [Compatibility](compatibility#what-the-package-accepts)
 
 ### Docs

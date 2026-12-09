@@ -111,6 +111,14 @@ If the same file fails on every edit, [file a bug](troubleshooting#file-a-bug) w
 
 Angular's runtime in the browser couldn't apply a component update and asked for a reload. The text after the colon is Angular's reason. The plugin reloads the page, which loads your edit. [How it works](how-it-works#component-hmr)
 
+### `... rendered before the file of the NgModule that declares it was loaded` {#ngmodule-not-loaded}
+
+A warning in the browser console, in the dev server with HMR on. The component named in it is on the page, but the child components in its template are empty elements, and its directives do nothing.
+
+With HMR, a component an NgModule declares gets the components, directives and pipes for its template from the NgModule's file, when that file runs ([How it works](how-it-works#components-an-ngmodule-declares)). Here the page rendered the component first. That takes code that imports the component's file on its own, such as `await import('./help-dialog.component')`, on a page where nothing has imported the NgModule's file yet.
+
+Import the NgModule's file before the component renders, for example `await import('./help.module')` next to the component's import, or make the component standalone. `hmr: false` renders it as `ng serve` does, and reloads the page on every edit.
+
 ### A component is broken after an in-place update {#broken-after-update}
 
 An update was applied, and it left the component in a state a reload doesn't produce. Set [`hmr: false`](configuration#hmr), so every edit reloads the page, and [file a bug](troubleshooting#file-a-bug) saying what you edited, so the rule that let the update through can be fixed.

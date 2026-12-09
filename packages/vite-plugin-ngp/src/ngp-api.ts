@@ -34,11 +34,47 @@ export interface ProcessedFile {
 export const FileUpdateType = {Created: 0, Deleted: 1, Changed: 2} as const;
 export type FileUpdateType = (typeof FileUpdateType)[keyof typeof FileUpdateType];
 
+/** How one file names a class: an identifier in its own scope, or an import. */
+export interface Reference {
+  /** The import that brings the class into the file, when it isn't bound there already. */
+  consumerImport?: {specifier: string; symbol: string};
+  /** The import a type-check block would use. */
+  typecheckImport?: {specifier: string; symbol: string};
+  /** The identifier the file itself binds the class to. */
+  localAlias?: string;
+}
+
+/** The NgModule that declares a component, directive or pipe: its file, and its class's id there. */
+export interface DeclaringNgModule {
+  filePath: string;
+  symbolId: number;
+}
+
+/** One declaration in a component's compilation scope. */
+export interface ScopeDeclaration {
+  /** `component`, `directive`, `pipe` or `ngmodule`. */
+  declarationType: string;
+  /** A pipe's name in templates. */
+  pipeName?: string;
+  /** The declaration as the file of the component's NgModule names it. */
+  refInDeclaringModule?: Reference;
+}
+
 export interface ClassMetadata {
+  /** The class's id within its file. */
+  symbolId: number;
   className?: string;
   component?: {
     /** Whether the component is standalone. NgModule-declared components have `false`. */
     standalone?: boolean;
+    /** The NgModule that declares the component, if one does. */
+    declaringNgModule?: DeclaringNgModule;
+    /**
+     * Everything in the component's compilation scope, used by its template or not. For a
+     * component an NgModule declares, that is the module's scope: its declarations, and what
+     * the modules it imports export.
+     */
+    resolvedDeclarations?: ScopeDeclaration[];
     /** The inline `template` string, as a span of the file. */
     templateSpan?: {start: number; end: number};
     templateUrl?: {url: string; resolvedPath: string; stringLiteralSpan?: {start: number; end: number}};
@@ -48,10 +84,22 @@ export interface ClassMetadata {
     styles?: string[];
     styleUrls?: {url: string; resolvedPath: string}[];
   };
+  directive?: {declaringNgModule?: DeclaringNgModule};
+  pipe?: {declaringNgModule?: DeclaringNgModule};
+  /** Set on an `@NgModule` class. `declarations` has each declared class as this file names it. */
+  ngModule?: {declarations?: Reference[]};
+}
+
+/** What the analyzer knows about one file. */
+export interface AnalysisResult {
+  filePath: string;
+  classes: ClassMetadata[];
+  /** The local TypeScript files this file imports or re-exports from, as resolved paths. */
+  staticDependencies?: string[];
 }
 
 export interface Analyzer {
-  getMetadataForFile(filePath: string): Promise<{filePath: string; classes: ClassMetadata[]} | null>;
+  getMetadataForFile(filePath: string): Promise<AnalysisResult | null>;
   /** Tells the analyzer a file changed. Resolves to every file whose analysis is now stale. */
   updateFileContent(updates: {filePath: string; content: string}[]): Promise<string[]>;
   /**
@@ -73,7 +121,16 @@ export interface HybridCompiler {
    */
   applyInvalidations(updates: readonly {filePath: string; updateType: FileUpdateType}[], invalidatedTsFiles: readonly string[]): void;
   /** `metadata` is the analyzer's result for the file, if already fetched; ngp looks it up otherwise. */
-  processFile(filePath: string, content: string, metadata?: NonNullable<Awaited<ReturnType<Analyzer['getMetadataForFile']>>>): Promise<ProcessedFile>;
+  processFile(filePath: string, content: string, metadata?: AnalysisResult): Promise<ProcessedFile>;
+  /**
+   * The components that get no `dependencies`, as `<file>#<Class>`: something else sets their
+   * scope with `ɵɵsetComponentScope`. ngp's own driver works the set out for each chunk of files
+   * it compiles together and passes it to `processFile`. `HybridCompiler` doesn't declare this
+   * property, but ngp's processor reads it off the compiler when no chunk is passed, and
+   * `emitHmrUpdateModule`, which takes no chunk, compiles with a copy of the compiler. So a set
+   * assigned here reaches both a file's compile and its update modules. See remote-scopes.ts.
+   */
+  remoteScopedClasses?: Set<string>;
   /** The update module for one component, as TypeScript, or null if HMR is off. */
   emitHmrUpdateModule(filePath: string, className: string): Promise<string | null>;
   /**
