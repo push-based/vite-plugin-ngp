@@ -441,8 +441,10 @@ export class NgpCompiler {
     await this.updates;
     const blocks = new Map<string, string>();
     // Kept by the path Vite names each file by, which is how dropStale finds the ones to drop. A
-    // tsconfig's file list spells them with backslashes on Windows.
-    for (const file of new Set(Array.from(files, vitePath))) {
+    // tsconfig's file list spells them with backslashes on Windows; elsewhere they're in that form
+    // already, and resolving each one again would cost every check about 0.5 µs a file.
+    const named = path.sep === '/' ? files : new Set(Array.from(files, vitePath));
+    for (const file of named) {
       let tcb = this.tcbs.get(file);
       if (tcb === undefined) {
         await new Promise((resolve) => setImmediate(resolve));

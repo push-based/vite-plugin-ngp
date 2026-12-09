@@ -113,7 +113,8 @@ export function withWindowsPaths<T extends object>(analyzer: T): T {
     get(target, key, receiver) {
       const member = Reflect.get(target, key, receiver);
       if (typeof member !== 'function') return member;
-      const rewrite = typeof key === 'string' ? PATH_ARGUMENTS[key] : undefined;
+      // Own keys only: `toString` and the rest of Object.prototype aren't in the table.
+      const rewrite = typeof key === 'string' && Object.hasOwn(PATH_ARGUMENTS, key) ? PATH_ARGUMENTS[key] : undefined;
       if (!rewrite) return (...args: unknown[]) => translate(member.apply(target, args));
       return async (...args: unknown[]) => translate(await member.apply(target, await rewrite(args, toEngine)));
     },

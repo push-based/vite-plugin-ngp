@@ -96,7 +96,7 @@ Before the wrapper translated paths going in, three things broke on Windows, and
 - A type-check block imported a child component as `//?/D:/app/src/child`, which TypeScript can't resolve: `TS2307`.
 - A component another file imports listened for an HMR id made of its full path, and the plugin sent `src/app/child.ts@Child`, so the update was logged and never applied.
 
-One limit is the same on every platform: Vite's `root` has to be the folder's real path. Behind a symlink the engine reports files by their real paths, and Vite doesn't know them by those. On Windows a `subst` drive or a short `PROGRA~1`-style name in the root's path should be the same case; neither has been tried.
+One limit is the same on every platform: Vite's `root` has to be the folder's real path. Behind a symlink the engine reports files by their real paths, and Vite doesn't know them by those. On Windows a `subst` drive, a short `PROGRA~1`-style name in the root's path, or a root spelled in another case than the folder has on disk (`d:/app` for `D:\app`) should be the same case; none has been tried.
 
 ## Type-checking
 

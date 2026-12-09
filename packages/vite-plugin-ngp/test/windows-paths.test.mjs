@@ -94,6 +94,15 @@ test('every path that comes out is spelled the way Vite spells it, and file cont
   assert.equal(analyzer.close(), undefined);
 });
 
+test('a method every object has is not taken for one that takes paths', () => {
+  const analyzer = withWindowsPaths(fakeEngine());
+  // Looked up in the table of path methods by name, `toString` found Object.prototype's and came
+  // back as a promise.
+  assert.equal(analyzer.toString(), '[object Object]');
+  assert.equal(`${analyzer}`, '[object Object]');
+  assert.equal(analyzer.hasOwnProperty('close'), true);
+});
+
 test('a file whose folder is gone keeps the path the engine last knew it by', async () => {
   // The engine resolves a missing file through its folder. With the folder gone too it returns
   // the path as it was asked, which is not the path it filed the file under.
