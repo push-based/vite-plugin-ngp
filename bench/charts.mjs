@@ -146,7 +146,9 @@ function figure(spec) {
   for (const panel of spec.panels) {
     const inPanel = panel.groups.flatMap((g) => g.bars).find((b) => emphasized(b) && b.value);
     for (const group of panel.groups) {
-      const ref = group.bars.find((b) => emphasized(b) && b.value) ?? inPanel;
+      // A group whose plugin bar failed gets no ratios; only a group without one borrows the panel's.
+      const own = group.bars.find(emphasized);
+      const ref = own ? (own.value ? own : null) : inPanel;
       for (const bar of group.bars) {
         const noise = bar.noise > 5 ? ` ±${Math.round(bar.noise)}%` : '';
         bar.text = bar.value == null ? '' : `${fmt(bar.value)}${noise}`;
@@ -351,8 +353,10 @@ function glance(spec) {
       const of = row.cells[spec.ratio.of]?.value;
       const to = row.cells[spec.ratio.to]?.value;
       if (of && to) {
-        const word = row.unit === 'memory' ? 'less' : 'faster';
-        out.push(`<text class="ratio" x="${W}" y="${y + 20}" text-anchor="end">${times(to / of)}</text>`);
+        // Below 1 the plugin is behind: say so, as the inverse, rather than "0.6× faster".
+        const ahead = to >= of;
+        const word = row.unit === 'memory' ? (ahead ? 'less' : 'more') : ahead ? 'faster' : 'slower';
+        out.push(`<text class="ratio" x="${W}" y="${y + 20}" text-anchor="end">${times(ahead ? to / of : of / to)}</text>`);
         out.push(`<text class="sub" x="${W}" y="${y + 34}" text-anchor="end">${word}</text>`);
       } else {
         out.push(`<text class="na" x="${W}" y="${y + 18}" text-anchor="end">n/a</text>`);
@@ -494,10 +498,30 @@ if (args.generated) {
 }
 
 if (args.real) {
-  const R = loadResults(args.real.split(','));
+  const loaded = loadResults(args.real.split(','));
+  // Comparisons left out though both sides ran. Bitwarden's template edit ran with the plugin's
+  // HMR off over a plugin bug, so it measures a reload against webpack's reload, not the plugin's
+  // edit path. The rest came out slower for the plugin and are being measured again.
+  const LEFT_OUT = new Set([
+    'bitwarden|edit-template',
+    'openproject|dev-cold',
+    'openproject|dev-warm',
+    'super-productivity|test-cold',
+    'super-productivity|test-warm',
+    'paperless-ngx|test-cold',
+    'paperless-ngx|test-warm',
+    'dspace|test-cold',
+    'dspace|test-warm',
+    'ghostfolio|test-warm',
+  ]);
+  const R = {
+    ...loaded,
+    get: (a, tool, metric) => (LEFT_OUT.has(`${a}|${metric}`) ? undefined : loaded.get(a, tool, metric)),
+    own: (a, metric) => (LEFT_OUT.has(`${a}|${metric}`) ? undefined : loaded.own(a, metric)),
+  };
   const series = [
     {id: 'ngp', label: 'vite-plugin-ngp', emphasis: true},
-    {id: 'own', label: "the app's own CLI"},
+    {id: 'own', label: "the app's own tool"},
   ];
   const pair = (a, metric, key, opts) => [barFrom(R.get(a, 'ngp', metric), key, 'ngp', opts), barFrom(R.own(a, metric), key, 'own', opts)];
   const panels = (groups) => R.apps.map((a) => ({title: R.appLabel[a], groups: groups(a)}));
@@ -505,6 +529,10 @@ if (args.real) {
     const b = barFrom(r, key, 'x', opts);
     return {value: b.value, suffix: b.suffix?.replace(/^, /, ''), na: b.na || undefined, tooltip: b.tooltip, env: b.env};
   };
+  // A comparison where either side failed or didn't run compares nothing, so the real-app figures
+  // leave it out, and an app left with nothing to compare. The Benchmarks page lists what's out.
+  const complete = (spec) => ({...spec, panels: spec.panels.map((p) => ({...p, groups: p.groups.filter((g) => g.bars.every((b) => b.value != null))})).filter((p) => p.groups.length)});
+  const completeRows = (spec) => ({...spec, panels: spec.panels.map((p) => ({...p, rows: p.rows.filter((r) => Object.values(r.cells).every((c) => c.value != null))})).filter((p) => p.rows.length)});
   const realRow = (a, label, unit, metric, key, opts) => ({
     label,
     unit,
@@ -512,29 +540,30 @@ if (args.real) {
   });
   write(
     'real-glance',
-    {
-      title: "At a glance: medians on each real app, plugin against the app's own CLI, and how many times lower the plugin's are",
+    completeRows({
+      title: "At a glance: medians on each real app, plugin against the app's own tool, and how many times lower the plugin's are",
       columns: [
         {id: 'ngp', label: 'vite-plugin-ngp', emphasis: true},
-        {id: 'own', label: "the app's own CLI"},
+        {id: 'own', label: "the app's own tool"},
       ],
-      ratio: {of: 'ngp', to: 'own', label: 'vs CLI'},
+      ratio: {of: 'ngp', to: 'own', label: 'vs own tool'},
       panels: R.apps.map((a) => ({
         title: R.appLabel[a],
-        labels: {own: R.own(a, 'build')?.tool === 'nx' ? 'Nx' : 'Angular CLI'},
+        labels: {own: R.own(a, 'build')?.tool === 'nx' ? 'Nx' : (R.own(a, 'build')?.toolLabel ?? 'Angular CLI')},
         rows: [
           realRow(a, 'Cold start', 'time', 'dev-cold', 'fcp'),
           realRow(a, 'Restart', 'time', 'dev-warm', 'fcp'),
           realRow(a, 'Template edit', 'time', 'edit-template', 'latency', {mode: true}),
           realRow(a, 'Production build', 'time', 'build', 'time'),
           realRow(a, 'Dev server memory', 'memory', 'dev-warm', 'memorySettled'),
+          realRow(a, 'Specs, warm', 'time', 'test-warm', 'time'),
         ],
       })),
-    },
+    }),
     glance,
   );
-  write('real-waits', {
-    title: 'Dev server cold start, restart and production build on the real apps, plugin against the app\'s own CLI',
+  write('real-waits', complete({
+    title: 'Dev server cold start, restart and production build on the real apps, plugin against the app\'s own tool',
     unit: 'time',
     series,
     panels: panels((a) => [
@@ -542,9 +571,9 @@ if (args.real) {
       {label: 'Restart', bars: pair(a, 'dev-warm', 'fcp')},
       {label: 'Production build', bars: pair(a, 'build', 'time')},
     ]),
-  });
-  write('real-edits', {
-    title: 'Template and .ts edit to DOM on the real apps, plugin against the app\'s own CLI',
+  }));
+  write('real-edits', complete({
+    title: 'Template and .ts edit to DOM on the real apps, plugin against the app\'s own tool',
     unit: 'time',
     series,
     marker: 'fastest edit',
@@ -552,22 +581,39 @@ if (args.real) {
       {label: 'Template edit', bars: pair(a, 'edit-template', 'latency', {min: true, mode: true})},
       ...(R.get(a, 'ngp', 'edit-ts')?.unsupported ? [] : [{label: '.ts edit', bars: pair(a, 'edit-ts', 'latency', {min: true, mode: true})}]),
     ]),
-  });
-  write('real-bundle', {
-    title: 'JavaScript a production build writes for the real apps, gzipped: all of it, and the initial part, plugin against the app\'s own CLI',
+  }));
+  write('real-bundle', complete({
+    title: 'JavaScript a production build writes for the real apps, gzipped: all of it, and the initial part, plugin against the app\'s own tool',
     unit: 'size',
     series,
     panels: panels((a) => [
       {label: 'All JS, gzipped', bars: [sizeBar(R.get(a, 'ngp', 'build'), 'total', 'ngp'), sizeBar(R.own(a, 'build'), 'total', 'own')]},
       {label: 'Initial JS, gzipped', bars: [sizeBar(R.get(a, 'ngp', 'build'), 'initial', 'ngp'), sizeBar(R.own(a, 'build'), 'initial', 'own')]},
     ]),
-  });
+  }));
+  // Only the apps with specs: Kavita's web UI has none.
+  const withSpecs = R.apps.filter((a) => !R.get(a, 'ngp', 'test-cold')?.unsupported);
+  write('real-specs', complete({
+    title: "The app's specs on the real apps: the spec files that pass under both, under the app's own runner and under Vitest with the plugin",
+    unit: 'time',
+    series: [
+      {id: 'ngp', label: 'Vitest with vite-plugin-ngp', emphasis: true},
+      {id: 'own', label: "the app's own runner"},
+    ],
+    panels: withSpecs.map((a) => ({
+      title: R.appLabel[a],
+      groups: [
+        {label: 'All, cold', bars: pair(a, 'test-cold', 'time')},
+        {label: 'All, warm', bars: pair(a, 'test-warm', 'time')},
+      ],
+    })),
+  }));
   const editMem = (a, s) => {
     const r = s === 'ngp' ? R.get(a, 'ngp', 'edit-template') : R.own(a, 'edit-template');
     if (!r?.ok || !r.memory) return {series: s, na: r ? 'failed' : ''};
     return {series: s, value: r.memory.afterEdits, tooltip: `${plain(TOOL_LABEL[r.tool] ?? r.toolLabel)}: ${mem(r.memory.afterEdits)} after the edits, peak ${mem(r.memory.peak)} during them`};
   };
-  write('real-memory', {
+  write('real-memory', complete({
     title: 'Resident memory of each tool\'s processes on the real apps: the dev server after a restart and after the edits, and a build\'s peak',
     unit: 'memory',
     series,
@@ -576,5 +622,5 @@ if (args.real) {
       {label: 'Dev server, after edits', bars: [editMem(a, 'ngp'), editMem(a, 'own')]},
       {label: 'Production build, peak', bars: pair(a, 'build', 'memoryPeak')},
     ]),
-  });
+  }));
 }

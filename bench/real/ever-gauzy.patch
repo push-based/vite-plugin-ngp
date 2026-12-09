@@ -1,0 +1,1060 @@
+Ever Gauzy's web app (apps/gauzy and the libraries it compiles from packages/), patched so
+vite-plugin-ngp's type-check accepts it and Vite can run it. Five mechanical changes, none of
+which changes what the app does:
+
+1. 65 files: `import * as moment from 'moment'` (and 'moment-timezone') becomes
+   `import moment from ...`. The repo sets `esModuleInterop: false` and calls the namespace,
+   `moment()`, which TypeScript 6 allows with the option off. The plugin's type-check runs
+   TypeScript 7, where esModuleInterop is always on, and reports each call as TS2349 ("This
+   expression is not callable"), 382 of them. A default import type-checks under both, because
+   the repo sets `allowSyntheticDefaultImports`, and webpack and Vite both give it moment's
+   `module.exports`. Written by bench/real/namespace-call-fix.mjs, which applies TypeScript's
+   own quick fix to the files that call the namespace:
+     node namespace-call-fix.mjs <app> apps/gauzy/tsconfig.app.json apps/gauzy/src packages
+
+2. Three React files name `React.DetailedHTMLProps`, `React.HTMLAttributes` and
+   `React.DependencyList` through the global `React` namespace without importing it. TypeScript 7
+   resolves that global to the one preact declares (posthog-js installs preact), which has no
+   DependencyList, and reports TS2694 and TS2322. The patch imports `DependencyList` from 'react'
+   in the two hooks, and `import type * as React from 'react'` in nebular-jsx.ts, so `React`
+   names the module there. (Dropping the prefix instead breaks the library's own ng-packagr build
+   with TS4081.)
+
+3. Four files re-export interfaces next to values in one `export { ... }`. Each file compiles on
+   its own in Vite, which can't tell a type from a value across files, so the browser asks
+   ui-bridge.interface.ts for an export named `UiBridgeConfig` that the compiled file doesn't
+   have, and the app stops. The interfaces move to `export type { ... }`. Written by
+   bench/real/isolated-modules-fix.mjs, then formatted with the repo's Prettier.
+
+4. apps/gauzy/version.ts reads its version with `require('./package.json')`, which webpack
+   bundles and a browser ES module can't run ("require is not defined"). It becomes
+   `import packageJson from './package.json'`, which both bundlers inline.
+
+5. Three `@Input({transform: booleanAttribute})` inputs become setters that call booleanAttribute
+   themselves: fullWidth and compact in gauzy-filters.component.ts, required in
+   task.component.ts. A plugin bug: for an input with a transform, the plugin's type-check block
+   types the binding as `typeof Component.ngAcceptInputType_<input>`, a member only a library's
+   .d.ts declares, so every template that binds one of these inputs fails `vite build` with
+   TS2339. ngc reports nothing on the same templates. Declaring the static member instead is what
+   the check wants, but ngc refuses a class with both (NG2020). The setter coerces the value the
+   way the transform did, before the component sees it, so the inputs behave as before.
+
+Both toolchains compile the patched files; `nx build gauzy` and `nx serve gauzy` measure the same
+sources as Vite.
+
+diff --git a/apps/gauzy/src/app/pages/candidates/manage-candidate-interviews/interview-calendar/interview-calendar.component.ts b/apps/gauzy/src/app/pages/candidates/manage-candidate-interviews/interview-calendar/interview-calendar.component.ts
+index 1835a64a..66b057d2 100644
+--- a/apps/gauzy/src/app/pages/candidates/manage-candidate-interviews/interview-calendar/interview-calendar.component.ts
++++ b/apps/gauzy/src/app/pages/candidates/manage-candidate-interviews/interview-calendar/interview-calendar.component.ts
+@@ -13,7 +13,7 @@ import { Observable, Subject, catchError, firstValueFrom, of } from 'rxjs';
+ import { pluck } from 'underscore';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { IEmployee, IDateRange, ICandidateInterview, IOrganization, IPagination } from '@gauzy/contracts';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { TranslationBaseComponent } from '@gauzy/ui-core/i18n';
+ import {
+ 	CandidateInterviewService,
+diff --git a/apps/gauzy/src/app/pages/dashboard/accounting/accounting.component.ts b/apps/gauzy/src/app/pages/dashboard/accounting/accounting.component.ts
+index aa50fbe3..4a77bdc2 100644
+--- a/apps/gauzy/src/app/pages/dashboard/accounting/accounting.component.ts
++++ b/apps/gauzy/src/app/pages/dashboard/accounting/accounting.component.ts
+@@ -18,7 +18,7 @@ import {
+ 	TooltipItem
+ } from 'chart.js';
+ import { toFont } from 'chart.js/helpers';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { TranslationBaseComponent } from '@gauzy/ui-core/i18n';
+ import {
+ 	DateRangePickerBuilderService,
+diff --git a/apps/gauzy/src/app/pages/dashboard/human-resources/human-resources.component.ts b/apps/gauzy/src/app/pages/dashboard/human-resources/human-resources.component.ts
+index 6542c9ca..277561c9 100644
+--- a/apps/gauzy/src/app/pages/dashboard/human-resources/human-resources.component.ts
++++ b/apps/gauzy/src/app/pages/dashboard/human-resources/human-resources.component.ts
+@@ -1,7 +1,7 @@
+ import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
+ import { CurrencyPipe } from '@angular/common';
+ import { Router } from '@angular/router';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { environment } from '@gauzy/ui-config';
+ import {
+ 	BonusTypeEnum,
+diff --git a/apps/gauzy/src/app/pages/dashboard/project-management/project-management-details/project-management-details.component.ts b/apps/gauzy/src/app/pages/dashboard/project-management/project-management-details/project-management-details.component.ts
+index 5726c76d..7d0fd9a2 100644
+--- a/apps/gauzy/src/app/pages/dashboard/project-management/project-management-details/project-management-details.component.ts
++++ b/apps/gauzy/src/app/pages/dashboard/project-management/project-management-details/project-management-details.component.ts
+@@ -7,7 +7,7 @@ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { TranslateService } from '@ngx-translate/core';
+ import { NbDialogService } from '@nebular/theme';
+ import { pluck } from 'underscore';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import {
+ 	ID,
+ 	IOrganization,
+diff --git a/apps/gauzy/src/app/pages/dashboard/team/team-person-card/team-person-card.component.ts b/apps/gauzy/src/app/pages/dashboard/team/team-person-card/team-person-card.component.ts
+index 3092a3bb..b0507c30 100644
+--- a/apps/gauzy/src/app/pages/dashboard/team/team-person-card/team-person-card.component.ts
++++ b/apps/gauzy/src/app/pages/dashboard/team/team-person-card/team-person-card.component.ts
+@@ -3,7 +3,7 @@ import { AsyncPipe } from '@angular/common';
+ import { RouterLink } from '@angular/router';
+ import { NbIconModule } from '@nebular/theme';
+ import { TranslatePipe } from '@ngx-translate/core';
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import { CHAT_DIRECT_WITH_PARAM, CHAT_LINK, ChatAvailabilityService } from '@gauzy/plugin-chat-ui';
+ import { ImgDirective } from '@gauzy/ui-core/shared';
+ import { ITeamPerson, activityTone, formatDuration, formatPercent } from '../team-dashboard.utils';
+diff --git a/apps/gauzy/src/app/pages/dashboard/team/team.component.ts b/apps/gauzy/src/app/pages/dashboard/team/team.component.ts
+index 53efbc3c..ffa605cf 100644
+--- a/apps/gauzy/src/app/pages/dashboard/team/team.component.ts
++++ b/apps/gauzy/src/app/pages/dashboard/team/team.component.ts
+@@ -1,5 +1,5 @@
+ import { ChangeDetectorRef, Component, ElementRef, NgZone, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { combineLatest, debounceTime, filter, merge, tap } from 'rxjs';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { TranslateService } from '@ngx-translate/core';
+diff --git a/apps/gauzy/src/app/pages/employees/activity/app-url-activity/app-url-activity.component.ts b/apps/gauzy/src/app/pages/employees/activity/app-url-activity/app-url-activity.component.ts
+index 440acd62..67fca062 100644
+--- a/apps/gauzy/src/app/pages/employees/activity/app-url-activity/app-url-activity.component.ts
++++ b/apps/gauzy/src/app/pages/employees/activity/app-url-activity/app-url-activity.component.ts
+@@ -4,7 +4,7 @@ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { BehaviorSubject, filter, firstValueFrom } from 'rxjs';
+ import { tap } from 'rxjs/operators';
+ import { Observable } from 'rxjs';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { TranslateService } from '@ngx-translate/core';
+ import {
+ 	ITimeLogFilters,
+diff --git a/apps/gauzy/src/app/pages/employees/activity/screenshot/screenshot/screenshot.component.ts b/apps/gauzy/src/app/pages/employees/activity/screenshot/screenshot/screenshot.component.ts
+index 879c34b2..feccc3ee 100644
+--- a/apps/gauzy/src/app/pages/employees/activity/screenshot/screenshot/screenshot.component.ts
++++ b/apps/gauzy/src/app/pages/employees/activity/screenshot/screenshot/screenshot.component.ts
+@@ -9,7 +9,7 @@ import {
+ import { BehaviorSubject, EMPTY, from, Observable, Subject } from 'rxjs';
+ import { catchError, debounceTime, filter, finalize, switchMap, tap } from 'rxjs/operators';
+ import { chain, indexBy, pick, sortBy } from 'underscore';
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { NbDialogService } from '@nebular/theme';
+ import { TranslateService } from '@ngx-translate/core';
+diff --git a/apps/gauzy/src/app/pages/employees/schedules/availability-slots/availability-slots.component.ts b/apps/gauzy/src/app/pages/employees/schedules/availability-slots/availability-slots.component.ts
+index bb5e898d..1cf50fd0 100644
+--- a/apps/gauzy/src/app/pages/employees/schedules/availability-slots/availability-slots.component.ts
++++ b/apps/gauzy/src/app/pages/employees/schedules/availability-slots/availability-slots.component.ts
+@@ -5,7 +5,7 @@ import dayGridPlugin from '@fullcalendar/daygrid';
+ import timeGrigPlugin from '@fullcalendar/timegrid';
+ import interactionPlugin from '@fullcalendar/interaction';
+ import bootstrapPlugin from '@fullcalendar/bootstrap';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import {
+ 	IAvailabilitySlotsCreateInput,
+ 	ITimeOff,
+diff --git a/apps/gauzy/src/app/pages/employees/timesheet/calendar/calendar/calendar.component.ts b/apps/gauzy/src/app/pages/employees/timesheet/calendar/calendar/calendar.component.ts
+index 7daa15c6..465fe465 100644
+--- a/apps/gauzy/src/app/pages/employees/timesheet/calendar/calendar/calendar.component.ts
++++ b/apps/gauzy/src/app/pages/employees/timesheet/calendar/calendar/calendar.component.ts
+@@ -17,7 +17,7 @@ import bootstrapPlugin from '@fullcalendar/bootstrap';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { NgxPermissionsService } from 'ngx-permissions';
+ import { TranslateService } from '@ngx-translate/core';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { pick } from 'underscore';
+ import { Observable } from 'rxjs';
+ import { filter, tap } from 'rxjs/operators';
+diff --git a/apps/gauzy/src/app/pages/employees/timesheet/daily/daily/daily.component.ts b/apps/gauzy/src/app/pages/employees/timesheet/daily/daily/daily.component.ts
+index 58fb8b6d..d3af2f95 100644
+--- a/apps/gauzy/src/app/pages/employees/timesheet/daily/daily/daily.component.ts
++++ b/apps/gauzy/src/app/pages/employees/timesheet/daily/daily/daily.component.ts
+@@ -7,7 +7,7 @@ import { filter, map, debounceTime, tap } from 'rxjs/operators';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { TranslateService } from '@ngx-translate/core';
+ import { pick } from 'underscore';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { IGetTimeLogInput, ITimeLog, PermissionsEnum, ITimeLogFilters, TimeLogSourceEnum } from '@gauzy/contracts';
+ import { distinctUntilChange, isEmpty } from '@gauzy/ui-core/common';
+ import {
+diff --git a/apps/gauzy/src/app/pages/employees/timesheet/view/view/view.component.ts b/apps/gauzy/src/app/pages/employees/timesheet/view/view/view.component.ts
+index 580ddf5a..bec2cf27 100644
+--- a/apps/gauzy/src/app/pages/employees/timesheet/view/view/view.component.ts
++++ b/apps/gauzy/src/app/pages/employees/timesheet/view/view/view.component.ts
+@@ -12,7 +12,7 @@ import {
+ 	PermissionsEnum
+ } from '@gauzy/contracts';
+ import { chain } from 'underscore';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { filter, firstValueFrom, Subject } from 'rxjs';
+ import { distinctUntilChanged, map, skip, tap } from 'rxjs/operators';
+ import { NbDialogService } from '@nebular/theme';
+diff --git a/apps/gauzy/src/app/pages/employees/view-employee/view-employee.component.ts b/apps/gauzy/src/app/pages/employees/view-employee/view-employee.component.ts
+index 945e4d3b..86215536 100644
+--- a/apps/gauzy/src/app/pages/employees/view-employee/view-employee.component.ts
++++ b/apps/gauzy/src/app/pages/employees/view-employee/view-employee.component.ts
+@@ -4,7 +4,7 @@ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { BehaviorSubject, combineLatest, timer } from 'rxjs';
+ import { debounceTime, filter, map, tap } from 'rxjs/operators';
+ import { TranslateService } from '@ngx-translate/core';
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import {
+ 	IActivitiesStatistics,
+ 	ICountsStatistics,
+diff --git a/apps/gauzy/src/app/pages/equipment/equipment-view/equipment-view-charts.ts b/apps/gauzy/src/app/pages/equipment/equipment-view/equipment-view-charts.ts
+index 6f3fd5eb..a58006cf 100644
+--- a/apps/gauzy/src/app/pages/equipment/equipment-view/equipment-view-charts.ts
++++ b/apps/gauzy/src/app/pages/equipment/equipment-view/equipment-view-charts.ts
+@@ -1,4 +1,4 @@
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { IEquipmentSharing, RequestApprovalStatusTypesEnum } from '@gauzy/contracts';
+ import { IExpenseChartBar, IExpenseMonthShare } from '../../expenses/expense-view/expense-view-charts';
+ 
+diff --git a/apps/gauzy/src/app/pages/expense-recurring/recurring-expense-quick-look/recurring-expense-quick-look.component.ts b/apps/gauzy/src/app/pages/expense-recurring/recurring-expense-quick-look/recurring-expense-quick-look.component.ts
+index 31a720d4..e2e313b5 100644
+--- a/apps/gauzy/src/app/pages/expense-recurring/recurring-expense-quick-look/recurring-expense-quick-look.component.ts
++++ b/apps/gauzy/src/app/pages/expense-recurring/recurring-expense-quick-look/recurring-expense-quick-look.component.ts
+@@ -9,7 +9,7 @@ import {
+ } from '@angular/core';
+ import { TranslateService } from '@ngx-translate/core';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { IOrganizationRecurringExpense } from '@gauzy/contracts';
+ import { OrganizationRecurringExpenseService } from '@gauzy/ui-core/core';
+ import { TranslationBaseComponent } from '@gauzy/ui-core/i18n';
+diff --git a/apps/gauzy/src/app/pages/expense-recurring/recurring-expense-record-view.ts b/apps/gauzy/src/app/pages/expense-recurring/recurring-expense-record-view.ts
+index 2ba2faf5..5c80a6ee 100644
+--- a/apps/gauzy/src/app/pages/expense-recurring/recurring-expense-record-view.ts
++++ b/apps/gauzy/src/app/pages/expense-recurring/recurring-expense-record-view.ts
+@@ -1,6 +1,6 @@
+ import { Injector } from '@angular/core';
+ import { TranslateService } from '@ngx-translate/core';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import {
+ 	IEmployeeRecurringExpense,
+ 	IOrganizationRecurringExpense,
+diff --git a/apps/gauzy/src/app/pages/expenses/expense-view/expense-view-charts.ts b/apps/gauzy/src/app/pages/expenses/expense-view/expense-view-charts.ts
+index 73d6e069..e5356cd5 100644
+--- a/apps/gauzy/src/app/pages/expenses/expense-view/expense-view-charts.ts
++++ b/apps/gauzy/src/app/pages/expenses/expense-view/expense-view-charts.ts
+@@ -1,4 +1,4 @@
+-import * as moment from 'moment';
++import moment from 'moment';
+ 
+ /**
+  * What the charts read of a record: an amount on a date, in a currency. An expense is one, and so is an income —
+diff --git a/apps/gauzy/src/app/pages/expenses/expense-view/expense-view-page.component.ts b/apps/gauzy/src/app/pages/expenses/expense-view/expense-view-page.component.ts
+index 84b6d59e..5724efa4 100644
+--- a/apps/gauzy/src/app/pages/expenses/expense-view/expense-view-page.component.ts
++++ b/apps/gauzy/src/app/pages/expenses/expense-view/expense-view-page.component.ts
+@@ -5,7 +5,7 @@ import { TranslateService } from '@ngx-translate/core';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { combineLatest, firstValueFrom } from 'rxjs';
+ import { distinctUntilChanged, filter, first, map } from 'rxjs/operators';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { BaseEntityEnum, IExpense, IOrganization, PermissionsEnum } from '@gauzy/contracts';
+ import { ErrorHandlingService, ExpensesService, Store, ToastrService } from '@gauzy/ui-core/core';
+ import { TranslationBaseComponent } from '@gauzy/ui-core/i18n';
+diff --git a/apps/gauzy/src/app/pages/expenses/expenses.component.ts b/apps/gauzy/src/app/pages/expenses/expenses.component.ts
+index d0b7841a..e0d57631 100644
+--- a/apps/gauzy/src/app/pages/expenses/expenses.component.ts
++++ b/apps/gauzy/src/app/pages/expenses/expenses.component.ts
+@@ -16,7 +16,7 @@ import { combineLatest, Subject } from 'rxjs';
+ import { debounceTime, filter, tap } from 'rxjs/operators';
+ import { NbDialogService } from '@nebular/theme';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { Cell } from 'angular2-smart-table';
+ import { TranslateService } from '@ngx-translate/core';
+ import { API_PREFIX, ComponentEnum, distinctUntilChange, employeeMapper, toUTC } from '@gauzy/ui-core/common';
+diff --git a/apps/gauzy/src/app/pages/goals/goal-lead/goal-lead-person.ts b/apps/gauzy/src/app/pages/goals/goal-lead/goal-lead-person.ts
+index 352ff5d8..308be593 100644
+--- a/apps/gauzy/src/app/pages/goals/goal-lead/goal-lead-person.ts
++++ b/apps/gauzy/src/app/pages/goals/goal-lead/goal-lead-person.ts
+@@ -1,4 +1,4 @@
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { IEmployee, IOrganization, IOrganizationTeam, ITimeLog, RolesEnum } from '@gauzy/contracts';
+ import {
+ 	ITeamPerson,
+diff --git a/apps/gauzy/src/app/pages/goals/goal-lead/goal-lead.component.ts b/apps/gauzy/src/app/pages/goals/goal-lead/goal-lead.component.ts
+index 046fa4fa..edb29800 100644
+--- a/apps/gauzy/src/app/pages/goals/goal-lead/goal-lead.component.ts
++++ b/apps/gauzy/src/app/pages/goals/goal-lead/goal-lead.component.ts
+@@ -11,7 +11,7 @@ import {
+ } from '@angular/core';
+ import { NgTemplateOutlet } from '@angular/common';
+ import { NbPopoverDirective, NbPopoverModule } from '@nebular/theme';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { ID, IEmployee, IOrganizationTeam, ITimeLog, PermissionsEnum } from '@gauzy/contracts';
+ import { toUtcOffset } from '@gauzy/ui-core/common';
+ import { OrganizationTeamsService, Store, TimesheetService } from '@gauzy/ui-core/core';
+diff --git a/apps/gauzy/src/app/pages/income/income-view/income-view-page.component.ts b/apps/gauzy/src/app/pages/income/income-view/income-view-page.component.ts
+index c61ca3ba..6c821f6e 100644
+--- a/apps/gauzy/src/app/pages/income/income-view/income-view-page.component.ts
++++ b/apps/gauzy/src/app/pages/income/income-view/income-view-page.component.ts
+@@ -4,7 +4,7 @@ import { NbDialogRef, NbDialogService } from '@nebular/theme';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { combineLatest, firstValueFrom } from 'rxjs';
+ import { distinctUntilChanged, filter, first, map } from 'rxjs/operators';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import {
+ 	BaseEntityEnum,
+ 	IEmployee,
+diff --git a/apps/gauzy/src/app/pages/income/income.component.ts b/apps/gauzy/src/app/pages/income/income.component.ts
+index 960af0d6..4003e508 100644
+--- a/apps/gauzy/src/app/pages/income/income.component.ts
++++ b/apps/gauzy/src/app/pages/income/income.component.ts
+@@ -7,7 +7,7 @@ import { TranslateService } from '@ngx-translate/core';
+ import { Cell } from 'angular2-smart-table';
+ import { debounceTime, filter, tap } from 'rxjs/operators';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import {
+ 	IIncome,
+ 	ComponentLayoutStyleEnum,
+diff --git a/apps/gauzy/src/app/pages/invoices/invoice-add/invoice-add.component.ts b/apps/gauzy/src/app/pages/invoices/invoice-add/invoice-add.component.ts
+index 3dce41fe..16926063 100644
+--- a/apps/gauzy/src/app/pages/invoices/invoice-add/invoice-add.component.ts
++++ b/apps/gauzy/src/app/pages/invoices/invoice-add/invoice-add.component.ts
+@@ -26,7 +26,7 @@ import { Observable, firstValueFrom } from 'rxjs';
+ import { Router } from '@angular/router';
+ import { NbDialogService } from '@nebular/theme';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { Store, ToastrService } from '@gauzy/ui-core/core';
+ import {
+ 	ExpensesService,
+diff --git a/apps/gauzy/src/app/pages/invoices/invoice-edit/invoice-edit.component.ts b/apps/gauzy/src/app/pages/invoices/invoice-edit/invoice-edit.component.ts
+index 5b01d204..4d12b6b8 100644
+--- a/apps/gauzy/src/app/pages/invoices/invoice-edit/invoice-edit.component.ts
++++ b/apps/gauzy/src/app/pages/invoices/invoice-edit/invoice-edit.component.ts
+@@ -26,7 +26,7 @@ import {
+ } from '@gauzy/contracts';
+ import { compareDate, distinctUntilChange, extractNumber } from '@gauzy/ui-core/common';
+ import { Store, ToastrService } from '@gauzy/ui-core/core';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { InvoiceEmailMutationComponent } from '../invoice-email/invoice-email-mutation.component';
+ import { calculateInvoiceFormTotals, taxCalculationTypeMatters } from '../invoice-totals';
+ import {
+diff --git a/apps/gauzy/src/app/pages/invoices/invoice-payments/payment-mutation/payment-mutation.component.ts b/apps/gauzy/src/app/pages/invoices/invoice-payments/payment-mutation/payment-mutation.component.ts
+index b74e887d..e75be31d 100644
+--- a/apps/gauzy/src/app/pages/invoices/invoice-payments/payment-mutation/payment-mutation.component.ts
++++ b/apps/gauzy/src/app/pages/invoices/invoice-payments/payment-mutation/payment-mutation.component.ts
+@@ -14,7 +14,7 @@ import {
+ } from '@gauzy/contracts';
+ import { UntypedFormGroup, UntypedFormBuilder, Validators } from '@angular/forms';
+ import { NbDialogRef } from '@nebular/theme';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { TranslationBaseComponent } from '@gauzy/ui-core/i18n';
+ import { environment } from '@gauzy/ui-config';
+ import { compareDate, isNotEmpty } from '@gauzy/ui-core/common';
+diff --git a/apps/gauzy/src/app/pages/invoices/invoices.component.ts b/apps/gauzy/src/app/pages/invoices/invoices.component.ts
+index 17ff8b3b..e69921a2 100644
+--- a/apps/gauzy/src/app/pages/invoices/invoices.component.ts
++++ b/apps/gauzy/src/app/pages/invoices/invoices.component.ts
+@@ -46,7 +46,7 @@ import { distinctUntilChange, isNotEmpty, toUTC } from '@gauzy/ui-core/common';
+ import { Router } from '@angular/router';
+ import { first, map, filter, tap, debounceTime, switchMap } from 'rxjs/operators';
+ import { Subject, firstValueFrom, combineLatest, BehaviorSubject, from, of } from 'rxjs';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { NgxPermissionsService } from 'ngx-permissions';
+ import { API_PREFIX, ComponentEnum } from '@gauzy/ui-core/common';
+ import {
+diff --git a/apps/gauzy/src/app/pages/organizations/edit-organization/edit-organization-settings/edit-organization-other-settings/edit-organization-other-settings.component.ts b/apps/gauzy/src/app/pages/organizations/edit-organization/edit-organization-settings/edit-organization-other-settings/edit-organization-other-settings.component.ts
+index 570259c2..cf781415 100644
+--- a/apps/gauzy/src/app/pages/organizations/edit-organization/edit-organization-settings/edit-organization-other-settings/edit-organization-other-settings.component.ts
++++ b/apps/gauzy/src/app/pages/organizations/edit-organization/edit-organization-settings/edit-organization-other-settings/edit-organization-other-settings.component.ts
+@@ -14,7 +14,7 @@ import {
+ import { UntypedFormBuilder, FormControl, UntypedFormGroup, Validators } from '@angular/forms';
+ import { ActivatedRoute, Router } from '@angular/router';
+ import { filter, tap, debounceTime, map } from 'rxjs/operators';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { TranslateService } from '@ngx-translate/core';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { NbAccordionComponent, NbAccordionItemComponent, NbDialogService, NbThemeService } from '@nebular/theme';
+diff --git a/apps/gauzy/src/app/pages/payments/payment-record-view.ts b/apps/gauzy/src/app/pages/payments/payment-record-view.ts
+index 8bbdae4e..46d52208 100644
+--- a/apps/gauzy/src/app/pages/payments/payment-record-view.ts
++++ b/apps/gauzy/src/app/pages/payments/payment-record-view.ts
+@@ -1,4 +1,4 @@
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { IInvoice, IInvoiceEstimateHistory, InvoiceStatusTypesEnum, IPayment } from '@gauzy/contracts';
+ import { InvoiceEstimateHistoryService, InvoicesService, PaymentService } from '@gauzy/ui-core/core';
+ import { IRecordViewScope, IRecordViewSection } from '@gauzy/ui-core/shared';
+diff --git a/apps/gauzy/src/app/pages/payments/payment-view/payment-view-page.component.ts b/apps/gauzy/src/app/pages/payments/payment-view/payment-view-page.component.ts
+index 07aba296..cd6ce897 100644
+--- a/apps/gauzy/src/app/pages/payments/payment-view/payment-view-page.component.ts
++++ b/apps/gauzy/src/app/pages/payments/payment-view/payment-view-page.component.ts
+@@ -5,7 +5,7 @@ import { TranslateService } from '@ngx-translate/core';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { combineLatest, firstValueFrom } from 'rxjs';
+ import { distinctUntilChanged, filter, first, map } from 'rxjs/operators';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import {
+ 	BaseEntityEnum,
+ 	IInvoice,
+diff --git a/apps/gauzy/src/app/pages/payments/payments.component.ts b/apps/gauzy/src/app/pages/payments/payments.component.ts
+index 353268f5..2d327e62 100644
+--- a/apps/gauzy/src/app/pages/payments/payments.component.ts
++++ b/apps/gauzy/src/app/pages/payments/payments.component.ts
+@@ -7,7 +7,7 @@ import { HttpClient } from '@angular/common/http';
+ import { NbDialogService } from '@nebular/theme';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { combineLatest, Subject } from 'rxjs';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import {
+ 	DateRangePickerBuilderService,
+ 	ErrorHandlingService,
+diff --git a/apps/gauzy/src/app/pages/projects/components/project-quick-look/project-quick-look.component.ts b/apps/gauzy/src/app/pages/projects/components/project-quick-look/project-quick-look.component.ts
+index 283d4a91..6cdc6428 100644
+--- a/apps/gauzy/src/app/pages/projects/components/project-quick-look/project-quick-look.component.ts
++++ b/apps/gauzy/src/app/pages/projects/components/project-quick-look/project-quick-look.component.ts
+@@ -15,7 +15,7 @@ import { firstValueFrom } from 'rxjs';
+ import { NbButtonModule, NbIconModule, NbSpinnerModule, NbTooltipModule } from '@nebular/theme';
+ import { NgxPermissionsModule } from 'ngx-permissions';
+ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import {
+ 	IEmployee,
+ 	IMembersStatistics,
+diff --git a/apps/gauzy/src/app/pages/projects/components/project-view/project-activity/project-activity.component.ts b/apps/gauzy/src/app/pages/projects/components/project-view/project-activity/project-activity.component.ts
+index 2c752ce2..6072ea24 100644
+--- a/apps/gauzy/src/app/pages/projects/components/project-view/project-activity/project-activity.component.ts
++++ b/apps/gauzy/src/app/pages/projects/components/project-view/project-activity/project-activity.component.ts
+@@ -14,7 +14,7 @@ import { RouterModule } from '@angular/router';
+ import { firstValueFrom } from 'rxjs';
+ import { NbIconModule, NbSpinnerModule, NbTooltipModule } from '@nebular/theme';
+ import { TranslatePipe } from '@ngx-translate/core';
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import { LocalDataSource } from 'angular2-smart-table';
+ import {
+ 	ActionTypeEnum,
+diff --git a/apps/gauzy/src/app/pages/projects/components/project-view/project-board/project-board.component.ts b/apps/gauzy/src/app/pages/projects/components/project-view/project-board/project-board.component.ts
+index 4dc372be..e11d9831 100644
+--- a/apps/gauzy/src/app/pages/projects/components/project-view/project-board/project-board.component.ts
++++ b/apps/gauzy/src/app/pages/projects/components/project-view/project-board/project-board.component.ts
+@@ -18,7 +18,7 @@ import { RouterModule } from '@angular/router';
+ import { firstValueFrom } from 'rxjs';
+ import { NbButtonModule, NbIconModule, NbSpinnerModule, NbTooltipModule } from '@nebular/theme';
+ import { TranslatePipe } from '@ngx-translate/core';
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import { IPagination, ITask, ITasksStatistics, ITaskStatus, PermissionsEnum } from '@gauzy/contracts';
+ import { API_PREFIX, toParams } from '@gauzy/ui-core/common';
+ import { Store, TimesheetStatisticsService, ToastrService } from '@gauzy/ui-core/core';
+diff --git a/apps/gauzy/src/app/pages/projects/components/project-view/project-view-page.component.ts b/apps/gauzy/src/app/pages/projects/components/project-view/project-view-page.component.ts
+index 80dc68de..5ff2695a 100644
+--- a/apps/gauzy/src/app/pages/projects/components/project-view/project-view-page.component.ts
++++ b/apps/gauzy/src/app/pages/projects/components/project-view/project-view-page.component.ts
+@@ -14,7 +14,7 @@ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { BehaviorSubject, combineLatest, firstValueFrom } from 'rxjs';
+ import { distinctUntilChanged, filter, first, map } from 'rxjs/operators';
+ import { TranslateService } from '@ngx-translate/core';
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import {
+ 	BaseEntityEnum,
+ 	CrudActionEnum,
+diff --git a/apps/gauzy/src/app/pages/shared/entity-comments/entity-comments.component.ts b/apps/gauzy/src/app/pages/shared/entity-comments/entity-comments.component.ts
+index 0cf7d5af..e2ea0755 100644
+--- a/apps/gauzy/src/app/pages/shared/entity-comments/entity-comments.component.ts
++++ b/apps/gauzy/src/app/pages/shared/entity-comments/entity-comments.component.ts
+@@ -18,7 +18,7 @@ import { A11yModule } from '@angular/cdk/a11y';
+ import { NbButtonModule, NbIconModule, NbSpinnerModule, NbTooltipModule } from '@nebular/theme';
+ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import { BaseEntityEnum, IComment, ID, IImageAsset, IReactionSummary, PermissionsEnum } from '@gauzy/contracts';
+ import { CommentReactionService, CommentService, ImageAssetService, Store, ToastrService } from '@gauzy/ui-core/core';
+ import {
+diff --git a/apps/gauzy/src/app/pages/tasks/components/task-trash/task-trash-page.component.ts b/apps/gauzy/src/app/pages/tasks/components/task-trash/task-trash-page.component.ts
+index 275ec623..9851e035 100644
+--- a/apps/gauzy/src/app/pages/tasks/components/task-trash/task-trash-page.component.ts
++++ b/apps/gauzy/src/app/pages/tasks/components/task-trash/task-trash-page.component.ts
+@@ -17,7 +17,7 @@ import {
+ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+ import { combineLatest } from 'rxjs';
+ import { debounceTime, distinctUntilChanged, filter, startWith } from 'rxjs/operators';
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import { ID, IOrganization, IOrganizationProject } from '@gauzy/contracts';
+ import { ITrashedTask, Store, TASK_TRASH_PAGE_SIZE, TaskTrashService, ToastrService } from '@gauzy/ui-core/core';
+ 
+diff --git a/apps/gauzy/src/app/pages/tasks/components/task-view/task-view-page.component.ts b/apps/gauzy/src/app/pages/tasks/components/task-view/task-view-page.component.ts
+index 100ce173..37d48cfc 100644
+--- a/apps/gauzy/src/app/pages/tasks/components/task-view/task-view-page.component.ts
++++ b/apps/gauzy/src/app/pages/tasks/components/task-view/task-view-page.component.ts
+@@ -6,7 +6,7 @@ import { TranslateService } from '@ngx-translate/core';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { combineLatest, firstValueFrom } from 'rxjs';
+ import { distinctUntilChanged, filter, first, map } from 'rxjs/operators';
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import {
+ 	BaseEntityEnum,
+ 	FeatureEnum,
+diff --git a/apps/gauzy/src/app/pages/tasks/components/task-view/task-view-page.utils.ts b/apps/gauzy/src/app/pages/tasks/components/task-view/task-view-page.utils.ts
+index da9396d6..d2fb3a15 100644
+--- a/apps/gauzy/src/app/pages/tasks/components/task-view/task-view-page.utils.ts
++++ b/apps/gauzy/src/app/pages/tasks/components/task-view/task-view-page.utils.ts
+@@ -1,4 +1,4 @@
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import {
+ 	ITaskLinkedIssue,
+ 	ITaskStatus,
+diff --git a/apps/gauzy/src/app/pages/teams/view-team/view-team.component.ts b/apps/gauzy/src/app/pages/teams/view-team/view-team.component.ts
+index 834a44d4..069cebef 100644
+--- a/apps/gauzy/src/app/pages/teams/view-team/view-team.component.ts
++++ b/apps/gauzy/src/app/pages/teams/view-team/view-team.component.ts
+@@ -6,7 +6,7 @@ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { BehaviorSubject, combineLatest, firstValueFrom, timer } from 'rxjs';
+ import { debounceTime, distinctUntilChanged, filter, map, tap } from 'rxjs/operators';
+ import { TranslateService } from '@ngx-translate/core';
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import {
+ 	BaseEntityEnum,
+ 	CrudActionEnum,
+diff --git a/apps/gauzy/src/app/pages/time-off/time-off.component.ts b/apps/gauzy/src/app/pages/time-off/time-off.component.ts
+index 6cb29a5f..279cf727 100644
+--- a/apps/gauzy/src/app/pages/time-off/time-off.component.ts
++++ b/apps/gauzy/src/app/pages/time-off/time-off.component.ts
+@@ -7,7 +7,7 @@ import { combineLatest, Subject } from 'rxjs';
+ import { Cell } from 'angular2-smart-table';
+ import { TranslateService } from '@ngx-translate/core';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import {
+ 	DateRangePickerBuilderService,
+ 	ErrorHandlingService,
+diff --git a/apps/gauzy/src/app/pages/vendors/vendor-view/vendor-view-charts.ts b/apps/gauzy/src/app/pages/vendors/vendor-view/vendor-view-charts.ts
+index a7cb6bcd..d3484457 100644
+--- a/apps/gauzy/src/app/pages/vendors/vendor-view/vendor-view-charts.ts
++++ b/apps/gauzy/src/app/pages/vendors/vendor-view/vendor-view-charts.ts
+@@ -1,4 +1,4 @@
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { IExpense } from '@gauzy/contracts';
+ import { IExpenseChartBar } from '../../expenses/expense-view/expense-view-charts';
+ 
+diff --git a/apps/gauzy/src/app/pages/vendors/vendor-view/vendor-view-page.component.ts b/apps/gauzy/src/app/pages/vendors/vendor-view/vendor-view-page.component.ts
+index affddc03..ade85398 100644
+--- a/apps/gauzy/src/app/pages/vendors/vendor-view/vendor-view-page.component.ts
++++ b/apps/gauzy/src/app/pages/vendors/vendor-view/vendor-view-page.component.ts
+@@ -3,7 +3,7 @@ import { ActivatedRoute, Router } from '@angular/router';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { combineLatest } from 'rxjs';
+ import { distinctUntilChanged, filter, map } from 'rxjs/operators';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { BaseEntityEnum, IExpense, IOrganization } from '@gauzy/contracts';
+ import { OrganizationVendorsService, Store, ToastrService } from '@gauzy/ui-core/core';
+ import { TranslationBaseComponent } from '@gauzy/ui-core/i18n';
+diff --git a/apps/gauzy/version.ts b/apps/gauzy/version.ts
+index 895a2b91..ce85188d 100644
+--- a/apps/gauzy/version.ts
++++ b/apps/gauzy/version.ts
+@@ -1,3 +1,5 @@
++import packageJson from './package.json';
++
+ /**
+  * @description
+  * Current version of the Gauzy UI.
+@@ -11,4 +13,4 @@
+  *
+  * @since 0.1.0
+  */
+-export const version: string = require('./package.json').version;
++export const version: string = packageJson.version;
+diff --git a/packages/contracts/src/index.ts b/packages/contracts/src/index.ts
+index 15a12bf9..89dc11fb 100644
+--- a/packages/contracts/src/index.ts
++++ b/packages/contracts/src/index.ts
+@@ -256,9 +256,8 @@ export * from './lib/webhook.model';
+ export * from './lib/withholding.model';
+ export * from './lib/zapier.model';
+ 
+-export {
+-	ActorTypeEnum,
+-	BaseEntityEnum,
++export { ActorTypeEnum, BaseEntityEnum } from './lib/base-entity.model';
++export type {
+ 	IBaseEntityModel as BaseEntityModel,
+ 	IBasePerEntityType,
+ 	IBasePerTenantAndOrganizationEntityModel,
+diff --git a/packages/desktop-ui-lib/src/lib/recap/shared/features/date-range-picker/arrow/strategies/concrete/next.strategy.ts b/packages/desktop-ui-lib/src/lib/recap/shared/features/date-range-picker/arrow/strategies/concrete/next.strategy.ts
+index fc760d35..f451f4a4 100644
+--- a/packages/desktop-ui-lib/src/lib/recap/shared/features/date-range-picker/arrow/strategies/concrete/next.strategy.ts
++++ b/packages/desktop-ui-lib/src/lib/recap/shared/features/date-range-picker/arrow/strategies/concrete/next.strategy.ts
+@@ -1,4 +1,4 @@
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { IDateRangePicker } from '@gauzy/contracts';
+ import { IArrowStrategy } from '../arrow-strategy.interface';
+ 
+diff --git a/packages/desktop-ui-lib/src/lib/recap/shared/features/date-range-picker/arrow/strategies/concrete/previous.strategy.ts b/packages/desktop-ui-lib/src/lib/recap/shared/features/date-range-picker/arrow/strategies/concrete/previous.strategy.ts
+index 8decd4f8..d507674d 100644
+--- a/packages/desktop-ui-lib/src/lib/recap/shared/features/date-range-picker/arrow/strategies/concrete/previous.strategy.ts
++++ b/packages/desktop-ui-lib/src/lib/recap/shared/features/date-range-picker/arrow/strategies/concrete/previous.strategy.ts
+@@ -1,4 +1,4 @@
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { IDateRangePicker } from '@gauzy/contracts';
+ import { IArrowStrategy } from '../arrow-strategy.interface';
+ 
+diff --git a/packages/desktop-ui-lib/src/lib/recap/shared/features/date-range-picker/date-range-picker.component.ts b/packages/desktop-ui-lib/src/lib/recap/shared/features/date-range-picker/date-range-picker.component.ts
+index 77c1b88d..003d84fe 100644
+--- a/packages/desktop-ui-lib/src/lib/recap/shared/features/date-range-picker/date-range-picker.component.ts
++++ b/packages/desktop-ui-lib/src/lib/recap/shared/features/date-range-picker/date-range-picker.component.ts
+@@ -13,7 +13,7 @@ import { IOrganization, WeekDaysEnum } from '@gauzy/contracts';
+ import { distinctUntilChange } from '@gauzy/ui-core/common';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { TranslateService } from '@ngx-translate/core';
+-import * as moment from 'moment-timezone';
++import moment from 'moment-timezone';
+ import {
+ 	DaterangepickerDirective as DateRangePickerDirective,
+ 	LocaleConfig,
+diff --git a/packages/desktop-ui-lib/src/lib/recap/shared/utils/adapters/chart.adapter.ts b/packages/desktop-ui-lib/src/lib/recap/shared/utils/adapters/chart.adapter.ts
+index ce99b22e..3bd8f92e 100644
+--- a/packages/desktop-ui-lib/src/lib/recap/shared/utils/adapters/chart.adapter.ts
++++ b/packages/desktop-ui-lib/src/lib/recap/shared/utils/adapters/chart.adapter.ts
+@@ -1,5 +1,5 @@
+ import { ITimeSlot } from '@gauzy/contracts';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import 'moment-duration-format';
+ 
+ export interface IChartData {
+diff --git a/packages/desktop-ui-lib/src/lib/services/abstract-cache.service.ts b/packages/desktop-ui-lib/src/lib/services/abstract-cache.service.ts
+index a4e92925..32fea288 100644
+--- a/packages/desktop-ui-lib/src/lib/services/abstract-cache.service.ts
++++ b/packages/desktop-ui-lib/src/lib/services/abstract-cache.service.ts
+@@ -1,4 +1,4 @@
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { Observable } from 'rxjs';
+ import { ICache, StorageService } from './storage.service';
+ import { Store } from '../services';
+diff --git a/packages/desktop-ui-lib/src/lib/services/image-cache.service.ts b/packages/desktop-ui-lib/src/lib/services/image-cache.service.ts
+index af036a4f..de9b67c5 100644
+--- a/packages/desktop-ui-lib/src/lib/services/image-cache.service.ts
++++ b/packages/desktop-ui-lib/src/lib/services/image-cache.service.ts
+@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
+ import { Store } from './store.service';
+ import { AbstractCacheService } from './abstract-cache.service';
+ import { StorageService } from './storage.service';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { LinkedList } from '../offline-sync';
+ import { Observable } from 'rxjs';
+ import { hash } from 'hash-it';
+diff --git a/packages/desktop-ui-lib/src/lib/services/time-tracker-date.manager.ts b/packages/desktop-ui-lib/src/lib/services/time-tracker-date.manager.ts
+index f7e764c0..19bf3d68 100644
+--- a/packages/desktop-ui-lib/src/lib/services/time-tracker-date.manager.ts
++++ b/packages/desktop-ui-lib/src/lib/services/time-tracker-date.manager.ts
+@@ -1,5 +1,5 @@
+ import { IOrganization, LanguagesEnum } from '@gauzy/contracts';
+-import * as moment from 'moment';
++import moment from 'moment';
+ 
+ export class TimeTrackerDateManager {
+ 	private static _instance: TimeTrackerDateManager;
+diff --git a/packages/desktop-ui-lib/src/lib/services/time-zone-manager.ts b/packages/desktop-ui-lib/src/lib/services/time-zone-manager.ts
+index c1d38524..a626766d 100644
+--- a/packages/desktop-ui-lib/src/lib/services/time-zone-manager.ts
++++ b/packages/desktop-ui-lib/src/lib/services/time-zone-manager.ts
+@@ -1,5 +1,5 @@
+ import { TimeTrackerDateManager } from './time-tracker-date.manager';
+-import * as moment from 'moment';
++import moment from 'moment';
+ 
+ export enum ZoneEnum {
+ 	LOCAL = 'local',
+diff --git a/packages/desktop-ui-lib/src/lib/settings/plugins/component/plugin-marketplace/shared/components/subscription-billing-form/subscription-billing-form.component.ts b/packages/desktop-ui-lib/src/lib/settings/plugins/component/plugin-marketplace/shared/components/subscription-billing-form/subscription-billing-form.component.ts
+index 8feb55c4..5dfa3bbd 100644
+--- a/packages/desktop-ui-lib/src/lib/settings/plugins/component/plugin-marketplace/shared/components/subscription-billing-form/subscription-billing-form.component.ts
++++ b/packages/desktop-ui-lib/src/lib/settings/plugins/component/plugin-marketplace/shared/components/subscription-billing-form/subscription-billing-form.component.ts
+@@ -24,7 +24,7 @@ import { BillingContactSectionComponent } from './billing-contact-section/billin
+ import { SubscriptionConsentSectionComponent } from './subscription-consent-section/subscription-consent-section.component';
+ 
+ import { SpinnerButtonDirective } from '../../../../../../../directives/spinner-button.directive';
+-export { BillingOption, BillingPeriodKey, PaymentMethod } from './types';
++export type { BillingOption, BillingPeriodKey, PaymentMethod } from './types';
+ 
+ /**
+  * Reusable billing form component
+diff --git a/packages/desktop-ui-lib/src/lib/settings/plugins/services/plugin-subscription.service.ts b/packages/desktop-ui-lib/src/lib/settings/plugins/services/plugin-subscription.service.ts
+index c5318c61..bcab6c00 100644
+--- a/packages/desktop-ui-lib/src/lib/settings/plugins/services/plugin-subscription.service.ts
++++ b/packages/desktop-ui-lib/src/lib/settings/plugins/services/plugin-subscription.service.ts
+@@ -19,6 +19,14 @@ import { map, Observable, of } from 'rxjs';
+ // Re-export all types for backward compatibility with existing code
+ export {
+ 	BillingStatus,
++	PaymentMethod,
++	PaymentStatus,
++	PluginBillingPeriod,
++	PluginScope,
++	PluginSubscriptionStatus,
++	PluginSubscriptionType
++} from '@gauzy/contracts';
++export type {
+ 	IPlugin,
+ 	IPluginBilling,
+ 	IPluginPayment,
+@@ -27,13 +35,7 @@ export {
+ 	IPluginSubscriptionCreateInput,
+ 	IPluginSubscriptionPlan,
+ 	IPluginSubscriptionUpdateInput,
+-	IUser,
+-	PaymentMethod,
+-	PaymentStatus,
+-	PluginBillingPeriod,
+-	PluginScope,
+-	PluginSubscriptionStatus,
+-	PluginSubscriptionType
++	IUser
+ } from '@gauzy/contracts';
+ 
+ @Injectable({
+diff --git a/packages/desktop-ui-lib/src/lib/shared/features/task-selector/+state/task-selector.service.ts b/packages/desktop-ui-lib/src/lib/shared/features/task-selector/+state/task-selector.service.ts
+index 30d22312..fcb24ea6 100644
+--- a/packages/desktop-ui-lib/src/lib/shared/features/task-selector/+state/task-selector.service.ts
++++ b/packages/desktop-ui-lib/src/lib/shared/features/task-selector/+state/task-selector.service.ts
+@@ -1,7 +1,7 @@
+ import { Injectable } from '@angular/core';
+ import { ITask, ITasksStatistics, TaskStatusEnum } from '@gauzy/contracts';
+ import { TranslateService } from '@ngx-translate/core';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { TimeTrackerService } from '../../../../time-tracker/time-tracker.service';
+ import { SelectorService } from '../../../+state/selector.service';
+ import { Store, ToastrNotificationService } from '../../../../services';
+diff --git a/packages/desktop-ui-lib/src/lib/tasks/tasks.component.ts b/packages/desktop-ui-lib/src/lib/tasks/tasks.component.ts
+index 4647d666..103e9b46 100644
+--- a/packages/desktop-ui-lib/src/lib/tasks/tasks.component.ts
++++ b/packages/desktop-ui-lib/src/lib/tasks/tasks.component.ts
+@@ -25,7 +25,7 @@ import {
+ } from '@nebular/theme';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { TranslateService, TranslatePipe } from '@ngx-translate/core';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { combineLatest, concatMap, from, map, Observable, startWith, tap } from 'rxjs';
+ import { Store, TagService } from '../services';
+ import { ClientSelectorService } from '../shared/features/client-selector/+state/client-selector.service';
+diff --git a/packages/desktop-ui-lib/src/lib/time-tracker/pipes/date-time.pipe.ts b/packages/desktop-ui-lib/src/lib/time-tracker/pipes/date-time.pipe.ts
+index d2396712..72b3c308 100644
+--- a/packages/desktop-ui-lib/src/lib/time-tracker/pipes/date-time.pipe.ts
++++ b/packages/desktop-ui-lib/src/lib/time-tracker/pipes/date-time.pipe.ts
+@@ -1,5 +1,5 @@
+ import { Pipe, PipeTransform } from '@angular/core';
+-import * as moment from 'moment';
++import moment from 'moment';
+ 
+ @Pipe({ name: 'dateTime' })
+ export class DateTimePipe implements PipeTransform {
+diff --git a/packages/desktop-ui-lib/src/lib/time-tracker/pipes/humanize.pipe.ts b/packages/desktop-ui-lib/src/lib/time-tracker/pipes/humanize.pipe.ts
+index fa16d71e..eb9630ea 100644
+--- a/packages/desktop-ui-lib/src/lib/time-tracker/pipes/humanize.pipe.ts
++++ b/packages/desktop-ui-lib/src/lib/time-tracker/pipes/humanize.pipe.ts
+@@ -6,7 +6,7 @@
+ // - original code `ngx-moment (c) 2015, 2016 Uri Shaked`;
+ 
+ import { Pipe, ChangeDetectorRef, PipeTransform, OnDestroy, NgZone } from '@angular/core';
+-import * as moment from 'moment';
++import moment from 'moment';
+ 
+ @Pipe({
+     name: 'humanize', pure: false
+diff --git a/packages/desktop-ui-lib/src/lib/time-tracker/task-render/task-due-date/task-due-date.component.ts b/packages/desktop-ui-lib/src/lib/time-tracker/task-render/task-due-date/task-due-date.component.ts
+index 64bb67e0..2b02fd25 100644
+--- a/packages/desktop-ui-lib/src/lib/time-tracker/task-render/task-due-date/task-due-date.component.ts
++++ b/packages/desktop-ui-lib/src/lib/time-tracker/task-render/task-due-date/task-due-date.component.ts
+@@ -1,5 +1,5 @@
+ import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { TranslatePipe } from '@ngx-translate/core';
+ 
+ @Component({
+diff --git a/packages/desktop-ui-lib/src/lib/time-tracker/time-tracker.component.ts b/packages/desktop-ui-lib/src/lib/time-tracker/time-tracker.component.ts
+index e8738c56..8796cfce 100644
+--- a/packages/desktop-ui-lib/src/lib/time-tracker/time-tracker.component.ts
++++ b/packages/desktop-ui-lib/src/lib/time-tracker/time-tracker.component.ts
+@@ -48,7 +48,7 @@ import {
+ import { Actions } from '@ngneat/effects-ng';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import 'moment-duration-format';
+ import {
+ 	asapScheduler,
+diff --git a/packages/desktop-ui-lib/src/lib/time-tracker/time-tracker.service.ts b/packages/desktop-ui-lib/src/lib/time-tracker/time-tracker.service.ts
+index 7d080871..570fd53f 100644
+--- a/packages/desktop-ui-lib/src/lib/time-tracker/time-tracker.service.ts
++++ b/packages/desktop-ui-lib/src/lib/time-tracker/time-tracker.service.ts
+@@ -23,7 +23,7 @@ import {
+ 	TimeLogType
+ } from '@gauzy/contracts';
+ import { toParams } from '@gauzy/ui-core/common';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { firstValueFrom, throwError } from 'rxjs';
+ import { catchError, map, shareReplay, tap } from 'rxjs/operators';
+ import { API_PREFIX } from '../constants';
+diff --git a/packages/plugin-ui/src/lib/ui-bridge/index.ts b/packages/plugin-ui/src/lib/ui-bridge/index.ts
+index f9dd8522..65ea4174 100644
+--- a/packages/plugin-ui/src/lib/ui-bridge/index.ts
++++ b/packages/plugin-ui/src/lib/ui-bridge/index.ts
+@@ -4,13 +4,12 @@
+  */
+ 
+ // Core interface and types
+-export {
+-	UiBridge,
++export { UiBridge, UI_BRIDGE_FRAMEWORK } from './ui-bridge.interface';
++export type {
+ 	UiBridgeConfig,
+ 	UiBridgeMountOptions,
+ 	UiBridgeMountResult,
+-	UiBridgeFramework,
+-	UI_BRIDGE_FRAMEWORK
++	UiBridgeFramework
+ } from './ui-bridge.interface';
+ 
+ // Registry service
+@@ -25,13 +24,9 @@ export {
+ export { FrameworkHostComponent } from './framework-host.component';
+ 
+ // Extension helpers
+-export {
+-	FrameworkExtensionConfig,
+-	FrameworkExtensionDefinition,
+-	defineFrameworkExtension,
+-	isFrameworkExtension,
+-	getExtensionFrameworkId
+-} from './framework-extension.helper';
++export { defineFrameworkExtension, isFrameworkExtension, getExtensionFrameworkId } from './framework-extension.helper';
++export type { FrameworkExtensionConfig, FrameworkExtensionDefinition } from './framework-extension.helper';
+ 
+ // Bridge adapter (for integrating external bridges)
+-export { UiBridgeLike, adaptBridge, isUiBridgeLike, provideBridge } from './ui-bridge.adapter';
++export { adaptBridge, isUiBridgeLike, provideBridge } from './ui-bridge.adapter';
++export type { UiBridgeLike } from './ui-bridge.adapter';
+diff --git a/packages/plugins/dashboard-time-track-angular-ui/src/lib/components/time-tracking/time-tracking.component.ts b/packages/plugins/dashboard-time-track-angular-ui/src/lib/components/time-tracking/time-tracking.component.ts
+index dab12728..e852d331 100644
+--- a/packages/plugins/dashboard-time-track-angular-ui/src/lib/components/time-tracking/time-tracking.component.ts
++++ b/packages/plugins/dashboard-time-track-angular-ui/src/lib/components/time-tracking/time-tracking.component.ts
+@@ -17,7 +17,7 @@ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { BehaviorSubject, combineLatest, firstValueFrom, of, Subject, Subscription, switchMap, timer } from 'rxjs';
+ import { debounceTime, filter, tap } from 'rxjs/operators';
+ import { indexBy, range, reduce } from 'underscore';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { NgxPermissionsService } from 'ngx-permissions';
+ import { TranslateService } from '@ngx-translate/core';
+ // Import and register Swiper custom elements (Web Component)
+diff --git a/packages/plugins/dashboard-time-track-angular-ui/src/lib/widgets/apps-urls-widget.component.ts b/packages/plugins/dashboard-time-track-angular-ui/src/lib/widgets/apps-urls-widget.component.ts
+index 13442c5f..260b1516 100644
+--- a/packages/plugins/dashboard-time-track-angular-ui/src/lib/widgets/apps-urls-widget.component.ts
++++ b/packages/plugins/dashboard-time-track-angular-ui/src/lib/widgets/apps-urls-widget.component.ts
+@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+ import { Router } from '@angular/router';
+ import { NbButtonModule } from '@nebular/theme';
+ import { TranslatePipe } from '@ngx-translate/core';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { Observable } from 'rxjs';
+ import { map } from 'rxjs/operators';
+ import { IActivitiesStatistics } from '@gauzy/contracts';
+diff --git a/packages/plugins/dashboard-time-track-angular-ui/src/lib/widgets/manual-time-widget.component.ts b/packages/plugins/dashboard-time-track-angular-ui/src/lib/widgets/manual-time-widget.component.ts
+index 74412154..b0a132ca 100644
+--- a/packages/plugins/dashboard-time-track-angular-ui/src/lib/widgets/manual-time-widget.component.ts
++++ b/packages/plugins/dashboard-time-track-angular-ui/src/lib/widgets/manual-time-widget.component.ts
+@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+ import { Router } from '@angular/router';
+ import { NbButtonModule } from '@nebular/theme';
+ import { TranslatePipe } from '@ngx-translate/core';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { IManualTimesStatistics } from '@gauzy/contracts';
+ import { IDashboardWidgetContext } from '@gauzy/ui-core/core';
+ import { ComponentsModule, DateFormatPipe, DurationFormatPipe } from '@gauzy/ui-core/shared';
+diff --git a/packages/plugins/dashboard-time-track-angular-ui/src/lib/widgets/time-track-widget.utils.ts b/packages/plugins/dashboard-time-track-angular-ui/src/lib/widgets/time-track-widget.utils.ts
+index 3342f687..cda3dc19 100644
+--- a/packages/plugins/dashboard-time-track-angular-ui/src/lib/widgets/time-track-widget.utils.ts
++++ b/packages/plugins/dashboard-time-track-angular-ui/src/lib/widgets/time-track-widget.utils.ts
+@@ -1,4 +1,4 @@
+-import * as moment from 'moment';
++import moment from 'moment';
+ // Type-only import keeps this module free of cross-package runtime dependencies,
+ // so it stays trivially unit-testable.
+ import type { IDashboardWidgetContext } from '@gauzy/ui-core/core';
+diff --git a/packages/plugins/dashboard-time-track-react-ui/src/lib/components/nebular-jsx.ts b/packages/plugins/dashboard-time-track-react-ui/src/lib/components/nebular-jsx.ts
+index 18ebff37..dbe92673 100644
+--- a/packages/plugins/dashboard-time-track-react-ui/src/lib/components/nebular-jsx.ts
++++ b/packages/plugins/dashboard-time-track-react-ui/src/lib/components/nebular-jsx.ts
+@@ -19,6 +19,7 @@
+  * to the library build.
+  */
+ import 'react';
++import type * as React from 'react';
+ 
+ export {};
+ 
+diff --git a/packages/plugins/integration-hubstaff-ui/src/lib/components/settings-dialog/settings-dialog.component.ts b/packages/plugins/integration-hubstaff-ui/src/lib/components/settings-dialog/settings-dialog.component.ts
+index fef71e62..7c6632ba 100644
+--- a/packages/plugins/integration-hubstaff-ui/src/lib/components/settings-dialog/settings-dialog.component.ts
++++ b/packages/plugins/integration-hubstaff-ui/src/lib/components/settings-dialog/settings-dialog.component.ts
+@@ -2,7 +2,7 @@ import { AfterViewInit, ChangeDetectorRef, Component, OnInit, ChangeDetectionStr
+ import { NbCalendarRange, NbDialogRef } from '@nebular/theme';
+ import { Observable } from 'rxjs';
+ import { tap } from 'rxjs/operators';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { IDateRangeActivityFilter, IntegrationEntity } from '@gauzy/contracts';
+ import { HubstaffService } from '@gauzy/ui-core/core';
+ 
+diff --git a/packages/plugins/integration-upwork-ui/src/lib/components/reports/reports.component.ts b/packages/plugins/integration-upwork-ui/src/lib/components/reports/reports.component.ts
+index 1c408a6b..b68ea721 100644
+--- a/packages/plugins/integration-upwork-ui/src/lib/components/reports/reports.component.ts
++++ b/packages/plugins/integration-upwork-ui/src/lib/components/reports/reports.component.ts
+@@ -3,7 +3,7 @@ import { TranslateService } from '@ngx-translate/core';
+ import { Observable, Subject, catchError, debounceTime, filter, of, tap } from 'rxjs';
+ import { UntilDestroy, untilDestroyed } from '@ngneat/until-destroy';
+ import { NbCalendarRange } from '@nebular/theme';
+-import * as moment from 'moment';
++import moment from 'moment';
+ import { Cell } from 'angular2-smart-table';
+ import { IncomeTypeEnum, IOrganization, IUpworkDateRange } from '@gauzy/contracts';
+ import { Store, UpworkStoreService } from '@gauzy/ui-core/core';
+diff --git a/packages/ui-core/shared/src/lib/dashboard/widgets/teams/teams-widget.utils.ts b/packages/ui-core/shared/src/lib/dashboard/widgets/teams/teams-widget.utils.ts
+index 32b9821f..1bf2c7a6 100644
+--- a/packages/ui-core/shared/src/lib/dashboard/widgets/teams/teams-widget.utils.ts
++++ b/packages/ui-core/shared/src/lib/dashboard/widgets/teams/teams-widget.utils.ts
+@@ -1,4 +1,4 @@
+-import * as moment from 'moment';
++import moment from 'moment';
+ // Type-only import: this module must stay free of cross-package runtime
+ // dependencies so it can be unit tested without an Angular TestBed.
+ import type { IDashboardWidgetContext } from '@gauzy/ui-core/core';
+diff --git a/packages/ui-core/shared/src/lib/tasks/task-select/task/task.component.ts b/packages/ui-core/shared/src/lib/tasks/task-select/task/task.component.ts
+index b3c1cd23..020a6002 100644
+--- a/packages/ui-core/shared/src/lib/tasks/task-select/task/task.component.ts
++++ b/packages/ui-core/shared/src/lib/tasks/task-select/task/task.component.ts
+@@ -47,8 +47,8 @@ export class TaskSelectorComponent implements OnInit, OnDestroy, ControlValueAcc
+ 	 * Tells the combobox a task is required: the `required` validator sits on this host, out of a screen reader's
+ 	 * reach. Always `true` or `false`, because ng-select never removes an attribute it has set.
+ 	 */
+-	@Input({ transform: booleanAttribute }) set required(value: boolean) {
+-		this.inputAttrs = { 'aria-required': String(value) };
++	@Input() set required(value: unknown) {
++		this.inputAttrs = { 'aria-required': String(booleanAttribute(value)) };
+ 	}
+ 
+ 	private _multiple: boolean = false;
+diff --git a/packages/ui-core/shared/src/lib/timesheet/gauzy-filters/gauzy-filters.component.ts b/packages/ui-core/shared/src/lib/timesheet/gauzy-filters/gauzy-filters.component.ts
+index 32a6644f..23b68d7a 100644
+--- a/packages/ui-core/shared/src/lib/timesheet/gauzy-filters/gauzy-filters.component.ts
++++ b/packages/ui-core/shared/src/lib/timesheet/gauzy-filters/gauzy-filters.component.ts
+@@ -63,13 +63,25 @@ export class GauzyFiltersComponent extends TranslationBaseComponent implements A
+ 	 * Both are reflected onto the host element, which is what the stylesheet keys
+ 	 * off.
+ 	 */
++	get fullWidth(): boolean {
++		return this._fullWidth;
++	}
+ 	@HostBinding('class.full-width')
+-	@Input({ transform: booleanAttribute })
+-	fullWidth: boolean = false;
++	@Input()
++	set fullWidth(value: unknown) {
++		this._fullWidth = booleanAttribute(value);
++	}
++	private _fullWidth = false;
+ 
++	get compact(): boolean {
++		return this._compact;
++	}
+ 	@HostBinding('class.compact')
+-	@Input({ transform: booleanAttribute })
+-	compact: boolean = false;
++	@Input()
++	set compact(value: unknown) {
++		this._compact = booleanAttribute(value);
++	}
++	private _compact = false;
+ 
+ 	public hasFilterApplies: boolean;
+ 	public activityLevel = ActivityLevel;
+diff --git a/packages/ui-react/src/lib/react-hooks/use-plugin-events.ts b/packages/ui-react/src/lib/react-hooks/use-plugin-events.ts
+index d97f200e..0d38d861 100644
+--- a/packages/ui-react/src/lib/react-hooks/use-plugin-events.ts
++++ b/packages/ui-react/src/lib/react-hooks/use-plugin-events.ts
+@@ -1,4 +1,4 @@
+-import { useEffect, useMemo, useCallback } from 'react';
++import { useEffect, useMemo, useCallback, type DependencyList } from 'react';
+ import { Observable } from 'rxjs';
+ import { useInjector } from './use-injector';
+ 
+@@ -157,7 +157,7 @@ export function usePluginEvent<T = unknown>(
+ 	type: string,
+ 	callback: (event: PluginEvent<T>) => void,
+ 	options?: SubscribeOptions,
+-	deps: React.DependencyList = []
++	deps: DependencyList = []
+ ): void {
+ 	const events = usePluginEvents();
+ 
+diff --git a/packages/ui-react/src/lib/react-hooks/use-typed-event.ts b/packages/ui-react/src/lib/react-hooks/use-typed-event.ts
+index 73a956db..b179219c 100644
+--- a/packages/ui-react/src/lib/react-hooks/use-typed-event.ts
++++ b/packages/ui-react/src/lib/react-hooks/use-typed-event.ts
+@@ -1,4 +1,4 @@
+-import { useEffect, useMemo } from 'react';
++import { useEffect, useMemo, type DependencyList } from 'react';
+ import {
+ 	PluginEventBusService,
+ 	bindEventToBus,
+@@ -67,7 +67,7 @@ export function useTypedEventListener<T>(
+ 	contract: PluginEventContract<T>,
+ 	callback: (event: PluginEvent<T>) => void,
+ 	options?: SubscribeOptions,
+-	deps: React.DependencyList = []
++	deps: DependencyList = []
+ ): void {
+ 	const handle = useTypedEvent(contract);
+ 

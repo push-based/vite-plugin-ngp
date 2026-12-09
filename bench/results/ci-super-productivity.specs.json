@@ -1,0 +1,421 @@
+{
+  "environment": {
+    "date": "2026-12-09T00:29:24.142Z",
+    "commit": "e597852",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1020-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/158.0.8127.88",
+    "versions": {
+      "@angular/core": "22.3.2",
+      "@angular/compiler-cli": "22.3.2",
+      "@angular/build": "22.3.0",
+      "@angular/cli": "22.3.0",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.3.1",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/48196070280",
+      "runner": "GitHub Actions 1000011936",
+      "image": "ubuntu26 20261129.15.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from. a16abcc is the commit the 22.3.2 release was cut at.\nANGULAR_SHA=a16abcc45717019eeac3dbac099ed79a5fc5847d\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.3.2, so it stays on the CLI's\n# newest 22.3 release (packages/vite-plugin-ngp/package.json holds that version). The plugin's\n# peer range is wider: site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.3.2\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "e597852"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null
+  },
+  "apps": [
+    {
+      "id": "super-productivity",
+      "label": "Super Productivity",
+      "kind": "real",
+      "components": 252,
+      "repo": "https://github.com/johannesjo/super-productivity.git",
+      "sha": "65145cdceec75286a32215fc519b5e8e6bb89a70",
+      "angularVersion": "22.3.2",
+      "angularCliVersion": "22.3.0",
+      "cli": "Angular CLI",
+      "patch": "real/super-productivity.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "bench-optimize-deps.txt",
+        "bench-specs-excluded.txt",
+        "bench-specs.txt",
+        "bench-stubs",
+        "bench-typia.mjs",
+        "bench-vitest-setup.ts",
+        "karma.bench.cjs",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "npm install --legacy-peer-deps --min-release-age=0 --no-audit --no-fund",
+        "node ./packages/build-packages.js"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "super-productivity",
+      "label": "Super Productivity",
+      "kind": "real",
+      "components": 252,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [
+        "tests exited 1, 16009 passed, 0 failed\nusing zoneless change detection, but is still loading Zone.js. Consider removing Zone.js to get the full benefits of zoneless. In applications using the Angular CLI, Zone.js is typically included in the \"polyfills\" section of the angular.json file.\nstderr | src/app/features/dialog-please-rate/dialog-please-rate.component.spec.ts > DialogPleaseRateComponent > navigating to feedback never closes the dialog or opts the user out\nNG0914: The application is using zoneless change detection, but is still loading Zone.js. Consider removing Zone.js to get the full benefits of zoneless. In applications using the Angular CLI, Zone.js is typically included in the \"polyfills\" section of the angular.json file.\nstderr | src/app/features/dialog-please-rate/dialog-please-rate.component.spec.ts > DialogPleaseRateComponent > forwards each explicit result to the dialog ref\nNG0914: The application is using zoneless change detection, but is still loading Zone.js. Consider removing Zone.js to get the full benefits of zoneless. In applications using the Angular CLI, Zone.js is typically included in the \"polyfills\" section of the angular.json file.\n \u2713 |chromium| src/app/features/dialog-please-rate/dialog-please-rate.component.spec.ts (4 tests) 50ms\n\u23af\u23af\u23af\u23af\u23af\u23af Unhandled Errors \u23af\u23af\u23af\u23af\u23af\u23af\nVitest caught 1 unhandled error during the test run.\nThis might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.\n\u23af\u23af\u23af\u23af\u23af\u23af Unhandled Error \u23af\u23af\u23af\u23af\u23af\u23af\u23af\nError: Failed to run the test /home/runner/work/vite-plugin-ngp/vite-plugin-ngp/bench/.work/real.noindex/super-productivity/src/app/core-ui/main-header/play-button/play-button.component.spec.ts.\n \u276f ../../../node_modules/vitest/dist/chunks/index.B8VfM7Mf.js:4735:17\nCaused by: Error: [vitest] Browser connection was closed while running tests. Was the page closed unexpectedly?\n \u276f WebSocket.<anonymous> ../../../node_modules/@vitest/browser/dist/index.js:2906:16\n \u276f WebSocket.emit node:events:526:24\n \u276f WebSocket.emitClose ../../../node_modules/ws/lib/websocket.js:292:10\n \u276f Socket.socketOnClose ../../../node_modules/ws/lib/websocket.js:1374:15\n \u276f Socket.emit node:events:526:24\n \u276f TCP.<anonymous> node:net:362:12\n\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\nSerialized Error: { code: 'VITEST_BROWSER_CONNECTION_CLOSED' }\nCaused by: Error: [birpc] rpc is closed, cannot call \"createTesters\"\n \u276f ../../../node_modules/@vitest/browser/dist/index.js:2712:34\n \u276f Proxy.$close ../../../node_modules/@vitest/browser/dist/index.js:2711:18\n \u276f WebSocket.<anonymous> ../../../node_modules/@vitest/browser/dist/index.js:2906:9\n \u276f WebSocket.emit node:events:526:24\n \u276f WebSocket.emitClose ../../../node_modules/ws/lib/websocket.js:292:10\n \u276f Socket.socketOnClose ../../../node_modules/ws/lib/websocket.js:1374:15\n \u276f Socket.emit node:events:526:24\n \u276f TCP.<anonymous> node:net:362:12\n\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\n Test Files  755 passed (900)\n      Tests  16009 passed | 2 skipped (16011)\n     Errors  1 error\n   Start at  01:3"
+      ],
+      "samples": [
+        {
+          "ms": 269517.73580300005,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            9.92,
+            6.77,
+            3.87
+          ],
+          "memory": {
+            "peak": 8170160128,
+            "peakProcesses": 18
+          }
+        },
+        {
+          "ms": 270120.805652,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            2.11,
+            5.39,
+            4.57
+          ],
+          "memory": {
+            "peak": 7713894400,
+            "peakProcesses": 18
+          }
+        },
+        {
+          "ms": 263529.8609219999,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            2.24,
+            5.27,
+            5.1
+          ],
+          "memory": {
+            "peak": 8314388480,
+            "peakProcesses": 18
+          }
+        },
+        {
+          "ms": 263233.92728299997,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            2.07,
+            5.1,
+            5.37
+          ],
+          "memory": {
+            "peak": 8224546816,
+            "peakProcesses": 18
+          }
+        },
+        {
+          "ms": 263466.6020299997,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            2.5,
+            5.18,
+            5.56
+          ],
+          "memory": {
+            "peak": 8503820288,
+            "peakProcesses": 19
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 263529.8609219999,
+        "min": 263233.92728299997,
+        "max": 270120.805652,
+        "madPct": 0.1122960555454959
+      },
+      "passed": 16669,
+      "files": 900,
+      "memoryPeak": {
+        "n": 5,
+        "median": 8224546816,
+        "min": 7713894400,
+        "max": 8503820288,
+        "madPct": 1.092360053507415
+      }
+    },
+    {
+      "app": "super-productivity",
+      "label": "Super Productivity",
+      "kind": "real",
+      "components": 252,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 164213.4076530001,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            9.89,
+            8.13,
+            5.13
+          ],
+          "memory": {
+            "peak": 7393128448,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 160073.98395800008,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            10.59,
+            7.87,
+            5.76
+          ],
+          "memory": {
+            "peak": 7414575104,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 160516.507585,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            9.49,
+            7.52,
+            6.07
+          ],
+          "memory": {
+            "peak": 7385382912,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 158214.05954500008,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            9.69,
+            7.4,
+            6.23
+          ],
+          "memory": {
+            "peak": 7507525632,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 160368.5781050003,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            9.03,
+            7.37,
+            6.38
+          ],
+          "memory": {
+            "peak": 7267614720,
+            "peakProcesses": 17
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 160368.5781050003,
+        "min": 158214.05954500008,
+        "max": 164213.4076530001,
+        "madPct": 0.18369817234854158
+      },
+      "passed": 16669,
+      "files": 900,
+      "memoryPeak": {
+        "n": 5,
+        "median": 7393128448,
+        "min": 7267614720,
+        "max": 7507525632,
+        "madPct": 0.2900890489167922
+      }
+    },
+    {
+      "app": "super-productivity",
+      "label": "Super Productivity",
+      "kind": "real",
+      "components": 252,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-warm",
+      "ok": false,
+      "errors": [
+        "tests exited 1, 10395 passed, 0 failed\nthe Angular CLI, Zone.js is typically included in the \"polyfills\" section of the angular.json file.\nstdout | src/app/plugins/plugin-bridge-add-task.service.spec.ts > PluginBridgeService.addTask() \u2014 subtask creation > every advertised field is forwarded > main-task branch forwards them to TaskService.add\n[plugin] PluginBridge: Task added successfully {\n  taskId: undefined,\n}\nstderr | src/app/plugins/plugin-bridge-add-task.service.spec.ts > PluginBridgeService.addTask() \u2014 subtask creation > every advertised field is forwarded > subtask branch forwards them, minus the parent-inherited ones\nNG0914: The application is using zoneless change detection, but is still loading Zone.js. Consider removing Zone.js to get the full benefits of zoneless. In applications using the Angular CLI, Zone.js is typically included in the \"polyfills\" section of the angular.json file.\nstdout | src/app/plugins/plugin-bridge-add-task.service.spec.ts > PluginBridgeService.addTask() \u2014 subtask creation > every advertised field is forwarded > subtask branch forwards them, minus the parent-inherited ones\n[plugin] PluginBridge: Subtask added successfully {\n  taskId: 'new-sub',\n}\n \u2713 |chromium| src/app/plugins/plugin-bridge-add-task.service.spec.ts (12 tests) 53ms\n\u23af\u23af\u23af\u23af\u23af\u23af Unhandled Errors \u23af\u23af\u23af\u23af\u23af\u23af\nVitest caught 1 unhandled error during the test run.\nThis might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.\n\u23af\u23af\u23af\u23af\u23af\u23af Unhandled Error \u23af\u23af\u23af\u23af\u23af\u23af\u23af\nError: Failed to run the test /home/runner/work/vite-plugin-ngp/vite-plugin-ngp/bench/.work/real.noindex/super-productivity/src/app/features/planner/planner-day/planner-day.component.spec.ts.\n \u276f ../../../node_modules/vitest/dist/chunks/index.B8VfM7Mf.js:4735:17\nCaused by: Error: [vitest] Browser connection was closed while running tests. Was the page closed unexpectedly?\n \u276f WebSocket.<anonymous> ../../../node_modules/@vitest/browser/dist/index.js:2906:16\n \u276f WebSocket.emit node:events:526:24\n \u276f WebSocket.emitClose ../../../node_modules/ws/lib/websocket.js:292:10\n \u276f Socket.socketOnClose ../../../node_modules/ws/lib/websocket.js:1374:15\n \u276f Socket.emit node:events:526:24\n \u276f TCP.<anonymous> node:net:362:12\n\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\nSerialized Error: { code: 'VITEST_BROWSER_CONNECTION_CLOSED' }\nCaused by: Error: [birpc] rpc is closed, cannot call \"createTesters\"\n \u276f ../../../node_modules/@vitest/browser/dist/index.js:2712:34\n \u276f Proxy.$close ../../../node_modules/@vitest/browser/dist/index.js:2711:18\n \u276f WebSocket.<anonymous> ../../../node_modules/@vitest/browser/dist/index.js:2906:9\n \u276f WebSocket.emit node:events:526:24\n \u276f WebSocket.emitClose ../../../node_modules/ws/lib/websocket.js:292:10\n \u276f Socket.socketOnClose ../../../node_modules/ws/lib/websocket.js:1374:15\n \u276f Socket.emit node:events:526:24\n \u276f TCP.<anonymous> node:net:362:12\n\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\n Test Files  347 passed (900)\n      Tests  10395 passed | 2 skipped (10397)\n     Errors  1 error\n   Start at  02:33:09\n   Duration  163.99s (worker 99%)"
+      ],
+      "retried": [
+        "tests exited 1, 11756 passed, 0 failed\n0914: The application is using zoneless change detection, but is still loading Zone.js. Consider removing Zone.js to get the full benefits of zoneless. In applications using the Angular CLI, Zone.js is typically included in the \"polyfills\" section of the angular.json file.\nstderr | src/app/core-ui/magic-side-nav/nav-item/nav-item.component.spec.ts > NavItemComponent group header > reports a section that starts expanded as expanded\nNG0914: The application is using zoneless change detection, but is still loading Zone.js. Consider removing Zone.js to get the full benefits of zoneless. In applications using the Angular CLI, Zone.js is typically included in the \"polyfills\" section of the angular.json file.\nstderr | src/app/core-ui/magic-side-nav/nav-item/nav-item.component.spec.ts > NavItemComponent group header > leaves aria-expanded to the menu trigger when it has a menu\nNG0914: The application is using zoneless change detection, but is still loading Zone.js. Consider removing Zone.js to get the full benefits of zoneless. In applications using the Angular CLI, Zone.js is typically included in the \"polyfills\" section of the angular.json file.\n \u2713 |chromium| src/app/core-ui/magic-side-nav/nav-item/nav-item.component.spec.ts (3 tests) 45ms\n\u23af\u23af\u23af\u23af\u23af\u23af Unhandled Errors \u23af\u23af\u23af\u23af\u23af\u23af\nVitest caught 1 unhandled error during the test run.\nThis might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.\n\u23af\u23af\u23af\u23af\u23af\u23af Unhandled Error \u23af\u23af\u23af\u23af\u23af\u23af\u23af\nError: Failed to run the test /home/runner/work/vite-plugin-ngp/vite-plugin-ngp/bench/.work/real.noindex/super-productivity/src/app/plugins/ui/plugin-icon/plugin-icon.component.spec.ts.\n \u276f ../../../node_modules/vitest/dist/chunks/index.B8VfM7Mf.js:4735:17\nCaused by: Error: [vitest] Browser connection was closed while running tests. Was the page closed unexpectedly?\n \u276f WebSocket.<anonymous> ../../../node_modules/@vitest/browser/dist/index.js:2906:16\n \u276f WebSocket.emit node:events:526:24\n \u276f WebSocket.emitClose ../../../node_modules/ws/lib/websocket.js:292:10\n \u276f Socket.socketOnClose ../../../node_modules/ws/lib/websocket.js:1374:15\n \u276f Socket.emit node:events:526:24\n \u276f TCP.<anonymous> node:net:362:12\n\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\nSerialized Error: { code: 'VITEST_BROWSER_CONNECTION_CLOSED' }\nCaused by: Error: [birpc] rpc is closed, cannot call \"createTesters\"\n \u276f ../../../node_modules/@vitest/browser/dist/index.js:2712:34\n \u276f Proxy.$close ../../../node_modules/@vitest/browser/dist/index.js:2711:18\n \u276f WebSocket.<anonymous> ../../../node_modules/@vitest/browser/dist/index.js:2906:9\n \u276f WebSocket.emit node:events:526:24\n \u276f WebSocket.emitClose ../../../node_modules/ws/lib/websocket.js:292:10\n \u276f Socket.socketOnClose ../../../node_modules/ws/lib/websocket.js:1374:15\n \u276f Socket.emit node:events:526:24\n \u276f TCP.<anonymous> node:net:362:12\n\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\u23af\n Test Files  427 passed (900)\n      Tests  11756 passed | 2 skipped (11758)\n     Errors  1 error\n   Start at  02:"
+      ],
+      "samples": [],
+      "time": null,
+      "passed": null,
+      "files": null,
+      "memoryPeak": null
+    },
+    {
+      "app": "super-productivity",
+      "label": "Super Productivity",
+      "kind": "real",
+      "components": 252,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 155159.74449699977,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            10.18,
+            8.31,
+            7.02
+          ],
+          "memory": {
+            "peak": 7121756160,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 157564.37983399956,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            2.48,
+            5.7,
+            6.23
+          ],
+          "memory": {
+            "peak": 6752063488,
+            "peakProcesses": 14
+          }
+        },
+        {
+          "ms": 156148.46473199967,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            2.18,
+            4.47,
+            5.69
+          ],
+          "memory": {
+            "peak": 6631481344,
+            "peakProcesses": 15
+          }
+        },
+        {
+          "ms": 158646.31733800005,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            1.88,
+            3.48,
+            5.12
+          ],
+          "memory": {
+            "peak": 7173705728,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 155413.48890300002,
+          "passed": 16669,
+          "files": 900,
+          "load": [
+            1.69,
+            2.8,
+            4.61
+          ],
+          "memory": {
+            "peak": 7456870400,
+            "peakProcesses": 17
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 156148.46473199967,
+        "min": 155159.74449699977,
+        "max": 158646.31733800005,
+        "madPct": 0.6331924151139472
+      },
+      "passed": 16669,
+      "files": 900,
+      "memoryPeak": {
+        "n": 5,
+        "median": 7121756160,
+        "min": 6631481344,
+        "max": 7456870400,
+        "madPct": 4.705500054638208
+      }
+    }
+  ]
+}

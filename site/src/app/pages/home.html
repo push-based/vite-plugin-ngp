@@ -99,29 +99,29 @@
 
     <div class="measured__run">
       <div class="measured__head">
-        <h3>Two open-source apps</h3>
-        <p class="measured__meta">GitHub's 4-core runners · Angular 22.3.2 · 2 December 2026</p>
+        <h3>Nine open-source apps</h3>
+        <p class="measured__meta">GitHub's 4-core runners · Angular 22.3.2 · 8 December 2026</p>
       </div>
       <div class="facts">
         <article class="pb-card fact">
-          <p class="fact__value">4.3 s</p>
-          <p class="pb-card-body">to restart Ghostfolio's dev server and paint its first page, where Nx takes 21 s</p>
+          <p class="fact__value">8.4 s</p>
+          <p class="pb-card-body">to restart DSpace's dev server and paint its home page, where its webpack build takes 124 s</p>
           <a class="fact__source" routerLink="/benchmarks" fragment="starting-the-dev-server">Benchmarks: Starting the dev server</a>
         </article>
         <article class="pb-card fact">
-          <p class="fact__value">15 s</p>
-          <p class="pb-card-body">to restart Super Productivity's, where ng serve takes 27 s. Its cold start gains least: 21 s against 27</p>
+          <p class="fact__value">2.9 s</p>
+          <p class="pb-card-body">to restart Ghostfolio's, where Nx takes 11.8 s</p>
           <a class="fact__source" routerLink="/benchmarks" fragment="starting-the-dev-server">Benchmarks: Starting the dev server</a>
         </article>
         <article class="pb-card fact">
-          <p class="fact__value">130–190 ms</p>
-          <p class="pb-card-body">from saving a template to the update in the page, in place, on both apps, where the CLIs take 3.5 to 4.5 s</p>
+          <p class="fact__value">68–160 ms</p>
+          <p class="pb-card-body">from saving a template to the update in the page, in place, on the six apps with HMR, where their tools take 1.0 to 3.4 s</p>
           <a class="fact__source" routerLink="/benchmarks" fragment="editing">Benchmarks: Editing</a>
         </article>
       </div>
       <p class="measured__caption">
-        Medians of 5 starts and 10 edits in one workflow run: Super Productivity, 252 components with Material and
-        NgRx, against the Angular CLI, and Ghostfolio, an Nx monorepo of 157, against Nx.
+        Medians of 5 starts and 10 edits per app, each app on its own runner, against the tool it's built with: the
+        Angular CLI, Nx or webpack, on apps of 119 to 1,162 components.
         <a routerLink="/benchmarks">Benchmarks on real apps</a>.
       </p>
     </div>

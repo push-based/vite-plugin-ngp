@@ -1,0 +1,11 @@
+// apps/gauzy/tsconfig.spec.json for vite-plugin-ngp under Vitest, with the three options
+// TypeScript 7 removed unset, as tsconfig.ngp.json does for the app's build (see there). The
+// plugin reads its Angular compiler options from here; Vitest doesn't type-check.
+{
+	"extends": "./apps/gauzy/tsconfig.spec.json",
+	"compilerOptions": {
+		"baseUrl": null,
+		"downlevelIteration": null,
+		"ignoreDeprecations": null
+	}
+}

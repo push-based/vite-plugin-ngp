@@ -1,0 +1,31 @@
+Kavita's web UI, patched so vite-plugin-ngp's type-check accepts it. One change:
+
+1. FilterPipe (UI/Web/src/app/_pipes/filter.pipe.ts) loses its class type parameter, and its
+   `transform` takes and returns `any[]`. A pipe class with a type parameter fails the plugin's
+   type-check with TS2314 ("Generic type 'FilterPipe<T>' requires 1 type argument(s)"), in the
+   line of the type-check block that declares the pipe: `var _pipe2 = null! as i8.FilterPipe;`.
+   ngc writes the same line, but drops errors it can't map back to a template; the plugin
+   reports them where they are, so `vite build` fails. With the error dropped, TypeScript treats
+   the unresolved type as `any`, so ngc has always checked this pipe as `FilterPipe<any>`. The
+   patch writes that down: what `ng build` checks doesn't change, and nothing changes at runtime.
+   Making `transform` generic instead would be stricter, and surfaces four real template errors
+   in side-nav.component.html that `ng build` would then report too.
+
+Both toolchains compile the patched file; `ng build` and `ng serve` measure the same sources.
+
+diff --git a/UI/Web/src/app/_pipes/filter.pipe.ts b/UI/Web/src/app/_pipes/filter.pipe.ts
+index 416d651..f171032 100644
+--- a/UI/Web/src/app/_pipes/filter.pipe.ts
++++ b/UI/Web/src/app/_pipes/filter.pipe.ts
+@@ -8,9 +8,9 @@ import {Pipe, PipeTransform} from '@angular/core';
+   pure: false,
+   standalone: true
+ })
+-export class FilterPipe<T> implements PipeTransform {
++export class FilterPipe implements PipeTransform {
+ 
+-  transform(items: T[], callback: (item: T) => boolean): T[] {
++  transform(items: any[], callback: (item: any) => boolean): any[] {
+     if (!items || !callback) {
+         return items;
+     }

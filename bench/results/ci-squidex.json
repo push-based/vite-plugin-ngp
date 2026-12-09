@@ -1,0 +1,1543 @@
+{
+  "environment": {
+    "date": "2026-12-08T22:40:16.581Z",
+    "commit": "1d72aaf",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1020-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/158.0.8127.88",
+    "versions": {
+      "@angular/core": "22.3.2",
+      "@angular/compiler-cli": "22.3.2",
+      "@angular/build": "22.3.0",
+      "@angular/cli": "22.3.0",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.3.1",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485",
+      "runner": "GitHub Actions 1000011809",
+      "image": "ubuntu26 20261129.15.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from. a16abcc is the commit the 22.3.2 release was cut at.\nANGULAR_SHA=a16abcc45717019eeac3dbac099ed79a5fc5847d\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.3.2, so it stays on the CLI's\n# newest 22.3 release (packages/vite-plugin-ngp/package.json holds that version). The plugin's\n# peer range is wider: site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.3.2\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "1d72aaf"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null
+  },
+  "apps": [
+    {
+      "id": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "repo": "https://github.com/Squidex/squidex.git",
+      "sha": "7b840ccedcd0b68a0449fede362fe4230622a937",
+      "angularVersion": "22.3.2",
+      "angularCliVersion": "22.3.0",
+      "cli": "Angular CLI",
+      "patch": "real/squidex.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "api-stub.mjs",
+        "bench-proxy.conf.json",
+        "bench-specs.txt",
+        "bench-test-init.ngp.ts",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "node -e \"const fs = require('fs'); const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8')); for (const k of Object.keys(lock.packages)) if (/(^|\\/)node_modules\\/@angular(-devkit)?\\/(?!.*eslint)[^/]+$/.test(k)) delete lock.packages[k]; fs.writeFileSync('package-lock.json', JSON.stringify(lock, null, 2) + '\\n')\"",
+        "npm install --no-audit --no-fund"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 5008.89990234375,
+          "firstPaint": 5008.89990234375,
+          "rendered": 7542,
+          "answered": 2670,
+          "documents": 1,
+          "memory": {
+            "peak": 1772593152,
+            "peakProcesses": 3,
+            "settled": 1772593152,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.9,
+            1.77,
+            0.69
+          ]
+        },
+        {
+          "fcp": 6365,
+          "firstPaint": 6365,
+          "rendered": 7480,
+          "answered": 2450,
+          "documents": 1,
+          "memory": {
+            "peak": 1888239616,
+            "peakProcesses": 3,
+            "settled": 1888239616,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.04,
+            1.81,
+            0.75
+          ]
+        },
+        {
+          "fcp": 6435,
+          "firstPaint": 6435,
+          "rendered": 7548,
+          "answered": 2427,
+          "documents": 1,
+          "memory": {
+            "peak": 1808859136,
+            "peakProcesses": 3,
+            "settled": 1808859136,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.9,
+            1.94,
+            0.84
+          ]
+        },
+        {
+          "fcp": 6383.300048828125,
+          "firstPaint": 6383.300048828125,
+          "rendered": 7514,
+          "answered": 2564,
+          "documents": 1,
+          "memory": {
+            "peak": 1830178816,
+            "peakProcesses": 3,
+            "settled": 1830178816,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.62,
+            2.01,
+            0.92
+          ]
+        },
+        {
+          "fcp": 6353,
+          "firstPaint": 6353,
+          "rendered": 7448,
+          "answered": 2371,
+          "documents": 1,
+          "memory": {
+            "peak": 1864925184,
+            "peakProcesses": 3,
+            "settled": 1864925184,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.17,
+            2.23,
+            1.04
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 6365,
+        "min": 5008.89990234375,
+        "max": 6435,
+        "madPct": 0.2875105864591516
+      },
+      "rendered": {
+        "n": 5,
+        "median": 7514,
+        "min": 7448,
+        "max": 7548,
+        "madPct": 0.45248868778280543
+      },
+      "answered": {
+        "n": 5,
+        "median": 2450,
+        "min": 2371,
+        "max": 2670,
+        "madPct": 3.2244897959183674
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1830178816,
+        "min": 1772593152,
+        "max": 1888239616,
+        "madPct": 1.8985231222346308
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1830178816,
+        "min": 1772593152,
+        "max": 1888239616,
+        "madPct": 1.8985231222346308
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 22430.199951171875,
+          "firstPaint": 22430.199951171875,
+          "rendered": 24678,
+          "answered": 22218,
+          "documents": 1,
+          "memory": {
+            "peak": 3394453504,
+            "peakProcesses": 4,
+            "settled": 3394453504,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.18,
+            1.71,
+            0.69
+          ]
+        },
+        {
+          "fcp": 21895.60009765625,
+          "firstPaint": 21895.60009765625,
+          "rendered": 24458,
+          "answered": 21699,
+          "documents": 1,
+          "memory": {
+            "peak": 3427602432,
+            "peakProcesses": 4,
+            "settled": 3427602432,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.31,
+            1.93,
+            0.81
+          ]
+        },
+        {
+          "fcp": 22415.5,
+          "firstPaint": 22415.5,
+          "rendered": 24624,
+          "answered": 22203,
+          "documents": 1,
+          "memory": {
+            "peak": 3523448832,
+            "peakProcesses": 4,
+            "settled": 3523448832,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.88,
+            1.98,
+            0.87
+          ]
+        },
+        {
+          "fcp": 22524.300048828125,
+          "firstPaint": 22524.300048828125,
+          "rendered": 24753,
+          "answered": 22312,
+          "documents": 1,
+          "memory": {
+            "peak": 3456389120,
+            "peakProcesses": 4,
+            "settled": 3456389120,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.45,
+            1.99,
+            0.93
+          ]
+        },
+        {
+          "fcp": 22394.199951171875,
+          "firstPaint": 22394.199951171875,
+          "rendered": 24665,
+          "answered": 22175,
+          "documents": 1,
+          "memory": {
+            "peak": 3412844544,
+            "peakProcesses": 4,
+            "settled": 3412844544,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.63,
+            2.38,
+            1.11
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 22415.5,
+        "min": 21895.60009765625,
+        "max": 22524.300048828125,
+        "madPct": 0.09502375065523856
+      },
+      "rendered": {
+        "n": 5,
+        "median": 24665,
+        "min": 24458,
+        "max": 24753,
+        "madPct": 0.16622744780052706
+      },
+      "answered": {
+        "n": 5,
+        "median": 22203,
+        "min": 21699,
+        "max": 22312,
+        "madPct": 0.12610908435796964
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3427602432,
+        "min": 3394453504,
+        "max": 3523448832,
+        "madPct": 0.8398490948439145
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 3427602432,
+        "min": 3394453504,
+        "max": 3523448832,
+        "madPct": 0.8398490948439145
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 4353.89990234375,
+          "firstPaint": 4353.89990234375,
+          "rendered": 5461,
+          "answered": 1795,
+          "documents": 1,
+          "memory": {
+            "peak": 845758464,
+            "peakProcesses": 3,
+            "settled": 845758464,
+            "settledProcesses": 3
+          },
+          "load": [
+            1.95,
+            2.17,
+            1.16
+          ]
+        },
+        {
+          "fcp": 4260.699951171875,
+          "firstPaint": 4260.699951171875,
+          "rendered": 5424,
+          "answered": 1768,
+          "documents": 1,
+          "memory": {
+            "peak": 828055552,
+            "peakProcesses": 3,
+            "settled": 815095808,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.19,
+            2.2,
+            1.21
+          ]
+        },
+        {
+          "fcp": 4334.89990234375,
+          "firstPaint": 4334.89990234375,
+          "rendered": 5413,
+          "answered": 1757,
+          "documents": 1,
+          "memory": {
+            "peak": 862998528,
+            "peakProcesses": 3,
+            "settled": 862998528,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.63,
+            2.33,
+            1.29
+          ]
+        },
+        {
+          "fcp": 4395.5,
+          "firstPaint": 4395.5,
+          "rendered": 5505,
+          "answered": 1853,
+          "documents": 1,
+          "memory": {
+            "peak": 863019008,
+            "peakProcesses": 3,
+            "settled": 820817920,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.32,
+            2.28,
+            1.3
+          ]
+        },
+        {
+          "fcp": 4195.39990234375,
+          "firstPaint": 4195.39990234375,
+          "rendered": 5359,
+          "answered": 1730,
+          "documents": 1,
+          "memory": {
+            "peak": 844587008,
+            "peakProcesses": 3,
+            "settled": 827772928,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.89,
+            2.42,
+            1.39
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 4334.89990234375,
+        "min": 4195.39990234375,
+        "max": 4395.5,
+        "madPct": 1.3979584078397138
+      },
+      "rendered": {
+        "n": 5,
+        "median": 5424,
+        "min": 5359,
+        "max": 5505,
+        "madPct": 0.6821533923303835
+      },
+      "answered": {
+        "n": 5,
+        "median": 1768,
+        "min": 1730,
+        "max": 1853,
+        "madPct": 1.5271493212669682
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 845758464,
+        "min": 828055552,
+        "max": 863019008,
+        "madPct": 2.0384145987098274
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 827772928,
+        "min": 815095808,
+        "max": 862998528,
+        "madPct": 1.531473133656287
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 22384.699951171875,
+          "firstPaint": 22384.699951171875,
+          "rendered": 23003,
+          "answered": 22242,
+          "documents": 1,
+          "memory": {
+            "peak": 2705035264,
+            "peakProcesses": 4,
+            "settled": 2705035264,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.05,
+            2.18,
+            1.17
+          ]
+        },
+        {
+          "fcp": 22343.39990234375,
+          "firstPaint": 22343.39990234375,
+          "rendered": 22951,
+          "answered": 22043,
+          "documents": 1,
+          "memory": {
+            "peak": 2692374528,
+            "peakProcesses": 4,
+            "settled": 2684837888,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.17,
+            2.19,
+            1.21
+          ]
+        },
+        {
+          "fcp": 22127.199951171875,
+          "firstPaint": 22127.199951171875,
+          "rendered": 22775,
+          "answered": 21979,
+          "documents": 1,
+          "memory": {
+            "peak": 2660913152,
+            "peakProcesses": 4,
+            "settled": 2660913152,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.58,
+            2.32,
+            1.29
+          ]
+        },
+        {
+          "fcp": 22054.800048828125,
+          "firstPaint": 22054.800048828125,
+          "rendered": 22673,
+          "answered": 21907,
+          "documents": 1,
+          "memory": {
+            "peak": 2635354112,
+            "peakProcesses": 4,
+            "settled": 2626564096,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.59,
+            2.34,
+            1.33
+          ]
+        },
+        {
+          "fcp": 21919.39990234375,
+          "firstPaint": 21919.39990234375,
+          "rendered": 22548,
+          "answered": 21592,
+          "documents": 1,
+          "memory": {
+            "peak": 2673606656,
+            "peakProcesses": 4,
+            "settled": 2667331584,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.79,
+            2.63,
+            1.47
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 22127.199951171875,
+        "min": 21919.39990234375,
+        "max": 22384.699951171875,
+        "madPct": 0.9391158812984819
+      },
+      "rendered": {
+        "n": 5,
+        "median": 22775,
+        "min": 22548,
+        "max": 23003,
+        "madPct": 0.7727771679473107
+      },
+      "answered": {
+        "n": 5,
+        "median": 21979,
+        "min": 21592,
+        "max": 22242,
+        "madPct": 0.32758542244870104
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2673606656,
+        "min": 2635354112,
+        "max": 2705035264,
+        "madPct": 0.7019683302284537
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2667331584,
+        "min": 2626564096,
+        "max": 2705035264,
+        "madPct": 0.6563227498602588
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "No .ts edit: every string the apps page renders comes from the backend's texts (through the sqxTranslate pipe), from the API, or from a template. No component class on the page holds a string that reaches the DOM, so there is nothing a class edit could change that the harness can see.",
+      "memory": {
+        "peak": 1207840768,
+        "afterEdits": 1070305280,
+        "processes": 4
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 123,
+          "mode": "in-place",
+          "load": [
+            3.54,
+            2.69,
+            1.53
+          ]
+        },
+        {
+          "ms": 176,
+          "mode": "in-place",
+          "load": [
+            3.54,
+            2.69,
+            1.53
+          ]
+        },
+        {
+          "ms": 142,
+          "mode": "in-place",
+          "load": [
+            3.54,
+            2.69,
+            1.53
+          ]
+        },
+        {
+          "ms": 79,
+          "mode": "in-place",
+          "load": [
+            3.54,
+            2.69,
+            1.53
+          ]
+        },
+        {
+          "ms": 121,
+          "mode": "in-place",
+          "load": [
+            3.54,
+            2.69,
+            1.53
+          ]
+        },
+        {
+          "ms": 131,
+          "mode": "in-place",
+          "load": [
+            3.89,
+            2.77,
+            1.56
+          ]
+        },
+        {
+          "ms": 148,
+          "mode": "in-place",
+          "load": [
+            3.89,
+            2.77,
+            1.56
+          ]
+        },
+        {
+          "ms": 84,
+          "mode": "in-place",
+          "load": [
+            3.89,
+            2.77,
+            1.56
+          ]
+        },
+        {
+          "ms": 116,
+          "mode": "in-place",
+          "load": [
+            3.89,
+            2.77,
+            1.56
+          ]
+        },
+        {
+          "ms": 120,
+          "mode": "in-place",
+          "load": [
+            3.89,
+            2.77,
+            1.56
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 122,
+        "min": 79,
+        "max": 176,
+        "madPct": 11.885245901639344
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 1207840768,
+        "afterEdits": 1070305280,
+        "processes": 4
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "No .ts edit: every string the apps page renders comes from the backend's texts (through the sqxTranslate pipe), from the API, or from a template. No component class on the page holds a string that reaches the DOM, so there is nothing a class edit could change that the harness can see.",
+      "memory": {
+        "peak": 3412254720,
+        "afterEdits": 2729058304,
+        "processes": 4
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 1565,
+          "mode": "in-place",
+          "load": [
+            2.89,
+            2.67,
+            1.57
+          ]
+        },
+        {
+          "ms": 1577,
+          "mode": "in-place",
+          "load": [
+            2.89,
+            2.67,
+            1.57
+          ]
+        },
+        {
+          "ms": 1547,
+          "mode": "in-place",
+          "load": [
+            2.82,
+            2.66,
+            1.58
+          ]
+        },
+        {
+          "ms": 1465,
+          "mode": "in-place",
+          "load": [
+            2.82,
+            2.66,
+            1.58
+          ]
+        },
+        {
+          "ms": 1456,
+          "mode": "in-place",
+          "load": [
+            2.59,
+            2.61,
+            1.57
+          ]
+        },
+        {
+          "ms": 1464,
+          "mode": "in-place",
+          "load": [
+            2.59,
+            2.61,
+            1.57
+          ]
+        },
+        {
+          "ms": 1442,
+          "mode": "in-place",
+          "load": [
+            2.59,
+            2.61,
+            1.57
+          ]
+        },
+        {
+          "ms": 1508,
+          "mode": "in-place",
+          "load": [
+            2.47,
+            2.58,
+            1.56
+          ]
+        },
+        {
+          "ms": 1853,
+          "mode": "in-place",
+          "load": [
+            2.47,
+            2.58,
+            1.56
+          ]
+        },
+        {
+          "ms": 1581,
+          "mode": "in-place",
+          "load": [
+            2.43,
+            2.57,
+            1.57
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 1527.5,
+        "min": 1442,
+        "max": 1853,
+        "madPct": 3.797054009819967
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 3412254720,
+        "afterEdits": 2729058304,
+        "processes": 4
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 15454.907947,
+          "load": [
+            3.4,
+            2.82,
+            1.7
+          ],
+          "memory": {
+            "peak": 3722571776,
+            "peakProcesses": 3
+          }
+        },
+        {
+          "ms": 15518.921115000034,
+          "load": [
+            3.27,
+            2.86,
+            1.76
+          ],
+          "memory": {
+            "peak": 3700064256,
+            "peakProcesses": 3
+          }
+        },
+        {
+          "ms": 15566.699561999994,
+          "load": [
+            2.84,
+            2.8,
+            1.79
+          ],
+          "memory": {
+            "peak": 3861450752,
+            "peakProcesses": 3
+          }
+        },
+        {
+          "ms": 15398.054586999933,
+          "load": [
+            3.47,
+            2.97,
+            1.89
+          ],
+          "memory": {
+            "peak": 3684098048,
+            "peakProcesses": 3
+          }
+        },
+        {
+          "ms": 15359.21534600004,
+          "load": [
+            3.93,
+            3.12,
+            1.99
+          ],
+          "memory": {
+            "peak": 3671007232,
+            "peakProcesses": 3
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 15454.907947,
+        "min": 15359.21534600004,
+        "max": 15566.699561999994,
+        "madPct": 0.4141931367016641
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3700064256,
+        "min": 3671007232,
+        "max": 3861450752,
+        "madPct": 0.6083007873039489
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "app/bench-blog"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 533,
+            "raw": 18333685,
+            "gzip": 4738519
+          },
+          "css": {
+            "files": 6,
+            "raw": 827459,
+            "gzip": 348483
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 2,
+            "raw": 2126411,
+            "gzip": 558820
+          },
+          "css": {
+            "files": 1,
+            "raw": 694964,
+            "gzip": 315446
+          }
+        }
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 25379.777741000056,
+          "load": [
+            3.47,
+            2.86,
+            1.73
+          ],
+          "memory": {
+            "peak": 2570395648,
+            "peakProcesses": 3
+          }
+        },
+        {
+          "ms": 25786.137411999982,
+          "load": [
+            2.94,
+            2.8,
+            1.76
+          ],
+          "memory": {
+            "peak": 2563117056,
+            "peakProcesses": 3
+          }
+        },
+        {
+          "ms": 25823.93247800006,
+          "load": [
+            3.26,
+            2.89,
+            1.84
+          ],
+          "memory": {
+            "peak": 2615402496,
+            "peakProcesses": 3
+          }
+        },
+        {
+          "ms": 25839.79087300005,
+          "load": [
+            3.53,
+            3,
+            1.92
+          ],
+          "memory": {
+            "peak": 2614599680,
+            "peakProcesses": 3
+          }
+        },
+        {
+          "ms": 25936.844031000044,
+          "load": [
+            3.82,
+            3.13,
+            2.01
+          ],
+          "memory": {
+            "peak": 2647613440,
+            "peakProcesses": 3
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 25823.93247800006,
+        "min": 25379.777741000056,
+        "max": 25936.844031000044,
+        "madPct": 0.14635674110547336
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2614599680,
+        "min": 2563117056,
+        "max": 2647613440,
+        "madPct": 1.2626697789544592
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "app/bench-blog"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 539,
+            "raw": 18424339,
+            "gzip": 4779897
+          },
+          "css": {
+            "files": 6,
+            "raw": 836092,
+            "gzip": 349764
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 2,
+            "raw": 2144165,
+            "gzip": 572176
+          },
+          "css": {
+            "files": 1,
+            "raw": 703597,
+            "gzip": 316727
+          }
+        }
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 13222.22759200004,
+          "passed": 1838,
+          "files": 156,
+          "load": [
+            3.49,
+            3.16,
+            2.11
+          ],
+          "memory": {
+            "peak": 2651316224,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 13679.207463999977,
+          "passed": 1862,
+          "files": 156,
+          "load": [
+            3.66,
+            3.25,
+            2.18
+          ],
+          "memory": {
+            "peak": 2635026432,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 13314.340843999991,
+          "passed": 1871,
+          "files": 156,
+          "load": [
+            3.52,
+            3.25,
+            2.22
+          ],
+          "memory": {
+            "peak": 2647248896,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 13320.44438,
+          "passed": 1890,
+          "files": 156,
+          "load": [
+            4.35,
+            3.49,
+            2.35
+          ],
+          "memory": {
+            "peak": 2676404224,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 13806.215093999985,
+          "passed": 1805,
+          "files": 156,
+          "load": [
+            4.74,
+            3.67,
+            2.45
+          ],
+          "memory": {
+            "peak": 2647609344,
+            "peakProcesses": 4
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 13320.44438,
+        "min": 13222.22759200004,
+        "max": 13806.215093999985,
+        "madPct": 0.7373386742819876
+      },
+      "passed": 1838,
+      "files": 156,
+      "memoryPeak": {
+        "n": 5,
+        "median": 2647609344,
+        "min": 2635026432,
+        "max": 2676404224,
+        "madPct": 0.1400085706904047
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 25741.618059,
+          "passed": 1789,
+          "files": 156,
+          "load": [
+            3.71,
+            3.22,
+            2.14
+          ],
+          "memory": {
+            "peak": 3291201536,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 25766.218710000045,
+          "passed": 1791,
+          "files": 156,
+          "load": [
+            3.59,
+            3.26,
+            2.2
+          ],
+          "memory": {
+            "peak": 3236085760,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 25968.379487999948,
+          "passed": 1813,
+          "files": 156,
+          "load": [
+            3.87,
+            3.34,
+            2.27
+          ],
+          "memory": {
+            "peak": 3234353152,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 25875.771248000092,
+          "passed": 1835,
+          "files": 156,
+          "load": [
+            4.41,
+            3.55,
+            2.38
+          ],
+          "memory": {
+            "peak": 3237974016,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 26256.373189999955,
+          "passed": 1831,
+          "files": 156,
+          "load": [
+            4.55,
+            3.69,
+            2.48
+          ],
+          "memory": {
+            "peak": 3222949888,
+            "peakProcesses": 6
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 25875.771248000092,
+        "min": 25741.618059,
+        "max": 26256.373189999955,
+        "madPct": 0.4233788316880193
+      },
+      "passed": 1789,
+      "files": 156,
+      "memoryPeak": {
+        "n": 5,
+        "median": 3236085760,
+        "min": 3222949888,
+        "max": 3291201536,
+        "madPct": 0.058349998734273344
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 12523.27743999986,
+          "passed": 1882,
+          "files": 156,
+          "load": [
+            3.5,
+            3.6,
+            2.58
+          ],
+          "memory": {
+            "peak": 2586365952,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 12118.877915000077,
+          "passed": 1905,
+          "files": 156,
+          "load": [
+            3.91,
+            3.7,
+            2.65
+          ],
+          "memory": {
+            "peak": 2595053568,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 12043.905523000052,
+          "passed": 1850,
+          "files": 156,
+          "load": [
+            3.33,
+            3.58,
+            2.66
+          ],
+          "memory": {
+            "peak": 2642489344,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 12209.563183000078,
+          "passed": 1900,
+          "files": 156,
+          "load": [
+            4.18,
+            3.77,
+            2.75
+          ],
+          "memory": {
+            "peak": 2583429120,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 12493.016716000158,
+          "passed": 1876,
+          "files": 156,
+          "load": [
+            4.01,
+            3.82,
+            2.82
+          ],
+          "memory": {
+            "peak": 2575536128,
+            "peakProcesses": 4
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 12209.563183000078,
+        "min": 12043.905523000052,
+        "max": 12523.27743999986,
+        "madPct": 1.3567861316339211
+      },
+      "passed": 1882,
+      "files": 156,
+      "memoryPeak": {
+        "n": 5,
+        "median": 2586365952,
+        "min": 2575536128,
+        "max": 2642489344,
+        "madPct": 0.33590049363594465
+      }
+    },
+    {
+      "app": "squidex",
+      "label": "Squidex",
+      "kind": "real",
+      "components": 304,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 26061.708140000002,
+          "passed": 1778,
+          "files": 156,
+          "load": [
+            4.07,
+            3.72,
+            2.63
+          ],
+          "memory": {
+            "peak": 3188383744,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 26285.962240999797,
+          "passed": 1822,
+          "files": 156,
+          "load": [
+            3.85,
+            3.69,
+            2.66
+          ],
+          "memory": {
+            "peak": 3249389568,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 25796.550183000043,
+          "passed": 1772,
+          "files": 156,
+          "load": [
+            3.8,
+            3.67,
+            2.7
+          ],
+          "memory": {
+            "peak": 3239055360,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 25968.164187999908,
+          "passed": 1801,
+          "files": 156,
+          "load": [
+            4.64,
+            3.89,
+            2.81
+          ],
+          "memory": {
+            "peak": 3179327488,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 26069.50303000002,
+          "passed": 1793,
+          "files": 156,
+          "load": [
+            3.78,
+            3.77,
+            2.81
+          ],
+          "memory": {
+            "peak": 3200376832,
+            "peakProcesses": 6
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 26061.708140000002,
+        "min": 25796.550183000043,
+        "max": 26285.962240999797,
+        "madPct": 0.3589325438593242
+      },
+      "passed": 1778,
+      "files": 156,
+      "memoryPeak": {
+        "n": 5,
+        "median": 3200376832,
+        "min": 3179327488,
+        "max": 3249389568,
+        "madPct": 0.6577145475348823
+      }
+    }
+  ]
+}
