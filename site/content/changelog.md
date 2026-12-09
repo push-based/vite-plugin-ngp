@@ -14,6 +14,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - Sass and Less now work in a component's inline `styles`. Set `inlineStyleLanguage: 'scss'`, angular.json's option under the same name, and Vite compiles each inline style before ngp scopes it, in the dev server, in builds and under Vitest. A relative `@use` resolves from the component's folder, and an edit to the style or to a partial it uses updates the component in place. Before, inline styles had to be plain CSS, and an app made with `ng new --style=scss` had to move each one into a file. `<style>` elements in templates are still plain CSS. [Inline styles](styles#inline-styles)
 - A new option, `processInlineCss`, runs your PostCSS config on plain-CSS inline `styles` and inlines their `@import`s, as `ng build` does. It's off by default, so an inline style still ships as you wrote it unless you ask. [Plain CSS through Vite](styles#plain-css-through-vite)
 
+### Fixes
+
+- An app without `@angular/localize` type-checks with `skipLibCheck: false`. The plugin's type declarations imported it for the `i18n` option's types, though it's an optional peer, so `tsc` and the plugin's own check in `vite build` stopped with `TS2307: Cannot find module '@angular/localize'` in `dist/i18n.d.ts`. The declarations no longer import an optional peer. [Compatibility](compatibility#what-the-package-accepts)
+
 ### Docs
 
 - The figures on the Performance and Benchmarks pages fit the page. They were drawn wider than the docs column, so each was cut on the right, and the at-a-glance table lost its last column, the one with how many times faster the plugin is. Each bar now also carries how many times the plugin's number it is, at every app size and where the plugin loses too, and each figure says under its axis that shorter is better and when and on what it was measured. In the tables, numbers are right-aligned and a value stays on one line with its unit. [Performance](performance#starting-the-dev-server), [Benchmarks on real apps](benchmarks#starting-the-dev-server)
