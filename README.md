@@ -13,25 +13,26 @@
 
 ## Why it exists
 
-Every Angular dev server today is built on ngc, which can't compile one file until it has built a TypeScript program for the whole project. So the tools work around Vite instead of with it. `ng serve` uses Vite only to serve esbuild's output. Analog's default path compiles the whole program up front, from disk, and returns that output whatever code Vite passes to its transform. That's where slow cold starts and whole-program recompiles on every edit come from.
+Every Angular dev server today is built on ngc, which can't compile one file until it has built a TypeScript program for the whole project. That's where slow cold starts and whole-program recompiles on every edit come from. ngp's analyzer answers per file, on demand, with output identical to a full build, which is what a Vite transform needs.
 
-ngp's analyzer answers per file, on demand, with output identical to a full build. That's what a Vite transform needs. On a generated app of 5,000 components, the plugin shows the first page 1.6 s after you start the dev server, where `ng serve` takes 28.4 s. A template edit reaches the page in 100–130 ms, where `ng serve` takes 1.8 s. Both were measured end to end on one laptop; the [Performance](https://push-based.github.io/vite-plugin-ngp/performance/) page has the tables, and [Benchmarks on real apps](https://push-based.github.io/vite-plugin-ngp/benchmarks/) measures nine open-source Angular apps on GitHub's runners.
+On a generated app of 5,000 components, the plugin shows the first page 1.6 s after you start the dev server, where `ng serve` takes 28.4 s. A template edit reaches the page in 100–130 ms, where `ng serve` takes 1.8 s. [Performance](https://push-based.github.io/vite-plugin-ngp/performance/) has the tables, measured on one laptop, and [Benchmarks on real apps](https://push-based.github.io/vite-plugin-ngp/benchmarks/) measures nine open-source Angular apps on GitHub's runners.
 
 ## What works
 
-A first version on top of a prototype compiler. Everything below was checked in the [playground](playground) or on the docs site, which is itself built with the plugin.
+A first version on top of a prototype compiler. Each line links to the page that documents it, and [Status](https://push-based.github.io/vite-plugin-ngp/status/) has the full list, with how each piece was checked.
 
-- Per-module compilation from the code Vite hands over, in dev and in production builds.
-- Component HMR for external templates, stylesheets, and inline `template` and `styles`. Other `.ts` edits reload the page, as under `ng serve`.
-- Server rendering with hydration, in the dev server and in builds, with `@angular/ssr`: render modes, status codes and prerendering.
-- Template and TypeScript type-checking in a separate process, with TypeScript 7 or tsrs. Errors show in the terminal and the browser overlay, and fail `vite build`.
-- Production builds with Angular's linker and the CLI's build optimizer. The JavaScript comes out within 3% of `ng build`'s.
-- Component stylesheets through Vite's CSS pipeline, so Sass and PostCSS work, with Angular's view encapsulation.
-- Angular i18n: extraction, and one translated folder per locale from a single build.
-- Vitest with TestBed, compiling only the specs a run asks for.
-- `fileReplacements`, `budgets` and `polyfills` from angular.json, and one app at a time in an Nx workspace.
-- Builds and test runs reuse compiled output from the last run, for every module whose inputs haven't changed.
-- Vite+: `vp create @push-based/ngp` for a new app, `vp migrate` for an existing one, then `vp dev`, `vp build`, `vp test` and `vp check`.
+- [Component HMR](https://push-based.github.io/vite-plugin-ngp/how-it-works/#component-hmr) for templates, stylesheets and inline styles
+- [Server rendering](https://push-based.github.io/vite-plugin-ngp/server-rendering/) with hydration, and `@angular/ssr`
+- [Type-checking](https://push-based.github.io/vite-plugin-ngp/type-checking/) of templates and TypeScript, in a separate process
+- [Production builds](https://push-based.github.io/vite-plugin-ngp/performance/#bundle-size) with JavaScript within 3% of `ng build`'s, gzipped
+- [Component styles](https://push-based.github.io/vite-plugin-ngp/styles/) through Vite's CSS pipeline: Sass, Less and PostCSS
+- [i18n](https://push-based.github.io/vite-plugin-ngp/i18n/): extraction, and one translated folder per locale from a single build
+- [Vitest](https://push-based.github.io/vite-plugin-ngp/testing/) with TestBed
+- [`fileReplacements`, `budgets` and `polyfills`](https://push-based.github.io/vite-plugin-ngp/migrating-from-ng-build/) from angular.json
+- [Nx workspaces](https://push-based.github.io/vite-plugin-ngp/nx/), one app at a time
+- [Reuse of compiled output](https://push-based.github.io/vite-plugin-ngp/how-it-works/#reusing-output-between-builds) between builds and test runs
+- [Vite+](https://push-based.github.io/vite-plugin-ngp/vite-plus/): `vp create`, `vp migrate`, `vp dev`, `vp build`, `vp test` and `vp check`
+- [A new app](https://push-based.github.io/vite-plugin-ngp/creating-an-app/) from `npm create @push-based/ngp`, and [generated code](https://push-based.github.io/vite-plugin-ngp/generating-code/) from `ngp-generate`
 
 **Not yet:** `@angular/ssr` with i18n, the service worker, library builds, and Windows on arm64 outside WSL 2.
 
@@ -67,10 +68,7 @@ To run the playground in this repo, or to work on the plugin, [docs/building.md]
 
 ## How it works
 
-- **Compile on request.** Vite's `transform` hands each `.ts` file to ngp, which returns TypeScript with the decorators compiled away.
-- **Edits stay small.** The analyzer reports which files went stale, and the plugin invalidates just those in Vite's module graph, instead of recompiling the program.
-- **Libraries get linked.** Angular's linker runs on `node_modules` in pre-bundling and in builds, so the browser never needs the JIT compiler.
-- **HMR speaks the CLI's protocol,** so Angular's runtime applies component updates unchanged.
+Vite's `transform` hands each `.ts` file to ngp, which returns TypeScript with the decorators compiled away. When you edit a file, ngp's analyzer reports which files went stale, and the plugin invalidates just those in Vite's module graph instead of recompiling the program.
 
 [How it works](https://push-based.github.io/vite-plugin-ngp/how-it-works/) has the details, and [Compared with alternatives](https://push-based.github.io/vite-plugin-ngp/comparison/) sets the plugin next to `ng serve`, Analog and `@oxc-angular/vite`.
 
