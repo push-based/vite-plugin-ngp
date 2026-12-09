@@ -1,0 +1,126 @@
+{
+  "name": "bitwarden",
+  "label": "Bitwarden web vault",
+  "repo": "https://github.com/bitwarden/clients.git",
+  "homepage": "https://github.com/bitwarden/clients",
+  "sha": "9693c4bff544b0d732514ecf453194668513965b",
+  "angularVersion": "22.3.2",
+  "angularCliVersion": "22.3.0",
+  "extraPins": {
+    "@ngtools/webpack": "22.3.0",
+    "typescript": "6.0.3",
+    "@babel/core": "8.1.5",
+    "@babel/preset-env": "8.1.5",
+    "ngx-toastr": "20.0.5",
+    "@ng-select/ng-select": "24.2.3",
+    "@angular-eslint/schematics": "22.8.0",
+    "ts-jest": "29.4.15"
+  },
+  "extraPinsNotes": "The web vault at this commit is on Angular 21.2 and TypeScript 5.9, and moving it to 22.3 takes these with it, as the upgrade Bitwarden would make: @ngtools/webpack 22.3.0 is the CLI release that compiles the webpack build; Angular 22.3 needs TypeScript 6; its linker needs Babel 8, which the Jest and webpack Babel configs load (and ts-jest 29.4.15 is the first release whose peer range takes Babel 8); ngx-toastr 19 imports ComponentFactoryResolver, which Angular 22 removed, and 20.0.5 doesn't; @ng-select/ng-select 24.2.3 and @angular-eslint/schematics 22.8.0 are the releases whose peer ranges take Angular 22.3. The source changes the upgrade needs are in bitwarden.patch.",
+  "install": [
+    "npm pkg set overrides.vite=8.3.4",
+    "npm install --legacy-peer-deps --ignore-scripts --no-audit --no-fund"
+  ],
+  "installNotes": "npm, as the repo's CI installs, with --ignore-scripts: the skipped scripts are husky and the desktop app's native modules. --legacy-peer-deps because optional peers of a few tools (compodoc's tsconfck and i18next, for one) still name TypeScript 5. The root package.json overrides vite to 7.3.7 for Storybook; Angular CLI 22.3 and vite-plugin-ngp need Vite 8, so the override moves to 8.3.4, the bench's own Vite.",
+  "notes": "Nx monorepo (npm workspaces) with the browser extension, desktop app, CLI and web vault. The web vault is apps/web: an NgModule app with hash routing, Tailwind, and Bitwarden's Rust SDK as WebAssembly, which it compiles from libs/ through tsconfig paths. Its build is webpack with @ngtools/webpack's AngularWebpackPlugin, not an Angular CLI builder: apps/web/webpack.config.js, which Nx's web:build and web:serve targets only wrap. So the harness runs webpack as the app's own scripts do (bench-webpack.mjs), and the bench covers the open-source build (oss), not the licensed bit-web one. The app asks the server for its config before it settles, so the harness runs a stub API on the page's origin. The page it renders is the log-in page, where a signed-out visitor lands. The Vite config turns HMR off to work around a plugin bug; vite.config.ngp.mjs says why. webpack's dev server reloads the page on an edit too (its config sets hot: false).",
+  "tsconfigApp": "apps/web/tsconfig.build.json",
+  "sourceDirs": [
+    "apps/web/src",
+    "libs"
+  ],
+  "rootTag": "<app-root",
+  "gate": "() => document.querySelector('app-root auth-anon-layout h1')?.textContent.trim() === 'Log in to Bitwarden' && !!document.querySelector('app-root auth-anon-layout input#email[formcontrolname=\"email\"]') && getComputedStyle(document.body).backgroundColor !== 'rgba(0, 0, 0, 0)'",
+  "gateNotes": "The log-in page's heading (translated from messages.json, so the i18n service loaded) and its email field, and a body background that only Tailwind's stylesheet sets, so the global styles loaded too.",
+  "lazy": {
+    "path": "accept-emergency",
+    "gate": "() => { const want = '#/accept-emergency?id=6b1a4c2e-0d3f-4f6e-9a7b-2c8d1e5f4a90&name=Bench%20User&email=bench%40example.com&token=bench'; if (!location.hash.startsWith('#/accept-emergency')) location.hash = want; const t = document.querySelector('app-root auth-anon-layout main')?.textContent ?? ''; return t.includes('Bench User') && t.includes(\"You've been invited to become an emergency contact\"); }"
+  },
+  "lazyNotes": "The emergency-access invite page, the one lazy route (loadComponent) a signed-out visitor can open: everything else lazy sits behind the auth guard. A visitor gets there from the link in an invitation email, not from the log-in page, and the app routes by hash, which the harness's history.pushState navigation drops. So the gate navigates the way the email link does, by setting location.hash to an invite for a made-up user, and then waits for the page to show that user's name.",
+  "template": "libs/auth/src/angular/login/login.component.html",
+  "ts": null,
+  "tsNotes": "No .ts edit: every string the log-in page renders comes from apps/web/src/locales/en/messages.json, from a template, or from process.env (the version in the footer), so there is no literal in a class the harness could see change.",
+  "stub": {
+    "script": "api-stub.mjs",
+    "port": 3470,
+    "proxy": [
+      "/api"
+    ],
+    "notes": "Answers GET /api/config, the one request the log-in and invite pages make, as a self-hosted server with no feature flags. Both dev servers proxy /api to it through apps/web/config/local.json, as a developer points the web vault at a local server; the build calls /api on its own origin, which the harness's static server proxies here."
+  },
+  "cli": {
+    "id": "cli",
+    "label": "webpack",
+    "pkg": "webpack",
+    "dev": [
+      "bench-webpack.mjs",
+      "serve",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "{port}"
+    ],
+    "build": [
+      "bench-webpack.mjs",
+      "build"
+    ],
+    "outDir": "apps/web/build",
+    "caches": [
+      "node_modules/.cache",
+      "apps/web/node_modules/.cache"
+    ],
+    "env": {
+      "NODE_OPTIONS": "--max-old-space-size=8192"
+    },
+    "notes": "bench-webpack.mjs runs webpack-cli from apps/web as apps/web/package.json's scripts do: serve is build:oss:watch (ENV and NODE_ENV unset, so development) on HTTP instead of the config's HTTPS; build is dist:oss:selfhost (ENV=selfhosted, NODE_ENV=production), what the self-hosted Docker image builds. NODE_OPTIONS is the repo's .npmrc node-options, which npm scripts get: webpack serve runs out of heap at Node's default. The caches are webpack's filesystem cache (node_modules/.cache/webpack) and babel-loader's (apps/web/node_modules/.cache); both are on in development only."
+  },
+  "ngp": {
+    "outDir": "dist-ngp",
+    "caches": [
+      "node_modules/.vite-ngp"
+    ]
+  },
+  "index": {
+    "from": "apps/web/src/index.html",
+    "styles": [
+      "apps/web/src/css/tailwind.css"
+    ],
+    "entry": "apps/web/src/main.ts"
+  },
+  "test": {
+    "notes": "The app's own runner is Jest: the root jest.config.js lists each app's and library's jest.config.js as a project, most of them on jest-preset-angular with jsdom and the zone test env, and npm test runs it. The bench runs the 1,001 spec files of apps/web and the 25 libraries it imports whose specs run on jsdom; bench-specs.txt says what's left out and why. bench-jest.mjs runs Jest from the root as npm test does, with the spec files as paths, coverage off, and Jest's cache in .jest-cache. The plugin side is vitest.config.ngp.mjs: one Vitest project over the same 26 Jest projects, jsdom, globals, the shared Jest-compat setup, each spec's own project's setup files (bench-bitwarden-jest-setup.mjs), tsconfig.base.json's paths, the plugin's JIT switches for specs (jitCompat, runtimeScopes, extendedDiagnostics as warnings), zone.js as a polyfill so async functions are lowered for Zone.js, every Angular library in node_modules inlined, and dangerouslyIgnoreUnhandledErrors for errors thrown after tests that pass on both. 965 of the 1,001 files pass on both (Jest fails 1 and skips 2, Vitest fails 33, all of them runner or shim differences), and 964 are in the list: the one spec with a Jest snapshot file is out, because Vitest rewrites the file in its own format. Coverage is off on both sides. Each runner uses its default parallelism (the root jest.config.js's 8 workers for Jest, Vitest's own).",
+    "specs": "bench-specs.txt",
+    "one": "apps/web/src/app/auth/settings/account/change-email.component.spec.ts",
+    "cli": {
+      "run": [
+        "bench-jest.mjs"
+      ],
+      "spec": [
+        "{spec}"
+      ],
+      "caches": [
+        ".jest-cache"
+      ],
+      "passed": "^Tests:[^\\n]*?(\\d+) passed",
+      "failed": "^Tests:[^\\n]*?(\\d+) failed",
+      "notes": "Jest from the repository root through bench-jest.mjs, which prints Jest's own summary. Its transform cache is .jest-cache at the root; test-cold clears it."
+    },
+    "ngp": {
+      "run": [
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--config",
+        "vitest.config.ngp.mjs"
+      ],
+      "spec": [
+        "{spec}"
+      ],
+      "caches": [
+        "node_modules/.vite-ngp-test",
+        "node_modules/.vitest-cache"
+      ],
+      "passed": "^\\s*Tests\\s+[^\\n]*?(\\d+) passed",
+      "failed": "^\\s*Tests\\s+[^\\n]*?(\\d+) failed",
+      "notes": "vitest run with the bench's config. Its cacheDir, node_modules/.vite-ngp-test, holds the plugin's output cache; Vitest 5 keeps its module cache in node_modules/.vitest-cache. test-cold clears both."
+    }
+  }
+}

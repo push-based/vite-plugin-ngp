@@ -14,7 +14,7 @@ on:
     inputs:
       apps:
         description: Apps from bench/real, comma-separated
-        default: super-productivity,ghostfolio,kavita,paperless-ngx,squidex,openproject,dspace,ever-gauzy
+        default: super-productivity,ghostfolio,kavita,paperless-ngx,squidex,openproject,dspace,ever-gauzy,bitwarden
       metrics:
         description: >-
           Metrics, comma-separated (dev-cold, dev-warm, edit, build, typecheck, test-cold, test-warm,
