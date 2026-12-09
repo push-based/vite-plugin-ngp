@@ -66,9 +66,27 @@ It has four limits a `styleUrl` file doesn't:
 - **`<style>` elements in templates stay plain CSS.** ngp finds them when it parses the template, after the plugin's turn. `ng build` compiles those too.
 - **Only PostCSS sees an inline style, not Vite plugins.** The plugin calls Vite's CSS compiler as a function, so no module is loaded and no plugin's `transform` runs. `@tailwindcss/vite` skips inline styles; a PostCSS plugin doesn't.
 - **`url()`s stay as written**, with or without a preprocessor. Put a stylesheet that refers to assets in a file.
-- **Plain CSS gets none of it.** With the default `'css'`, inline styles skip Vite entirely, PostCSS included.
+- **Plain CSS gets none of it unless you ask.** With the default `'css'`, inline styles skip Vite entirely, PostCSS included. [`processInlineCss`](configuration#processinlinecss) sends them through, as the [next section](styles#plain-css-through-vite) describes.
 
 It costs a compile per inline style. On 200 generated components with a six-line inline style each, compiling them all in the dev server took 226 ms as plain CSS and 407 ms as SCSS, so about 0.9 ms a style, and 431 ms when each also used a partial. Those are medians of three runs with `sass` 1.105.2 on an Apple M4 Max.
+
+### Plain CSS through Vite {#plain-css-through-vite}
+
+An inline style written in CSS ships as you wrote it. Your PostCSS config doesn't run on it, and an `@import` in it reaches the browser, which resolves it against the page. `ng build` treats it differently: there an inline style goes through the same pipeline as a file.
+
+[`processInlineCss`](configuration#processinlinecss) gives you that:
+
+```ts
+export default defineConfig({
+  plugins: [ngp({processInlineCss: true})],
+});
+```
+
+Each plain-CSS inline style then goes to Vite before ngp scopes it. Vite inlines an `@import` of a file, found from the component's folder, and runs your PostCSS config, or Lightning CSS if `css.transformer` says so. An edit to an imported file updates the components that import it, in place. The limits above hold here too: no Vite plugin's `transform` runs, and `url()`s stay as written.
+
+It's a switch, and off, because it changes what ships. Turned on by default, every PostCSS plugin in your config would start rewriting inline styles that work today, and a bug in one would show up in components nobody touched.
+
+Time isn't the reason. On 200 generated components with a four-line plain-CSS inline style each, compiling them all in the dev server took 215 ms with the option off and 210 ms with it on, 222 ms with a PostCSS plugin that changes nothing, and 245 ms when each style also imported a file. The first two are the same within the runs' spread: Vite returns a style untouched when there's no PostCSS config and the style has no `@import` and no `url()`. So PostCSS's own parse and print cost about 0.04 ms a style, an `@import` about 0.15 ms, and your plugins whatever they cost on a file. Those are medians of five runs with Vite 8.3.4 on an Apple M4 Max.
 
 ## In the dev server
 
@@ -129,6 +147,7 @@ Inline `styles` aren't stubbed: they're in the component's code, compiled with `
 | SCSS, Sass, Less in `styleUrl` files | Yes | Yes, through Vite |
 | Preprocessor in inline `styles` | With `inlineStyleLanguage` | With [`inlineStyleLanguage`](configuration#inlinestylelanguage) |
 | Preprocessor in a template's `<style>` element | With `inlineStyleLanguage` | No |
+| PostCSS and `@import` inlining in plain-CSS inline `styles` | Yes | With [`processInlineCss`](configuration#processinlinecss) |
 | Preprocessor options | `stylePreprocessorOptions` | Vite's `css.preprocessorOptions` |
 | Global stylesheets | `styles` in `angular.json` | Imported from `main.ts` or linked from `index.html` |
 | Editing a stylesheet of a `ShadowDom` component | Reloads the page | Updates in place |

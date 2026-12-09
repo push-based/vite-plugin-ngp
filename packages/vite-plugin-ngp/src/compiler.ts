@@ -58,8 +58,8 @@ export interface CompilerOptions {
    */
   staticDefer?: boolean;
   /**
-   * Compiles each inline style before ngp scopes it (`inlineStyleLanguage`). Without it, inline
-   * styles reach ngp as written.
+   * Compiles each inline style before ngp scopes it (`inlineStyleLanguage`, `processInlineCss`).
+   * Without it, inline styles reach ngp as written.
    */
   preprocessInlineStyle?: InlineStylePreprocessor;
 }
@@ -289,8 +289,8 @@ export class NgpCompiler {
 
   /**
    * The analyzer's metadata for a file, with each inline style compiled to CSS when there's a
-   * preprocessor (`inlineStyleLanguage`). ngp scopes and emits whatever `styles` holds, and it
-   * never looks at the decorator's own text for them.
+   * preprocessor (`inlineStyleLanguage`, `processInlineCss`). ngp scopes and emits whatever
+   * `styles` holds, and it never looks at the decorator's own text for them.
    *
    * `<style>` elements in a template aren't in the metadata: ngp finds them when it parses the
    * template, so they stay as written.

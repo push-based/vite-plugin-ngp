@@ -1,7 +1,8 @@
-// `inlineStyleLanguage`: inline `styles` compiled by Vite's CSS pipeline before ngp scopes them
-// (decision 96 in docs/decisions.md). The fixture's card has SCSS in its `styles` that uses a
-// partial, and its banner has SCSS that uses none. Run `pnpm build` first; needs an ngp toolchain
-// build, and `sass`.
+// `inlineStyleLanguage` and `processInlineCss`: inline `styles` compiled by Vite's CSS pipeline
+// before ngp scopes them (decision 96 in docs/decisions.md). The `inline-styles` fixture's
+// card has SCSS in its `styles` that uses a partial, and its banner has SCSS that uses none. The
+// `inline-css` fixture's chip has plain CSS with an `@import`. Run `pnpm build` first; needs an
+// ngp toolchain build, and `sass`.
 
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -36,10 +37,38 @@ async function until(condition) {
   }
 }
 
-/** A dev server on a copy of the fixture, with what it sent over the client's HMR channel. */
-async function serve(label, options) {
-  const root = await copyFixture('inline-styles', label);
+/**
+ * The chip's inline style in compiled code, as `<the host's display> | <the chip's declarations>`:
+ * the imported file's rule inlined, and both rules scoped. Undefined when it isn't there.
+ */
+function chipStyle(code) {
+  const match = /\[_nghost-%COMP%\]\s*\{\s*display: ([\w-]+);\s*\}\s*\.chip\[_ngcontent-%COMP%\]\s*\{\s*([^}]*?)\s*\}/.exec(code);
+  return match ? `${match[1]} | ${match[2].replace(/\s+/g, ' ')}` : undefined;
+}
+
+/** A PostCSS plugin that writes `size: x` out as `width: x; height: x`, as Vite's `css.postcss`. */
+const postcss = {
+  plugins: [
+    {
+      postcssPlugin: 'test-size',
+      Once(root) {
+        root.walkDecls('size', (decl) => {
+          decl.cloneBefore({prop: 'width'});
+          decl.prop = 'height';
+        });
+      },
+    },
+  ],
+};
+
+/**
+ * A dev server on a copy of a fixture, with what it sent over the client's HMR channel. `watched`
+ * is a file in `src` the watcher has to have seen before a test edits anything.
+ */
+async function serve(label, options, {fixture = 'inline-styles', watched = '_theme.scss', config = {}} = {}) {
+  const root = await copyFixture(fixture, label);
   const server = await createServer({
+    ...config,
     root,
     cacheDir: path.join(root, '.vite'),
     configFile: false,
@@ -49,7 +78,7 @@ async function serve(label, options) {
   });
   // Edits made before the watcher has seen the files would go unreported. And the watcher can
   // still report the copy itself for a moment, which would count as an edit to the partial.
-  await until(() => server.watcher.getWatched()[path.join(root, 'src')]?.includes('_theme.scss'));
+  await until(() => server.watcher.getWatched()[path.join(root, 'src')]?.includes(watched));
   await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
   const sent = [];
   const hot = server.environments.client.hot;
@@ -65,6 +94,7 @@ async function serve(label, options) {
     updates: () => sent.filter((p) => p.type === 'custom' && p.event === 'angular:component-update').map((p) => decodeURIComponent(p.data.id)),
     reloads: () => sent.filter((p) => p.type === 'full-reload'),
     card: async (environment = 'client') => unescaped((await server.environments[environment].transformRequest('/src/card.ts')).code),
+    chip: async (environment = 'client') => unescaped((await server.environments[environment].transformRequest('/src/chip.ts')).code),
     /** The update module the plugin serves for a component, as the browser would fetch it. */
     update: (id) =>
       new Promise((resolve, reject) => {
@@ -236,4 +266,54 @@ test('vitest: specs get compiled inline styles, and watch mode reruns them when 
     vitest.kill();
     await new Promise((resolve) => (vitest.exitCode === null ? vitest.once('exit', resolve) : resolve()));
   }
+});
+
+test('without processInlineCss, plain-CSS inline styles skip Vite, its PostCSS config included', async () => {
+  const {server, chip} = await serve('css-plain', {}, {fixture: 'inline-css', watched: 'base.css', config: {css: {postcss}}});
+  try {
+    const code = await chip();
+    // The @import is left for the browser, and `size` for nobody.
+    assert.match(code, /@import '\.\/base\.css';\s*\.chip\[_ngcontent-%COMP%\]\s*\{\s*color: #0ea5e9;\s*size: 2rem;/);
+    assert.equal(chipStyle(code), undefined);
+  } finally {
+    await server.close();
+  }
+});
+
+test('processInlineCss, dev server: inlines @imports, applies PostCSS, and updates in place', async () => {
+  const {root, server, updates, reloads, chip, update} = await serve(
+    'css-dev',
+    {processInlineCss: true},
+    {fixture: 'inline-css', watched: 'base.css', config: {css: {postcss}}},
+  );
+  try {
+    // The imported file's rule is in the style, scoped with it, and `size` went through PostCSS.
+    const compiled = 'inline-block | color: #0ea5e9; width: 2rem; height: 2rem;';
+    const code = await chip();
+    assert.equal(chipStyle(code), compiled);
+    // No @import left for the browser. The decorator's own text, kept in dev, still has one.
+    assert.doesNotMatch(code, /@import[^;]*;\s*\.chip\[_ngcontent/);
+    assert.equal(chipStyle(await chip('ssr')), compiled);
+
+    // An edit to the imported file updates the component that imported it, in place.
+    await fs.writeFile(path.join(root, 'src/base.css'), ':host {\n  display: block;\n}\n');
+    await until(() => updates().length > 0);
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    assert.deepEqual(updates(), ['src/chip.ts@Chip']);
+    assert.equal(reloads().length, 0);
+    const edited = compiled.replace('inline-block', 'block');
+    assert.equal(chipStyle(await update('src/chip.ts@Chip')), edited);
+    assert.equal(chipStyle(await chip()), edited);
+    assert.equal(chipStyle(await chip('ssr')), edited);
+  } finally {
+    await server.close();
+  }
+});
+
+test('processInlineCss, build: the processed CSS reaches the bundle', async () => {
+  const root = await copyFixture('inline-css', 'css-build');
+  await build(root, {processInlineCss: true, typeCheck: false}, {config: {css: {postcss}}});
+  const code = unescaped((await readOutput(path.join(root, 'dist'))).filter((f) => f.name.endsWith('.js')).map((f) => f.content).join('\n'));
+  assert.equal(chipStyle(code), 'inline-block | color: #0ea5e9; width: 2rem; height: 2rem;');
+  assert.ok(!code.includes('base.css'), 'no @import left in the bundle');
 });

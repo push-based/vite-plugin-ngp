@@ -140,10 +140,17 @@ export interface NgpPluginOptions {
    * The language of components' inline `styles`, like angular.json's `inlineStyleLanguage`:
    * `'css'`, `'scss'`, `'sass'` or `'less'`. With a preprocessor's, each inline style is compiled
    * by Vite's CSS pipeline, under Vite's `css` options, before ngp scopes it: the preprocessor,
-   * then your PostCSS config. Defaults to `'css'`, which ships inline styles as written.
-   * `<style>` elements in templates are plain CSS either way.
+   * then your PostCSS config. Defaults to `'css'`, which ships inline styles as written unless
+   * `processInlineCss` is set. `<style>` elements in templates are plain CSS either way.
    */
   inlineStyleLanguage?: 'css' | 'scss' | 'sass' | 'less';
+  /**
+   * Give plain-CSS inline `styles` to Vite's CSS pipeline too, before ngp scopes them: `@import`
+   * inlining and your PostCSS config, under Vite's `css` options. Defaults to false, which ships
+   * them as written and costs nothing. Does nothing with a preprocessor's `inlineStyleLanguage`,
+   * whose styles already go through it.
+   */
+  processInlineCss?: boolean;
   /**
    * Angular i18n: `i18n` attributes and `$localize`. `vite build` writes one folder per locale,
    * translated at build time. The dev server serves `devLocale`, translated at runtime. Off by
@@ -395,7 +402,10 @@ function compilerPlugin(
   if (!INLINE_STYLE_LANGUAGES.includes(inlineStyleLanguage)) {
     throw new Error(`[vite-plugin-ngp] inlineStyleLanguage must be 'css', 'scss', 'sass' or 'less', not ${JSON.stringify(inlineStyleLanguage)}` + seeTroubleshooting('invalid-option'));
   }
-  /** Compiles inline styles, for every compiler. Null for plain CSS, which needs no compiling. */
+  /**
+   * Compiles inline styles, for every compiler. Null for plain CSS that ships as written, which
+   * is plain CSS without `processInlineCss`.
+   */
   let preprocessInlineStyle: InlineStylePreprocessor | null = null;
   const cacheDirOption = options.cache && typeof options.cache === 'object' ? options.cache.dir : undefined;
   // An empty string would resolve to Vite's root. configResolved rejects every other spelling of
@@ -808,7 +818,8 @@ function compilerPlugin(
 
     configResolved(resolved) {
       config = resolved;
-      preprocessInlineStyle = inlineStyleLanguage === 'css' ? null : inlineStylePreprocessor(config, inlineStyleLanguage);
+      preprocessInlineStyle =
+        inlineStyleLanguage === 'css' && !options.processInlineCss ? null : inlineStylePreprocessor(config, inlineStyleLanguage);
       // Builds and test runs reuse output from the last run. The dev server compiles what the
       // page asks for, and a restart is already fast, so it stays out (decision 66).
       if (options.cache !== false && (config.command === 'build' || testing)) {
@@ -1134,7 +1145,8 @@ function compilerPlugin(
         return;
       }
       if (!(TS_MODULE.test(file) || file.endsWith('.html'))) {
-        // A file an inline style read when it was compiled, such as a Sass partial. Without HMR
+        // A file an inline style read when it was compiled, such as a Sass partial or an
+        // `@import`ed stylesheet. Without HMR
         // it's a watched file of the component's module, and Vite reloads the page.
         if (!hmr || !preprocessInlineStyle) {
           return;

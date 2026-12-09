@@ -25,6 +25,7 @@ description: Every option vite-plugin-ngp accepts, its default, and when to chan
 | [`budgets`](configuration#budgets) | `Budget[]`<br>Default `[]` | Checks angular.json's size budgets after `vite build` |
 | [`polyfills`](configuration#polyfills) | `string[]`<br>Default `[]` | Imports packages or files before your app, zone.js among them |
 | [`inlineStyleLanguage`](configuration#inlinestylelanguage) | `'css' \| 'scss' \| 'sass' \| 'less'`<br>Default `'css'` | Compiles Sass or Less in components' inline `styles`, as angular.json does |
+| [`processInlineCss`](configuration#processinlinecss) | `boolean`<br>Default `false` | Runs PostCSS on plain-CSS inline `styles` too, and inlines their `@import`s |
 | [`cache`](configuration#cache) | `boolean \| {dir?: string}`<br>Default `true` | Reuses compiled output between builds and test runs |
 | [`workspaceRoot`](configuration#workspaceroot) | `string`<br>Default: the folder of your tsconfig | Starts paths in compiled code at the workspace root, so projects share it |
 | [`test`](configuration#test) | `TestOptions`<br>Default: every switch off | Switches for specs, applied under Vitest only |
@@ -52,6 +53,7 @@ export default defineConfig({
       budgets: [],
       polyfills: [],
       inlineStyleLanguage: 'css',
+      processInlineCss: false,
       cache: true,
       workspaceRoot: undefined, // the folder of your tsconfig
       test: {}, // every switch off
@@ -306,6 +308,23 @@ ngp({inlineStyleLanguage: 'scss'});
 
 Sass in `styles` then works, a relative `@use` included, and edits still update the component in place. It costs about a millisecond per inline style, which plain CSS doesn't pay. `<style>` elements in templates stay plain CSS. See [Inline styles](styles#inline-styles).
 
+### `processInlineCss`
+
+- Type: `boolean`
+- Default: `false`
+
+Whether plain-CSS inline `styles` go through Vite before ngp scopes them. By default they don't: an inline style ships as you wrote it, your PostCSS config never sees it, and an `@import` in it is left for the browser.
+
+**`processInlineCss: true`** hands each one to Vite's CSS pipeline, under your `css` options. Vite inlines an `@import` of a file, found from the component's folder, and runs your PostCSS config, or Lightning CSS if that's your `css.transformer`. Turn it on when your inline styles need a PostCSS plugin or import files, which `ng build` gives them without asking:
+
+```ts
+ngp({processInlineCss: true});
+```
+
+It's off by default because it changes what ships, not because it's slow. Every PostCSS plugin you have would start rewriting every inline style, and an app whose inline styles work today has no use for that. A style with no `@import` and no `url()`, in an app with no PostCSS config, comes back from Vite untouched, at no cost we could measure.
+
+With a preprocessor's [`inlineStyleLanguage`](configuration#inlinestylelanguage), inline styles take this path already and the option changes nothing. See [Plain CSS through Vite](styles#plain-css-through-vite).
+
 ### `cache`
 
 - Type: `boolean | {dir?: string}`
@@ -412,7 +431,7 @@ Sharing is safe for most options, because the plugin knows when it runs under Vi
 
 - **Ignored under Vitest:** `ssr`, `hmr` and `budgets`. Keep them in the shared file.
 - **Ignored outside Vitest:** `test`. It can sit in the shared file too.
-- **Applied to both:** `fileReplacements`, `inlineStyleLanguage`, `engine`, `toolchain`, `cache` and `workspaceRoot`, which is what you want.
+- **Applied to both:** `fileReplacements`, `inlineStyleLanguage`, `processInlineCss`, `engine`, `toolchain`, `cache` and `workspaceRoot`, which is what you want.
 - **A different default under Vitest:** `tsconfig`, where Vitest looks for `tsconfig.spec.json` first; `entries`, none; and `typeCheck`, off. Setting one of these in the shared file sets it for specs too. `tsconfig: 'tsconfig.app.json'` hands specs a tsconfig that leaves them out, and `typeCheck: true` runs the type-check under Vitest too. Set them where they apply, or leave them out.
 
 ## What the package exports

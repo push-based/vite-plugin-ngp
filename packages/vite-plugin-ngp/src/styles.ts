@@ -22,8 +22,9 @@ import type {InlineStyle, InlineStylePreprocessor, NgpCompiler} from './compiler
 //   has no extra requests, like ngp's own output without externalRuntimeStyles.
 //
 // Inline `styles` never leave the component: ngp scopes them and prints them into its code. With
-// `inlineStyleLanguage` set, `inlineStylePreprocessor` compiles each one first, with the same
-// Vite pipeline called as a function.
+// `inlineStyleLanguage` set to a preprocessor's language, or with `processInlineCss`,
+// `inlineStylePreprocessor` compiles each one first, with the same Vite pipeline called as a
+// function. Otherwise they're plain CSS that Vite never sees.
 
 /** The file extensions Vite's CSS pipeline handles. Matches Vite's own CSS_LANGS_RE. */
 const CSS_LANGS = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)/;
@@ -165,10 +166,10 @@ interface CompiledInlineStyle {
 }
 
 /**
- * Compiles inline styles in `language` with Vite's `preprocessCSS`: the preprocessor, then
- * `@import` inlining and the app's PostCSS config, under Vite's `css` options, as for a
- * `styleUrl` file. It isn't a module, so no plugin's `transform` sees it, and `url()`s stay as
- * written, as they do in a plain inline style.
+ * Compiles inline styles in `language` with Vite's `preprocessCSS`: the preprocessor, unless the
+ * language is `'css'`, then `@import` inlining and the app's PostCSS config, under Vite's `css`
+ * options, as for a `styleUrl` file. It isn't a module, so no plugin's `transform` sees it, and
+ * `url()`s stay as written, as they do in a plain inline style.
  *
  * The style is compiled as a file next to the component, so a relative `@use` resolves from the
  * component's folder, as under `ng build`.
@@ -177,7 +178,7 @@ interface CompiledInlineStyle {
  * are unchanged: the browser's compiler and the server's ask for the same style, and so does every
  * HMR update of its component.
  */
-export function inlineStylePreprocessor(config: ResolvedConfig, language: Exclude<InlineStyleLanguage, 'css'>): InlineStylePreprocessor {
+export function inlineStylePreprocessor(config: ResolvedConfig, language: InlineStyleLanguage): InlineStylePreprocessor {
   const last = new Map<string, {css: string; result: Promise<CompiledInlineStyle>}>();
 
   const written = (files: string[]) =>
