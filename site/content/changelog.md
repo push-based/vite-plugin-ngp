@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 9 December 2026
 
+### Benchmarks
+
+- The benchmark never checked that a production build rendered. Its waits for the app and for a lazy route after a build returned at once, because the harness handed Puppeteer the gate's source rather than a call to it. The build numbers on both benchmark pages were checked for a clean exit and no console errors, not for what rendered, and the pages now say so. Dev-server and edit checks weren't affected. The next runs check builds in full. [Benchmarks](benchmarks#how-it-was-measured), [Performance](performance#what-was-measured)
+
 ### Docs
 
 - The figures on the Performance and Benchmarks pages fit the page. They were drawn wider than the docs column, so each was cut on the right, and the at-a-glance table lost its last column, the one with how many times faster the plugin is. Each bar now also carries how many times the plugin's number it is, at every app size and where the plugin loses too, and each figure says under its axis that shorter is better and when and on what it was measured. In the tables, numbers are right-aligned and a value stays on one line with its unit. [Performance](performance#starting-the-dev-server), [Benchmarks on real apps](benchmarks#starting-the-dev-server)

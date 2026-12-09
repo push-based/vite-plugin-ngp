@@ -28,7 +28,7 @@ import * as path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {parseArgs} from 'node:util';
 import {BENCH, hashSources, loadApp} from './lib/apps.mjs';
-import {gateHolds, launch, openApp} from './lib/browser.mjs';
+import {gateHolds, launch, openApp, waitForGate} from './lib/browser.mjs';
 import {environment, waitForQuiet} from './lib/env.mjs';
 import {sampleMemory} from './lib/memory.mjs';
 import {run, start, stop, waitForHttp} from './lib/proc.mjs';
@@ -411,7 +411,7 @@ async function buildSeries(app, active) {
           history.pushState({}, '', new URL(p, document.baseURI).pathname);
           dispatchEvent(new PopStateEvent('popstate', {state: {}}));
         }, app.lazy.path);
-        await opened.page.waitForFunction(app.lazy.gate, {polling: 'mutation', timeout: 60_000});
+        await waitForGate(opened.page, app.lazy.gate, 60_000);
         await sleep(500);
         boot = {errors: opened.errors, lazyRoute: app.lazy.path};
         errors.push(...opened.errors.map((e) => `boot: ${e}`));
