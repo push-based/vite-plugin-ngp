@@ -17,6 +17,13 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - The figures on the Performance and Benchmarks pages fit the page. They were drawn wider than the docs column, so each was cut on the right, and the at-a-glance table lost its last column, the one with how many times faster the plugin is. Each bar now also carries how many times the plugin's number it is, at every app size and where the plugin loses too, and each figure says under its axis that shorter is better and when and on what it was measured. In the tables, numbers are right-aligned and a value stays on one line with its unit. [Performance](performance#starting-the-dev-server), [Benchmarks on real apps](benchmarks#starting-the-dev-server)
 
+### Windows
+
+- Edits update the page on Windows. A template edit logged `hmr update` and the page stayed as it was: a component that another file imports listened for an id made of its full path, and the plugin sent the path from the root. An edit to an external template wasn't sent at all. [#181](https://github.com/push-based/vite-plugin-ngp/issues/181), [Paths on Windows](how-it-works#paths-on-windows)
+- An edit to an inline `template` that makes the file longer or shorter compiles on Windows. Before, the module answered 500 with `NG5002` or a parse error, on every request, until the edit was reverted. [#182](https://github.com/push-based/vite-plugin-ngp/issues/182), [Paths on Windows](how-it-works#paths-on-windows)
+- `vite build` type-checks a template that binds a child component's `input()` or `output()` on Windows. Before, the check failed with `TS2307: Cannot find module '//?/C:/...'`. [#185](https://github.com/push-based/vite-plugin-ngp/issues/185), [Paths on Windows](how-it-works#paths-on-windows)
+- All three had one cause: ngp's engine and Vite spell a file's path differently on Windows, and the engine took each spelling for a file of its own. The plugin now translates paths in both directions, and CI runs the plugin's edit tests on Windows on every change. [Status](status)
+
 ## 8 December 2026
 
 ### Fixes
