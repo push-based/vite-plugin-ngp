@@ -1,7 +1,8 @@
 # Builds ngp from source, then the plugin, its tests, create-ngp's apps with and without Vite+, the
 # playground's Vitest specs and the playground itself, on a clean machine.
 # Then the tests, the specs and the playground build once more, on the newest Angular the plugin accepts.
-# The windows job builds the Windows engine and runs the packed plugin in create-ngp's templates there.
+# The windows job builds the Windows engine, runs the plugin's path and edit tests on it, and runs
+# the packed plugin in create-ngp's templates there.
 # This is the check that the build instructions in docs/building.md work.
 name: ci
 
@@ -107,6 +108,7 @@ jobs:
   # job, with the native engine. That engine is built here, as publish.yml builds the one a release
   # ships, and added to the packed plugin, which the build job packed with its Linux engine only.
   # Then the scaffolder, the install, `vite build`, the spec and a server all run on Windows.
+  # Before that, the plugin's own path and edit tests run on the engine, from this checkout.
   windows:
     needs: build
     runs-on: windows-latest
@@ -139,6 +141,17 @@ jobs:
 
       - name: Load the native engine
         run: node -e "require('./toolchain/out/engines/native/ng_analyze.node')"
+
+      # What the engine and the plugin make of Windows paths, and what happens after an edit, which
+      # the scaffolded apps below never make: HMR ids, type-check blocks, inline and external
+      # template edits, stylesheets, Vitest's watch mode. These eight files pass on Windows; the
+      # rest of the suite doesn't yet (decision 96 in docs/decisions.md). They load the plugin
+      # from dist/ and the engine from toolchain/out.
+      - name: The plugin's path and edit tests
+        run: |
+          pnpm --filter @push-based/vite-plugin-ngp build
+          cd packages/vite-plugin-ngp
+          node --test test/windows-paths.test.mjs test/compiler-paths.test.mjs test/hmr.test.mjs test/hmr-candidates.test.mjs test/styles.test.mjs test/server-origin.test.mjs test/vitest-watch.test.mjs test/workspace.test.mjs
 
       - uses: actions/download-artifact@v4
         with:

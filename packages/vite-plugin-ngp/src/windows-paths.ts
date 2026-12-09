@@ -1,62 +1,132 @@
 /**
- * On Windows, the native engine resolves files with Rust's `std::fs::canonicalize`, which returns
- * verbatim paths: `\\?\D:\app\src\app.css` instead of `D:\app\src\app.css`. They reach the
- * plugin in the analyzer's results, and ngp's backend writes them into the code it emits, such as
- * the stylesheet imports, where Vite can't resolve them (#148).
+ * On Windows the native engine knows each file by the path Rust's `std::fs::canonicalize` returns,
+ * a verbatim path: `\\?\D:\app\src\app.ts`. Vite and the plugin name the same file
+ * `D:/app/src/app.ts`. Left alone, the two spellings meet in three places.
  *
- * `withoutVerbatimPaths` wraps the analyzer so every string in its results that starts with that
- * prefix loses it, before the plugin or ngp's backend sees it. Only a string that starts with it
- * changes, so file content in the results, such as an inline template, is left as it is.
+ * - The engine keeps its analysis by path, and takes a path it's asked about as it's spelled. Asked
+ *   about `D:/app/src/app.ts`, it analyzes a second file next to the verbatim one its own module
+ *   resolution found. An edit is filed under the verbatim one, so the other keeps the spans of the
+ *   content before the edit (#182). Its imports go from a non-verbatim file to verbatim ones, which
+ *   no relative path connects, so a type-check block imports `//?/D:/app/src/child` (#185).
+ * - Its results carry verbatim paths, and ngp's backend writes them into the code it emits, such as
+ *   the stylesheet imports, where Vite can't resolve them (#148).
+ * - ngp's backend works out a component's HMR id with POSIX path rules, so a result path with
+ *   backslashes is never inside the root, and the id comes out as the absolute path (#181).
+ *
+ * `withWindowsPaths` wraps the analyzer so neither side sees the other's spelling. Every path that
+ * goes in is first turned into the engine's own, by the engine (`canonicalPaths`). Every string that
+ * comes out and starts with the verbatim prefix loses it and gets forward slashes. Only a string
+ * that starts with the prefix changes, so file content in the results, such as an inline template,
+ * is left as it is.
  */
 
 const VERBATIM_UNC = '\\\\?\\UNC\\';
 const VERBATIM = '\\\\?\\';
 
-/** `\\?\D:\x` to `D:\x`, `\\?\UNC\server\share` to `\\server\share`; anything else as it is. */
-export function stripVerbatim(value: string): string {
-  if (value.startsWith(VERBATIM_UNC)) return '\\\\' + value.slice(VERBATIM_UNC.length);
-  if (value.startsWith(VERBATIM)) return value.slice(VERBATIM.length);
+/** `\\?\D:\x` to `D:/x`, `\\?\UNC\server\share` to `//server/share`; anything else as it is. */
+export function fromEngine(value: string): string {
+  if (value.startsWith(VERBATIM_UNC)) return '//' + value.slice(VERBATIM_UNC.length).replaceAll('\\', '/');
+  if (value.startsWith(VERBATIM)) return value.slice(VERBATIM.length).replaceAll('\\', '/');
   return value;
 }
 
 /**
- * Strips verbatim prefixes from every string in `value`, in place in arrays and plain objects.
- * Class instances are left alone: the analyzer's results are plain data.
+ * Rewrites every verbatim path in `value`, in place in arrays and plain objects. Class instances
+ * are left alone: the analyzer's results are plain data.
  */
-export function stripVerbatimDeep<T>(value: T): T {
-  if (typeof value === 'string') return stripVerbatim(value) as T;
+export function fromEngineDeep<T>(value: T): T {
+  if (typeof value === 'string') return fromEngine(value) as T;
   if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) value[i] = stripVerbatimDeep(value[i]);
+    for (let i = 0; i < value.length; i++) value[i] = fromEngineDeep(value[i]);
     return value;
   }
   if (value !== null && typeof value === 'object') {
     const proto = Object.getPrototypeOf(value);
     if (proto === Object.prototype || proto === null) {
       const record = value as Record<string, unknown>;
-      for (const key of Object.keys(record)) record[key] = stripVerbatimDeep(record[key]);
+      for (const key of Object.keys(record)) record[key] = fromEngineDeep(record[key]);
     }
   }
   return value;
 }
 
-/** The analyzer, with verbatim prefixes stripped from what its methods return or yield. */
-export function withoutVerbatimPaths<T extends object>(analyzer: T): T {
+/** Turns paths into the engine's spelling of them. */
+type ToEngine = (paths: string[]) => Promise<string[]>;
+
+/** The analyzer's methods that take paths, and how each one's arguments are rewritten. */
+const PATH_ARGUMENTS: Record<string, (args: unknown[], toEngine: ToEngine) => Promise<unknown[]>> = {
+  getMetadataForFile: firstArgument,
+  getTsFileForTemplate: firstArgument,
+  getFileContent: firstArgument,
+  readResource: firstArgument,
+  updateFileContent: filePaths,
+  invalidateFiles: filePaths,
+  async setEntryPoints([entryPoints, ...rest], toEngine) {
+    return [await toEngine(entryPoints as string[]), ...rest];
+  },
+};
+
+async function firstArgument([file, ...rest]: unknown[], toEngine: ToEngine): Promise<unknown[]> {
+  return [(await toEngine([file as string]))[0], ...rest];
+}
+
+async function filePaths([updates, ...rest]: unknown[], toEngine: ToEngine): Promise<unknown[]> {
+  const list = updates as {filePath: string}[];
+  const paths = await toEngine(list.map((update) => update.filePath));
+  return [list.map((update, i) => ({...update, filePath: paths[i]})), ...rest];
+}
+
+/**
+ * The analyzer, taking paths in any spelling and reporting them the way Vite spells them:
+ * `D:/app/src/app.ts`.
+ */
+export function withWindowsPaths<T extends object>(analyzer: T): T {
+  const engine = analyzer as {canonicalPaths?: ToEngine};
+  if (!engine.canonicalPaths) {
+    // An engine without `canonicalPaths` reports paths as given: only its results need rewriting.
+    return new Proxy(analyzer, {
+      get(target, key, receiver) {
+        const member = Reflect.get(target, key, receiver);
+        return typeof member === 'function' ? (...args: unknown[]) => translate(member.apply(target, args)) : member;
+      },
+    });
+  }
+  /**
+   * The engine's path for each path it was asked about, as of the last time it could resolve it.
+   * The engine resolves a file that's gone through its folder, and gives up when the folder is gone
+   * too. A deleted folder's files are reported one by one, after the folder went, and the engine
+   * still knows them by the paths in here.
+   */
+  const resolved = new Map<string, string>();
+  const toEngine: ToEngine = async (paths) => {
+    const canonical = await engine.canonicalPaths!(paths);
+    return canonical.map((path, i) => {
+      const asked = paths[i]!;
+      if (path.startsWith(VERBATIM)) {
+        resolved.set(asked, path);
+        return path;
+      }
+      return resolved.get(asked) ?? path;
+    });
+  };
   return new Proxy(analyzer, {
     get(target, key, receiver) {
       const member = Reflect.get(target, key, receiver);
       if (typeof member !== 'function') return member;
-      return (...args: unknown[]) => strip(member.apply(target, args));
+      const rewrite = typeof key === 'string' ? PATH_ARGUMENTS[key] : undefined;
+      if (!rewrite) return (...args: unknown[]) => translate(member.apply(target, args));
+      return async (...args: unknown[]) => translate(await member.apply(target, await rewrite(args, toEngine)));
     },
   });
 }
 
-function strip(result: unknown): unknown {
-  if (result instanceof Promise) return result.then(strip);
+function translate(result: unknown): unknown {
+  if (result instanceof Promise) return result.then(translate);
   if (result !== null && typeof result === 'object' && Symbol.asyncIterator in result) {
     const iterable = result as AsyncIterable<unknown>;
     return (async function* () {
-      for await (const item of iterable) yield stripVerbatimDeep(item);
+      for await (const item of iterable) yield fromEngineDeep(item);
     })();
   }
-  return stripVerbatimDeep(result);
+  return fromEngineDeep(result);
 }
