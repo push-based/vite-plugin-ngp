@@ -2,7 +2,6 @@ import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import {createRequire} from 'node:module';
 import * as path from 'node:path';
-import type {ɵParsedTranslation} from '@angular/localize';
 import remapping from '@jridgewell/remapping';
 import MagicString from 'magic-string';
 import type {Connect, Logger, Plugin, ResolvedConfig} from 'vite';
@@ -34,7 +33,20 @@ interface Locale {
   files: string[];
 }
 
-type Translations = Record<string, ɵParsedTranslation>;
+/**
+ * A translation as @angular/localize's parsers return it and its `translate` takes it: its
+ * `ɵParsedTranslation`. Declared here, not imported, because `@angular/localize` is an optional
+ * peer: an import would put it in the package's declaration files, and an app without it then
+ * fails its own type check with `skipLibCheck: false` (#176). The calls into
+ * `@angular/localize/tools` below fail to compile if the two ever differ.
+ */
+interface ParsedTranslation {
+  text: string;
+  messageParts: TemplateStringsArray;
+  placeholderNames: string[];
+}
+
+type Translations = Record<string, ParsedTranslation>;
 
 interface SourceMapJson {
   sources: (string | null)[];
@@ -345,7 +357,7 @@ function devLocaleOf(options: I18nOptions, locales: Locale[]): Locale {
 }
 
 /** A translation as the runtime's `loadTranslations` takes it: text with `{$name}` placeholders. */
-function targetMessage(translation: ɵParsedTranslation): string {
+function targetMessage(translation: ParsedTranslation): string {
   let text = translation.messageParts[0]!;
   for (let i = 1; i < translation.messageParts.length; i++) {
     text += `{$${translation.placeholderNames[i - 1]}}${translation.messageParts[i]}`;
