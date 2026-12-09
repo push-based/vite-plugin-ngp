@@ -1248,7 +1248,7 @@ The table rules come from the same review: the renderer wrote `align="right"`, t
 
 **Revisit when** the docs column changes width, when a figure has to reflow on a phone instead of scrolling, or when the figures draw each sample, which would show the spread a factor hides.
 
-## 96. On Windows, hand the analyzer its own spelling of every path, and take Vite's back
+## 97. On Windows, hand the analyzer its own spelling of every path, and take Vite's back
 
 *9 December 2026*
 

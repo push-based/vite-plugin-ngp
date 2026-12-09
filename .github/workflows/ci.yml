@@ -145,7 +145,7 @@ jobs:
       # What the engine and the plugin make of Windows paths, and what happens after an edit, which
       # the scaffolded apps below never make: HMR ids, type-check blocks, inline and external
       # template edits, stylesheets, Vitest's watch mode. These eight files pass on Windows; the
-      # rest of the suite doesn't yet (decision 96 in docs/decisions.md). They load the plugin
+      # rest of the suite doesn't yet (decision 97 in docs/decisions.md). They load the plugin
       # from dist/ and the engine from toolchain/out.
       - name: The plugin's path and edit tests
         run: |
