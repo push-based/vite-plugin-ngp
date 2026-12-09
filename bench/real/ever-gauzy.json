@@ -162,7 +162,7 @@
     }
   },
   "ciSkip": {
-    "test-cold": "Nx's Jest run over the 580 spec files needs more memory than a GitHub runner's 16 GB: on a laptop it peaks near 30 GB over 116 processes, and on a runner it took the machine down during its first cold run. With no Nx number to compare, the plugin's side isn't run either; on the runner its cold run took 533 s. The single spec file fits, and runs on both.",
-    "test-warm": "Nx's Jest run over the 580 spec files needs more memory than a GitHub runner's 16 GB: on a laptop it peaks near 30 GB over 116 processes, and on a runner it took the machine down during its first cold run. With no Nx number to compare, the plugin's side isn't run either; on the runner its cold run took 533 s. The single spec file fits, and runs on both."
+    "test-cold": "Nx's Jest run over the 580 spec files needs more memory than a GitHub runner's 16 GB: on a laptop it peaks near 30 GB over 116 processes, and on a runner it took the machine down during its first cold run. With no Nx number to compare, the plugin's side isn't run either; on the runner its cold run took 533 s.",
+    "test-warm": "Nx's Jest run over the 580 spec files needs more memory than a GitHub runner's 16 GB: on a laptop it peaks near 30 GB over 116 processes, and on a runner it took the machine down during its first cold run. With no Nx number to compare, the plugin's side isn't run either; on the runner its cold run took 533 s."
   }
 }

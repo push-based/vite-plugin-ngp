@@ -232,9 +232,11 @@ function glance(spec) {
       const of = row.cells[spec.ratio.of]?.value;
       const to = row.cells[spec.ratio.to]?.value;
       if (of && to) {
-        const r = to / of;
+        // Below 1 the plugin is behind: say so, as the inverse, rather than "0.6× faster".
+        const ahead = to >= of;
+        const r = ahead ? to / of : of / to;
         const shown = r >= 10 ? `${Math.round(r)}×` : `${r.toFixed(1)}×`;
-        const word = row.unit === 'memory' ? 'less' : 'faster';
+        const word = row.unit === 'memory' ? (ahead ? 'less' : 'more') : ahead ? 'faster' : 'slower';
         out.push(`<text class="ratio" x="${W}" y="${y + 20}" text-anchor="end">${shown}</text>`);
         out.push(`<text class="sub" x="${W}" y="${y + 34}" text-anchor="end">${word}</text>`);
       } else {
