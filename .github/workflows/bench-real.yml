@@ -28,6 +28,11 @@ on:
       edits:
         description: Measured edits per kind
         default: '10'
+      vitest_pool:
+        description: >-
+          Vitest pool for the plugin side of the Jest apps (empty: Vitest's default); name the result
+          files by it, they aren't comparable with the default's
+        default: ''
 
 permissions:
   contents: read
@@ -96,6 +101,8 @@ jobs:
       # The result goes outside the checkout: bench/results/ holds the committed ci-<app>.json of an
       # earlier run, and a job that fails before run.mjs writes would otherwise upload that file.
       - name: Benchmark ${{ matrix.app }}
+        env:
+          BENCH_VITEST_POOL: ${{ inputs.vitest_pool }}
         run: |
           node run.mjs --apps ${{ matrix.app }} --tools ngp,cli,nx \
             --metrics "${{ inputs.metrics }}" --runs "${{ inputs.runs }}" --warmup "${{ inputs.warmup }}" \
