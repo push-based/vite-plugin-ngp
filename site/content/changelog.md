@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 9 December 2026
 
+### Fixes
+
+- An app without `@angular/localize` type-checks with `skipLibCheck: false`. The plugin's type declarations imported it for the `i18n` option's types, though it's an optional peer, so `tsc` and the plugin's own check in `vite build` stopped with `TS2307: Cannot find module '@angular/localize'` in `dist/i18n.d.ts`. The declarations no longer import an optional peer. [Compatibility](compatibility#what-the-package-accepts)
+
 ### Docs
 
 - The figures on the Performance and Benchmarks pages fit the page. They were drawn wider than the docs column, so each was cut on the right, and the at-a-glance table lost its last column, the one with how many times faster the plugin is. Each bar now also carries how many times the plugin's number it is, at every app size and where the plugin loses too, and each figure says under its axis that shorter is better and when and on what it was measured. In the tables, numbers are right-aligned and a value stays on one line with its unit. [Performance](performance#starting-the-dev-server), [Benchmarks on real apps](benchmarks#starting-the-dev-server)
