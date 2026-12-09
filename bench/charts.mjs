@@ -4,7 +4,9 @@
 // Every figure is horizontal bars on one shared scale, one panel per app, the plugin's bar in the
 // brand violet and every other tool's in the de-emphasis gray: the row label names the tool, so
 // color only has to say which bar is the plugin's. Values sit at the bar tips, so no one has to
-// read them off the axis; the tables on the same page are the table view.
+// read them off the axis, and every other tool's value is followed by how many times the plugin's
+// it is. Under the axis a figure says which direction is better and, from the result files, when
+// and on what it was measured. The tables on the same page are the table view.
 //
 // Usage: node charts.mjs --generated results/a.json[,results/b.json] --real results/ci-*.json
 //          [--out ../site/content/charts]
@@ -24,9 +26,12 @@ fs.mkdirSync(args.out, {recursive: true});
 // --- the drawing -----------------------------------------------------------------------------
 
 const FONT = 'var(--font-sans)';
-const W = 640; // the docs column on a laptop; on a phone the figure scrolls sideways like a table
-const LABEL_W = 168; // the row labels' column
-const VALUE_W = 118; // room for a value label after the longest bar
+// The docs column is 34.6875rem at every desktop width, so a figure is drawn 552 px wide and the
+// site shows it at that size: 13 px text stays 13 px and nothing is cut. On a phone the figure
+// scrolls sideways like a table.
+const W = 552;
+const LABEL_W = 150; // the row labels' column, wider when a figure's labels need it
+const VALUE_GAP = 6; // between a bar's tip and its value
 const BAR_H = 16;
 const ROW_H = 24;
 const GROUP_GAP = 8;
@@ -35,6 +40,7 @@ const PANEL_HEAD = 26;
 const LEGEND_H = 22;
 const TOP = 6;
 const AXIS_H = 22;
+const NOTE_H = 16; // a line of the notes under the axis
 
 // A tool whose row label carries a warning triangle, and the tooltip the triangle shows. The pages
 // that embed these figures say what the triangle means.
@@ -45,6 +51,67 @@ const WARN = '\u26A0\uFE0E'; // ⚠, drawn as text rather than as an emoji
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const plain = (s) => String(s).replace(/`/g, '');
+
+/**
+ * The width a string takes in the site's sans at a font size, estimated from character classes:
+ * Node has no font metrics. It errs wide, so a label sized with it has room.
+ */
+function textWidth(s, size = 13, bold = false) {
+  let em = 0;
+  for (const ch of String(s)) {
+    if (/[0-9]/.test(ch)) em += 0.64;
+    else if (/[A-Z@%±×]/.test(ch)) em += 0.72;
+    else if (/[mw]/.test(ch)) em += 0.86;
+    else if (/[ijlft.,:;'|!()/-]/.test(ch)) em += 0.36;
+    else if (ch === ' ') em += 0.3;
+    else em += 0.58;
+  }
+  return em * size * (bold ? 1.06 : 1);
+}
+
+/** How many times the plugin's number another tool's is: 17×, 1.3×, 0.87×, 0.07×. */
+const times = (r) => `${r >= 9.95 ? Math.round(r) : r >= 0.995 ? r.toFixed(1) : r.toFixed(2)}×`;
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const day = (iso) => `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`;
+const distinct = (list) => [...new Set(list.filter(Boolean))];
+/** A CPU's name as a reader would say it: no "(R)", no "64-Core Processor", no capitals throughout. */
+function cpu(env) {
+  const name = env.machine?.cpu?.replace(/\((R|TM)\)/gi, '').replace(/\s+\d+-Core Processor$/, '').replace(/\s+CPU.*$/, '').trim();
+  return name && name === name.toUpperCase() ? name.replace(/\b[A-Z]{2,}\b/g, (w) => w[0] + w.slice(1).toLowerCase()) : name;
+}
+
+/**
+ * Where a figure's numbers come from, read off the result files its bars were drawn from: the day
+ * or days, the machine, the Angular version and the plugin's commit. A figure that's linked to or
+ * screenshotted on its own still says how old it is.
+ * @param {object[]} envs the `environment` of each result file behind the figure
+ */
+function provenance(envs) {
+  envs = distinct(envs);
+  if (!envs.length) return [];
+  const days = distinct(envs.map((e) => e.date?.slice(0, 10))).sort();
+  const machines = distinct(envs.map((e) => (e.ci ? `GitHub Actions, ${e.machine.cores} cores` : `${cpu(e)}, ${e.machine.cores} cores`)));
+  const angular = distinct(envs.map((e) => e.versions?.['@angular/core']));
+  const commits = distinct(envs.map((e) => (e.ngp?.plugin ?? e.commit) && `${e.ngp?.plugin ?? e.commit}${e.pluginDirty ? ' with local changes' : ''}`));
+  return [
+    days.length && `Measured ${days.length > 1 ? `${day(days[0])} to ${day(days.at(-1))}` : day(days[0])}`,
+    machines.length && (machines.length > 2 ? `${machines.length} machines` : machines.join(' and ')),
+    angular.length && `Angular ${angular.join(' and ')}`,
+    commits.length && (commits.length > 2 ? `the plugin at ${commits.length} commits` : `plugin ${commits.join(' and ')}`),
+  ].filter(Boolean);
+}
+
+/** Lays parts out as lines no wider than `width`, joined with a middle dot. */
+function wrapParts(parts, width, size = 11) {
+  const lines = [];
+  for (const part of parts) {
+    const joined = lines.length ? `${lines.at(-1)} · ${part}` : part;
+    if (lines.length && textWidth(joined, size) <= width) lines[lines.length - 1] = joined;
+    else lines.push(part);
+  }
+  return lines;
+}
 
 /** Clean tick steps: 1, 2, 5 × 10^k, giving 3 to 6 ticks up to the maximum. */
 function ticks(max) {
@@ -62,17 +129,41 @@ function ticks(max) {
  * @param {{
  *   title: string, unit: 'time'|'memory'|'size',
  *   series: {id: string, label: string, emphasis?: boolean}[],
- *   panels: {title: string, groups: {label: string, warn?: string, bars: {series: string, value?: number, min?: number, noise?: number, suffix?: string, na?: string, tooltip?: string}[]}[]}[],
+ *   panels: {title: string, groups: {label: string, warn?: string, bars: {series: string, value?: number, min?: number, noise?: number, suffix?: string, na?: string, tooltip?: string, env?: object}[]}[]}[],
  *   marker?: string,
  * }} spec
  */
 function figure(spec) {
   const fmt = spec.unit === 'memory' ? mem : spec.unit === 'size' ? kb : time;
-  const values = spec.panels.flatMap((p) => p.groups.flatMap((g) => g.bars.map((b) => b.value ?? 0)));
-  const max = Math.max(...values, 1);
+  const bars = spec.panels.flatMap((p) => p.groups.flatMap((g) => g.bars));
+  const max = Math.max(...bars.map((b) => b.value ?? 0), 1);
+  const emphasized = (bar) => spec.series.find((s) => s.id === bar.series)?.emphasis;
   const legend = spec.series.length > 1;
-  const plotX = LABEL_W;
-  const plotW = W - LABEL_W - VALUE_W;
+
+  // Every other tool's value is followed by how many times the plugin's it is: the plugin's bar in
+  // the same group when the group has one, as on the real apps, and in the same panel otherwise.
+  let ratios = false;
+  for (const panel of spec.panels) {
+    const inPanel = panel.groups.flatMap((g) => g.bars).find((b) => emphasized(b) && b.value);
+    for (const group of panel.groups) {
+      // A group whose plugin bar failed gets no ratios; only a group without one borrows the panel's.
+      const own = group.bars.find(emphasized);
+      const ref = own ? (own.value ? own : null) : inPanel;
+      for (const bar of group.bars) {
+        const noise = bar.noise > 5 ? ` ±${Math.round(bar.noise)}%` : '';
+        bar.text = bar.value == null ? '' : `${fmt(bar.value)}${noise}`;
+        bar.ratio = ref && bar !== ref && bar.value ? times(bar.value / ref.value) : '';
+        ratios ||= !!bar.ratio;
+        bar.width = textWidth(bar.text + (bar.suffix ?? '')) + (bar.ratio ? 8 + textWidth(bar.ratio) : 0);
+      }
+    }
+  }
+
+  // The label column fits the longest row label, and the plot takes what the value labels leave:
+  // the widest scale on which every bar's value still ends inside the figure.
+  const labels = spec.panels.flatMap((p) => p.groups.map((g) => textWidth(plain(g.label)) + (g.warn ? 18 : 0)));
+  const plotX = Math.max(LABEL_W, Math.ceil(Math.max(...labels)) + 12);
+  const plotW = Math.min(W - plotX - 40, ...bars.filter((b) => b.value).map((b) => (W - plotX - VALUE_GAP - b.width - 4) / (b.value / max)));
   const x = (v) => plotX + (v / max) * plotW;
   // Axis unit: the ticks carry it once, the values carry their own. Ticks are clean steps in the
   // unit the axis shows, so a memory axis reads 0, 1, 2 GB and not 0, 0.9, 1.9 GB.
@@ -91,7 +182,12 @@ function figure(spec) {
   const tickValues = ticks(max / scale).map((v) => v * scale);
   const tickLabel = (v) => `${+(v / scale).toFixed(1)} ${unit}`;
 
-  let y = TOP + (legend || spec.marker ? LEGEND_H : 0);
+  // Under the axis: how to read the figure, then where its numbers come from.
+  const key = ['Shorter is better', ratios && "2× is twice the plugin's"].filter(Boolean);
+  const notes = [...wrapParts(key, W), ...wrapParts(provenance(bars.map((b) => b.env)), W)];
+
+  const head = TOP + (legend || spec.marker ? LEGEND_H : 0);
+  let y = head;
   const out = [];
   const rows = [];
   for (const panel of spec.panels) {
@@ -108,13 +204,15 @@ function figure(spec) {
     y += PANEL_GAP - GROUP_GAP;
   }
   const plotBottom = y - PANEL_GAP + GROUP_GAP;
-  const H = plotBottom + AXIS_H;
+  const notesTop = plotBottom + AXIS_H + 8;
+  const H = notesTop + notes.length * NOTE_H;
 
   // Grid first, so bars sit on it.
   for (const v of tickValues) {
-    out.push(`<line class="grid" x1="${x(v).toFixed(1)}" x2="${x(v).toFixed(1)}" y1="${TOP + (legend || spec.marker ? LEGEND_H : 0)}" y2="${plotBottom}"/>`);
+    out.push(`<line class="grid" x1="${x(v).toFixed(1)}" x2="${x(v).toFixed(1)}" y1="${head}" y2="${plotBottom}"/>`);
     out.push(`<text class="tick" x="${x(v).toFixed(1)}" y="${plotBottom + 15}" text-anchor="${v === 0 ? 'start' : 'middle'}">${tickLabel(v)}</text>`);
   }
+  notes.forEach((line, i) => out.push(`<text class="note" x="0" y="${notesTop + i * NOTE_H + 10}">${esc(line)}</text>`));
 
   if (legend || spec.marker) {
     let lx = plotX;
@@ -122,7 +220,7 @@ function figure(spec) {
       if (legend) {
         out.push(`<rect class="bar ${s.emphasis ? 'bar--plugin' : 'bar--other'}" x="${lx}" y="${TOP + 4}" width="12" height="12" rx="2"/>`);
         out.push(`<text class="label" x="${lx + 17}" y="${TOP + 14}">${esc(plain(s.label))}</text>`);
-        lx += 17 + plain(s.label).length * 7 + 20;
+        lx += 17 + Math.ceil(textWidth(plain(s.label))) + 16;
       }
     }
     if (spec.marker) {
@@ -137,36 +235,39 @@ function figure(spec) {
       continue;
     }
     const {group, bar} = row;
-    const series = spec.series.find((s) => s.id === bar.series);
     const cy = row.y + ROW_H / 2;
     if (row.first) {
       const warn = group.warn ? ` <tspan class="warn">${WARN}<title>${esc(group.warn)}</title></tspan>` : '';
       out.push(`<text class="label" x="0" y="${cy + 4}">${esc(plain(group.label))}${warn}</text>`);
     }
     if (bar.value == null) {
-      out.push(`<text class="na" x="${plotX}" y="${cy + 4}">${esc(bar.na ?? 'n/a')}</text>`);
+      // A measurement that's missing reads the same whether the tool can't run the app or the
+      // series wasn't run: an empty row looks like a figure that failed to draw.
+      out.push(`<text class="na" x="${plotX}" y="${cy + 4}">${esc(bar.na || 'n/a')}</text>`);
       continue;
     }
     const x1 = x(bar.value);
     const top = cy - BAR_H / 2;
     const w = Math.max(x1 - plotX, 1);
-    const cls = `bar ${series?.emphasis ? 'bar--plugin' : 'bar--other'}`;
+    const cls = `bar ${emphasized(bar) ? 'bar--plugin' : 'bar--other'}`;
     // A 4 px rounded data-end, square at the baseline.
     const r = Math.min(4, w);
     const d = `M${plotX} ${top}H${(x1 - r).toFixed(1)}a${r} ${r} 0 0 1 ${r} ${r}V${top + BAR_H - r}a${r} ${r} 0 0 1 -${r} ${r}H${plotX}Z`;
     const tip = bar.tooltip ? `<title>${esc(bar.tooltip)}</title>` : '';
     out.push(`<path class="${cls}" d="${d}">${tip}</path>`);
     if (bar.min != null) out.push(`<circle class="marker" cx="${x(bar.min).toFixed(1)}" cy="${cy}" r="3.5"><title>fastest: ${esc(fmt(bar.min))}</title></circle>`);
-    const noise = bar.noise > 5 ? ` ±${Math.round(bar.noise)}%` : '';
-    out.push(`<text class="value" x="${(x1 + 6).toFixed(1)}" y="${cy + 4}">${esc(fmt(bar.value))}${noise}${bar.suffix ? `<tspan class="suffix">${esc(bar.suffix)}</tspan>` : ''}</text>`);
+    const suffix = bar.suffix ? `<tspan class="suffix">${esc(bar.suffix)}</tspan>` : '';
+    const ratio = bar.ratio ? `<tspan class="times" dx="8">${bar.ratio}<title>${bar.ratio.slice(0, -1)} times the plugin's</title></tspan>` : '';
+    out.push(`<text class="value" x="${(x1 + VALUE_GAP).toFixed(1)}" y="${cy + 4}">${esc(bar.text)}${suffix}${ratio}</text>`);
   }
 
   const style = `
     text{font-family:${FONT};font-size:13px;fill:var(--color-text)}
     .panel{font-weight:600;fill:var(--color-text-heading)}
     .tick{font-size:12px;fill:var(--color-text-muted);font-variant-numeric:tabular-nums}
+    .note{font-size:11px;fill:var(--color-text-muted)}
     .value{font-variant-numeric:tabular-nums}
-    .suffix,.na{fill:var(--color-text-muted)}
+    .suffix,.na,.times{fill:var(--color-text-muted)}
     .warn{fill:var(--color-warning-600)}
     .grid{stroke:var(--color-border);stroke-width:1;shape-rendering:crispEdges}
     .bar--plugin{fill:var(--color-brand)}
@@ -185,29 +286,49 @@ function figure(spec) {
  *   title: string,
  *   columns: {id: string, label: string, emphasis?: boolean, warn?: string}[],
  *   ratio: {of: string, to: string, label: string},
- *   panels: {title?: string, labels?: Record<string, string>, rows: {label: string, unit: 'time'|'memory', cells: Record<string, {value?: number, suffix?: string, na?: string, tooltip?: string}>}[]}[],
+ *   panels: {title?: string, labels?: Record<string, string>, rows: {label: string, unit: 'time'|'memory', cells: Record<string, {value?: number, suffix?: string, na?: string, tooltip?: string, env?: object}>}[]}[],
  * }} spec
  */
 function glance(spec) {
-  const LABEL = 128;
-  const RATIO = 76;
-  const colW = (W - LABEL - RATIO) / spec.columns.length;
+  const RATIO = 60;
   const HEAD = 40;
   const ROW = 42;
+  const rows = spec.panels.flatMap((p) => p.rows);
+  const envs = (list) => list.flatMap((r) => Object.values(r.cells).map((c) => c.env));
+  // The columns get what the row labels leave. When that's too little for the widest tool name, as
+  // with four tools, the figure is tight: a row label that needs it takes two lines, which a row is
+  // tall enough for, and the tool names are set a size smaller.
+  const heads = spec.panels.flatMap((p) => spec.columns.map((c) => textWidth(plain(p.labels?.[c.id] ?? c.label), 13, true)));
+  const oneLine = Math.ceil(Math.max(...rows.map((r) => textWidth(r.label)))) + 12;
+  const tight = (W - oneLine - RATIO) / spec.columns.length < Math.max(...heads) + 8;
+  const widest = (ls) => Math.max(...ls.map((l) => textWidth(l)));
+  const halves = (label) => {
+    const words = label.split(' ');
+    if (words.length < 2) return [label];
+    const splits = words.slice(1).map((_, i) => [words.slice(0, i + 1).join(' '), words.slice(i + 1).join(' ')]);
+    return splits.reduce((best, s) => (widest(s) < widest(best) ? s : best));
+  };
+  const LABEL = tight ? Math.ceil(Math.max(...rows.map((r) => widest(halves(r.label))))) + 12 : oneLine;
+  const lines = (label) => (textWidth(label) + 12 <= LABEL ? [label] : halves(label));
+  const colW = (W - LABEL - RATIO) / spec.columns.length;
+  // Each app ran on its own machine when the panels' CPUs differ, so each panel names its own.
+  const cpus = spec.panels.map((p) => distinct(envs(p.rows)).map(cpu));
+  const ownCpu = distinct(cpus.flat()).length > 1;
   const out = [];
   let y = 0;
   const header = (labels = {}) => {
     spec.columns.forEach((c, i) => {
       const x = LABEL + i * colW;
-      out.push(`<text class="head${c.emphasis ? ' head--plugin' : ''}" x="${x.toFixed(1)}" y="${y + 16}">${esc(plain(labels[c.id] ?? c.label))}</text>`);
+      out.push(`<text class="head${tight ? ' head--tight' : ''}${c.emphasis ? ' head--plugin' : ''}" x="${x.toFixed(1)}" y="${y + 16}">${esc(plain(labels[c.id] ?? c.label))}</text>`);
       if (c.warn) out.push(`<text class="sub warn" x="${x.toFixed(1)}" y="${y + 32}">${WARN} experimental<title>${esc(c.warn)}</title></text>`);
     });
     out.push(`<text class="head" x="${W}" y="${y + 16}" text-anchor="end">${esc(spec.ratio.label)}</text>`);
     y += HEAD;
   };
-  for (const panel of spec.panels) {
+  spec.panels.forEach((panel, p) => {
     if (panel.title) {
       out.push(`<text class="panel" x="0" y="${y + 18}">${esc(panel.title)}</text>`);
+      if (ownCpu && cpus[p].length) out.push(`<text class="sub" x="${W}" y="${y + 18}" text-anchor="end">${esc(distinct(cpus[p]).join(' and '))}</text>`);
       y += 28;
     }
     header(panel.labels);
@@ -215,12 +336,12 @@ function glance(spec) {
       const fmt = row.unit === 'memory' ? mem : time;
       const max = Math.max(...Object.values(row.cells).map((c) => c.value ?? 0), 1);
       out.push(`<line class="grid" x1="0" x2="${W}" y1="${y}" y2="${y}"/>`);
-      out.push(`<text class="label" x="0" y="${y + 18}">${esc(row.label)}</text>`);
+      lines(row.label).forEach((line, i) => out.push(`<text class="label" x="0" y="${y + 18 + i * 15}">${esc(line)}</text>`));
       spec.columns.forEach((col, i) => {
         const x = LABEL + i * colW;
         const cell = row.cells[col.id] ?? {};
         if (cell.value == null) {
-          out.push(`<text class="na" x="${x.toFixed(1)}" y="${y + 18}">${esc(cell.na ?? 'n/a')}</text>`);
+          out.push(`<text class="na" x="${x.toFixed(1)}" y="${y + 18}">${esc(cell.na || 'n/a')}</text>`);
           return;
         }
         const tip = cell.tooltip ? `<title>${esc(cell.tooltip)}</title>` : '';
@@ -234,10 +355,8 @@ function glance(spec) {
       if (of && to) {
         // Below 1 the plugin is behind: say so, as the inverse, rather than "0.6× faster".
         const ahead = to >= of;
-        const r = ahead ? to / of : of / to;
-        const shown = r >= 10 ? `${Math.round(r)}×` : `${r.toFixed(1)}×`;
         const word = row.unit === 'memory' ? (ahead ? 'less' : 'more') : ahead ? 'faster' : 'slower';
-        out.push(`<text class="ratio" x="${W}" y="${y + 20}" text-anchor="end">${shown}</text>`);
+        out.push(`<text class="ratio" x="${W}" y="${y + 20}" text-anchor="end">${times(ahead ? to / of : of / to)}</text>`);
         out.push(`<text class="sub" x="${W}" y="${y + 34}" text-anchor="end">${word}</text>`);
       } else {
         out.push(`<text class="na" x="${W}" y="${y + 18}" text-anchor="end">n/a</text>`);
@@ -246,12 +365,17 @@ function glance(spec) {
     }
     out.push(`<line class="grid" x1="0" x2="${W}" y1="${y}" y2="${y}"/>`);
     y += 20;
-  }
-  const H = y - 20 + 2;
+  });
+  // Under the table: how to read it, then where its numbers come from.
+  const notes = [...wrapParts(['Each row has its own scale', 'shorter is better'], W), ...wrapParts(provenance(envs(rows)), W)];
+  y -= 6;
+  notes.forEach((line, i) => out.push(`<text class="sub" x="0" y="${y + i * NOTE_H + 10}">${esc(line)}</text>`));
+  const H = y + notes.length * NOTE_H;
   const style = `
     text{font-family:${FONT};font-size:13px;fill:var(--color-text)}
     .panel{font-weight:600;fill:var(--color-text-heading)}
     .head{font-weight:600;fill:var(--color-text-heading)}
+    .head--tight{font-size:12px}
     .head--plugin,.value--plugin{fill:var(--color-brand)}
     .value{font-variant-numeric:tabular-nums}
     .value--plugin{font-weight:600}
@@ -287,6 +411,7 @@ function barFrom(r, key, series, {min = false, mode = false} = {}) {
     noise: s.madPct,
     min: min ? s.min : undefined,
     suffix: mode && r.mode && r.mode !== 'in-place' ? `, ${r.mode}` : undefined,
+    env: r.env,
     tooltip: `${plain(TOOL_LABEL[r.tool] ?? r.toolLabel)}: median ${fmtValue(s.median)} of ${s.n}, fastest ${fmtValue(s.min)}, slowest ${fmtValue(s.max)}`,
   };
 }
@@ -300,6 +425,7 @@ function sizeBar(r, part, series) {
   return {
     series,
     value: js.gzip,
+    env: r.env,
     tooltip: `${plain(TOOL_LABEL[r.tool] ?? r.toolLabel)}: ${kb(js.gzip)} gzipped, ${kb(js.raw)} raw, ${js.files} file${js.files === 1 ? '' : 's'}`,
   };
 }
@@ -341,7 +467,7 @@ if (args.generated) {
   const big = 'standalone-5000-s1';
   const cell = (t, metric, key, opts) => {
     const b = barFrom(R.get(big, t, metric), key, t, opts);
-    return {value: b.value, suffix: b.suffix?.replace(/^, /, ''), na: b.na || undefined, tooltip: b.tooltip};
+    return {value: b.value, suffix: b.suffix?.replace(/^, /, ''), na: b.na || undefined, tooltip: b.tooltip, env: b.env};
   };
   const glanceTools = tools.map((t) => ({id: t, label: t === 'cli' ? 'Angular CLI' : TOOL_LABEL[t], emphasis: t === 'ngp', warn: EXPERIMENTAL[t]}));
   const glanceRow = (label, unit, metric, key, opts) => ({label, unit, cells: Object.fromEntries(tools.map((t) => [t, cell(t, metric, key, opts)]))});
@@ -381,7 +507,7 @@ if (args.real) {
   const panels = (groups) => R.apps.map((a) => ({title: R.appLabel[a], groups: groups(a)}));
   const realCell = (r, key, opts) => {
     const b = barFrom(r, key, 'x', opts);
-    return {value: b.value, suffix: b.suffix?.replace(/^, /, ''), na: b.na || undefined, tooltip: b.tooltip};
+    return {value: b.value, suffix: b.suffix?.replace(/^, /, ''), na: b.na || undefined, tooltip: b.tooltip, env: b.env};
   };
   const realRow = (a, label, unit, metric, key, opts) => ({
     label,

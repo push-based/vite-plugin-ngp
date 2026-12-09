@@ -20,6 +20,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - [Testing](testing#limits) says to set `polyfills: ['zone.js']` for a Zone.js app under Vitest, even when a setup file loads Zone.js, so `fakeAsync` works after an `await`.
 - [Setup: jsdom](testing#setup-jsdom) suggests `pool: 'vmForks'` for a large suite, and what it costs: Vitest's default pool builds a jsdom window per spec file, and on paperless-ngx's 200 files `vmForks` took 10.2 seconds where the default took 31.5, but spec files then share a window.
+- The figures on the Performance and Benchmarks pages fit the page. They were drawn wider than the docs column, so each was cut on the right, and the at-a-glance table lost its last column, the one with how many times faster the plugin is. Each bar now also carries how many times the plugin's number it is, at every app size and where the plugin loses too, and each figure says under its axis that shorter is better and when and on what it was measured. In the tables, numbers are right-aligned and a value stays on one line with its unit. [Performance](performance#starting-the-dev-server), [Benchmarks on real apps](benchmarks#starting-the-dev-server)
 
 ## 8 December 2026
 
