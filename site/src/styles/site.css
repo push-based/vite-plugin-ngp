@@ -900,6 +900,7 @@ code {
   font-weight: 500;
 }
 
+.docs-nav__sub a,
 .toc__sub a {
   padding-left: var(--space-6);
 }

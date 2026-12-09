@@ -1,0 +1,230 @@
+---
+title: How the real-app benchmarks are run
+description: How the benchmark sets up each real app, what it times, when a number counts, which machines ran it, and how to run one app yourself.
+---
+
+# How the real-app benchmarks are run
+
+This page is for you if you read a number on [Benchmarks on real apps](benchmarks) and want to know what produced it, or want to run one of the apps yourself. The results are on that page. Each app has a page of its own with its commit, its files and what it needed, listed under [The apps](benchmarks-method#the-apps).
+
+No app is a fork or a branch. Each one is its upstream repo at one commit, plus three things from this repo's [bench/real](https://github.com/push-based/vite-plugin-ngp/tree/main/bench/real):
+
+| File | What it is |
+|---|---|
+| `<app>.json`, the pin | The repo and commit, the install command, how the app's own tool serves and builds it, how the harness tells the page rendered, and which files an edit touches. A `*Notes` field beside each choice says why |
+| `<app>.patch` | Every change to the app's sources, with a header that numbers each change and gives its reason |
+| `<app>/` | The files the bench adds to the app: `vite.config.ngp.mjs`, the Vitest config, the stub backend, the list of spec files |
+
+One script puts them together, the same way on a laptop and on GitHub's runners.
+
+## The steps
+
+For each app, in order:
+
+1. **Set the app up.** [`real.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real.mjs) clones it at its commit, moves it to the Angular release the plugin's ngp is built from, runs the app's own install, applies the patch and copies the plugin's setup in. [Setting an app up](benchmarks-method#setting-an-app-up)
+2. **Start a stub backend**, for the apps that show nothing without their API. [The stub backends](benchmarks-method#the-stub-backends)
+3. **Run both tools over the same sources**: the plugin, and the tool the app's developers build it with. [The two tools](benchmarks-method#the-two-tools)
+4. **Time what a developer waits for**, and record the memory each tool held. [What's timed](benchmarks-method#whats-timed)
+5. **Check the app worked** before a sample counts. [When a number counts](benchmarks-method#when-a-number-counts)
+6. **Write a result file**, which the tables and figures are drawn from. [The result files](benchmarks-method#the-result-files)
+
+## The apps
+
+Each page has the app's commit, the commands both tools run, links to its pin, patch, configs and result files, and what the plugin's setup needed.
+
+| App | Its own tool | Components | Specs |
+|---|---|---:|---|
+| [Super Productivity](benchmarks-super-productivity) | Angular CLI, `@angular/build` | 252 | Karma, in Chrome |
+| [Ghostfolio](benchmarks-ghostfolio) | Nx over the Angular CLI | 157 | Jest through Nx |
+| [Kavita](benchmarks-kavita) | Angular CLI, `@angular/build` | 312 | none in its UI |
+| [paperless-ngx](benchmarks-paperless-ngx) | Angular CLI, `@angular/build` | 119 | Jest under `ng test` |
+| [Squidex](benchmarks-squidex) | Angular CLI, `@angular/build` | 304 | `ng test`: Vitest on jsdom |
+| [OpenProject](benchmarks-openproject) | Angular CLI on `custom-esbuild` | 340 | `ng test`: Vitest in Chrome |
+| [DSpace](benchmarks-dspace) | Angular CLI on `custom-webpack` | 883 | Karma, in Chrome |
+| [Ever Gauzy](benchmarks-ever-gauzy) | Nx on `custom-webpack` | 1,162 | Jest through Nx |
+| [Bitwarden web vault](benchmarks-bitwarden) | webpack with `@ngtools/webpack` | 720 | Jest |
+
+## Setting an app up
+
+`node real.mjs <name>` does five things:
+
+1. Clones the app at the pin's commit.
+2. Pins every `@angular/*` package to `22.3.2`, the release the plugin's ngp is built from, and the packages the Angular CLI releases (`@angular/cli`, `@angular/build`, `@angular/pwa`, `@angular/ssr`, `@angular-devkit/build-angular`) to `22.3.0`, the CLI's newest 22.3 release.
+3. Runs the app's own install.
+4. Applies the patch.
+5. Writes a root `index.html` from the app's own, with the stylesheet links and entry script its CLI injects, and copies `vite.config.ngp.mjs` and its helpers in.
+
+Every other dependency stays where the app's lockfile had it, except where the CLI needs a matching release. Ghostfolio and Ever Gauzy move to Nx 23.3.3, because the Nx releases at their commits can't start Angular CLI 22.3. DSpace and Bitwarden were on older Angular at their commits; their patches carry what `ng update` and the CLI need on 22.3.
+
+The plugin's setup is a `vite.config.ngp.mjs` written the way [Migrating from ng build](migrating-from-ng-build) says to. Everything else an app needed is in its patch, and **both tools compile the patched sources**. So a change made for the plugin, such as `export type` on a re-export, is also in what `ng build` builds.
+
+Where the plugin has no option for something the app's CLI does, the bench adds it next to the plugin in the app's Vite config, as a Vite user would: typia's compile-time transform on Super Productivity, Angular's `ngsw-config` after the build for a service worker. Those cost the plugin time the CLI also spends, and they're in its numbers.
+
+Some setups work around bugs in the plugin. Each workaround is in the app's Vite config or patch with a comment, and the app's page lists it.
+
+## The stub backends
+
+Seven apps show nothing without their backend: Kavita (.NET), paperless-ngx (Django), Squidex (ASP.NET), OpenProject (Rails), DSpace (Java), Ever Gauzy (NestJS) and Bitwarden (.NET). Ghostfolio needs its API's `/api/v1/info` before it bootstraps.
+
+Each app's `api-stub.mjs` stands in. It answers what the measured pages ask for, from a saved response where the app has a public instance, and logs and 404s anything else. Both tools reach it the way the app's own dev setup reaches the real backend: through the dev server's proxy, or directly where the app calls its API directly.
+
+A real backend's latency would add the same time to both tools' first paint.
+
+## The two tools
+
+Each app runs under the plugin and under the one tool its developers build it with: the Angular CLI, Nx, or webpack. Analog and `@oxc-angular/vite` aren't set up on the real apps; the [generated apps](performance) compare those.
+
+Each tool runs from the app's own `node_modules`, with the command the app's `npm start` and build scripts run. The pin's `cli.dev` and `cli.build` have the exact arguments, with notes on anything the bench changes, such as a proxy config that points at the stub.
+
+The CLIs run as the apps configure them. Super Productivity's `ng serve` is a JIT build, because its development configuration says `aot: false`. Kavita's `ng serve` reloads on a template edit, because its build options hash the output.
+
+Three things differ from what a developer would run:
+
+- **Nx runs without its daemon, and with `--skip-nx-cache`,** so every start, build and spec run is its own process and nothing is a cache hit. It costs Nx about a second of project-graph work per start.
+- **Every timed command runs without the `CI` variable** GitHub sets. The Angular CLI turns its persistent build cache off when it sees `CI=true`, which no developer's machine sets. The run of 2 December didn't do this, and its CLI restarts were second cold starts; [What changed since 2 December](benchmarks#what-changed-since-2-december) has what that moved.
+- **Ever Gauzy's Nx gets a 24 GB heap**, twice what its scripts give it, because at 12 GB a cold `nx serve` runs out of heap after compiling. [Ever Gauzy's page](benchmarks-ever-gauzy#what-isnt-measured) has what that means on a 16 GB runner.
+
+## What's timed
+
+| Metric | From | To |
+|---|---|---|
+| Dev server, cold start | spawning the dev server, with every cache the tool keeps deleted | the first contentful paint of the rendered app in headless Chrome |
+| Dev server, restart | the same, keeping the caches the previous start wrote | the same |
+| Template edit | writing an external template of the first page | the new element in the DOM, and whether the page reloaded to get it |
+| `.ts` edit | changing a string in a component class of the first page, on the three apps that render one | the new text in the DOM |
+| Production build | spawning the build, caches deleted | the process exiting, then a boot check and the bundle's size |
+| Specs, cold | spawning the test runner over the spec files that pass under both runners, caches deleted | the process exiting |
+| Specs, warm | the same, keeping the caches the previous run wrote | the same |
+| Memory | every start, edit series, build and spec run | the peak resident memory of the tool's whole process tree, sampled every 100 ms; for a dev server also what it holds once the page has rendered and settled, and after the edits |
+
+Cold means the tool's own caches are gone. The pin lists them for each side under `caches`.
+
+Memory is the sum of each process's resident set: the Vite, CLI or test-runner process plus what it spawned, which is esbuild, the type-checker, Sass's Dart VM, worker processes and, for a spec run in a browser, Chrome. Pages shared between processes count once per process, so the sum is an upper bound. It's what `top` would add up, and the number a machine runs out of. The headless Chrome that loads the dev server's page isn't in it.
+
+Bundle size is all the JavaScript a build writes for one locale, and the initial part: what `index.html` loads plus everything it imports statically. Gzip at level 9, per file.
+
+## When a number counts
+
+No number counts unless the app worked. A sample that fails a check isn't timed, and the report marks the tool as failed for that metric.
+
+- **The page rendered.** Each app has a gate, a function in its pin: its first page rendered with what makes it that page, such as Super Productivity's Today view with its navigation, Ghostfolio's landing heading, or Bitwarden's log-in form.
+- **Nothing went wrong on the way.** No console error, failed request or uncaught exception. A pin lists the few requests that fail under the real backend too, such as Ghostfolio's 401 for a visitor.
+- **The edit arrived and stuck.** The new content is in the DOM, and still there 800 ms later.
+- **The build boots.** It exits 0, boots from a static server without errors, and renders a lazy route after a router navigation where the app has one.
+- **The specs passed.** A spec run exits 0 and its summary names passed tests and no failed ones.
+- **The app is unchanged.** A SHA-256 over the app's sources before and after its run.
+
+If Vite's dependency optimizer reloads the page once on a cold start, because its first scan missed a dependency, the harness times the document that stays.
+
+## How many samples
+
+Each start and build ran once to warm up, then 5 measured times. Each edit ran twice to warm up, then 10 measured times, in one dev-server session. Each spec series ran once to warm up, then 5 times.
+
+The tables show medians. A number marked ±N% varied by more than 5% from run to run, as median absolute deviation. Starts and builds ran in rounds, one tool after the other, so a drift in the machine lands on both.
+
+## The specs
+
+Each side runs the same spec files: the ones that pass under both runners, listed in the app's `bench-specs.txt`. The list's header says how it was made and why each excluded file is out. For the two Karma apps, [`spec-list.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/spec-list.mjs) made it: every spec file ran once on each side, the files that passed on both were kept, then the list ran again on both sides and anything that failed was dropped.
+
+The app's own runner runs them the way its `npm test` does. The plugin's side is Vitest 5 with the plugin in the same kind of environment: jsdom against jsdom, a real Chrome against Vitest's browser mode in the same Chrome. Coverage is off on both sides, and each runner keeps its default parallelism. [Testing](testing) is how you'd set the plugin up for specs yourself.
+
+| App's own runner | Apps | The plugin's side |
+|---|---|---|
+| Karma and Jasmine, in Chrome | Super Productivity, DSpace | Vitest's browser mode in the same Chrome, through a Jasmine shim |
+| Jest, on jsdom | Ghostfolio, paperless-ngx, Ever Gauzy, Bitwarden | Vitest on jsdom, through a Jest shim |
+| `ng test`'s unit-test builder: Vitest on jsdom | Squidex | Vitest on jsdom |
+| `ng test`'s unit-test builder: Vitest in Chrome | OpenProject | Vitest in the same Chrome |
+
+### Specs aren't edited
+
+Specs written for Jest and Jasmine run under Vitest through two shims in the bench, so a spec file is the same file on both sides.
+
+- [`bench-jest-compat.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/shared/bench-jest-compat.mjs) gives Jest specs a `jest` global that is Vitest's `vi` plus what it names differently or lacks, rewrites `jest.mock` to `vi.mock` so Vitest hoists it, and brings back Jest's `done` callback, which Vitest 5 dropped.
+- [`bench-jasmine.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/shared/bench-jasmine.mjs) gives Karma specs Jasmine's `describe` and `it`, its spies on top of `vi.fn`, `jasmine.clock()`, and the matchers Vitest lacks. It runs every body in zone.js's ProxyZone, so `fakeAsync` and `waitForAsync` work.
+
+Two differences stay in the Karma numbers. Vitest isolates each file, so a spec file that imports another spec file's helpers runs that file's tests again, where Karma runs them once. And Karma compiles the specs JIT, where a component without a strategy is `Eager`, while the plugin compiles them ahead of time, where it's OnPush. The specs that only pass one way are out of the list.
+
+### Jest against Vitest's default pool
+
+Against Jest, Vitest runs in its default pool, which gives every spec file a fresh jsdom, as Jest does. It does that by starting a new process for every file, where Jest reuses its worker processes.
+
+Vitest's `vmForks` pool shares one jsdom across a worker's files instead. That's faster and isolates less than Jest, and Bitwarden's specs don't pass in it: 279 of its 964 files fail. So the comparison stays on the default pool. The workflow's `vitest_pool` input measures paperless-ngx and Ghostfolio in `vmForks` separately, into result files named `vmforks-<app>.json` that stay out of the comparison.
+
+### One runner, fed two ways
+
+Squidex's and OpenProject's `ng test` already run Vitest. Angular's unit-test builder bundles every spec with esbuild first and hands Vitest the bundles, where the plugin compiles each file as Vitest asks for it. Squidex keeps the setting `ng test` gives Vitest, isolation off, on both sides.
+
+### Retries
+
+A suite of thousands of tests has a timing-sensitive test or a browser page that closes now and then, on either side. So a failed spec run is retried once, the result file keeps the failure, and a second failure in a row fails the series.
+
+## The runners
+
+`ubuntu-latest`: 4 cores and 16 GB, one app per runner, nothing else on it. The [`bench-real`](https://github.com/push-based/vite-plugin-ngp/blob/main/.github/workflows/bench-real.yml) workflow builds ngp, sets the app up at its commit and runs the harness, and a last job merges the result files into one report in the run's summary. It runs on demand, not on every push, because a full run takes one to three hours per app.
+
+GitHub assigns each job a machine. These are the runs behind the published numbers, measured on 8 and 9 December 2026:
+
+| Result file | Run | CPU |
+|---|---|---|
+| Super Productivity | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 9V45 |
+| Super Productivity, specs | [48196070280](https://github.com/push-based/vite-plugin-ngp/actions/runs/48196070280) | Intel Xeon Platinum 8573C |
+| Ghostfolio | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | Intel Xeon 6975P-C |
+| Kavita | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 9V45 |
+| paperless-ngx | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 9V45 |
+| Squidex | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 7763 |
+| OpenProject | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | Intel Xeon Platinum 8370C |
+| DSpace | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 9V74 |
+| Ever Gauzy | [48195800128](https://github.com/push-based/vite-plugin-ngp/actions/runs/48195800128) | AMD EPYC 7763 |
+| Bitwarden | [48198245717](https://github.com/push-based/vite-plugin-ngp/actions/runs/48198245717) | AMD EPYC 9V74 |
+| Bitwarden, specs cold | [48229480644](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229480644) | Intel Xeon 6975P-C |
+| Bitwarden, specs warm | [48229493096](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229493096) | AMD EPYC 9V45 |
+| paperless-ngx, `vmForks` | [48229812167](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229812167) | AMD EPYC 7763 |
+| Ghostfolio, `vmForks` | [48229825156](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229825156) | AMD EPYC 9V45 |
+
+Node 26.12.0 and Chrome 158 on all of them. The plugin ran on Vite 8.3.4 and Vitest 5.0.4, on Angular 22.3.2, as released in 0.4.7.
+
+Compare the two tools within a row, not one app's row with another's: the jobs landed on six CPU models. [Where these numbers are weak](benchmarks#where-these-numbers-are-weak) has the rest of the caveats.
+
+## The result files
+
+Each run writes one JSON file, and the published ones are in [bench/results](https://github.com/push-based/vite-plugin-ngp/tree/main/bench/results), copied from the workflow run's artifacts:
+
+- `ci-<app>.json` is an app's main run.
+- `ci-<app>.<what>.json` is a rerun of some of its metrics, such as `ci-super-productivity.specs.json`. It sorts after the main file, and the later file wins for the same app, tool and metric.
+- `vmforks-<app>.json` is the separate `vmForks` measurement.
+
+A file records the run's URL, the runner's CPU, cores and memory, Node, Chrome and package versions, the plugin's commit, and every sample of every series, the failed ones with their errors. The results page's tables and figures come from these files: `node report.mjs results/ci-*.json` prints the tables, and `node charts.mjs` draws the figures.
+
+## Run it yourself
+
+You need Node 26, pnpm, Chrome, and an ngp build: `pnpm toolchain` in the repo root, then `pnpm build` for the plugin. From the repo:
+
+```bash
+cd bench && pnpm install
+```
+
+Set an app up. This clones it into `bench/.work/real.noindex/<name>` and installs it:
+
+```bash
+node real.mjs ghostfolio
+```
+
+Run both tools over it. `cli` is the Angular CLI or webpack and `nx` is Nx; the harness skips the one the app isn't built with:
+
+```bash
+NGP_TOOLCHAIN="$PWD/../toolchain/out" node run.mjs --apps ghostfolio --tools ngp,cli,nx
+```
+
+`--metrics` takes `dev-cold`, `dev-warm`, `edit`, `build`, `test-cold` and `test-warm`, and the default leaves the two spec metrics out. Then print the tables:
+
+```bash
+node report.mjs results/*.json
+```
+
+Or run it where the published numbers were taken, on GitHub's runners. The workflow's inputs choose the apps, the metrics and the number of runs:
+
+```bash
+gh workflow run bench-real -f apps=ghostfolio
+```
+
+The bench's [README](https://github.com/push-based/vite-plugin-ngp/tree/main/bench#real-apps) has every option, and what a pin can say if you want to add an app.

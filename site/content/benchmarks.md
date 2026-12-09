@@ -18,7 +18,9 @@ description: vite-plugin-ngp against each app's own build tool on nine open-sour
 
 On nine open-source Angular apps, on GitHub's 4-core runners, vite-plugin-ngp restarts the dev server 1.7 to 15 times faster than the app's own build tool on seven of them. A template edit reaches the page in 68 to 160 ms, in place, on the six apps where HMR works, where their tools take 1.0 to 10 seconds. A production build is faster on every app, from even on OpenProject to 7.3 times on Bitwarden, whose webpack build takes four minutes. A whole spec suite under Vitest with the plugin runs about twice as fast as `ng test` on Squidex and OpenProject. The comparisons where the plugin came out slower, OpenProject's dev server and the spec suites of four apps, are being measured again and aren't on this page yet ([Where these numbers are weak](benchmarks#where-these-numbers-are-weak)).
 
-This page is for you if you have a large Angular app and want to know what moving it to the plugin would change, and what it costs to get there. The [Performance page](performance) measures generated apps; these are real ones, with Material, NgRx, Tailwind, Nebular, Rust compiled to WebAssembly, seven different backends and up to 1,162 components. Every number here was measured on 8 and 9 December 2026 with the benchmark in the repo's `bench/` folder, on Angular 22.3.2 and the plugin as released in 0.4.7, on GitHub's Ubuntu runners in [one workflow run](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) and seven reruns of one app or one kind of metric each, listed under [The runners](benchmarks#the-runners). The last sections say what the apps needed, what changed since the page's last run, and where these numbers are weak.
+This page is for you if you have a large Angular app and want to know what moving it to the plugin would change, and what it costs to get there. The [Performance page](performance) measures generated apps; these are real ones, with Material, NgRx, Tailwind, Nebular, Rust compiled to WebAssembly, seven different backends and up to 1,162 components. Every number here was measured on 8 and 9 December 2026 with the benchmark in the repo's `bench/` folder, on Angular 22.3.2 and the plugin as released in 0.4.7, on GitHub's Ubuntu runners in [one workflow run](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) and seven reruns of one app or one kind of metric each, listed under [The runners](benchmarks-method#the-runners). The last sections say what the apps needed, what changed since the page's last run, and where these numbers are weak.
+
+This page has the results. How they were taken is on [How the real-app benchmarks are run](benchmarks-method), and each app has a page with its commit, its files and its setup, linked from the table below.
 
 ## What was measured
 
@@ -26,81 +28,35 @@ Nine apps, each at one commit, each under the plugin and under the tool its deve
 
 | App | Built with | Components | What's in it |
 |---|---|---:|---|
-| [Super Productivity](https://github.com/johannesjo/super-productivity) `65145cd` | Angular CLI, `@angular/build` | 252 | A to-do and time-tracking app: Material, NgRx, ngx-translate, Dexie, a plugin system, typia for runtime validation, a service worker. Karma specs |
-| [Ghostfolio](https://github.com/ghostfolio/ghostfolio) `204f0d8` | Nx 23.3.3 over the Angular CLI | 157 | A wealth-management dashboard in an Nx monorepo: Material, Bootstrap's Sass, Chart.js, Ionic, 13 locales, `libs/` through tsconfig paths. Jest specs |
-| [Kavita](https://github.com/Kareadita/Kavita) `1f54e77`, `UI/Web/` | Angular CLI, `@angular/build` | 312 | A reading server's UI in a .NET repo: zoneless, Transloco, ng-bootstrap. No specs in its UI |
-| [paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) `1d0211b`, `src-ui/` | Angular CLI, `@angular/build` | 119 | A document archive's UI in a Django repo: zoneless, ng-bootstrap, PDF.js, 37 locales. Jest specs under `ng test` |
-| [Squidex](https://github.com/Squidex/squidex) `7b840cc`, `frontend/` | Angular CLI, `@angular/build` | 304 | A headless CMS's UI in an ASP.NET repo: zone.js, CodeMirror, an identity server in front. Specs on `ng test`'s Vitest |
-| [OpenProject](https://github.com/opf/openproject) `3026e8d`, `frontend/` | Angular CLI on `@angular-builders/custom-esbuild` | 340 | A project-management app's frontend in a Rails monorepo: NgModules, custom elements placed by Rails pages, no router of its own. Specs on `ng test`'s Vitest, in a browser |
-| [DSpace](https://github.com/DSpace/dspace-angular) `bc555df` | Angular CLI on `@angular-builders/custom-webpack` | 883 | A repository platform's UI: standalone components, zone.js, a theme system that subclasses components, server rendering in production. Karma specs |
-| [Ever Gauzy](https://github.com/ever-co/ever-gauzy) `e261a55` | Nx 23.3.3 on `@angular-builders/custom-webpack` | 1,162 | A business-management platform in an Nx monorepo: NgModules, Nebular, 36 workspace libraries compiled from source, two UI plugins written in React. Jest specs |
-| [Bitwarden web vault](https://github.com/bitwarden/clients) `9693c4b`, `apps/web/` | webpack with `@ngtools/webpack` | 720 | A password manager's web vault in an Nx monorepo: NgModules, Tailwind, Bitwarden's Rust SDK as WebAssembly, libraries from `libs/` through tsconfig paths. Jest specs |
+| [Super Productivity](benchmarks-super-productivity) `65145cd` | Angular CLI, `@angular/build` | 252 | A to-do and time-tracking app: Material, NgRx, ngx-translate, Dexie, a plugin system, typia for runtime validation, a service worker. Karma specs |
+| [Ghostfolio](benchmarks-ghostfolio) `204f0d8` | Nx 23.3.3 over the Angular CLI | 157 | A wealth-management dashboard in an Nx monorepo: Material, Bootstrap's Sass, Chart.js, Ionic, 13 locales, `libs/` through tsconfig paths. Jest specs |
+| [Kavita](benchmarks-kavita) `1f54e77`, `UI/Web/` | Angular CLI, `@angular/build` | 312 | A reading server's UI in a .NET repo: zoneless, Transloco, ng-bootstrap. No specs in its UI |
+| [paperless-ngx](benchmarks-paperless-ngx) `1d0211b`, `src-ui/` | Angular CLI, `@angular/build` | 119 | A document archive's UI in a Django repo: zoneless, ng-bootstrap, PDF.js, 37 locales. Jest specs under `ng test` |
+| [Squidex](benchmarks-squidex) `7b840cc`, `frontend/` | Angular CLI, `@angular/build` | 304 | A headless CMS's UI in an ASP.NET repo: zone.js, CodeMirror, an identity server in front. Specs on `ng test`'s Vitest |
+| [OpenProject](benchmarks-openproject) `3026e8d`, `frontend/` | Angular CLI on `@angular-builders/custom-esbuild` | 340 | A project-management app's frontend in a Rails monorepo: NgModules, custom elements placed by Rails pages, no router of its own. Specs on `ng test`'s Vitest, in a browser |
+| [DSpace](benchmarks-dspace) `bc555df` | Angular CLI on `@angular-builders/custom-webpack` | 883 | A repository platform's UI: standalone components, zone.js, a theme system that subclasses components, server rendering in production. Karma specs |
+| [Ever Gauzy](benchmarks-ever-gauzy) `e261a55` | Nx 23.3.3 on `@angular-builders/custom-webpack` | 1,162 | A business-management platform in an Nx monorepo: NgModules, Nebular, 36 workspace libraries compiled from source, two UI plugins written in React. Jest specs |
+| [Bitwarden web vault](benchmarks-bitwarden) `9693c4b`, `apps/web/` | webpack with `@ngtools/webpack` | 720 | A password manager's web vault in an Nx monorepo: NgModules, Tailwind, Bitwarden's Rust SDK as WebAssembly, libraries from `libs/` through tsconfig paths. Jest specs |
 
-Each app has every `@angular/*` package pinned to `22.3.2`, the release the plugin's ngp is built from, and the packages the Angular CLI releases (`@angular/cli`, `@angular/build`, `@angular-devkit/build-angular`) at `22.3.0`, the CLI's newest 22.3 release. Every other dependency stays where the app's lockfile had it, except where the CLI needs a matching release: Nx 23.3.3 on Ghostfolio and Ever Gauzy, whose commits have Nx releases that can't start Angular CLI 22.3. DSpace and Bitwarden were on older Angular at their commits; their patches carry what `ng update` and the CLI need on 22.3, and both tools build the patched sources. Each tool runs from the app's own `node_modules`, the way its `npm start` would.
-
-The plugin's setup for each app is a `vite.config.ngp.mjs` written the way [Migrating from ng build](migrating-from-ng-build) says to, plus a root `index.html` with what the CLI injects. Everything else the app needed is a patch with a header saying why, and both tools compile the patched sources. [What the apps needed](benchmarks#what-the-apps-needed) sums them up. The configs, the patches and the setup script are in the repo's [bench/real](https://github.com/push-based/vite-plugin-ngp/tree/main/bench/real), and the bench's [README](https://github.com/push-based/vite-plugin-ngp/tree/main/bench#real-apps) has each app's notes in full.
-
-Kavita, paperless-ngx, Squidex, OpenProject, DSpace, Ever Gauzy and Bitwarden show nothing without their backend, which is .NET, Django, ASP.NET, Rails, Java, NestJS and .NET. The harness runs a small stub in its place that answers what the measured page asks for, and both tools proxy to it the way the app's own dev setup proxies to the real backend. Ghostfolio needs its API's `/api/v1/info` before it bootstraps, and gets a stub too.
+Each app is its upstream repo at that commit, moved to Angular `22.3.2`, the release the plugin's ngp is built from, with a `vite.config.ngp.mjs` written the way [Migrating from ng build](migrating-from-ng-build) says to. Everything else an app needed is a patch with a header saying why, and both tools compile the patched sources. The seven apps that show nothing without their backend talk to a small stub in its place. Click an app's name for its commit, commands, files and what it needed; [What the apps needed](benchmarks#what-the-apps-needed) sums them up.
 
 ## How it was measured
 
-The harness is the one behind the Performance page. For each app and tool, it measures:
+In short: the harness starts each tool the way the app's own scripts do, loads the app in headless Chrome, and times what a developer waits for. [How the real-app benchmarks are run](benchmarks-method) has every step, the runs and machines behind each result file, and how to run an app yourself.
 
 | Metric | From | To |
 |---|---|---|
-| Dev server, cold start | spawning the dev server, with every cache the tool keeps deleted | the first contentful paint of the rendered app in headless Chrome |
+| Dev server, cold start | spawning the dev server, with every cache the tool keeps deleted | the first contentful paint of the rendered app |
 | Dev server, restart | the same, keeping the caches the previous start wrote | the same |
-| Template edit | writing an external template of the first page | the new element in the DOM, and whether the page reloaded to get it |
-| `.ts` edit | changing a string in a component class of the first page, on the three apps that render one | the new text in the DOM |
-| Production build | spawning the build, caches deleted | the process exiting, then a boot check and the bundle's size |
-| Specs, cold | spawning the test runner over the spec files that pass under both runners, caches deleted | the process exiting |
-| Specs, warm | the same, keeping the caches the previous run wrote | the same |
-| Memory | every start, edit series, build and spec run | the peak resident memory of the tool's whole process tree, sampled every 100 ms; for a dev server also what it holds once the page has rendered and settled, and after the edits |
+| Template edit | writing an external template of the first page | the new element in the DOM |
+| Production build | spawning the build, caches deleted | the process exiting |
+| Specs, cold and warm | spawning the test runner over the spec files that pass under both runners | the process exiting |
+| Memory | every start, edit series, build and spec run | the peak resident memory of the tool's whole process tree |
 
-Memory is the sum of each process's resident set: the Vite, CLI or test-runner process plus what it spawned, which is esbuild, the type-checker, Sass's Dart VM, worker processes and, for a spec run in a browser, Chrome. Pages shared between processes count once per process, so the sum is an upper bound. It's what `top` would add up, and the number a machine runs out of. The headless Chrome that loads the dev server's page isn't in it.
-
-No number counts unless the app worked. Each app has a gate: its first page rendered with what makes it that page (Super Productivity's Today view with its navigation, Ghostfolio's landing heading, Bitwarden's log-in form), and no console error, failed request or uncaught exception. An edit counts once the new content is in the DOM and still there 800 ms later. A build counts if it exits 0, boots from a static server without errors, and renders a lazy route after a router navigation where the app has one. A spec run counts if it exits 0 and its summary names passed tests and no failed ones.
-
-Each start and build ran once to warm up, then 5 measured times; each edit twice to warm up, then 10 measured times, in one dev-server session; each spec series once to warm up, then 5 times. The tables show medians. A number marked ±N% varied by more than 5% from run to run, as median absolute deviation. Starts and builds ran in rounds, one tool after the other, so a drift in the machine lands on both.
-
-### The specs
-
-Each side runs the same spec files: the ones that pass under both runners, listed in the app's `bench-specs.txt` with every file left out and why. The app's own runner runs them the way its `npm test` does: Karma in Chrome for Super Productivity and DSpace, Jest on jsdom for Ghostfolio, paperless-ngx, Ever Gauzy and Bitwarden, and `ng test`'s unit-test builder for Squidex (Vitest on jsdom) and OpenProject (Vitest in Chrome). The plugin's side is Vitest 5 with the plugin in the same kind of environment: jsdom against jsdom, a real Chrome against Vitest's browser mode in the same Chrome. Specs written for Jest and Jasmine run under Vitest through two shims in the bench, not edited, so a spec file is the same file on both sides. [Testing](testing) is how you'd set the plugin up for specs yourself.
-
-Against Jest, Vitest runs in its default pool, which gives every spec file a fresh jsdom, as Jest does. It does that by starting a new process for every file, where Jest reuses its worker processes. Vitest's `vmForks` pool shares one jsdom across a worker's files instead, which is faster and isolates less than Jest; Bitwarden's specs don't pass in it. Squidex keeps the setting `ng test` gives Vitest, isolation off, on both sides.
-
-Two of the comparisons are of one test runner fed two ways. Squidex's and OpenProject's `ng test` already run Vitest: Angular's unit-test builder bundles every spec with esbuild first and hands Vitest the bundles, where the plugin compiles each file as Vitest asks for it.
-
-A suite of thousands of tests has a timing-sensitive test or a browser page that closes now and then, on either side. So a failed spec run is retried once, the result file keeps the failure, and a second failure in a row fails the series.
-
-### What the harness does that a developer wouldn't
-
-- **Nx runs without its daemon, and with `--skip-nx-cache`,** so every start, build and spec run is its own process and nothing is a cache hit. It costs Nx about a second of project-graph work per start.
-- **Every timed command runs without the `CI` variable** GitHub sets. The Angular CLI turns its persistent build cache off when it sees `CI=true`, which no developer's machine sets. The page's last run, on 2 December, didn't do this, and its CLI restarts were second cold starts; [What changed since 2 December](benchmarks#what-changed-since-2-december) has what that moved.
-- **Ever Gauzy's Nx gets a 24 GB heap**, twice what its scripts give it, because at 12 GB a cold `nx serve` runs out of heap after compiling. At 24 GB it peaks at 21 to 25 GB on a laptop, which no GitHub runner has: on a runner it took the machine down five minutes into its first start, and so did Nx's Jest run over the app's specs, which peaks near 30 GB. So on the runners Nx doesn't start Ever Gauzy's dev server and doesn't run its full spec suite. The plugin's side of the full suite didn't run either, since it has nothing to compare with; the single spec file ran on both.
-
-### The runners
-
-`ubuntu-latest`: 4 cores and 16 GB, one app per runner, nothing else on it. GitHub assigns each job a machine:
-
-| Result file | Run | CPU |
-|---|---|---|
-| Super Productivity | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 9V45 |
-| Super Productivity, specs | [48196070280](https://github.com/push-based/vite-plugin-ngp/actions/runs/48196070280) | Intel Xeon Platinum 8573C |
-| Ghostfolio | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | Intel Xeon 6975P-C |
-| Kavita | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 9V45 |
-| paperless-ngx | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 9V45 |
-| Squidex | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 7763 |
-| OpenProject | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | Intel Xeon Platinum 8370C |
-| DSpace | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 9V74 |
-| Ever Gauzy | [48195800128](https://github.com/push-based/vite-plugin-ngp/actions/runs/48195800128) | AMD EPYC 7763 |
-| Bitwarden | [48198245717](https://github.com/push-based/vite-plugin-ngp/actions/runs/48198245717) | AMD EPYC 9V74 |
-| Bitwarden, specs cold | [48229480644](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229480644) | Intel Xeon 6975P-C |
-| Bitwarden, specs warm | [48229493096](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229493096) | AMD EPYC 9V45 |
-| paperless-ngx, `vmForks` | [48229812167](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229812167) | AMD EPYC 7763 |
-| Ghostfolio, `vmForks` | [48229825156](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229825156) | AMD EPYC 9V45 |
-
-Node 26.12.0 and Chrome 158 on all of them. The plugin ran on Vite 8.3.4 and Vitest 5.0.4.
+- **No number counts unless the app worked**: its first page rendered with what makes it that page, with no console error or failed request, and a build has to boot. [When a number counts](benchmarks-method#when-a-number-counts)
+- **The tables show medians**: of 5 starts, builds or spec runs after one warm-up, and of 10 edits after two. A number marked ±N% varied by more than 5% from run to run, as median absolute deviation. [How many samples](benchmarks-method#how-many-samples)
+- **Both sides run the same spec files**, unedited, in the same kind of environment: jsdom against jsdom, Chrome against Chrome. [The specs](benchmarks-method#the-specs)
+- **GitHub's `ubuntu-latest` runners**: 4 cores and 16 GB, one app per runner. [The runners](benchmarks-method#the-runners)
 
 ## Starting the dev server
 
@@ -267,7 +223,7 @@ Where a spec suite already runs on `ng test`'s Vitest, as on Squidex and OpenPro
 
 ## What the apps needed
 
-Getting each app to run under the plugin took a day or two, and most of it wasn't about ngp. It was about moving a whole-program toolchain's assumptions to a per-file one. Every item below is in the app's `vite.config.ngp.mjs` or in a patch with a header saying why. [What your sources may need](migrating-from-ng-build#what-your-sources-may-need) has the per-file rules.
+Getting each app to run under the plugin took a day or two, and most of it wasn't about ngp. It was about moving a whole-program toolchain's assumptions to a per-file one. Every item below is in the app's `vite.config.ngp.mjs` or in a patch with a header saying why, and each app's page lists its own. [What your sources may need](migrating-from-ng-build#what-your-sources-may-need) has the per-file rules.
 
 **Type-only re-exports.** Re-exports of interfaces alongside values (`export { A, B } from`) compile to runtime re-exports of nothing under a per-file compiler, which can't tell an interface from a value in another file. `export type` fixes them: 7 statements in Super Productivity, 1 in Ghostfolio, more in the larger apps.
 
@@ -275,7 +231,7 @@ Getting each app to run under the plugin took a day or two, and most of it wasn'
 
 **Stricter checks.** The plugin type-checks with TypeScript 7, which removed `baseUrl` and always has `esModuleInterop` on, so `import * as moment` can't be called (65 files in Ever Gauzy). ngp's type-check blocks also report a few errors ngc's don't, such as TS2341 on `private` members a template reads; [pull request #190](https://github.com/push-based/vite-plugin-ngp/pull/190) drops the ones Angular's compiler drops.
 
-**Plugin bugs.** Some setups work around bugs in the plugin, and say so: a pipe class with a type parameter (Kavita), inputs with a `transform` (Ever Gauzy, OpenProject, Bitwarden), NgModule scopes that add import cycles in the dev server (OpenProject, and HMR off on Ever Gauzy and Bitwarden), a nested copy of `@angular/router` (Ever Gauzy), and a library whose declarations ngp can't read (OpenProject). The bench's [README](https://github.com/push-based/vite-plugin-ngp/tree/main/bench#real-apps) lists each with where it's worked around.
+**Plugin bugs.** Some setups work around bugs in the plugin, and say so: a pipe class with a type parameter (Kavita), inputs with a `transform` (Ever Gauzy, OpenProject, Bitwarden), NgModule scopes that add import cycles in the dev server (OpenProject, and HMR off on Ever Gauzy and Bitwarden), a nested copy of `@angular/router` (Ever Gauzy), and a library whose declarations ngp can't read (OpenProject). Each app's page says where its own are worked around.
 
 **Smaller things.** tsconfig `paths` become Vite aliases. Packages a CLI build never resolves, because no code path imports them, get a stub for Vite's pre-bundling. A few component stylesheets use Sass features Angular's compiler handles and Vite's Sass call needs told about.
 
@@ -298,22 +254,4 @@ Getting each app to run under the plugin took a day or two, and most of it wasn'
 
 ## Run it yourself
 
-From the repo, after `pnpm toolchain` and `pnpm build`:
-
-```bash
-cd bench && pnpm install
-```
-
-```bash
-node real.mjs ghostfolio
-```
-
-```bash
-NGP_TOOLCHAIN="$PWD/../toolchain/out" node run.mjs --apps ghostfolio --tools ngp,cli,nx
-```
-
-```bash
-node report.mjs results/*.json
-```
-
-Or on GitHub's runners: the `bench-real` workflow runs every app on its own runner and merges the results into a report in the run's summary.
+Each app's page has the two commands that set it up and run it, and [Run it yourself](benchmarks-method#run-it-yourself) has the options. On GitHub's runners, the `bench-real` workflow runs every app on its own runner and merges the results into a report in the run's summary.

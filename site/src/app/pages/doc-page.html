@@ -18,7 +18,7 @@
       <p class="text-subtitle docs-nav__section">{{ section.name }}</p>
       <ul>
         @for (page of section.pages; track page.path) {
-          <li>
+          <li [class.docs-nav__sub]="page.sub">
             <a [routerLink]="['/', page.path]" routerLinkActive="is-active" ariaCurrentWhenActive="page" (click)="menuOpen.set(false)">{{ page.label }}</a>
           </li>
         }

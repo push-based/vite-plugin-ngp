@@ -1365,3 +1365,21 @@ The plugin's name and median are set in bold in the heading color, not in violet
 **Cost.** The Performance page's figure is 482 pixels tall where it was 296, since four bars take four lines. The Benchmarks page's is 26 pixels taller, at 2,456. A tool's medians no longer line up in a column, so reading one tool down the metrics is slower; the tables below do that. On the Performance page the tool names repeat in every metric.
 
 **Revisit when** a page compares enough tools that a metric's stack is too tall for a figure meant to be read at a glance, or when the Benchmarks page has so many apps that its opening figure should show a few and leave the rest to the sections.
+
+## 100. Give the real-app benchmarks a results page, a method page and a page per app
+
+*9 December 2026*
+
+**Decision.** The docs site's real-app benchmarks are eleven pages in a sidebar section of their own, Benchmarks, next to the generated apps' Performance page. `benchmarks` keeps the results: the figures, the tables and what they add up to. `benchmarks-method` says how a number is taken: the steps, the gates, the samples, the specs, the runs and machines, the result files, and how to run an app. Each app has `benchmarks-<app>`, with one structure for all nine: a table of facts, links to its pin, patch, configs, spec list, stub and result files in the repo, the two commands that run it, what the plugin's setup needed, what the patch changes, how its own tool runs, its specs, and what isn't measured. The app pages and the method page sit indented under "Real apps" in the sidebar, through a `sub` flag on a `DOCS` entry.
+
+The per-app notes moved out of `bench/README.md`, which keeps what running the bench needs and what holds across apps. An app page holds no measured time or size; those stay on the results page.
+
+**Why.** One page had grown to 5,900 words for nine apps, with the method in the middle of the results, and the README had the same apps again as one long paragraph each. A reader who wanted to know how Ghostfolio was run had to find its sentences in both. And nothing linked to an app's files: the page linked the `bench/real` folder and left the rest to the reader.
+
+The apps aren't branches or forks, so there was no single link that shows an app as measured. The pin, the patch and the overlay folder are that, and linking each from a page per app is the closest thing that needs no second copy of the setup to keep in step.
+
+Numbers stay on one page so a rerun has one place to update. A page per app with its own tables would repeat every number on the site.
+
+**Cost.** Eleven pages to keep true where there were two files. A change to a pin, a patch or an app's config now has a page to update, and `pnpm docs:check` can't tell whether it was. The contributor guide's Docs table names the page for each kind of change. The sidebar grows by ten entries. Facts that describe an app, such as its component count and its tool, are on its page, on the results page's table and on the method page's.
+
+**Revisit when** the apps are published as forks with the setup applied as a branch: then an app's page links the branch and its diff against the upstream commit, and most of "What changed in the sources" can go. Also when the app pages drift from the pins: generating the facts table and the file links from `bench/real/<app>.json` at build time would stop that. Also when a reader of an app's page needs its numbers there: a per-app table drawn from the result files, as the figures are, would add them without a second place to type them.
