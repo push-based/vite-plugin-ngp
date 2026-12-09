@@ -1275,6 +1275,30 @@ code {
   padding-top: var(--space-1);
 }
 
+/* An explanation only some readers want, written as <details> in a page's markdown: closed until
+   it's clicked. */
+
+.prose details {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-subtle);
+}
+
+.prose details > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.prose details[open] > summary {
+  margin-bottom: var(--space-3);
+}
+
+.prose details > :last-child {
+  margin-bottom: 0;
+}
+
 /* "On this page" for narrow screens, where the side column is hidden. */
 
 .toc-inline {

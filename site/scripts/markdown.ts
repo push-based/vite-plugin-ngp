@@ -6,6 +6,8 @@
 //   > [!WARNING]                   a callout: NOTE, TIP, IMPORTANT, WARNING or CAUTION
 //   ![caption](charts/name.svg)    a figure: the SVG next to the page is inlined, so it can use the
 //                                  site's tokens and follow its theme; the alt text is its caption
+//   <details><summary>…</summary>  written as HTML, with blank lines around the markdown inside: an
+//                                  explanation that stays closed until the reader opens it
 // and gives every heading an id and a "#" link, and every code block a copy button.
 
 import {execFileSync} from 'node:child_process';

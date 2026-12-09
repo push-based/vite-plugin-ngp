@@ -1383,3 +1383,19 @@ Numbers stay on one page so a rerun has one place to update. A page per app with
 **Cost.** Eleven pages to keep true where there were two files. A change to a pin, a patch or an app's config now has a page to update, and `pnpm docs:check` can't tell whether it was. The contributor guide's Docs table names the page for each kind of change. The sidebar grows by ten entries. Facts that describe an app, such as its component count and its tool, are on its page, on the results page's table and on the method page's.
 
 **Revisit when** the apps are published as forks with the setup applied as a branch: then an app's page links the branch and its diff against the upstream commit, and most of "What changed in the sources" can go. Also when the app pages drift from the pins: generating the facts table and the file links from `bench/real/<app>.json` at build time would stop that. Also when a reader of an app's page needs its numbers there: a per-app table drawn from the result files, as the figures are, would add them without a second place to type them.
+
+## 101. Lead a results page with its findings, and put the explanations behind a click
+
+*9 December 2026*
+
+**Decision.** The two results pages, `benchmarks` and `performance`, share one shape. Under the at-a-glance figure comes a table of what the plugin changed, each row linking to its section, then a two-column table of when, on what and with which versions it was measured. Each result section is its definition, its figure, its table, and then its findings as a short list, each with a bold lead. An explanation only some readers want, such as why a median depends on macOS's file watcher or where a build's time goes, is a `<details>` block under that list, closed until it's clicked. A caveat is never in one.
+
+On `benchmarks`, everything that's missing is one table, "What isn't on this page", with the reason beside each row, and the note at the top of the page names the comparisons being measured again and links to it. "What the apps needed" and "What changed since 2 December" moved to `benchmarks-method`. The apps table lost its commit and its list of libraries, which each app's page has.
+
+**Why.** After [decision 100](#100-give-the-real-app-benchmarks-a-results-page-a-method-page-and-a-page-per-app) the results page was still 4,800 words, and `performance` 5,100. Both opened with a paragraph of ten numbers, and each section's findings were a paragraph the reader had to take apart. The missing results were listed three times on `benchmarks`: in the note at the top, in each section and under the weak points.
+
+A table at the top answers "what does it change" before any scrolling. A list under each table can be read one finding at a time. A closed block keeps the mechanics on the page, where a link to the section still finds them, without making every reader pass through them.
+
+**Cost.** A closed block hides its text until it's opened. Chrome opens one for a find-in-page match; a reader on another browser, or one who prints the page, may miss it. That's why caveats stay outside. Two links in older changelog entries now point at the method page. `performance` grew by about 400 words, the table at the top, while the paragraphs it replaces became lists.
+
+**Revisit when** a section's list of findings grows past five or six items, which is a paragraph again. Also when readers ask for something that sits in a closed block: it belongs in the list then.

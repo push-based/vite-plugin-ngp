@@ -121,6 +121,7 @@ A new page is `site/content/<path>.md` with `title` and `description` front matt
 How we write docs:
 
 - **Clarity.** Write in [Clarity](https://clarity.addy.ie/) style: for one reader you can picture, specific enough to be wrong, with a position, and honest about where it's weak.
+- **Findings first, detail behind a click.** On a long page, follow each table with its findings as a short list. An explanation only some readers want goes in a `<details>` block with a `<summary>` that says what's inside. A caveat never does.
 - **Measured numbers only.** Don't publish a number nobody measured, and say where each number came from.
 - **No machine paths.** The site, this repo and the bench repo are public.
 - **Site tokens.** Every color, space and radius on the site comes from the PushBased tokens in `site/src/styles/tokens.css`.

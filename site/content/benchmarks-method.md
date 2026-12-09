@@ -21,7 +21,7 @@ One script puts them together, the same way on a laptop and on GitHub's runners.
 
 For each app, in order:
 
-1. **Set the app up.** [`real.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real.mjs) clones it at its commit, moves it to the Angular release the plugin's ngp is built from, runs the app's own install, applies the patch and copies the plugin's setup in. [Setting an app up](benchmarks-method#setting-an-app-up)
+1. **Set the app up.** [`real.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real.mjs) clones it at its commit, moves it to the Angular release the plugin's ngp is built from, runs the app's own install, applies the patch and copies the plugin's setup in. [Setting an app up](benchmarks-method#setting-an-app-up), and [What the apps needed](benchmarks-method#what-the-apps-needed) for what that took
 2. **Start a stub backend**, for the apps that show nothing without their API. [The stub backends](benchmarks-method#the-stub-backends)
 3. **Run both tools over the same sources**: the plugin, and the tool the app's developers build it with. [The two tools](benchmarks-method#the-two-tools)
 4. **Time what a developer waits for**, and record the memory each tool held. [What's timed](benchmarks-method#whats-timed)
@@ -60,7 +60,19 @@ The plugin's setup is a `vite.config.ngp.mjs` written the way [Migrating from ng
 
 Where the plugin has no option for something the app's CLI does, the bench adds it next to the plugin in the app's Vite config, as a Vite user would: typia's compile-time transform on Super Productivity, Angular's `ngsw-config` after the build for a service worker. Those cost the plugin time the CLI also spends, and they're in its numbers.
 
-Some setups work around bugs in the plugin. Each workaround is in the app's Vite config or patch with a comment, and the app's page lists it.
+## What the apps needed
+
+Getting each app to run under the plugin took a day or two, and most of it wasn't about ngp. It was about moving a whole-program toolchain's assumptions to a per-file one. Every item below is in the app's `vite.config.ngp.mjs` or in a patch with a header saying why, and each app's page lists its own. [What your sources may need](migrating-from-ng-build#what-your-sources-may-need) has the per-file rules.
+
+**Type-only re-exports.** Re-exports of interfaces alongside values (`export { A, B } from`) compile to runtime re-exports of nothing under a per-file compiler, which can't tell an interface from a value in another file. `export type` fixes them: 7 statements in Super Productivity, 1 in Ghostfolio, more in the larger apps.
+
+**What the CLI does after compiling.** The service worker and its manifest, which the CLI writes after the build, come from Angular's own `ngsw-config` generator run over Vite's output. typia's compile-time transformer, which Super Productivity's CLI runs through `ts-patch`, is a Vite plugin in the bench. Bitwarden's PostCSS and Tailwind setup carries over as Vite's.
+
+**Stricter checks.** The plugin type-checks with TypeScript 7, which removed `baseUrl` and always has `esModuleInterop` on, so `import * as moment` can't be called (65 files in Ever Gauzy). ngp's type-check blocks also report a few errors ngc's don't, such as TS2341 on `private` members a template reads; [pull request #190](https://github.com/push-based/vite-plugin-ngp/pull/190) drops the ones Angular's compiler drops.
+
+**Plugin bugs.** Some setups work around bugs in the plugin, and say so: a pipe class with a type parameter (Kavita), inputs with a `transform` (Ever Gauzy, OpenProject, Bitwarden), NgModule scopes that add import cycles in the dev server (OpenProject, and HMR off on Ever Gauzy and Bitwarden), a nested copy of `@angular/router` (Ever Gauzy), and a library whose declarations ngp can't read (OpenProject). Each app's page says where its own are worked around.
+
+**Smaller things.** tsconfig `paths` become Vite aliases. Packages a CLI build never resolves, because no code path imports them, get a stub for Vite's pre-bundling. A few component stylesheets use Sass features Angular's compiler handles and Vite's Sass call needs told about.
 
 ## The stub backends
 
@@ -81,7 +93,7 @@ The CLIs run as the apps configure them. Super Productivity's `ng serve` is a JI
 Three things differ from what a developer would run:
 
 - **Nx runs without its daemon, and with `--skip-nx-cache`,** so every start, build and spec run is its own process and nothing is a cache hit. It costs Nx about a second of project-graph work per start.
-- **Every timed command runs without the `CI` variable** GitHub sets. The Angular CLI turns its persistent build cache off when it sees `CI=true`, which no developer's machine sets. The run of 2 December didn't do this, and its CLI restarts were second cold starts; [What changed since 2 December](benchmarks#what-changed-since-2-december) has what that moved.
+- **Every timed command runs without the `CI` variable** GitHub sets. The Angular CLI turns its persistent build cache off when it sees `CI=true`, which no developer's machine sets. The run of 2 December didn't do this, and its CLI restarts were second cold starts; [What changed since 2 December](benchmarks-method#what-changed-since-2-december) has what that moved.
 - **Ever Gauzy's Nx gets a 24 GB heap**, twice what its scripts give it, because at 12 GB a cold `nx serve` runs out of heap after compiling. [Ever Gauzy's page](benchmarks-ever-gauzy#what-isnt-measured) has what that means on a 16 GB runner.
 
 ## What's timed
@@ -184,6 +196,12 @@ GitHub assigns each job a machine. These are the runs behind the published numbe
 Node 26.12.0 and Chrome 158 on all of them. The plugin ran on Vite 8.3.4 and Vitest 5.0.4, on Angular 22.3.2, as released in 0.4.7.
 
 Compare the two tools within a row, not one app's row with another's: the jobs landed on six CPU models. [Where these numbers are weak](benchmarks#where-these-numbers-are-weak) has the rest of the caveats.
+
+## What changed since 2 December
+
+The results page's previous run, on 2 December 2026, measured two of these apps, Super Productivity and Ghostfolio, on the runners and on a laptop. Its CLI restarts were wrong: GitHub sets `CI=true`, the Angular CLI turns its persistent build cache off when it sees that, and the harness passed the variable on. Every CLI restart on the runners was a second cold start, which is why `ng serve`'s restart of Super Productivity, 27.2 seconds, was no faster than its cold start. The laptop's numbers weren't affected, since it doesn't set the variable.
+
+With the cache on, the CLIs' restarts are up to 25% faster than their cold starts, and on Squidex and OpenProject about the same. Ghostfolio's Nx restart is 11.8 seconds where the last run had 21, and the plugin's restart is 4 times faster where the last run said 5. Super Productivity's `ng serve` restarts in 16.2 seconds against the plugin's 9.6, where the last run had 27 against 15. Part of that move is the runners: these jobs landed on other CPUs, and both tools' times moved. Within one run, the plugin's restart is 25% of Nx's on Ghostfolio and 59% of `ng serve`'s on Super Productivity, where the last run had 21% and 56%.
 
 ## The result files
 

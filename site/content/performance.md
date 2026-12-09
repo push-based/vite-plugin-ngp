@@ -7,15 +7,39 @@ description: How fast vite-plugin-ngp starts, updates and builds Angular apps of
 
 ![At 5,000 components, the largest generated app: medians from the tables below, measured on one laptop on 17 October 2026. Each metric has its own scale, the tools' bars start from the same edge, and a shorter bar is better. The last column is how many times lower the plugin's median is than the Angular CLI's.](charts/glance.svg)
 
+Generated Angular apps of 100 to 5,000 components and one hand-written one, under four toolchains, on one laptop on 17 October 2026. At 5,000 components, from the medians in the tables below:
+
+| At 5,000 components | vite-plugin-ngp | Angular CLI | Analog | `@oxc-angular/vite` ⚠︎ |
+|---|---:|---:|---:|---:|
+| [Dev server, cold start](performance#starting-the-dev-server) | 1.64 s | 28.4 s | 6.43 s | 1.09 s |
+| [Dev server, restart](performance#starting-the-dev-server) | 570 ms | 28.1 s | 5.76 s | 338 ms |
+| [Template edit](performance#template-edits) | 109 ms ±23% | 1.81 s | 2.72 s, reload | 116 ms |
+| [Production build](performance#production-builds) | 20.5 s | 30.2 s | 19.3 s | 1.45 s |
+| [Dev server memory](performance#memory), restarted | 932 MB | 4.67 GB | 1.34 GB | 261 MB |
+| Type-checks | yes | yes | no | no |
+
+- **The dev server is where the plugin changes most.** It shows the first page 1.6 seconds after you start it, where `ng serve` takes 28.4 seconds. A template edit reaches the page in 100 to 130 ms, where `ng serve` takes 1.8 seconds and Analog reloads the page in 2.7 seconds.
+- **Neither grows much with the app**, where the CLI's times grow with every component, and the plugin type-checks the whole time.
+- **It holds a fifth of the memory.** Once the page is up after a restart, the plugin's dev server holds 0.9 GB where `ng serve` holds 4.7 GB.
+- **Production builds are where the plugin gains least**: 20 seconds against `ng build`'s 30, both type-checking, at about the same peak memory.
+- **`@oxc-angular/vite` matches the plugin's typical template edit and is faster and lighter at everything else**, but it uses its own compiler, doesn't type-check, and its builds don't split `@defer` blocks into their own chunks.
+
 > [!NOTE]
 > Every figure on this page is from 17 October 2026, on Angular `22.3.0-next.2`, when the plugin linked libraries with Angular's Babel linker. Two changes have landed since, and the bench hasn't been rerun after either: on 9 November the plugin moved to Angular's linker over Vite's oxc parser ([How it works](how-it-works#linking-libraries)), and its ngp is now built from Angular `22.3.2`. [Issue #158](https://github.com/push-based/vite-plugin-ngp/issues/158) tracks the rerun. [Benchmarks on real apps](benchmarks) has a newer run, from 8 and 9 December 2026 on `22.3.2` and the plugin's 0.4.7.
 
 > [!WARNING]
 > ⚠︎ marks `@oxc-angular/vite` in every table and figure. It's an experiment, not a tool to move an app to: VoidZero built it to show that Angular could compile in Rust, and the launch post called it "an experiment for research purposes". It's missing features Angular's compiler has, such as giving `@defer` blocks their own chunks. It passed every check on these generated apps, but don't expect a real app to behave as it does under `ng build`, and its README says it's "actively seeking maintainers", so don't count on fixes. Read its numbers as what a compiler written in Rust can reach, not as a tool you can rely on. [Comparison](comparison#maturity-and-installing-it) has more.
 
-On a 5,000-component app, vite-plugin-ngp shows the first page 1.6 seconds after you start the dev server, where `ng serve` takes 28.4 seconds. A template edit reaches the page in 100 to 130 ms, where `ng serve` takes 1.8 seconds and Analog reloads the page in 2.7 seconds. Neither grows much with the app, where the CLI's times grow with every component, and the plugin type-checks the whole time. Once the page is up after a restart, the plugin's dev server holds 0.9 GB where `ng serve` holds 4.7 GB. `@oxc-angular/vite` matches the plugin's typical template edit and is faster and lighter at everything else, but it uses its own compiler, doesn't type-check, and its builds don't split `@defer` blocks into their own chunks. Production builds are where the plugin gains least: 20 seconds against `ng build`'s 30, both type-checking, at about the same peak memory.
+This page is for you if you're deciding whether to try vite-plugin-ngp instead of the Angular CLI or Analog, and want to know what you'd gain and what you'd give up. The apps here are generated; [Benchmarks on real apps](benchmarks) measures nine open-source apps against their own build tool on GitHub's runners.
 
-This page is for you if you're deciding whether to try vite-plugin-ngp instead of the Angular CLI or Analog, and want to know what you'd gain and what you'd give up. The apps here are generated; [Benchmarks on real apps](benchmarks) measures nine open-source apps against their own build tool on GitHub's runners. Every number here was measured on one laptop on the evening of 17 October 2026, in one run of the benchmark in the repo's `bench/` folder, on the plugin at commit `e401c10`. Each figure shows the medians its table lists; the plugin's bar is violet, every other tool's gray. The last sections say how it was measured, and where these numbers are weak.
+| | |
+|---|---|
+| Measured | The evening of 17 October 2026, in one run of the benchmark in the repo's `bench/` folder |
+| Machine | One laptop, an Apple M2 Max with 12 cores and 32 GB, with other work running |
+| Versions | The plugin at commit `e401c10`, on Angular `22.3.0-next.2` and Vite 8.3.4 |
+| Figures | Each shows the medians its table lists. The plugin's bar is violet, every other tool's gray |
+| How | [What was measured](performance#what-was-measured) |
+| Caveats | [Where these numbers are weak](performance#where-these-numbers-are-weak) |
 
 ## What was measured
 
@@ -29,13 +53,22 @@ Four toolchains, each with its own README's setup and nothing else, on the same 
 | Analog, `@analogjs/vite-plugin-angular` | 2.8.2-beta.1, with a one-line patch (see [below](performance#where-these-numbers-are-weak)) | no: `disableTypeChecking` is on by default |
 | `@oxc-angular/vite` ⚠︎ | 0.0.41 | no, by design |
 
-The three Vite plugins ran on Vite 8.3.4. The apps are generated Angular CLI workspaces of 100, 1,000 and 5,000 components, the same ones the [ngp benchmark](https://github.com/push-based/ng-hybrid-preprocessor-bench) uses: standalone components with signals, control flow, `@defer`, pipes and directives, half of them with external templates. The fourth app is the repo's playground, 21 components. The Angular CLI can't run the playground, because it reads `import.meta.env`, which only Vite defines.
+- **The apps.** Generated Angular CLI workspaces of 100, 1,000 and 5,000 components, the same ones the [ngp benchmark](https://github.com/push-based/ng-hybrid-preprocessor-bench) uses: standalone components with signals, control flow, `@defer`, pipes and directives, half of them with external templates.
+- **The playground.** The fourth app is the repo's playground, 21 components. The Angular CLI can't run the playground, because it reads `import.meta.env`, which only Vite defines.
+- **Vite.** The three Vite plugins ran on Vite 8.3.4.
+- **Samples.** Each start and build ran once to warm up, then 5 measured times. Each edit ran twice to warm up, then 20 measured times. The tables show medians. A number marked ±N% varied by more than 5% from run to run, as median absolute deviation.
+- **Memory.** Recorded for every start, edit series and build: the resident memory of the tool's whole process tree, sampled every 100 ms. The [Memory](performance#memory) section has it.
 
-Each start and build ran once to warm up, then 5 measured times. Each edit ran twice to warm up, then 20 measured times. The tables show medians. A number marked ±N% varied by more than 5% from run to run, as median absolute deviation.
+### When a number counts
 
-No number counts unless the app worked: the shell rendered every feature link and the first lazy route rendered its heading in headless Chrome, with no console errors, failed requests or exceptions. An edit counts only once the new content is in the DOM and still there 800 ms later. A build counts only if it exits 0 and boots from a static server without errors. The harness was also meant to check that the built app rendered and that a second lazy route rendered after a router navigation, but until 4 December 2026 a bug made both waits return at once without looking, so the builds on this page were checked for errors only. The dev-server and edit checks weren't affected. Every check that ran passed for every toolchain on every app. The one failure, in an earlier run, was Analog with its opt-in HMR turned on, described under [Template edits](performance#template-edits).
+No number counts unless the app worked:
 
-Memory was recorded for every start, edit series and build: the resident memory of the tool's whole process tree, sampled every 100 ms. The [Memory](performance#memory) section has it.
+- **The page rendered.** The shell rendered every feature link and the first lazy route rendered its heading in headless Chrome, with no console errors, failed requests or exceptions.
+- **The edit arrived and stuck.** An edit counts only once the new content is in the DOM and still there 800 ms later.
+- **The build boots.** A build counts only if it exits 0 and boots from a static server without errors.
+- **Not checked: that the built app rendered.** The harness was also meant to check that the built app rendered and that a second lazy route rendered after a router navigation, but until 4 December 2026 a bug made both waits return at once without looking, so the builds on this page were checked for errors only. The dev-server and edit checks weren't affected.
+
+Every check that ran passed for every toolchain on every app. The one failure, in an earlier run, was Analog with its opt-in HMR turned on, described under [Template edits](performance#template-edits).
 
 ## Starting the dev server
 
@@ -63,11 +96,24 @@ That's a cold start: every cache the toolchain keeps was deleted first. A restar
 | Analog | 909 ms | 1.74 s | 5.76 s | 948 ms |
 | `@oxc-angular/vite` ⚠︎ | 282 ms | 296 ms | 338 ms | 303 ms |
 
-`ng serve` and Analog compile the whole program before the first page, so their start grows with the app. The CLI's cache barely helps a restart: 28.1 against 28.4 seconds. vite-plugin-ngp compiles only what the first page imports, so at 5,000 components it's 17 times faster than `ng serve` cold and almost 50 times faster on a restart. Which process runs the type-check makes no difference you can see here: the tsrs rows are within the run-to-run drift of the default ones on every app.
+- **`ng serve` and Analog compile the whole program before the first page**, so their start grows with the app. vite-plugin-ngp compiles only what the first page imports.
+- **At 5,000 components the plugin is 17 times faster than `ng serve` cold, and almost 50 times faster on a restart.** The CLI's cache barely helps a restart: 28.1 against 28.4 seconds.
+- **Most of the plugin's cold start is Vite pre-bundling Angular's packages**, which a restart skips: 1.1 seconds of the 1.6 at 5,000 components.
+- **Which process runs the type-check makes no difference you can see here**: the tsrs rows are within the run-to-run drift of the default ones on every app.
 
-Most of the plugin's cold start is Vite pre-bundling Angular's packages, which a restart skips: 1.1 seconds of the 1.6 at 5,000 components. That step runs Angular's linker on every partially compiled package. When these numbers were taken it was the Babel linker. `@oxc-angular/vite` pays 0.75 seconds for the same step, so the slower linker probably cost the plugin about 0.3 seconds there. That's an inference from the two differences, not a measurement of the linker itself. Since 9 November 2026 the plugin links with Angular's linker over Vite's oxc parser instead, which is about three times faster on the same modules in a direct comparison ([How it works](how-it-works#linking-libraries)); the bench hasn't been rerun with it.
+<details>
+<summary>The linker's share of the cold start</summary>
+
+Pre-bundling runs Angular's linker on every partially compiled package. When these numbers were taken it was the Babel linker. `@oxc-angular/vite` pays 0.75 seconds for the same step, so the slower linker probably cost the plugin about 0.3 seconds there. That's an inference from the two differences, not a measurement of the linker itself. Since 9 November 2026 the plugin links with Angular's linker over Vite's oxc parser instead, which is about three times faster on the same modules in a direct comparison ([How it works](how-it-works#linking-libraries)); the bench hasn't been rerun with it.
+
+</details>
+
+<details>
+<summary>What the background type-check costs a start</summary>
 
 The plugin's background type-check was on for all of these, as it is by default. Since 17 October the first check waits until the dev server has gone idle, so it no longer competes with the first page ([Type-checking](type-checking#what-you-see)). In the afternoon run of the same day, before that change, the cold start at 5,000 components was 1.74 seconds against 1.64 here, and a back-to-back comparison on 16 October had put the check's cost to a cold start at about 150 ms. The two agree, but 100 ms is also the size of the drift between runs. A run on 18 October settled it: the plugin before and after the change, built as two packages and started in the same rounds on the 5,000-component app at a load under 4, painted cold in 1.84 against 1.70 seconds, every sample of the old plugin slower than every sample of the new, and restarted in 635 against 642 ms, which is inside the spread. A restart paints before the old one-second delay ever fired, so only the cold start had anything to gain ([Type-checking](type-checking#where-its-weak)).
+
+</details>
 
 ## Template edits
 
@@ -83,13 +129,26 @@ From writing an external template to the new element in the page. "reload" means
 | Analog, default | 329 ms (227 ms), reload | 789 ms (633 ms), reload | 2.72 s (2.54 s), reload | 229 ms ±15% (195 ms), reload |
 | `@oxc-angular/vite` ⚠︎ | 118 ms (16 ms) | 117 ms (15 ms) | 116 ms (16 ms) | 118 ms (16 ms) |
 
-The plugin's time stays flat from 100 to 5,000 components, because an edit regenerates only the edited component's update. `ng serve` rebuilds, and its time grows to 1.8 seconds. Analog reloads the page by default, and its time grows with the app too.
+- **The plugin's time stays flat from 100 to 5,000 components**, because an edit regenerates only the edited component's update.
+- **`ng serve` rebuilds**, and its time grows to 1.8 seconds.
+- **Analog reloads the page by default**, and its time grows with the app too. Its opt-in component HMR didn't work on the generated apps.
+- **Read the fastest edit, in brackets, next to each median.** On macOS, Vite's file watcher reports a write after either about 10–35 ms or about 113 ms, unpredictably, so a median depends on how many of a run's edits got the slow report. The fastest edits are the same 56 to 66 ms in every plugin series.
+
+<details>
+<summary>The watcher's two speeds, and what the rings show</summary>
 
 The fastest edit matters here because of macOS. In a test with no plugin at all, Vite's file watcher noticed a write after either about 10–35 ms or about 113 ms, unpredictably. Every Vite toolchain's times have that in them, so each toolchain's edits cluster around two values, and a median depends on how many of a run's edits got the slow report. That's why the plugin's median at 100 components is 97 ms with a ±30% spread and 119 ms at 1,000, and why its tsrs row reads 71 ms at 5,000 components where the default reads 109: more fast reports in those series, not a faster tool. The fastest edits, in brackets, are the same 56 to 66 ms in every plugin series.
 
 The rings show what the medians hide. The plugin's edits cluster around 60 ms and 120 ms, and `@oxc-angular/vite`'s, in the same run, around 16 ms and 118 ms. On a slow report the two tie. On a fast one, the plugin still waits: it holds a template update until 50 ms after the template was written, in case the same save also changes the component's class, and when the watcher reports within 10 ms about 40 ms of that window is left ([How it works](how-it-works#component-hmr)). Everything else, from the analyzer through ngp's update module to the message to the browser, takes about 5 ms. Until 17 October the wait counted from the watcher's report instead, and the plugin's edits clustered around 75 ms and 175 ms.
 
+</details>
+
+<details>
+<summary>Analog with its HMR turned on</summary>
+
 Analog's component HMR is off by default, and turning it on didn't work here, in a run on 16 October with the same Analog version. With `liveReload: true`, template edits on the playground updated in place in 262 ms (194 ms fastest). But on the generated apps, Analog logged an update for every template edit and the page never changed: the browser never asked for the component's new code. And on the playground, a `.ts` edit that changed a class field was sent as an update instead of a reload, so the page kept the old value. Those were the only checks that failed, so `liveReload: true` has no row in the tables.
+
+</details>
 
 ## `.ts` edits
 
@@ -120,7 +179,10 @@ Only vite-plugin-ngp and `ng serve` type-check in the dev server. This times pla
 | `ng serve`, error shown | 182 ms | 433 ms | 1.66 s | n/a |
 | `ng serve`, error cleared | 185 ms | 455 ms | 1.78 s | n/a |
 
-The plugin waits 300 ms after an edit before it checks, so on small apps `ng serve` reports first. At 5,000 components the plugin's whole-program `tsgo` check takes about 1.4 seconds, a little faster than `ng serve`'s rebuild. Neither holds up the page: the plugin's template update arrives in about 110 ms, and the type error 1.4 seconds after the edit. With [`typeChecker: 'tsrs'`](type-checking#checking-with-tsrs) the same error shows in 1.02 seconds, a third less, and at 1,000 components in 557 ms against 638. On the small apps the two are within 20 ms, because there the 300 ms wait and the watcher's delay are most of the half second and the check itself is a tenth of it.
+- **On small apps `ng serve` reports first**, because the plugin waits 300 ms after an edit before it checks.
+- **At 5,000 components the plugin's whole-program `tsgo` check takes about 1.4 seconds**, a little faster than `ng serve`'s rebuild.
+- **Neither holds up the page**: the plugin's template update arrives in about 110 ms, and the type error 1.4 seconds after the edit.
+- **With [`typeChecker: 'tsrs'`](type-checking#checking-with-tsrs) the same error shows in 1.02 seconds**, a third less, and at 1,000 components in 557 ms against 638. On the small apps the two are within 20 ms, because there the 300 ms wait and the watcher's delay are most of the half second and the check itself is a tenth of it.
 
 ## Production builds
 
@@ -137,9 +199,18 @@ From starting `vite build` or `ng build` to the process exiting, with caches del
 | Analog | 1.44 s | 4.51 s | 19.3 s | 1.22 s |
 | `@oxc-angular/vite` ⚠︎ | 262 ms | 441 ms | 1.45 s | 317 ms |
 
-The fair comparisons are the plugin against `ng build`, since both type-check, and the plugin without type-checking against Analog and `@oxc-angular/vite`, which don't. Against `ng build`, the plugin is about a third faster. Without type-checking it comes in under Analog by 2.6 seconds at 5,000 components. `@oxc-angular/vite` builds 5,000 components in 1.4 seconds, about 12 times faster than anything else, because its compiler is Rust from end to end. ngp's analyzer is Rust too, but its code generation is Angular's template compiler, in TypeScript. In a build of the 5,000-component app without type-checking, profiled on 16 October, 14.6 of 16.6 seconds went to transforming modules, and Rolldown's rendering and minifying took the remaining 2. Rolldown's own timings put the plugin's build optimizer, which runs Babel on every module, at 3.6 seconds of that. The rest of the transform time is mostly ngp. The type-check adds another 3.8 seconds at 5,000 components with `tsgo`, and 2.9 with tsrs; it runs while Rolldown renders, so it's partly hidden.
+- **The fair comparisons** are the plugin against `ng build`, since both type-check, and the plugin without type-checking against Analog and `@oxc-angular/vite`, which don't.
+- **Against `ng build`, the plugin is about a third faster.**
+- **Without type-checking it comes in under Analog** by 2.6 seconds at 5,000 components.
+- **`@oxc-angular/vite` builds 5,000 components in 1.4 seconds**, about 12 times faster than anything else, because its compiler is Rust from end to end. ngp's analyzer is Rust too, but its code generation is Angular's template compiler, in TypeScript.
+- **These are cold builds.** Since 9 November 2026 a build also keeps what it compiled, and a second build with nothing changed skips ngp's code generation, the linker and the optimizer. The figures above were taken with that cache deleted too. What a warm build saves was measured outside this harness, on a loaded laptop, and is on [How it works](how-it-works#reusing-output-between-builds): at 5,000 components without type-checking, 48 s cold against 16 s warm in that session.
 
-Since 9 November 2026 a build also keeps what it compiled, and a second build with nothing changed skips ngp's code generation, the linker and the optimizer. The figures above are cold builds, with that cache deleted too. What a warm build saves was measured outside this harness, on a loaded laptop, and is on [How it works](how-it-works#reusing-output-between-builds): at 5,000 components without type-checking, 48 s cold against 16 s warm in that session.
+<details>
+<summary>Where a build's time goes</summary>
+
+In a build of the 5,000-component app without type-checking, profiled on 16 October, 14.6 of 16.6 seconds went to transforming modules, and Rolldown's rendering and minifying took the remaining 2. Rolldown's own timings put the plugin's build optimizer, which runs Babel on every module, at 3.6 seconds of that. The rest of the transform time is mostly ngp. The type-check adds another 3.8 seconds at 5,000 components with `tsgo`, and 2.9 with tsrs; it runs while Rolldown renders, so it's partly hidden.
+
+</details>
 
 ## Bundle size
 
@@ -167,11 +238,10 @@ All the JavaScript a build writes, and the initial part: what `index.html` loads
 | playground | Analog | 406 kB | 134 kB | 355 kB | 114 kB |
 | playground | `@oxc-angular/vite` ⚠︎ | 490 kB | 157 kB | 443 kB | 137 kB |
 
-The plugin's output is within 3% of `ng build`'s in total, gzipped, at every size, because it runs the CLI's build optimizer on Angular's own compiler output. At 5,000 components its initial JavaScript is 16 kB larger gzipped than `ng build`'s. Analog's is the same size as the plugin's, and both bundle with Rolldown, so that's likely Rolldown's chunking rather than the compiler.
-
-`@oxc-angular/vite`'s total looks a third smaller at 5,000 components, and that's not a saving. Its build doesn't give `@defer` blocks their own chunks: the deferred component's code sits in its route's chunk, so the build writes 892 files where the plugin writes 1,884, and fewer, larger files compress better. Its initial JavaScript is 33–46% larger than the plugin's on the generated apps, gzipped, and 19% on the playground.
-
-The playground's builds carry the `$localize` runtime, about 20 kB, 8 kB gzipped, because its copy in the benchmark imports it the way `ng add @angular/localize` would, so that all three toolchains run the same code. The plugin's own `i18n` option drops it ([Internationalization](i18n)).
+- **The plugin's output is within 3% of `ng build`'s in total, gzipped, at every size**, because it runs the CLI's build optimizer on Angular's own compiler output.
+- **At 5,000 components its initial JavaScript is 16 kB larger gzipped than `ng build`'s.** Analog's is the same size as the plugin's, and both bundle with Rolldown, so that's likely Rolldown's chunking rather than the compiler.
+- **`@oxc-angular/vite`'s total looks a third smaller at 5,000 components, and that's not a saving.** Its build doesn't give `@defer` blocks their own chunks: the deferred component's code sits in its route's chunk, so the build writes 892 files where the plugin writes 1,884, and fewer, larger files compress better. Its initial JavaScript is 33–46% larger than the plugin's on the generated apps, gzipped, and 19% on the playground.
+- **The playground's builds carry the `$localize` runtime**, about 20 kB, 8 kB gzipped, because its copy in the benchmark imports it the way `ng add @angular/localize` would, so that all three toolchains run the same code. The plugin's own `i18n` option drops it ([Internationalization](i18n)).
 
 ## Memory
 
@@ -212,15 +282,19 @@ A cold start peaks higher for every tool, because Vite's pre-bundling and the CL
 | Analog | 672 MB | 1.12 GB | 3.39 GB | 648 MB |
 | `@oxc-angular/vite` ⚠︎ | 280 MB | 576 MB | 1.55 GB | 270 MB |
 
-The dev server is where the difference is. `ng serve` holds the whole compiled program, so it grows with the app, to 4.7 GB at 5,000 components after a restart, 5.7 at its peak on the way there, and 6.1 GB after the edits. The plugin holds what the browser has asked for: 0.9 GB after a restart at 5,000 components, less than Analog's 1.3 GB for the same page without a type-checker, and 1.7 GB after the edits where Analog holds 3.5 GB. Both peak higher during the edits, the plugin at 2.5 GB and Analog at 3.6. The plugin's check runs again after each edit, and the harness doesn't separate its share from Vite's, but the tsrs row does: with tsrs the same edits peak at 2.0 GB, so about half a gigabyte of that peak is `tsgo`. `@oxc-angular/vite` holds a quarter of a gigabyte at every size, with no type-checker and a compiler that keeps no program.
-
-Builds are even. The plugin's build of the 5,000-component app peaks at 4.8 GB against `ng build`'s 4.6, and 3.8 GB without the type-check, a little above Analog's 3.4. The gigabyte between those two plugin rows is `tsgo` checking the program next to Rolldown: the harness can't separate the two processes, but the type-check is the only difference between the rows. With tsrs the same build peaks at 4.4 GB.
+- **The dev server is where the difference is.** `ng serve` holds the whole compiled program, so it grows with the app, to 4.7 GB at 5,000 components after a restart, 5.7 at its peak on the way there, and 6.1 GB after the edits.
+- **The plugin holds what the browser has asked for**: 0.9 GB after a restart at 5,000 components, less than Analog's 1.3 GB for the same page without a type-checker, and 1.7 GB after the edits where Analog holds 3.5 GB.
+- **Both peak higher during the edits**, the plugin at 2.5 GB and Analog at 3.6. The plugin's check runs again after each edit, and the harness doesn't separate its share from Vite's, but the tsrs row does: with tsrs the same edits peak at 2.0 GB, so about half a gigabyte of that peak is `tsgo`.
+- **`@oxc-angular/vite` holds a quarter of a gigabyte at every size**, with no type-checker and a compiler that keeps no program.
+- **Builds are even.** The plugin's build of the 5,000-component app peaks at 4.8 GB against `ng build`'s 4.6, and 3.8 GB without the type-check, a little above Analog's 3.4. The gigabyte between those two plugin rows is `tsgo` checking the program next to Rolldown: the harness can't separate the two processes, but the type-check is the only difference between the rows. With tsrs the same build peaks at 4.4 GB.
 
 ## What it adds up to
 
-If your app is large and you use `ng serve`, the dev server is where the plugin changes the most: a dev server that's ready in under 2 seconds instead of half a minute, template edits in a tenth of the time, and a fifth of the memory, with type-checking kept. If you use Analog, the plugin starts almost 4 times faster at 5,000 components and updates templates in place by default, where Analog reloads. Builds improve less: a third faster than `ng build` with the same output size and about the same peak memory. Checking with tsrs instead of `tsgo` changes none of that, and takes a third off the wait for a type error on a large app.
-
-`@oxc-angular/vite` beats the plugin on every timing here except the typical template edit, where they tie, and holds a quarter of its memory. What you give up for that is Angular's own compiler, type-checking, and code-splitting for `@defer`. The plugin's output is Angular's compiler's output, byte for byte the same as a full ngp build.
+- **If your app is large and you use `ng serve`**, the dev server is where the plugin changes the most: a dev server that's ready in under 2 seconds instead of half a minute, template edits in a tenth of the time, and a fifth of the memory, with type-checking kept.
+- **If you use Analog**, the plugin starts almost 4 times faster at 5,000 components and updates templates in place by default, where Analog reloads.
+- **Builds improve less**: a third faster than `ng build` with the same output size and about the same peak memory.
+- **Checking with tsrs instead of `tsgo`** changes none of that, and takes a third off the wait for a type error on a large app.
+- **`@oxc-angular/vite` beats the plugin on every timing here except the typical template edit**, where they tie, and holds a quarter of its memory. What you give up for that is Angular's own compiler, type-checking, and code-splitting for `@defer`. The plugin's output is Angular's compiler's output, byte for byte the same as a full ngp build.
 
 ## Where these numbers are weak
 
