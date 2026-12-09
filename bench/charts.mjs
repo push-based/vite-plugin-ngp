@@ -531,11 +531,8 @@ if (args.real) {
     'openproject|dev-warm',
     'super-productivity|test-cold',
     'super-productivity|test-warm',
-    'paperless-ngx|test-cold',
-    'paperless-ngx|test-warm',
     'dspace|test-cold',
     'dspace|test-warm',
-    'ghostfolio|test-warm',
   ]);
   const R = {
     ...loaded,

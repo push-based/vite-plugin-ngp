@@ -19,7 +19,7 @@ import {JEST_SETUP, jestCompat} from './bench-jest-compat.mjs';
 // - no fileReplacements: ng test doesn't apply the build's, so specs see environment.ts.
 // - coverage off on both sides: angular.json's test target sets coverage: true, and the pin runs
 //   ng test with --coverage=false.
-// - Vitest's default parallelism and pool, as Jest's are its own defaults.
+// - Vitest's default parallelism, as Jest's is its own default; the vmForks pool, below.
 // - dangerouslyIgnoreUnhandledErrors: 20 spec files leave a timer behind that throws once it fires,
 //   most of them an ng-bootstrap modal whose close transition ends after TestBed has removed it
 //   (TypeError on removeChild), the rest rxjs errors from subscribers, which rxjs rethrows in a
@@ -62,10 +62,12 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
-    // Vitest's default pool: a fresh jsdom for every spec file, as Jest gives each. BENCH_VITEST_POOL
-    // (the bench-real workflow's vitest_pool input) can set vmForks, which shares one jsdom across a
-    // worker process's files: faster, less isolated, for the Benchmarks page's note on it.
-    pool: process.env['BENCH_VITEST_POOL'] || undefined,
+    // vmForks: one jsdom per worker process, shared by the spec files that worker runs, each in a
+    // fresh VM context. Jest builds a jsdom per file but keeps its workers; Vitest's default pool
+    // starts a new process per file, which loads Vitest, jsdom and Angular again each time, and on
+    // a runner's four cores took longer than Jest. These specs pass with a shared window.
+    // BENCH_VITEST_POOL (the bench-real workflow's vitest_pool input) overrides it.
+    pool: process.env['BENCH_VITEST_POOL'] || 'vmForks',
     include: ['src/**/*.spec.ts'],
     exclude: ['**/node_modules/**', 'e2e/**', '**/abstract-name-filter-service*', '**/abstract-paperless-service*'],
     setupFiles: [JEST_SETUP, 'setup-jest.ts'],

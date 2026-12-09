@@ -142,13 +142,13 @@ Specs written for Jest and Jasmine run under Vitest through two shims in the ben
 - [`bench-jest-compat.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/shared/bench-jest-compat.mjs) gives Jest specs a `jest` global that is Vitest's `vi` plus what it names differently or lacks, rewrites `jest.mock` to `vi.mock` so Vitest hoists it, and brings back Jest's `done` callback, which Vitest 5 dropped.
 - [`bench-jasmine.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/shared/bench-jasmine.mjs) gives Karma specs Jasmine's `describe` and `it`, its spies on top of `vi.fn`, `jasmine.clock()`, and the matchers Vitest lacks. It runs every body in zone.js's ProxyZone, so `fakeAsync` and `waitForAsync` work.
 
-Two differences stay in the Karma numbers. Vitest isolates each file, so a spec file that imports another spec file's helpers runs that file's tests again, where Karma runs them once. And Karma compiles the specs JIT, where a component without a strategy is `Eager`, while the plugin compiles them ahead of time, where it's OnPush. The specs that only pass one way are out of the list.
+Two differences stay in the Karma numbers. Vitest's browser mode isolates each file, in an iframe of its own, so a spec file that imports another spec file's helpers runs that file's tests again, where Karma runs them once. And Karma compiles the specs JIT, where a component without a strategy is `Eager`, while the plugin compiles them ahead of time, where it's OnPush. The specs that only pass one way are out of the list.
 
-### Jest against Vitest's default pool
+### Jest against Vitest's vmForks pool
 
-Against Jest, Vitest runs in its default pool, which gives every spec file a fresh jsdom, as Jest does. It does that by starting a new process for every file, where Jest reuses its worker processes.
+Against Jest, Vitest runs paperless-ngx's and Ghostfolio's specs in its `vmForks` pool. It builds one jsdom per worker process and runs each spec file in a fresh VM context on it, so the files a worker runs share a window. Jest builds a jsdom per file and keeps its worker processes.
 
-Vitest's `vmForks` pool shares one jsdom across a worker's files instead. That's faster and isolates less than Jest, and Bitwarden's specs don't pass in it: 279 of its 964 files fail. So the comparison stays on the default pool. The workflow's `vitest_pool` input measures paperless-ngx and Ghostfolio in `vmForks` separately, into result files named `vmforks-<app>.json` that stay out of the comparison.
+Vitest's default pool gives every file a fresh jsdom, as Jest does, by starting a new process for every file, which loads Vitest, jsdom and Angular again each time. On a runner's four cores that took longer than Jest on both apps, and none of it was the plugin's compile: profiled on paperless-ngx, the worker processes spent 39% of their CPU in jsdom and none in plugin code. In `vmForks`, both apps' specs pass. Bitwarden's don't: 279 of its 964 files fail on state another file left, so Bitwarden stays on the default pool. The workflow's `vitest_pool` input runs another pool, into result files named `vmforks-<app>.json`.
 
 ### One runner, fed two ways
 
@@ -178,8 +178,8 @@ GitHub assigns each job a machine. These are the runs behind the published numbe
 | Bitwarden | [48198245717](https://github.com/push-based/vite-plugin-ngp/actions/runs/48198245717) | AMD EPYC 9V74 |
 | Bitwarden, specs cold | [48229480644](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229480644) | Intel Xeon 6975P-C |
 | Bitwarden, specs warm | [48229493096](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229493096) | AMD EPYC 9V45 |
-| paperless-ngx, `vmForks` | [48229812167](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229812167) | AMD EPYC 7763 |
-| Ghostfolio, `vmForks` | [48229825156](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229825156) | AMD EPYC 9V45 |
+| paperless-ngx, specs | [48320415035](https://github.com/push-based/vite-plugin-ngp/actions/runs/48320415035) | AMD EPYC 9V74 |
+| Ghostfolio, specs | [48320421497](https://github.com/push-based/vite-plugin-ngp/actions/runs/48320421497) | AMD EPYC 9V45 |
 
 Node 26.12.0 and Chrome 158 on all of them. The plugin ran on Vite 8.3.4 and Vitest 5.0.4, on Angular 22.3.2, as released in 0.4.7.
 
@@ -191,7 +191,7 @@ Each run writes one JSON file, and the published ones are in [bench/results](htt
 
 - `ci-<app>.json` is an app's main run.
 - `ci-<app>.<what>.json` is a rerun of some of its metrics, such as `ci-super-productivity.specs.json`. It sorts after the main file, and the later file wins for the same app, tool and metric.
-- `vmforks-<app>.json` is the separate `vmForks` measurement.
+- `vmforks-<app>.json` is a spec run in a pool other than the pin's, kept out of the comparison.
 
 A file records the run's URL, the runner's CPU, cores and memory, Node, Chrome and package versions, the plugin's commit, and every sample of every series, the failed ones with their errors. The results page's tables and figures come from these files: `node report.mjs results/ci-*.json` prints the tables, and `node charts.mjs` draws the figures.
 

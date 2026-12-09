@@ -17,7 +17,7 @@ description: How the benchmark runs Ghostfolio: its commit, the Nx and plugin co
 | The page measured | The landing page, with its heading and the header |
 | Specs | Jest through Nx: 6 spec files, 183 tests |
 | Backend | A stub for the API's `/api/v1/info` |
-| Measured in | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) on an Intel Xeon 6975P-C, [48229825156](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229825156) on an AMD EPYC 9V45 for the specs in `vmForks` |
+| Measured in | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) on an Intel Xeon 6975P-C, [48320421497](https://github.com/push-based/vite-plugin-ngp/actions/runs/48320421497) on an AMD EPYC 9V45 for the specs |
 
 ## The files
 
@@ -34,7 +34,7 @@ Everything the bench knows about this app is in the repo's `bench/real`:
 The measurements are in `bench/results`:
 
 - [`ci-ghostfolio.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-ghostfolio.json): every metric
-- [`vmforks-ghostfolio.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/vmforks-ghostfolio.json): the specs in Vitest's `vmForks` pool, kept out of the comparison
+- [`ci-ghostfolio.specs.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-ghostfolio.specs.json): the specs, cold and warm
 
 ## Run it
 
@@ -86,7 +86,7 @@ The `.ts` edit changes a testimonial's text in `landing-page.component.ts`, a st
 
 The client has no spec files at this commit, so [the list](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/ghostfolio/bench-specs.txt) is the six files in `libs/ui` and `libs/common`. Only one renders a component. It's a small suite, and what it measures is mostly each runner's start-up.
 
-Under Nx they run as `nx run-many -t test`, through a wrapper that adds up the per-project Jest summaries. Under Vitest they're one project ([`vitest.config.ngp.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/ghostfolio/vitest.config.ngp.mjs)) with the [Jest shim](benchmarks-method#specs-arent-edited), and each spec gets the setup files its own `jest.config.ts` names. The config passes `polyfills: ['zone.js']` to the plugin, which then lowers async functions so `fakeAsync` keeps its zone after an `await`.
+Under Nx they run as `nx run-many -t test`, through a wrapper that adds up the per-project Jest summaries. Under Vitest they're one project ([`vitest.config.ngp.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/ghostfolio/vitest.config.ngp.mjs)) with the [Jest shim](benchmarks-method#specs-arent-edited), and each spec gets the setup files its own `jest.config.ts` names. The config passes `polyfills: ['zone.js']` to the plugin, which then lowers async functions so `fakeAsync` keeps its zone after an `await`. It runs Vitest's `vmForks` pool, one jsdom per worker; [Jest against Vitest's vmForks pool](benchmarks-method#jest-against-vitests-vmforks-pool) says why.
 
 All 6 files pass on both sides.
 
