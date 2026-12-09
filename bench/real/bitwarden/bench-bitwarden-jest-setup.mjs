@@ -9,30 +9,26 @@
 // above the spec file, loads it as Jest would (it's CommonJS), and imports the files it lists.
 // (bench-jest-projects.mjs in real/shared does the same for Nx's jest.config.ts files.)
 //
-// First, once per worker, a patch of Node's CommonJS resolver sends `require('@jest/globals')` from
-// packages Node loads itself (jest-mock-extended) to bench-bitwarden-jest-globals.cjs; see there.
+// First, once per worker, a Node module hook sends `require('@jest/globals')` from packages Node
+// loads itself (jest-mock-extended) to bench-bitwarden-jest-globals.cjs; see there.
 
 import * as fs from 'node:fs';
-import {createRequire} from 'node:module';
+import module, {createRequire} from 'node:module';
 import * as path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {expect} from 'vitest';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 
-// Vitest's VM pools, which the bench runs these specs in, refuse module.registerHooks, and the
-// node:module a spec file imports is Vitest's stand-in. They resolve a package's require() with
-// the worker's real CommonJS resolver, so the patch goes there, once per worker.
-const shim = path.join(root, 'bench-bitwarden-jest-globals.cjs');
-const nodeModule = process.getBuiltinModule('node:module');
-const resolveFilename = nodeModule._resolveFilename;
-if (!resolveFilename.__benchJestGlobals) {
-  const patched = function (request, parent, ...rest) {
-    return request === '@jest/globals' && parent?.filename?.includes('/node_modules/') ? shim : resolveFilename.call(this, request, parent, ...rest);
-  };
-  patched.__benchJestGlobals = true;
-  nodeModule._resolveFilename = patched;
+if (!globalThis.__benchJestGlobalsHook) {
+  globalThis.__benchJestGlobalsHook = true;
+  const shim = pathToFileURL(path.join(root, 'bench-bitwarden-jest-globals.cjs')).href;
+  module.registerHooks({
+    resolve(specifier, context, next) {
+      return specifier === '@jest/globals' && context.parentURL?.includes('/node_modules/') ? {url: shim, shortCircuit: true} : next(specifier, context);
+    },
+  });
 }
 const spec = expect.getState().testPath;
 if (!spec) throw new Error('bench-bitwarden-jest-setup: no test path in the setup file');
