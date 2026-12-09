@@ -558,7 +558,10 @@ try {
       for (const metric of metrics) {
         // A pin can keep a tool off a metric on CI, with the reason, when it can't run on the
         // runner at all: Nx's dev server on Ever Gauzy needs more memory than a runner has.
-        const ciSkip = (tool) => (process.env['GITHUB_ACTIONS'] && tool.id !== 'ngp' ? app.pin?.cli?.ciSkip?.[metric] : null);
+        // `cli.ciSkip` is the app's own tool's; a top-level `ciSkip` is both tools', for a
+        // comparison that has nothing to compare with once one side can't run.
+        const ciSkip = (tool) =>
+          process.env['GITHUB_ACTIONS'] ? (app.pin?.ciSkip?.[metric] ?? (tool.id !== 'ngp' ? app.pin?.cli?.ciSkip?.[metric] : null)) : null;
         const runnable = active.filter((tool) => {
           const why = ciSkip(tool);
           if (!why) return true;
