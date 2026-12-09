@@ -41,10 +41,12 @@ export default defineConfig(() => {
     test: {
       globals: true,
       environment: 'jsdom',
-      // Vitest's default pool: a fresh jsdom for every spec file, as Jest gives each. BENCH_VITEST_POOL
-      // (the bench-real workflow's vitest_pool input) can set vmForks, which shares one jsdom across a
-      // worker process's files: faster, less isolated, for the Benchmarks page's note on it.
-      pool: process.env['BENCH_VITEST_POOL'] || undefined,
+      // vmForks: one jsdom per worker process, shared by the spec files that worker runs, each in a
+      // fresh VM context. Jest builds a jsdom per file but keeps its workers; Vitest's default pool
+      // starts a new process per file, which loads Vitest, jsdom and Angular again each time, and on
+      // a runner's four cores took longer than Jest. These specs pass with a shared window.
+      // BENCH_VITEST_POOL (the bench-real workflow's vitest_pool input) overrides it.
+      pool: process.env['BENCH_VITEST_POOL'] || 'vmForks',
       include: ['apps/client/**/*.spec.ts', 'libs/ui/**/*.spec.ts', 'libs/common/**/*.spec.ts'],
       exclude: ['**/node_modules/**'],
       setupFiles: [JEST_SETUP, 'bench-jest-projects.mjs'],

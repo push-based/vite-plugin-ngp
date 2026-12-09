@@ -17,7 +17,7 @@ description: How the benchmark runs paperless-ngx's UI: its commit, the ng serve
 | The page measured | The dashboard of a signed-in superuser with an empty archive |
 | Specs | Jest under `ng test`: 200 of 201 spec files |
 | Backend | A stub for the Django API and its status WebSocket |
-| Measured in | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) on an AMD EPYC 9V45, [48229812167](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229812167) on an AMD EPYC 7763 for the specs in `vmForks` |
+| Measured in | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) on an AMD EPYC 9V45, [48320415035](https://github.com/push-based/vite-plugin-ngp/actions/runs/48320415035) on an AMD EPYC 9V74 for the specs |
 
 ## The files
 
@@ -34,7 +34,7 @@ Everything the bench knows about this app is in the repo's `bench/real`:
 The measurements are in `bench/results`:
 
 - [`ci-paperless-ngx.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-paperless-ngx.json): every metric
-- [`vmforks-paperless-ngx.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/vmforks-paperless-ngx.json): the specs in Vitest's `vmForks` pool, kept out of the comparison
+- [`ci-paperless-ngx.specs.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-paperless-ngx.specs.json): the specs, cold and warm
 
 ## Run it
 
@@ -96,7 +96,7 @@ The plugin's side is Vitest on jsdom ([`vitest.config.ngp.mjs`](https://github.c
 
 200 of the 201 spec files are in [the list](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/paperless-ngx/bench-specs.txt). The other relies on Jest's `toEqual` ignoring `undefined` array items.
 
-Vitest's default pool builds a fresh jsdom for every spec file, as Jest does, and that's slow in Vitest. [Jest against Vitest's default pool](benchmarks-method#jest-against-vitests-default-pool) says why the comparison stays there anyway.
+The config runs Vitest's `vmForks` pool: one jsdom per worker process, shared by the files it runs. Vitest's default pool starts a process per file and took longer than Jest; [Jest against Vitest's vmForks pool](benchmarks-method#jest-against-vitests-vmforks-pool) has why.
 
 ## What isn't measured
 
