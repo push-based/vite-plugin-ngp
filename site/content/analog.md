@@ -61,7 +61,7 @@ Both run ngp, the Rust analyzer Angular merged in October 2026 plus Angular's ow
 | TypeScript 7 | You install `@typescript/native-preview`. Without it, `vite build` stops with `disableTypeChecking: false requires TypeScript 7` | Comes with the plugin |
 | Component HMR | Off by default: every edit reloads. With `liveReload: true`, the CLI's rule, and changing a `templateUrl` or `styleUrl` value updates in place too | On by default, with the CLI's rule. Changing a `templateUrl` or `styleUrl` value reloads ([Component HMR](how-it-works#component-hmr)) |
 | `styleUrl` files | Run through `vite.preprocessCSS` and handed to ngp, which inlines them into the component | Kept out of the component and served by Vite's CSS pipeline: a `<link>` in the dev server, inlined in builds ([Component styles](styles)) |
-| Sass in inline `styles` | Yes, with `inlineStylesExtension` | No: inline `styles` are plain CSS |
+| Sass in inline `styles` | Yes, with `inlineStylesExtension` | Yes, with [`inlineStyleLanguage`](configuration#inlinestylelanguage) |
 | Under Vitest | Falls back to `ngtsc`, with a warning, unless you set `jit: false` | ngp, with switches for specs written for JIT ([Testing with Vitest](testing)) |
 | Windows | Translates Windows paths at the WebAssembly boundary ([analogjs/analog#2811](https://github.com/analogjs/analog/issues/2811)). Not run here | A native engine on x64; CI builds, tests and serves both templates there ([Status](status)) |
 | Other source formats | `api.ngp.registerSourceFormat()` compiles formats like TSRX through ngp | None |

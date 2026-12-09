@@ -61,7 +61,9 @@ If one save changes both a component's template and its `.ts` file, and the `.ts
 
 ngp compiles with `externalRuntimeStyles`, so it leaves `styleUrl` files out of the component and lists their paths instead. The plugin hands those files to Vite's CSS pipeline, which runs Sass and PostCSS on them like on any stylesheet, and then applies Angular's view encapsulation to Vite's output with Angular's own code.
 
-In the dev server, each stylesheet is a `<link>` the runtime adds, and an edit reloads only that `<link>`, so the component keeps its state. In builds, each stylesheet is compiled, scoped and inlined into the component's JavaScript. Inline `styles` stay with ngp and can't use Sass. [Component styles](styles) has the details and the differences from the CLI.
+In the dev server, each stylesheet is a `<link>` the runtime adds, and an edit reloads only that `<link>`, so the component keeps its state. In builds, each stylesheet is compiled, scoped and inlined into the component's JavaScript. [Component styles](styles) has the details and the differences from the CLI.
+
+Inline `styles` stay with ngp, which scopes them and writes them into the component. ngp takes them from what its analyzer reports for the file, not from the decorator's text. The plugin processes each one with Vite first, as CSS or in the language [`inlineStyleLanguage`](configuration#inlinestylelanguage) names, and hands ngp the result in that report. So PostCSS and Sass work there too, and the source is never rewritten. [`processInlineCss: false`](configuration#processinlinecss) leaves plain CSS out of it. A partial an inline style uses isn't a module Vite knows, so the plugin remembers which components read it, and an edit to it sends each of them an update module, as a template edit does.
 
 ## Pages on another origin {#pages-on-another-origin}
 

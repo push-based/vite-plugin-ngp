@@ -9,6 +9,11 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 9 December 2026
 
+### Component styles
+
+- Sass and Less now work in a component's inline `styles`. Set `inlineStyleLanguage: 'scss'`, angular.json's option under the same name, and Vite compiles each inline style before ngp scopes it, in the dev server, in builds and under Vitest. A relative `@use` resolves from the component's folder, and an edit to the style or to a partial it uses updates the component in place. Before, inline styles had to be plain CSS, and an app made with `ng new --style=scss` had to move each one into a file. `<style>` elements in templates are still plain CSS. [Inline styles](styles#inline-styles)
+- Plain-CSS inline `styles` now go through Vite too, in the dev server and in builds, as they go through the CLI's pipeline under `ng serve` and `ng build`. Your PostCSS config runs on them, and an `@import` of a file is inlined, found from the component's folder. Before, they shipped as written. If you have a PostCSS config, check your inline styles after updating; an app without one ships what it shipped. `processInlineCss: false` brings the old behavior back. [Plain CSS through Vite](styles#plain-css-through-vite)
+
 ### Fixes
 
 - An app without `@angular/localize` type-checks with `skipLibCheck: false`. The plugin's type declarations imported it for the `i18n` option's types, though it's an optional peer, so `tsc` and the plugin's own check in `vite build` stopped with `TS2307: Cannot find module '@angular/localize'` in `dist/i18n.d.ts`. The declarations no longer import an optional peer. [Compatibility](compatibility#what-the-package-accepts)

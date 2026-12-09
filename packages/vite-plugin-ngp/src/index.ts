@@ -24,7 +24,7 @@ import {
   type AngularSsrFiles,
 } from './angular-ssr.js';
 import {budgetsPlugin, type Budget} from './budgets.js';
-import {NgpCompiler, type ComponentStyle, type HmrUpdate, type TransformResult} from './compiler.js';
+import {NgpCompiler, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
 import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
 import {addEventDispatchContract, serverTemplatePlugin} from './event-dispatch.js';
 import {i18nPlugin, type I18nApi, type I18nOptions} from './i18n.js';
@@ -48,7 +48,14 @@ import {
   type TypeCheckResult,
 } from './type-check.js';
 import {lineAndColumn} from './type-check-diagnostics.js';
-import {devStylesheetUrl, rewriteToUrls, stylesPlugin, type StylesPluginContext} from './styles.js';
+import {
+  devStylesheetUrl,
+  inlineStylePreprocessor,
+  INLINE_STYLE_LANGUAGES,
+  rewriteToUrls,
+  stylesPlugin,
+  type StylesPluginContext,
+} from './styles.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 
 export type {Budget} from './budgets.js';
@@ -129,6 +136,21 @@ export interface NgpPluginOptions {
    * plugin rewrite `async`/`await` so zone.js can track it.
    */
   polyfills?: string[];
+  /**
+   * The language of components' inline `styles`, like angular.json's `inlineStyleLanguage`:
+   * `'css'`, `'scss'`, `'sass'` or `'less'`. With a preprocessor's, each inline style is compiled
+   * by Vite's CSS pipeline, under Vite's `css` options, before ngp scopes it: the preprocessor,
+   * then your PostCSS config. Defaults to `'css'`. `<style>` elements in templates are plain CSS
+   * either way.
+   */
+  inlineStyleLanguage?: 'css' | 'scss' | 'sass' | 'less';
+  /**
+   * Give plain-CSS inline `styles` to Vite's CSS pipeline before ngp scopes them, as `ng serve`
+   * and `ng build` give them to theirs: `@import` inlining and your PostCSS config, under Vite's
+   * `css` options. Defaults to true. `false` ships them as written. Does nothing with a
+   * preprocessor's `inlineStyleLanguage`, whose styles always go through it.
+   */
+  processInlineCss?: boolean;
   /**
    * Angular i18n: `i18n` attributes and `$localize`. `vite build` writes one folder per locale,
    * translated at build time. The dev server serves `devLocale`, translated at runtime. Off by
@@ -376,6 +398,15 @@ function compilerPlugin(
   if (engine !== 'native' && engine !== 'wasm') {
     throw new Error(`[vite-plugin-ngp] engine must be 'native' or 'wasm', not ${JSON.stringify(engine)}` + seeTroubleshooting('invalid-option'));
   }
+  const inlineStyleLanguage = options.inlineStyleLanguage ?? 'css';
+  if (!INLINE_STYLE_LANGUAGES.includes(inlineStyleLanguage)) {
+    throw new Error(`[vite-plugin-ngp] inlineStyleLanguage must be 'css', 'scss', 'sass' or 'less', not ${JSON.stringify(inlineStyleLanguage)}` + seeTroubleshooting('invalid-option'));
+  }
+  /**
+   * Compiles inline styles, for every compiler. Null when they ship as written: plain CSS with
+   * `processInlineCss: false`.
+   */
+  let preprocessInlineStyle: InlineStylePreprocessor | null = null;
   const cacheDirOption = options.cache && typeof options.cache === 'object' ? options.cache.dir : undefined;
   // An empty string would resolve to Vite's root. configResolved rejects every other spelling of
   // that, once the root is known.
@@ -387,9 +418,12 @@ function compilerPlugin(
   }
   let checker: TypeChecker | null = null;
   let devCheck: ReturnType<typeof startDevTypeCheck> | null = null;
-  /** The dev server's watcher, and the templates outside Vite's root it has been told about. */
+  /**
+   * The dev server's watcher, and the files outside Vite's root it has been told about: templates,
+   * and what inline styles read.
+   */
   let watcher: ViteDevServer['watcher'] | null = null;
-  const watchedTemplates = new Set<string>();
+  const watchedResources = new Set<string>();
   /** Requests and compiles in flight: the first type-check waits until there are none. */
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
   let typeCheckOverlay = false;
@@ -521,6 +555,7 @@ function compilerPlugin(
         cache: cache ?? undefined,
         runtimeScopes: testing && options.test?.runtimeScopes === true,
         staticDefer: jitCompat,
+        preprocessInlineStyle: preprocessInlineStyle ?? undefined,
       });
     })();
     compilers.set(consumer, compiler);
@@ -603,6 +638,10 @@ function compilerPlugin(
    * template may use members the page's class doesn't have yet, so the class's own change reloads
    * the page instead. A `.ts` change that was itself applied in place left the class as it was,
    * so the template update still goes out.
+   *
+   * `file` can also be a file one of `owner`'s inline styles read when it was compiled, such as a
+   * Sass partial. The update module carries the whole component, template and styles, so the same
+   * rules hold.
    */
   async function updateTemplate(
     environment: DevEnvironment,
@@ -779,6 +818,8 @@ function compilerPlugin(
 
     configResolved(resolved) {
       config = resolved;
+      preprocessInlineStyle =
+        inlineStyleLanguage === 'css' && options.processInlineCss === false ? null : inlineStylePreprocessor(config, inlineStyleLanguage);
       // Builds and test runs reuse output from the last run. The dev server compiles what the
       // page asks for, and a restart is already fast, so it stays out (decision 66).
       if (options.cache !== false && (config.command === 'build' || testing)) {
@@ -1039,10 +1080,20 @@ function compilerPlugin(
         // itself, so a library's template, next to the app rather than in it, would never reach
         // hotUpdate. Not `this.addWatchFile`: that makes the template an import of the component,
         // and an edit would then reload the page instead of updating it in place.
-        for (const template of result.templates ?? []) {
-          if (watcher && !watchedTemplates.has(template) && path.relative(config.root, template).startsWith('..')) {
-            watchedTemplates.add(template);
-            watcher.add(template);
+        // The same goes for what an inline style read, a Sass partial for one, when HMR is on:
+        // hotUpdate sends the component its new styles.
+        const dependencies = result.styleDependencies ?? [];
+        for (const resource of [...(result.templates ?? []), ...(hmr ? dependencies : [])]) {
+          if (watcher && !watchedResources.has(resource) && path.relative(config.root, resource).startsWith('..')) {
+            watchedResources.add(resource);
+            watcher.add(resource);
+          }
+        }
+        // Without HMR, an edit to one has to compile the component again: for `vite build --watch`,
+        // for Vitest's reruns, and for a page reload.
+        if (!hmr) {
+          for (const dependency of dependencies) {
+            this.addWatchFile(dependency);
           }
         }
         const read = readEachOnce();
@@ -1090,9 +1141,31 @@ function compilerPlugin(
       const spans = debug && file.endsWith('.html') && this.environment.name === 'client' ? new Spans(file) : undefined;
       // Each environment updates its own compiler, so the server renders the edit too.
       const compiler = compilers.get(this.environment.config.consumer);
+      if (!compiler) {
+        return;
+      }
+      if (!(TS_MODULE.test(file) || file.endsWith('.html'))) {
+        // A file an inline style read when it was compiled, such as a Sass partial or an
+        // `@import`ed stylesheet. Without HMR
+        // it's a watched file of the component's module, and Vite reloads the page.
+        if (!hmr || !preprocessInlineStyle) {
+          return;
+        }
+        // With HMR Vite has no module for it, since nothing loaded it through Vite, and would do
+        // nothing. Each component that used it gets its styles again, in place where it can.
+        const ngp = await compiler;
+        const owners = ngp.inlineStyleOwners(file);
+        // The server compiles a component again for its next render. A component whose last
+        // compile for the browser failed isn't running, so the page reloads to see if it compiles now.
+        const reloading = owners.filter((owner) => this.environment.name !== 'client' || failed.has(owner));
+        for (const owner of owners.filter((o) => !reloading.includes(o))) {
+          void updateTemplate(this.environment, ngp, file, owner, [], timestamp);
+        }
+        return invalidateAll(this.environment.moduleGraph, modulesOf(this.environment.moduleGraph, reloading), modules);
+      }
       // The analyzer holds the replacement's content for a replaced file, so an edit to the
       // replaced file changes nothing.
-      if (!compiler || !(TS_MODULE.test(file) || file.endsWith('.html')) || replacements.byFile.has(file)) {
+      if (replacements.byFile.has(file)) {
         return;
       }
       const ngp = await compiler;
