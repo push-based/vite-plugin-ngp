@@ -13,7 +13,7 @@
 
 Every Angular dev server today is built on ngc, which can't compile one file until it has built a TypeScript program for the whole project. So the tools work around Vite instead of with it. `ng serve` uses Vite only to serve esbuild's output. Analog's default path compiles the whole program up front, from disk, and returns that output whatever code Vite passes to its transform. That's where slow cold starts and whole-program recompiles on every edit come from.
 
-ngp's analyzer answers per file, on demand, with output identical to a full build. That's what a Vite transform needs. On a generated app of 5,000 components, the plugin shows the first page 1.6 s after you start the dev server, where `ng serve` takes 28.4 s. A template edit reaches the page in 100–130 ms, where `ng serve` takes 1.8 s. Both were measured end to end on one laptop; the [Performance](https://push-based.github.io/vite-plugin-ngp/performance/) page has the tables, and [Benchmarks on real apps](https://push-based.github.io/vite-plugin-ngp/benchmarks/) does the same on Super Productivity and Ghostfolio.
+ngp's analyzer answers per file, on demand, with output identical to a full build. That's what a Vite transform needs. On a generated app of 5,000 components, the plugin shows the first page 1.6 s after you start the dev server, where `ng serve` takes 28.4 s. A template edit reaches the page in 100–130 ms, where `ng serve` takes 1.8 s. Both were measured end to end on one laptop; the [Performance](https://push-based.github.io/vite-plugin-ngp/performance/) page has the tables, and [Benchmarks on real apps](https://push-based.github.io/vite-plugin-ngp/benchmarks/) measures nine open-source Angular apps on GitHub's runners.
 
 ## What works
 
@@ -37,7 +37,7 @@ A first version on top of a prototype compiler. Everything below was checked in 
 
 ## Try it
 
-You need macOS or Linux, Node 26, and Angular 22.3 ([which releases](https://push-based.github.io/vite-plugin-ngp/compatibility/)). To start a new app, let the scaffolder write it:
+You need Node 26 and Angular 22.3 ([which releases](https://push-based.github.io/vite-plugin-ngp/compatibility/)), on macOS, Linux, or Windows on x64. To start a new app, let the scaffolder write it:
 
 ```bash
 npm create @push-based/ngp@latest
