@@ -7,6 +7,9 @@
 //   build      production build, caches deleted first, then a boot check and the bundle's size
 //   typecheck  (ngp and the CLI, which type-check in dev) plant a template type error, time until
 //              the dev server reports it; remove it, time until it reports the app clean
+//   test-cold  (real apps) the app's specs under its own runner and under Vitest with the plugin,
+//              process start to exit, every cache deleted first; the same spec files on both sides
+//   test-warm  the same, keeping the caches the previous run wrote
 //
 // Every start, edit series and build also records memory: the peak resident set of the tool's
 // whole process tree while it ran, sampled every 100 ms (lib/memory.mjs), and for a dev server
@@ -18,7 +21,8 @@
 // The app's sources are hashed before and after.
 //
 // Usage: node run.mjs [--apps standalone-100-s1,...,super-productivity,ghostfolio]
-//          [--tools ngp,cli,nx,analog,oxc] [--metrics dev-cold,dev-warm,edit,build,typecheck]
+//          [--tools ngp,cli,nx,analog,oxc]
+//          [--metrics dev-cold,dev-warm,edit,build,typecheck,test-cold,test-warm]
 //          [--runs 5] [--warmup 1] [--edits 10] [--edit-warmup 2] [--max-load 4]
 //          [--out results/<name>.json]
 
@@ -28,7 +32,7 @@ import * as path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {parseArgs} from 'node:util';
 import {BENCH, hashSources, loadApp} from './lib/apps.mjs';
-import {gateHolds, launch, openApp} from './lib/browser.mjs';
+import {gateHolds, launch, openApp, waitForGate} from './lib/browser.mjs';
 import {environment, waitForQuiet} from './lib/env.mjs';
 import {sampleMemory} from './lib/memory.mjs';
 import {run, start, stop, waitForHttp} from './lib/proc.mjs';
@@ -372,6 +376,96 @@ async function typecheckSeries(app, tool) {
 
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * A real app's specs, under its own test runner and under Vitest with the plugin. The pin's `test`
+ * says how each side runs them (`cli` for the app's own runner, Nx included, and `ngp`), which
+ * spec files both run (`specs`, a list in the app's folder: the files that pass under both). A run counts if it exits 0 and its summary names passed tests and
+ * no failed ones.
+ */
+function testCommand(app, tool) {
+  const t = app.pin.test;
+  const side = t[tool.id === 'ngp' ? 'ngp' : 'cli'];
+  const specs = t.specs ? fs.readFileSync(path.join(app.dir, t.specs), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')) : [];
+  const specArgs = specs.flatMap((spec) => (side.spec ?? ['{spec}']).map((a) => a.replace('{spec}', spec)));
+  const [script, ...rest] = side.run;
+  return {command: {cmd: process.execPath, args: [path.join(app.dir, script), ...rest, ...specArgs], env: side.env ?? {}}, side, files: specs.length || null};
+}
+
+const count = (re, output) => {
+  if (!re) return null;
+  const m = output.match(new RegExp(re, 'm'));
+  return m ? Number(m[1].replace(/,/g, '')) : 0;
+};
+
+async function testSeries(app, active, metric) {
+  if (app.kind !== 'real' || !app.pin.test) {
+    const why = app.kind === 'real' ? (app.pin.testNotes ?? 'has no spec setup') : 'is generated, and the bench runs specs only on the real apps';
+    for (const tool of active) record(app, tool, metric, {ok: false, unsupported: why});
+    return;
+  }
+  const samples = new Map(active.map((t) => [t.id, []]));
+  const failed = new Map();
+  const once = async (tool) => {
+    const {command, side, files} = testCommand(app, tool);
+    if (metric === 'test-cold') for (const c of side.caches ?? []) fs.rmSync(path.join(app.dir, c), {recursive: true, force: true});
+    const load = await waitForQuiet(MAX_LOAD);
+    let memory;
+    const r = await run(command, app.dir, (proc) => (memory = sampleMemory(proc.child.pid)));
+    const {peak} = memory.stop();
+    const passed = count(side.passed, r.output);
+    const failedTests = count(side.failed, r.output);
+    if (r.code !== 0 || passed === 0 || failedTests > 0) {
+      return {error: `tests exited ${r.code}, ${passed ?? '?'} passed, ${failedTests ?? '?'} failed\n${r.output.slice(-3000)}`};
+    }
+    return {sample: {ms: r.ms, passed, files, load, memory: {peak: peak.rss, peakProcesses: peak.processes}}};
+  };
+  // A warm run and a single spec reuse the caches a previous run wrote, so make sure there is one.
+  if (metric !== 'test-cold') {
+    for (const tool of active) {
+      const {error} = await once(tool);
+      if (error) failed.set(tool.id, [error]);
+    }
+  }
+  // A spec suite of thousands of tests has a timing-sensitive test or a browser page that closes
+  // now and then, on either side. A failed run is retried once, and the retry is recorded; a
+  // second failure in a row fails the series.
+  const retried = new Map(active.map((t) => [t.id, []]));
+  for (let round = 0; round < WARMUP + RUNS; round++) {
+    for (const tool of active) {
+      if (failed.has(tool.id)) continue;
+      let {sample, error} = await once(tool);
+      if (error) {
+        console.log(`  ${tool.id} ${metric}: failed once, retrying\n    ${error.slice(0, 600)}`);
+        retried.get(tool.id).push(error.slice(0, 3000));
+        ({sample, error} = await once(tool));
+      }
+      if (error) {
+        failed.set(tool.id, [error]);
+        console.log(`  ${tool.id} ${metric}: FAILED\n    ${error.slice(0, 2000)}`);
+        continue;
+      }
+      const warm = round < WARMUP;
+      if (!warm) samples.get(tool.id).push(sample);
+      console.log(`  ${tool.id} ${metric} ${warm ? 'warm-up' : `#${round - WARMUP + 1}`}: ${fmt(sample.ms)} (${sample.passed ?? '?'} tests passed${sample.files ? ` in ${sample.files} files` : ''}, memory ${mb(sample.memory.peak)} peak over ${sample.memory.peakProcesses} processes, load ${sample.load[0]})`);
+    }
+  }
+  for (const tool of active) {
+    const s = samples.get(tool.id);
+    record(app, tool, metric, {
+      ok: !failed.has(tool.id),
+      errors: failed.get(tool.id) ?? [],
+      retried: retried.get(tool.id),
+      samples: s,
+      time: summarize(s.map((x) => x.ms)),
+      passed: s[0]?.passed ?? null,
+      files: s[0]?.files ?? null,
+      memoryPeak: summarize(s.map((x) => x.memory.peak)),
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+
 async function buildSeries(app, active) {
   const samples = new Map(active.map((t) => [t.id, []]));
   const failed = new Map();
@@ -411,7 +505,7 @@ async function buildSeries(app, active) {
           history.pushState({}, '', new URL(p, document.baseURI).pathname);
           dispatchEvent(new PopStateEvent('popstate', {state: {}}));
         }, app.lazy.path);
-        await opened.page.waitForFunction(app.lazy.gate, {polling: 'mutation', timeout: 60_000});
+        await waitForGate(opened.page, app.lazy.gate, 60_000);
         await sleep(500);
         boot = {errors: opened.errors, lazyRoute: app.lazy.path};
         errors.push(...opened.errors.map((e) => `boot: ${e}`));
@@ -460,10 +554,24 @@ try {
     if (stub) await sleep(500);
     try {
       for (const metric of metrics) {
-        if (metric === 'dev-cold' || metric === 'dev-warm') await devSeries(app, active, metric);
-        else if (metric === 'edit') for (const tool of active) await editSeries(app, tool);
-        else if (metric === 'build') await buildSeries(app, active);
-        else if (metric === 'typecheck') for (const tool of active) await typecheckSeries(app, tool);
+        // A pin can keep a tool off a metric on CI, with the reason, when it can't run on the
+        // runner at all: Nx's dev server on Ever Gauzy needs more memory than a runner has.
+        // `cli.ciSkip` is the app's own tool's; a top-level `ciSkip` is both tools', for a
+        // comparison that has nothing to compare with once one side can't run.
+        const ciSkip = (tool) =>
+          process.env['GITHUB_ACTIONS'] ? (app.pin?.ciSkip?.[metric] ?? (tool.id !== 'ngp' ? app.pin?.cli?.ciSkip?.[metric] : null)) : null;
+        const runnable = active.filter((tool) => {
+          const why = ciSkip(tool);
+          if (!why) return true;
+          for (const m of metric === 'edit' ? ['edit-template', 'edit-ts'] : [metric]) record(app, tool, m, {ok: false, unsupported: why, ciSkip: true});
+          console.log(`  ${tool.id} ${metric}: not run on CI, ${why}`);
+          return false;
+        });
+        if (metric === 'dev-cold' || metric === 'dev-warm') await devSeries(app, runnable, metric);
+        else if (metric === 'edit') for (const tool of runnable) await editSeries(app, tool);
+        else if (metric === 'build') await buildSeries(app, runnable);
+        else if (metric === 'typecheck') for (const tool of runnable) await typecheckSeries(app, tool);
+        else if (metric.startsWith('test-')) await testSeries(app, runnable, metric);
         else throw new Error(`unknown metric ${metric}`);
       }
     } finally {

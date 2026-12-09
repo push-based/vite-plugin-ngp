@@ -1,0 +1,9 @@
+# The bench's development config: config.yml points the UI at sandbox.dspace.org; this points it
+# at the stub API (../api-stub.mjs) instead. DSpace reads config/config.dev.yml over config.yml
+# when NODE_ENV is development, which is how both dev servers run, and the file is gitignored for
+# exactly this kind of local override.
+rest:
+  ssl: false
+  host: 127.0.0.1
+  port: 3470
+  nameSpace: /server

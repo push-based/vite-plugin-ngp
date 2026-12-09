@@ -1,0 +1,494 @@
+{
+  "environment": {
+    "date": "2026-12-09T04:39:07.875Z",
+    "commit": "e1bd4e7",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1020-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/158.0.8127.88",
+    "versions": {
+      "@angular/core": "22.3.2",
+      "@angular/compiler-cli": "22.3.2",
+      "@angular/build": "22.3.0",
+      "@angular/cli": "22.3.0",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.3.1",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/48229812167",
+      "runner": "GitHub Actions 1000011969",
+      "image": "ubuntu26 20261129.15.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from. a16abcc is the commit the 22.3.2 release was cut at.\nANGULAR_SHA=a16abcc45717019eeac3dbac099ed79a5fc5847d\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.3.2, so it stays on the CLI's\n# newest 22.3 release (packages/vite-plugin-ngp/package.json holds that version). The plugin's\n# peer range is wider: site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.3.2\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "e1bd4e7"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null
+  },
+  "apps": [
+    {
+      "id": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "repo": "https://github.com/paperless-ngx/paperless-ngx.git",
+      "sha": "1d0211b162172fa991bd8f9f8d64c138c4dc1d03",
+      "angularVersion": "22.3.2",
+      "angularCliVersion": "22.3.0",
+      "cli": "Angular CLI",
+      "patch": "real/paperless-ngx.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "api-stub.mjs",
+        "bench-proxy.conf.json",
+        "bench-specs.txt",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "npx --yes pnpm@11.15.1 install --no-frozen-lockfile --config.minimum-release-age=0"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 63998.54010099999,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            6.7,
+            3.68,
+            1.53
+          ],
+          "memory": {
+            "peak": 3963510784,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 61959.80696699995,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            8.06,
+            5.56,
+            2.6
+          ],
+          "memory": {
+            "peak": 3921334272,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 65848.25306299992,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.72,
+            6.4,
+            3.42
+          ],
+          "memory": {
+            "peak": 3817566208,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 62724.474298999994,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            6.94,
+            6.64,
+            4.03
+          ],
+          "memory": {
+            "peak": 4015730688,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 63411.39895199996,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.46,
+            6.89,
+            4.55
+          ],
+          "memory": {
+            "peak": 3834241024,
+            "peakProcesses": 5
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 63411.39895199996,
+        "min": 61959.80696699995,
+        "max": 65848.25306299992,
+        "madPct": 1.0832826027382578
+      },
+      "passed": 1944,
+      "files": 200,
+      "memoryPeak": {
+        "n": 5,
+        "median": 3921334272,
+        "min": 3817566208,
+        "max": 4015730688,
+        "madPct": 2.221010553012095
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 102919.798346,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.9,
+            4.51,
+            1.96
+          ],
+          "memory": {
+            "peak": 3042775040,
+            "peakProcesses": 7
+          }
+        },
+        {
+          "ms": 106527.240796,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.54,
+            5.94,
+            2.94
+          ],
+          "memory": {
+            "peak": 3074752512,
+            "peakProcesses": 7
+          }
+        },
+        {
+          "ms": 107897.87230400008,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.31,
+            6.48,
+            3.65
+          ],
+          "memory": {
+            "peak": 2728013824,
+            "peakProcesses": 7
+          }
+        },
+        {
+          "ms": 106000.85483800003,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.32,
+            6.7,
+            4.21
+          ],
+          "memory": {
+            "peak": 3114250240,
+            "peakProcesses": 7
+          }
+        },
+        {
+          "ms": 105361.132614,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.05,
+            6.81,
+            4.67
+          ],
+          "memory": {
+            "peak": 2700996608,
+            "peakProcesses": 7
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 106000.85483800003,
+        "min": 102919.798346,
+        "max": 107897.87230400008,
+        "madPct": 0.6035066650903025
+      },
+      "passed": 1944,
+      "files": 200,
+      "memoryPeak": {
+        "n": 5,
+        "median": 3042775040,
+        "min": 2700996608,
+        "max": 3114250240,
+        "madPct": 2.3490136162021362
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 58762.17037399998,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.85,
+            7.21,
+            5.57
+          ],
+          "memory": {
+            "peak": 3633778688,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 57507.66203800007,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            6.46,
+            6.98,
+            5.75
+          ],
+          "memory": {
+            "peak": 3659956224,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 58137.10562200006,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.26,
+            6.9,
+            5.89
+          ],
+          "memory": {
+            "peak": 3604381696,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 57963.66996699991,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.34,
+            6.88,
+            6.02
+          ],
+          "memory": {
+            "peak": 3676315648,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 55409.16242900002,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.21,
+            7.01,
+            6.2
+          ],
+          "memory": {
+            "peak": 3764940800,
+            "peakProcesses": 4
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 57963.66996699991,
+        "min": 55409.16242900002,
+        "max": 58762.17037399998,
+        "madPct": 0.786713348653485
+      },
+      "passed": 1944,
+      "files": 200,
+      "memoryPeak": {
+        "n": 5,
+        "median": 3659956224,
+        "min": 3604381696,
+        "max": 3764940800,
+        "madPct": 0.7152417788044013
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 96809.46242200001,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.58,
+            7.21,
+            5.68
+          ],
+          "memory": {
+            "peak": 2587287552,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 95140.99649900012,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.99,
+            6.79,
+            5.76
+          ],
+          "memory": {
+            "peak": 2806550528,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 95230.72950600018,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.25,
+            6.85,
+            5.93
+          ],
+          "memory": {
+            "peak": 2711793664,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 96024.79320500023,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.61,
+            7,
+            6.11
+          ],
+          "memory": {
+            "peak": 2793512960,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 94742.26799100009,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.23,
+            7.04,
+            6.26
+          ],
+          "memory": {
+            "peak": 2657411072,
+            "peakProcesses": 4
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 95230.72950600018,
+        "min": 94742.26799100009,
+        "max": 96809.46242200001,
+        "madPct": 0.5129242604083104
+      },
+      "passed": 1944,
+      "files": 200,
+      "memoryPeak": {
+        "n": 5,
+        "median": 2711793664,
+        "min": 2587287552,
+        "max": 2806550528,
+        "madPct": 3.0134776507833894
+      }
+    }
+  ]
+}

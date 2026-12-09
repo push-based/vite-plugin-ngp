@@ -1,0 +1,10 @@
+{
+  "dev": {
+    "proxyApi": "http://127.0.0.1:3470/api",
+    "proxyIdentity": "http://127.0.0.1:3470/identity",
+    "proxyEvents": "http://127.0.0.1:3470/events",
+    "proxyNotifications": "http://127.0.0.1:3470/notifications",
+    "proxyIcons": "http://127.0.0.1:3470/icons",
+    "proxyKeyConnector": "http://127.0.0.1:3470/key-connector"
+  }
+}

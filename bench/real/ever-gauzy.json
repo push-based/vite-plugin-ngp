@@ -1,0 +1,168 @@
+{
+  "name": "ever-gauzy",
+  "label": "Ever Gauzy",
+  "repo": "https://github.com/ever-co/ever-gauzy.git",
+  "homepage": "https://github.com/ever-co/ever-gauzy",
+  "notes": "Nx 23 workspace with Yarn workspaces: the Angular web app in apps/gauzy, on @angular-builders/custom-webpack, NgModule-based, with hash routing and Nebular. It compiles its libraries from packages/ from source through tsconfig paths: ui-core, ui-auth, contracts and the UI plugins, two of them written in React. The app needs the NestJS API before it shows anything: it checks GET /api and shows a server-down page without a 200. So the harness runs a stub API, and both tools serve the app the way a developer does with yarn start: the environment files point it at the API, which it calls directly. The page it renders is the sign-in page, where a signed-out visitor lands. The Vite config turns HMR off to work around a plugin bug; vite.config.ngp.mjs says why. The app's own dev server reloads the page on an edit too.",
+  "tsconfigApp": "apps/gauzy/tsconfig.app.json",
+  "sha": "e261a553759e19bf4534b82edc08c5489130fc88",
+  "angularVersion": "22.3.2",
+  "angularCliVersion": "22.3.0",
+  "pinWorkspaces": true,
+  "extraPins": {
+    "@angular-devkit/architect": "0.2203.0",
+    "@angular-devkit/core": "22.3.0",
+    "@angular-devkit/schematics": "22.3.0"
+  },
+  "extraPinsNotes": "Angular CLI 22.3.0's packages name @angular-devkit/architect 0.2203.0 and @angular-devkit/core and schematics 22.3.0, and the lockfile holds the 22.2 releases at the root, where Yarn keeps them. Nx loads the root copies, so they're pinned with the CLI.",
+  "nxVersion": "23.3.3",
+  "nxNotes": "The commit's own Nx is 23.3.0, which can't run Angular CLI 22.3.0: its adapter imports @angular-devkit/architect/node/index.js, and architect 0.2203.0 has an exports map without that path (ERR_PACKAGE_PATH_NOT_EXPORTED on every nx run). 23.3.3 imports @angular-devkit/architect/node. The commands are what the repo's ng and ng:prod scripts run, which start:gauzy and build:gauzy:prod call (cross-env with NODE_ENV and a heap limit, then nx), with twice their 12 GB heap. At 12288 MB, a cold nx serve prints \"Compiled successfully\" after about 100 s and runs out of heap seconds later. At 24576 MB it answers after about 110 s and peaks near 21 GB of resident memory, more than a 16 GB runner has. The build passes --excludeTaskDependencies. Without it, nx build gauzy first builds the 36 libraries the app depends on with ng-packagr, into dist/ outputs the app's build never reads: tsconfig paths point the app at each library's src/. One of those builds, ui-config's, also rewrites the environment files for production and points them at localhost:3000, so the sources would change during the run.",
+  "install": [
+    "npx --yes yarn@1.22.22 install --network-timeout 1000000 --ignore-scripts --non-interactive",
+    "API_BASE_URL=http://127.0.0.1:3410 npx --yes yarn@1.22.22 config:dev"
+  ],
+  "installNotes": "Yarn 1.22.22, the packageManager package.json names, with the flags the repo's own CI installs with (--network-timeout 1000000 --ignore-scripts). The skipped postinstall is patch-package, and the repo has no patches. config:dev is the app's own step, which its build:gauzy and start scripts run first: .scripts/configure.ts writes the gitignored environment.ts and environment.prod.ts that packages/ui-config exports, so without it neither tool compiles the app. API_BASE_URL points them at the stub API.",
+  "setup": [
+    "node bench-dedupe-angular.mjs"
+  ],
+  "setupNotes": "Works around a plugin bug. The workspace's nohoist puts a copy of each @angular package under every workspace package, and vite-plugin-ngp's compiler resolves @angular/router from packages/ui-core/shared to that copy instead of following tsconfig.base.json's paths to the root's, as ngc does. AppComponent then lists RouterOutlet twice and stops at NG0309. bench-dedupe-angular.mjs removes the copies that match the root's version, so both tools run on one copy of Angular.",
+  "cli": {
+    "id": "nx",
+    "label": "Nx",
+    "pkg": "nx",
+    "dev": [
+      "node_modules/cross-env/dist/bin/cross-env.js",
+      "NODE_ENV=development",
+      "NODE_OPTIONS=--max-old-space-size=24576",
+      "node",
+      "node_modules/nx/dist/bin/nx.js",
+      "serve",
+      "gauzy",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "{port}"
+    ],
+    "build": [
+      "node_modules/cross-env/dist/bin/cross-env.js",
+      "NODE_ENV=production",
+      "NODE_OPTIONS=--max-old-space-size=24576",
+      "node",
+      "node_modules/nx/dist/bin/nx.js",
+      "build",
+      "gauzy",
+      "--configuration",
+      "production",
+      "--skip-nx-cache",
+      "--excludeTaskDependencies"
+    ],
+    "outDir": "dist/apps/gauzy",
+    "caches": [
+      ".angular",
+      ".nx/cache",
+      ".nx/workspace-data",
+      "node_modules/.cache"
+    ],
+    "env": {
+      "NX_DAEMON": "false"
+    },
+    "devPath": "/",
+    "buildBase": "/",
+    "ciSkip": {
+      "dev-cold": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start.",
+      "dev-warm": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start.",
+      "edit": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start."
+    }
+  },
+  "ngp": {
+    "outDir": "dist-ngp",
+    "caches": [
+      "apps/gauzy/node_modules/.vite-ngp"
+    ],
+    "devPath": "/",
+    "buildBase": "/"
+  },
+  "index": {
+    "from": "apps/gauzy/src/index.html",
+    "styles": [
+      "node_modules/@nebular/theme/styles/prebuilt/default.css",
+      "node_modules/bootstrap/dist/css/bootstrap.css",
+      "node_modules/typeface-exo/index.css",
+      "node_modules/roboto-fontface/css/roboto/roboto-fontface.css",
+      "node_modules/ionicons/dist/scss/ionicons.scss",
+      "node_modules/@fortawesome/fontawesome-free/css/all.css",
+      "node_modules/socicon/css/socicon.css",
+      "node_modules/@ali-hm/angular-tree-component/css/angular-tree-component.css",
+      "node_modules/leaflet/dist/leaflet.css",
+      "packages/ui-core/static/styles/styles.scss",
+      "node_modules/@ng-select/ng-select/themes/default.theme.css",
+      "node_modules/streamdown/styles.css",
+      "node_modules/katex/dist/katex.min.css"
+    ],
+    "entry": "apps/gauzy/src/main.ts"
+  },
+  "sourceDirs": [
+    "apps/gauzy/src",
+    "packages"
+  ],
+  "rootTag": "<ga-app",
+  "gate": "() => { const t = document.querySelector('ga-app ngx-login h2#title')?.textContent.trim(); return !!t && t !== 'LOGIN_PAGE.TITLE' && !!document.querySelector('ga-app ngx-login #input-email'); }",
+  "template": "packages/ui-auth/src/lib/components/login/login.component.html",
+  "ts": null,
+  "tsNotes": "No .ts edit: every string the sign-in page renders comes from the translation files in packages/ui-core/i18n or from a template, so there is nothing a class edit could change that the harness can see.",
+  "lazy": {
+    "path": "auth/register",
+    "gate": "() => !!document.querySelector('ga-app ngx-register form')"
+  },
+  "stub": {
+    "script": "api-stub.mjs",
+    "port": 3410,
+    "proxy": [],
+    "notes": "Answers /api (the reachability check the app makes before it renders), and the eight requests the sign-in and register pages make, as a fresh API answers a visitor. The app calls it directly at API_BASE_URL, which the install writes into the environment files."
+  },
+  "test": {
+    "notes": "The app's own runner is Jest through Nx: every workspace project has an @nx/jest test target (jest-preset-angular, jsdom, the zone test env, the preset's maxWorkers 50%). The monorepo has 3,269 spec files; the bench runs the 582 in apps/gauzy and the 34 Angular workspace projects the app's sources import, which is what it compiles for serve and build (bench-specs.txt says what's left out and why). bench-nx-test.mjs (real/shared/) runs nx run-many -t test over the projects that own the listed files, with --skip-nx-cache, Jest's cache in .jest-cache, one --testPathPatterns per file, and adds up Nx's per-project Jest summaries. The plugin side is vitest.config.ngp.mjs: one Vitest project, jsdom, globals, the shared Jest-compat setup, each spec's own project setup files (bench-jest-projects.mjs), the plugin's JIT switches for specs (jitCompat, runtimeScopes, extendedDiagnostics as warnings), zone.js as a polyfill so async functions are lowered for Zone.js, every Angular library in the workspaces' node_modules inlined, and dangerouslyIgnoreUnhandledErrors for 26 errors thrown after tests that pass on both. 581 of the 582 files pass on both; 580 are in the list, without one whose timing assertions fail when the machine is loaded. Coverage is off on both sides by default. Each runner uses its default parallelism (Nx's 8 tasks with Jest's 50% of the cores each, Vitest's own).",
+    "specs": "bench-specs.txt",
+    "cli": {
+      "run": [
+        "bench-nx-test.mjs"
+      ],
+      "spec": [
+        "{spec}"
+      ],
+      "env": {
+        "NX_DAEMON": "false"
+      },
+      "caches": [
+        ".jest-cache",
+        ".nx/cache",
+        ".nx/workspace-data"
+      ],
+      "passed": "^bench-nx-test: (\\d+) passed",
+      "failed": "^bench-nx-test: \\d+ passed, (\\d+) failed",
+      "notes": "nx run-many -t test through real/shared/bench-nx-test.mjs, which prints the total of Nx's per-project Jest summaries as its last line."
+    },
+    "ngp": {
+      "run": [
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--config",
+        "vitest.config.ngp.mjs"
+      ],
+      "spec": [
+        "{spec}"
+      ],
+      "caches": [
+        "apps/gauzy/node_modules/.vite-ngp-test",
+        "node_modules/.vitest-cache"
+      ],
+      "passed": "^\\s+Tests\\s+.*?(\\d+) passed",
+      "failed": "^\\s+Tests\\s+.*?(\\d+) failed",
+      "notes": "vitest run with the bench's config. Its cacheDir, apps/gauzy/node_modules/.vite-ngp-test, holds the plugin's output cache; Vitest 5 keeps its module cache in node_modules/.vitest-cache. test-cold clears both."
+    }
+  },
+  "ciSkip": {
+    "test-cold": "Nx's Jest run over the 580 spec files needs more memory than a GitHub runner's 16 GB: on a laptop it peaks near 30 GB over 116 processes, and on a runner it took the machine down during its first cold run. With no Nx number to compare, the plugin's side isn't run either; on the runner its cold run took 533 s.",
+    "test-warm": "Nx's Jest run over the 580 spec files needs more memory than a GitHub runner's 16 GB: on a laptop it peaks near 30 GB over 116 processes, and on a runner it took the machine down during its first cold run. With no Nx number to compare, the plugin's side isn't run either; on the runner its cold run took 533 s."
+  }
+}

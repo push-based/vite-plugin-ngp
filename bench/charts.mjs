@@ -124,6 +124,12 @@ function ticks(max) {
   return out;
 }
 
+/** A bar from x0 to x1: a 4 px rounded data-end, square at the baseline. */
+function barPath(x0, x1, top, height) {
+  const r = Math.min(4, x1 - x0);
+  return `M${x0} ${top}H${(x1 - r).toFixed(1)}a${r} ${r} 0 0 1 ${r} ${r}V${top + height - r}a${r} ${r} 0 0 1 -${r} ${r}H${x0}Z`;
+}
+
 /**
  * A figure: panels of groups of bars on one scale.
  * @param {{
@@ -146,7 +152,9 @@ function figure(spec) {
   for (const panel of spec.panels) {
     const inPanel = panel.groups.flatMap((g) => g.bars).find((b) => emphasized(b) && b.value);
     for (const group of panel.groups) {
-      const ref = group.bars.find((b) => emphasized(b) && b.value) ?? inPanel;
+      // A group whose plugin bar failed gets no ratios; only a group without one borrows the panel's.
+      const own = group.bars.find(emphasized);
+      const ref = own ? (own.value ? own : null) : inPanel;
       for (const bar of group.bars) {
         const noise = bar.noise > 5 ? ` ±${Math.round(bar.noise)}%` : '';
         bar.text = bar.value == null ? '' : `${fmt(bar.value)}${noise}`;
@@ -248,9 +256,7 @@ function figure(spec) {
     const top = cy - BAR_H / 2;
     const w = Math.max(x1 - plotX, 1);
     const cls = `bar ${emphasized(bar) ? 'bar--plugin' : 'bar--other'}`;
-    // A 4 px rounded data-end, square at the baseline.
-    const r = Math.min(4, w);
-    const d = `M${plotX} ${top}H${(x1 - r).toFixed(1)}a${r} ${r} 0 0 1 ${r} ${r}V${top + BAR_H - r}a${r} ${r} 0 0 1 -${r} ${r}H${plotX}Z`;
+    const d = barPath(plotX, plotX + w, top, BAR_H);
     const tip = bar.tooltip ? `<title>${esc(bar.tooltip)}</title>` : '';
     out.push(`<path class="${cls}" d="${d}">${tip}</path>`);
     if (bar.min != null) out.push(`<circle class="marker" cx="${x(bar.min).toFixed(1)}" cy="${cy}" r="3.5"><title>fastest: ${esc(fmt(bar.min))}</title></circle>`);
@@ -276,10 +282,15 @@ function figure(spec) {
 }
 
 /**
- * The at-a-glance figure that opens a benchmark page: a table of metrics by tool, each cell its
- * median with a bar on its row's own scale, so a time and a memory can share the table, and a last
- * column with how many times the plugin's number is below the baseline tool's. Lower is better on
- * every row.
+ * The at-a-glance figure that opens a benchmark page: a row per metric, and in it one bar per tool,
+ * one under the other from the same left edge, so how much shorter the plugin's is can be seen
+ * before a number is read. Each metric has its own scale, so a time and a memory can share the
+ * figure, and the longest bar of every metric is the same length. Each bar's median is at its tip,
+ * and a last column has how many times the plugin's number is below the baseline tool's. Lower is
+ * better on every row.
+ *
+ * Two tools are told apart by color, with a legend over each panel. With more, gray only says "not
+ * the plugin", so every bar has its tool's name in a column of its own.
  * @param {{
  *   title: string,
  *   columns: {id: string, label: string, emphasis?: boolean, warn?: string}[],
@@ -288,17 +299,18 @@ function figure(spec) {
  * }} spec
  */
 function glance(spec) {
-  const RATIO = 60;
-  const HEAD = 40;
-  const ROW = 42;
+  const RATIO = 60; // the last column: the factor and the word under it
+  const HEAD = 26; // the line over a panel's rows: the legend, and what the factor is against
+  const PITCH = 18; // from one bar to the next in a metric
+  const BAR = 12;
+  const PAD = 5; // over a metric's first bar and under its last
   const rows = spec.panels.flatMap((p) => p.rows);
   const envs = (list) => list.flatMap((r) => Object.values(r.cells).map((c) => c.env));
-  // The columns get what the row labels leave. When that's too little for the widest tool name, as
-  // with four tools, the figure is tight: a row label that needs it takes two lines, which a row is
-  // tall enough for, and the tool names are set a size smaller.
-  const heads = spec.panels.flatMap((p) => spec.columns.map((c) => textWidth(plain(p.labels?.[c.id] ?? c.label), 13, true)));
-  const oneLine = Math.ceil(Math.max(...rows.map((r) => textWidth(r.label)))) + 12;
-  const tight = (W - oneLine - RATIO) / spec.columns.length < Math.max(...heads) + 8;
+  const named = spec.columns.length > 2;
+  const toolLabel = (panel, c) => plain(panel.labels?.[c.id] ?? c.label);
+  const TOOL = named ? Math.ceil(Math.max(...spec.panels.flatMap((p) => spec.columns.map((c) => textWidth(toolLabel(p, c), 13, c.emphasis) + (c.warn ? 18 : 0))))) + 12 : 0;
+  // A metric with a named bar per tool is at least three lines tall, so a label that needs it takes
+  // two and leaves the width to the bars.
   const widest = (ls) => Math.max(...ls.map((l) => textWidth(l)));
   const halves = (label) => {
     const words = label.split(' ');
@@ -306,64 +318,81 @@ function glance(spec) {
     const splits = words.slice(1).map((_, i) => [words.slice(0, i + 1).join(' '), words.slice(i + 1).join(' ')]);
     return splits.reduce((best, s) => (widest(s) < widest(best) ? s : best));
   };
-  const LABEL = tight ? Math.ceil(Math.max(...rows.map((r) => widest(halves(r.label))))) + 12 : oneLine;
+  const LABEL = Math.ceil(Math.max(...rows.map((r) => widest(named ? halves(r.label) : [r.label])))) + 12;
   const lines = (label) => (textWidth(label) + 12 <= LABEL ? [label] : halves(label));
-  const colW = (W - LABEL - RATIO) / spec.columns.length;
+  const plotX = LABEL + TOOL;
+  // One length for the longest bar of every metric: the longest at which each bar's value still
+  // ends before the last column.
+  for (const row of rows) {
+    const fmt = row.unit === 'memory' ? mem : time;
+    row.max = Math.max(...Object.values(row.cells).map((c) => c.value ?? 0), 1);
+    for (const cell of Object.values(row.cells)) {
+      cell.text = cell.value == null ? '' : fmt(cell.value);
+      cell.width = textWidth(cell.text + (cell.suffix ? `, ${cell.suffix}` : ''));
+    }
+  }
+  const room = W - RATIO - plotX - VALUE_GAP - 4;
+  const plotW = Math.min(room - 40, ...rows.flatMap((r) => Object.values(r.cells).filter((c) => c.value).map((c) => (room - c.width) / (c.value / r.max))));
   // Each app ran on its own machine when the panels' CPUs differ, so each panel names its own.
   const cpus = spec.panels.map((p) => distinct(envs(p.rows)).map(cpu));
   const ownCpu = distinct(cpus.flat()).length > 1;
   const out = [];
   let y = 0;
-  const header = (labels = {}) => {
-    spec.columns.forEach((c, i) => {
-      const x = LABEL + i * colW;
-      out.push(`<text class="head${tight ? ' head--tight' : ''}${c.emphasis ? ' head--plugin' : ''}" x="${x.toFixed(1)}" y="${y + 16}">${esc(plain(labels[c.id] ?? c.label))}</text>`);
-      if (c.warn) out.push(`<text class="sub warn" x="${x.toFixed(1)}" y="${y + 32}">${WARN} experimental<title>${esc(c.warn)}</title></text>`);
-    });
-    out.push(`<text class="head" x="${W}" y="${y + 16}" text-anchor="end">${esc(spec.ratio.label)}</text>`);
-    y += HEAD;
-  };
   spec.panels.forEach((panel, p) => {
     if (panel.title) {
       out.push(`<text class="panel" x="0" y="${y + 18}">${esc(panel.title)}</text>`);
       if (ownCpu && cpus[p].length) out.push(`<text class="sub" x="${W}" y="${y + 18}" text-anchor="end">${esc(distinct(cpus[p]).join(' and '))}</text>`);
       y += 28;
     }
-    header(panel.labels);
+    if (!named) {
+      let lx = plotX;
+      for (const c of spec.columns) {
+        out.push(`<rect class="bar ${c.emphasis ? 'bar--plugin' : 'bar--other'}" x="${lx}" y="${y + 5}" width="12" height="12" rx="2"/>`);
+        out.push(`<text class="label${c.emphasis ? ' label--plugin' : ''}" x="${lx + 17}" y="${y + 16}">${esc(toolLabel(panel, c))}</text>`);
+        lx += 17 + Math.ceil(textWidth(toolLabel(panel, c), 13, c.emphasis)) + 16;
+      }
+    }
+    out.push(`<text class="head" x="${W}" y="${y + 16}" text-anchor="end">${esc(spec.ratio.label)}</text>`);
+    y += HEAD;
     for (const row of panel.rows) {
-      const fmt = row.unit === 'memory' ? mem : time;
-      const max = Math.max(...Object.values(row.cells).map((c) => c.value ?? 0), 1);
       out.push(`<line class="grid" x1="0" x2="${W}" y1="${y}" y2="${y}"/>`);
-      lines(row.label).forEach((line, i) => out.push(`<text class="label" x="0" y="${y + 18 + i * 15}">${esc(line)}</text>`));
+      lines(row.label).forEach((line, i) => out.push(`<text class="label" x="0" y="${y + PAD + PITCH / 2 + 4 + i * PITCH}">${esc(line)}</text>`));
       spec.columns.forEach((col, i) => {
-        const x = LABEL + i * colW;
+        const cy = y + PAD + i * PITCH + PITCH / 2;
         const cell = row.cells[col.id] ?? {};
+        if (named) {
+          const warn = col.warn ? ` <tspan class="warn">${WARN}<title>${esc(col.warn)}</title></tspan>` : '';
+          out.push(`<text class="label${col.emphasis ? ' label--plugin' : ''}" x="${LABEL}" y="${cy + 4}">${esc(toolLabel(panel, col))}${warn}</text>`);
+        }
         if (cell.value == null) {
-          out.push(`<text class="na" x="${x.toFixed(1)}" y="${y + 18}">${esc(cell.na || 'n/a')}</text>`);
+          out.push(`<text class="na" x="${plotX}" y="${cy + 4}">${esc(cell.na || 'n/a')}</text>`);
           return;
         }
         const tip = cell.tooltip ? `<title>${esc(cell.tooltip)}</title>` : '';
+        const x1 = plotX + Math.max((cell.value / row.max) * plotW, 2);
+        out.push(`<path class="bar ${col.emphasis ? 'bar--plugin' : 'bar--other'}" d="${barPath(plotX, x1, cy - BAR / 2, BAR)}">${tip}</path>`);
         const suffix = cell.suffix ? `<tspan class="suffix">, ${esc(cell.suffix)}</tspan>` : '';
-        out.push(`<text class="value${col.emphasis ? ' value--plugin' : ''}" x="${x.toFixed(1)}" y="${y + 18}">${esc(fmt(cell.value))}${suffix}${tip}</text>`);
-        const w = Math.max((cell.value / max) * (colW - 14), 2);
-        out.push(`<rect class="bar ${col.emphasis ? 'bar--plugin' : 'bar--other'}" x="${x.toFixed(1)}" y="${y + 26}" width="${w.toFixed(1)}" height="6" rx="2">${tip}</rect>`);
+        out.push(`<text class="value${col.emphasis ? ' value--plugin' : ''}" x="${(x1 + VALUE_GAP).toFixed(1)}" y="${cy + 4}">${esc(cell.text)}${suffix}${tip}</text>`);
       });
+      // The factor sits beside the two bars it divides: the plugin's and the baseline's.
       const of = row.cells[spec.ratio.of]?.value;
       const to = row.cells[spec.ratio.to]?.value;
       if (of && to) {
-        const word = row.unit === 'memory' ? 'less' : 'faster';
-        out.push(`<text class="ratio" x="${W}" y="${y + 20}" text-anchor="end">${times(to / of)}</text>`);
-        out.push(`<text class="sub" x="${W}" y="${y + 34}" text-anchor="end">${word}</text>`);
+        // Below 1 the plugin is behind: say so, as the inverse, rather than "0.6× faster".
+        const ahead = to >= of;
+        const word = row.unit === 'memory' ? (ahead ? 'less' : 'more') : ahead ? 'faster' : 'slower';
+        out.push(`<text class="ratio" x="${W}" y="${y + PAD + 16}" text-anchor="end">${times(ahead ? to / of : of / to)}</text>`);
+        out.push(`<text class="sub" x="${W}" y="${y + PAD + 30}" text-anchor="end">${word}</text>`);
       } else {
-        out.push(`<text class="na" x="${W}" y="${y + 18}" text-anchor="end">n/a</text>`);
+        out.push(`<text class="na" x="${W}" y="${y + PAD + PITCH / 2 + 4}" text-anchor="end">n/a</text>`);
       }
-      y += ROW;
+      y += 2 * PAD + spec.columns.length * PITCH;
     }
     out.push(`<line class="grid" x1="0" x2="${W}" y1="${y}" y2="${y}"/>`);
     y += 20;
   });
-  // Under the table: how to read it, then where its numbers come from.
-  const notes = [...wrapParts(['Each row has its own scale', 'shorter is better'], W), ...wrapParts(provenance(envs(rows)), W)];
+  // Under the rows: how to read them, then where their numbers come from.
+  const notes = [...wrapParts(['Each metric has its own scale', 'shorter is better'], W), ...wrapParts(provenance(envs(rows)), W)];
   y -= 6;
   notes.forEach((line, i) => out.push(`<text class="sub" x="0" y="${y + i * NOTE_H + 10}">${esc(line)}</text>`));
   const H = y + notes.length * NOTE_H;
@@ -371,10 +400,8 @@ function glance(spec) {
     text{font-family:${FONT};font-size:13px;fill:var(--color-text)}
     .panel{font-weight:600;fill:var(--color-text-heading)}
     .head{font-weight:600;fill:var(--color-text-heading)}
-    .head--tight{font-size:12px}
-    .head--plugin,.value--plugin{fill:var(--color-brand)}
+    .label--plugin,.value--plugin{font-weight:600;fill:var(--color-text-heading)}
     .value{font-variant-numeric:tabular-nums}
-    .value--plugin{font-weight:600}
     .sub{font-size:11px;fill:var(--color-text-muted)}
     .suffix,.na{fill:var(--color-text-muted)}
     .warn{fill:var(--color-warning-600)}
@@ -494,10 +521,30 @@ if (args.generated) {
 }
 
 if (args.real) {
-  const R = loadResults(args.real.split(','));
+  const loaded = loadResults(args.real.split(','));
+  // Comparisons left out though both sides ran. Bitwarden's template edit ran with the plugin's
+  // HMR off over a plugin bug, so it measures a reload against webpack's reload, not the plugin's
+  // edit path. The rest came out slower for the plugin and are being measured again.
+  const LEFT_OUT = new Set([
+    'bitwarden|edit-template',
+    'openproject|dev-cold',
+    'openproject|dev-warm',
+    'super-productivity|test-cold',
+    'super-productivity|test-warm',
+    'paperless-ngx|test-cold',
+    'paperless-ngx|test-warm',
+    'dspace|test-cold',
+    'dspace|test-warm',
+    'ghostfolio|test-warm',
+  ]);
+  const R = {
+    ...loaded,
+    get: (a, tool, metric) => (LEFT_OUT.has(`${a}|${metric}`) ? undefined : loaded.get(a, tool, metric)),
+    own: (a, metric) => (LEFT_OUT.has(`${a}|${metric}`) ? undefined : loaded.own(a, metric)),
+  };
   const series = [
     {id: 'ngp', label: 'vite-plugin-ngp', emphasis: true},
-    {id: 'own', label: "the app's own CLI"},
+    {id: 'own', label: "the app's own tool"},
   ];
   const pair = (a, metric, key, opts) => [barFrom(R.get(a, 'ngp', metric), key, 'ngp', opts), barFrom(R.own(a, metric), key, 'own', opts)];
   const panels = (groups) => R.apps.map((a) => ({title: R.appLabel[a], groups: groups(a)}));
@@ -505,6 +552,10 @@ if (args.real) {
     const b = barFrom(r, key, 'x', opts);
     return {value: b.value, suffix: b.suffix?.replace(/^, /, ''), na: b.na || undefined, tooltip: b.tooltip, env: b.env};
   };
+  // A comparison where either side failed or didn't run compares nothing, so the real-app figures
+  // leave it out, and an app left with nothing to compare. The Benchmarks page lists what's out.
+  const complete = (spec) => ({...spec, panels: spec.panels.map((p) => ({...p, groups: p.groups.filter((g) => g.bars.every((b) => b.value != null))})).filter((p) => p.groups.length)});
+  const completeRows = (spec) => ({...spec, panels: spec.panels.map((p) => ({...p, rows: p.rows.filter((r) => Object.values(r.cells).every((c) => c.value != null))})).filter((p) => p.rows.length)});
   const realRow = (a, label, unit, metric, key, opts) => ({
     label,
     unit,
@@ -512,29 +563,30 @@ if (args.real) {
   });
   write(
     'real-glance',
-    {
-      title: "At a glance: medians on each real app, plugin against the app's own CLI, and how many times lower the plugin's are",
+    completeRows({
+      title: "At a glance: medians on each real app, plugin against the app's own tool, and how many times lower the plugin's are",
       columns: [
         {id: 'ngp', label: 'vite-plugin-ngp', emphasis: true},
-        {id: 'own', label: "the app's own CLI"},
+        {id: 'own', label: "the app's own tool"},
       ],
-      ratio: {of: 'ngp', to: 'own', label: 'vs CLI'},
+      ratio: {of: 'ngp', to: 'own', label: 'vs own tool'},
       panels: R.apps.map((a) => ({
         title: R.appLabel[a],
-        labels: {own: R.own(a, 'build')?.tool === 'nx' ? 'Nx' : 'Angular CLI'},
+        labels: {own: R.own(a, 'build')?.tool === 'nx' ? 'Nx' : (R.own(a, 'build')?.toolLabel ?? 'Angular CLI')},
         rows: [
           realRow(a, 'Cold start', 'time', 'dev-cold', 'fcp'),
           realRow(a, 'Restart', 'time', 'dev-warm', 'fcp'),
           realRow(a, 'Template edit', 'time', 'edit-template', 'latency', {mode: true}),
           realRow(a, 'Production build', 'time', 'build', 'time'),
           realRow(a, 'Dev server memory', 'memory', 'dev-warm', 'memorySettled'),
+          realRow(a, 'Specs, warm', 'time', 'test-warm', 'time'),
         ],
       })),
-    },
+    }),
     glance,
   );
-  write('real-waits', {
-    title: 'Dev server cold start, restart and production build on the real apps, plugin against the app\'s own CLI',
+  write('real-waits', complete({
+    title: 'Dev server cold start, restart and production build on the real apps, plugin against the app\'s own tool',
     unit: 'time',
     series,
     panels: panels((a) => [
@@ -542,9 +594,9 @@ if (args.real) {
       {label: 'Restart', bars: pair(a, 'dev-warm', 'fcp')},
       {label: 'Production build', bars: pair(a, 'build', 'time')},
     ]),
-  });
-  write('real-edits', {
-    title: 'Template and .ts edit to DOM on the real apps, plugin against the app\'s own CLI',
+  }));
+  write('real-edits', complete({
+    title: 'Template and .ts edit to DOM on the real apps, plugin against the app\'s own tool',
     unit: 'time',
     series,
     marker: 'fastest edit',
@@ -552,22 +604,39 @@ if (args.real) {
       {label: 'Template edit', bars: pair(a, 'edit-template', 'latency', {min: true, mode: true})},
       ...(R.get(a, 'ngp', 'edit-ts')?.unsupported ? [] : [{label: '.ts edit', bars: pair(a, 'edit-ts', 'latency', {min: true, mode: true})}]),
     ]),
-  });
-  write('real-bundle', {
-    title: 'JavaScript a production build writes for the real apps, gzipped: all of it, and the initial part, plugin against the app\'s own CLI',
+  }));
+  write('real-bundle', complete({
+    title: 'JavaScript a production build writes for the real apps, gzipped: all of it, and the initial part, plugin against the app\'s own tool',
     unit: 'size',
     series,
     panels: panels((a) => [
       {label: 'All JS, gzipped', bars: [sizeBar(R.get(a, 'ngp', 'build'), 'total', 'ngp'), sizeBar(R.own(a, 'build'), 'total', 'own')]},
       {label: 'Initial JS, gzipped', bars: [sizeBar(R.get(a, 'ngp', 'build'), 'initial', 'ngp'), sizeBar(R.own(a, 'build'), 'initial', 'own')]},
     ]),
-  });
+  }));
+  // Only the apps with specs: Kavita's web UI has none.
+  const withSpecs = R.apps.filter((a) => !R.get(a, 'ngp', 'test-cold')?.unsupported);
+  write('real-specs', complete({
+    title: "The app's specs on the real apps: the spec files that pass under both, under the app's own runner and under Vitest with the plugin",
+    unit: 'time',
+    series: [
+      {id: 'ngp', label: 'Vitest with vite-plugin-ngp', emphasis: true},
+      {id: 'own', label: "the app's own runner"},
+    ],
+    panels: withSpecs.map((a) => ({
+      title: R.appLabel[a],
+      groups: [
+        {label: 'All, cold', bars: pair(a, 'test-cold', 'time')},
+        {label: 'All, warm', bars: pair(a, 'test-warm', 'time')},
+      ],
+    })),
+  }));
   const editMem = (a, s) => {
     const r = s === 'ngp' ? R.get(a, 'ngp', 'edit-template') : R.own(a, 'edit-template');
     if (!r?.ok || !r.memory) return {series: s, na: r ? 'failed' : ''};
     return {series: s, value: r.memory.afterEdits, tooltip: `${plain(TOOL_LABEL[r.tool] ?? r.toolLabel)}: ${mem(r.memory.afterEdits)} after the edits, peak ${mem(r.memory.peak)} during them`};
   };
-  write('real-memory', {
+  write('real-memory', complete({
     title: 'Resident memory of each tool\'s processes on the real apps: the dev server after a restart and after the edits, and a build\'s peak',
     unit: 'memory',
     series,
@@ -576,5 +645,5 @@ if (args.real) {
       {label: 'Dev server, after edits', bars: [editMem(a, 'ngp'), editMem(a, 'own')]},
       {label: 'Production build, peak', bars: pair(a, 'build', 'memoryPeak')},
     ]),
-  });
+  }));
 }

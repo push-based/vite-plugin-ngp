@@ -1,0 +1,25 @@
+Squidex's frontend (frontend/), patched so both tools can run it without its ASP.NET backend. One
+change; the plugin itself needs no source change, and both toolchains build the patched file.
+
+1. src/index.html loads ./bench/backend.js, right after the `/* INJECT OPTIONS */` script. The
+   backend serves index.html (in development by proxying it from the dev server) and replaces
+   that comment with `var texts = ...; var options = ...;`: the English UI texts and the UI
+   options. Without the backend nothing does, and a production build, which reads its texts from
+   window.texts, throws in its first translated template. The bench's stub API
+   (bench/real/squidex/api-stub.mjs) serves backend.js with what the backend would inject, plus
+   a signed-in oidc-client-ts user in localStorage, so the app opens the apps page of a
+   signed-in user instead of the login page. The dev servers proxy /bench to the stub, and so
+   does the harness's server for a build. The change serves only the bench.
+
+diff --git a/frontend/src/index.html b/frontend/src/index.html
+index f0095e3..688277f 100644
+--- a/frontend/src/index.html
++++ b/frontend/src/index.html
+@@ -73,5 +73,7 @@
+         <script>
+             /* INJECT OPTIONS */
+         </script>
++
++        <script src="./bench/backend.js"></script>
+     </body>
+ </html>

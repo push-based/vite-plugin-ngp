@@ -9,6 +9,13 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 9 December 2026
 
+### Benchmarks
+
+- [Benchmarks on real apps](benchmarks) now covers nine open-source apps, up from two: Kavita, paperless-ngx, Squidex, OpenProject, DSpace, Ever Gauzy and Bitwarden's web vault join Super Productivity and Ghostfolio, up to 1,162 components, against the Angular CLI, Nx or webpack, on GitHub's runners only. The plugin restarts the dev server 1.7 to 15 times faster on seven of them and builds faster on all of them.
+- The page now times each app's specs too: the spec files that pass under both, under the app's own Karma, Jest or `ng test` and under Vitest with the plugin. A whole suite runs about twice as fast as `ng test` on Squidex and OpenProject; the comparisons with Karma and Jest are being measured again. [Running the specs](benchmarks#running-the-specs)
+- The CLIs' restarts on the runners were cold starts in the last run. GitHub sets `CI=true`, and the Angular CLI turns its build cache off when it sees that; the harness now runs every timed command without it. Ghostfolio's Nx restart is 11.8 seconds where the last run had 21. [What changed since 2 December](benchmarks#what-changed-since-2-december)
+- [Status and limits](status#where-its-weakest) now says where NgModule apps are weak: a component rendered before its NgModule's file has loaded, build memory on large shared modules, and no dev-server gain when the first page loads nearly everything.
+
 ### Component styles
 
 - Sass and Less now work in a component's inline `styles`. Set `inlineStyleLanguage: 'scss'`, angular.json's option under the same name, and Vite compiles each inline style before ngp scopes it, in the dev server, in builds and under Vitest. A relative `@use` resolves from the component's folder, and an edit to the style or to a partial it uses updates the component in place. Before, inline styles had to be plain CSS, and an app made with `ng new --style=scss` had to move each one into a file. `<style>` elements in templates are still plain CSS. [Inline styles](styles#inline-styles)
@@ -21,7 +28,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Docs
 
+- [Testing](testing#limits) says to set `polyfills: ['zone.js']` for a Zone.js app under Vitest, even when a setup file loads Zone.js, so `fakeAsync` works after an `await`.
+- [Setup: jsdom](testing#setup-jsdom) suggests `pool: 'vmForks'` for a large suite, and what it costs: Vitest's default pool builds a jsdom window per spec file, and on paperless-ngx's 200 files `vmForks` took 10.2 seconds where the default took 31.5, but spec files then share a window.
 - The figures on the Performance and Benchmarks pages fit the page. They were drawn wider than the docs column, so each was cut on the right, and the at-a-glance table lost its last column, the one with how many times faster the plugin is. Each bar now also carries how many times the plugin's number it is, at every app size and where the plugin loses too, and each figure says under its axis that shorter is better and when and on what it was measured. In the tables, numbers are right-aligned and a value stays on one line with its unit. [Performance](performance#starting-the-dev-server), [Benchmarks on real apps](benchmarks#starting-the-dev-server)
+- The figure that opens the Performance and Benchmarks pages now draws each metric's bars one under the other, from the same edge, where each tool had a short bar in its own column. A metric's longest bar is 1.5 to 1.8 times as long as it was, and how much shorter the plugin's is can be seen without reading a number. [Performance](performance), [Benchmarks on real apps](benchmarks)
 
 ### Windows
 
@@ -36,6 +46,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - A browser extension's pages under WXT, and any page on another origin than the dev server, now get their component stylesheets and the type-check overlay. Before, a `styleUrl` file and the overlay's script were asked for by URLs the browser resolved against the page, so they got a 404: components rendered unstyled, on the first load and again after every template edit, and type errors never showed in the page. With Vite's `server.origin` set, which WXT does for you, both now come from the dev server. [How it works](how-it-works#pages-on-another-origin)
 - With a `base` other than `/`, type errors show in Vite's overlay again. The overlay's script was added to the page without the base, so the dev server answered 404 and errors showed in the terminal only. [Type-checking](type-checking)
+
+### Benchmarks
+
+- The benchmark never checked that a production build rendered. Its waits for the app and for a lazy route after a build returned at once, because the harness handed Puppeteer the gate's source rather than a call to it. The build numbers on both benchmark pages were checked for a clean exit and no console errors, not for what rendered, and the pages now say so. Dev-server and edit checks weren't affected. The next runs check builds in full. [Benchmarks](benchmarks#how-it-was-measured), [Performance](performance#what-was-measured)
 
 ### Docs
 
@@ -128,7 +142,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Benchmarks
 
-- The real-app benchmarks ran again, on Angular `22.3.2` and the plugin with its rebuilt ngp, on GitHub's runners and on a laptop. The plugin restarts Ghostfolio's dev server in 4.3 seconds where Nx takes 21, and Super Productivity's in 15 where `ng serve` takes 27; builds take 18 seconds against 26 and 26 against 49. Every time is longer than in October's run for both tools, mostly because the runners were slower machines. One thing got worse on its own: on Super Productivity the plugin's dev server lost ground to `ng serve` since October, on the runners and on a laptop, and the cause isn't found. The ngp rebuild isn't it. [Benchmarks](benchmarks#what-moved-since-october)
+- The real-app benchmarks ran again, on Angular `22.3.2` and the plugin with its rebuilt ngp, on GitHub's runners and on a laptop. The plugin restarts Ghostfolio's dev server in 4.3 seconds where Nx takes 21, and Super Productivity's in 15 where `ng serve` takes 27; builds take 18 seconds against 26 and 26 against 49. Every time is longer than in October's run for both tools, mostly because the runners were slower machines. One thing got worse on its own: on Super Productivity the plugin's dev server lost ground to `ng serve` since October, on the runners and on a laptop, and the cause isn't found. The ngp rebuild isn't it. [Benchmarks](benchmarks#what-changed-since-2-december)
 
 ### New apps
 

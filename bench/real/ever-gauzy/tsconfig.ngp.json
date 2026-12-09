@@ -1,0 +1,23 @@
+// apps/gauzy/tsconfig.app.json for vite-plugin-ngp's type-check, which runs TypeScript 7.
+//
+// Why: Ever Gauzy is on TypeScript 6 and keeps three options TypeScript 6 deprecated
+// (ignoreDeprecations: "6.0" silences them): baseUrl and esModuleInterop: false in
+// tsconfig.base.json, downlevelIteration in apps/gauzy/tsconfig.json. TypeScript 7 removed all
+// three, so a check that extends the app's tsconfig stops at TS5102/TS5108 before it checks a
+// file. Dropping them from the app's own files would change the NestJS API's build too, which
+// shares tsconfig.base.json. `null` unsets an inherited option, so this file extends the app's
+// and unsets the three.
+//
+// What changes for the check: `paths` resolve from the file that sets them without baseUrl, as
+// every target already starts with ./; downlevelIteration does nothing at ES2022. esModuleInterop
+// is always on in TypeScript 7, which is the one real difference; ever-gauzy.patch says what it
+// takes.
+{
+	"extends": "./apps/gauzy/tsconfig.app.json",
+	"compilerOptions": {
+		"baseUrl": null,
+		"downlevelIteration": null,
+		"esModuleInterop": null,
+		"ignoreDeprecations": null
+	}
+}

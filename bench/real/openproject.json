@@ -1,0 +1,152 @@
+{
+  "name": "openproject",
+  "label": "OpenProject",
+  "repo": "https://github.com/opf/openproject.git",
+  "homepage": "https://github.com/opf/openproject",
+  "sha": "3026e8dfdfc0f12acb75308ddd0831979f197110",
+  "root": "frontend",
+  "angularVersion": "22.3.2",
+  "angularCliVersion": "22.3.0",
+  "install": [
+    "npm install --engine-strict=false --no-audit --no-fund",
+    "npm run ci:plugins:register_frontend"
+  ],
+  "installNotes": "--engine-strict=false because the repo's .npmrc sets engine-strict=true and frontend/package.json asks for Node ^24.22.1, which stops the install on the Node 26 the plugin needs. ci:plugins:register_frontend is the app's own step, the one its CI and bin/setup_dev run: it symlinks each Rails module's frontend into src/app/features/plugins/linked/ and writes the gitignored linked-plugins.module.ts that app.module imports, so without it neither tool compiles the app.",
+  "setup": [
+    "node bench-locales.mjs"
+  ],
+  "setupNotes": "src/locales/en.json is gitignored and written by the Rails server (rake i18n:js:export). bench-locales.mjs writes the same file without Ruby: the js, number, time and date keys of config/locales and each module's English YAML, which is what config/i18n.yml exports. The app imports it at boot, so neither tool compiles without it.",
+  "notes": "Angular NgModule app in frontend/ of a Rails monorepo, on @angular-builders/custom-esbuild with esbuild plugins of its own. There is no index.html and no router: Rails renders every page and links the CLI's main.js, polyfills.js, styles.css and spot.css, and the app registers opce-* custom elements that Rails pages place where they need them, next to Stimulus controllers it loads on demand. The harness stands in for Rails with a stub: bench/index.html is a page cut down from the Rails layout, with the global search, two date pickers and a Stimulus controller, served at /bench/ with the four asset tags Rails writes in development. Both tools serve the assets under /assets/frontend/, the CLI with --serve-path as Rails' dev setup does, and proxy /bench and /api to the stub. Rails modules' frontends are symlinked into src/, so ngp's tsconfig turns on preserveSymlinks, as angular.json does for the CLI.",
+  "tsconfigApp": "tsconfig.app.json",
+  "sourceDirs": [
+    "src",
+    "../modules/budgets/frontend",
+    "../modules/costs/frontend",
+    "../modules/documents/frontend",
+    "../modules/github_integration/frontend",
+    "../modules/meeting/frontend",
+    "../modules/repositories/frontend",
+    "../modules/resource_management/frontend",
+    "../modules/squashtm_integration/frontend",
+    "../modules/wikis/frontend"
+  ],
+  "rootTag": "<opce-",
+  "gate": "() => document.body.classList.contains('__ng2-bootstrap-has-run') && !!document.querySelector('opce-global-search op-autocompleter ng-select') && document.querySelectorAll('opce-basic-single-date-picker input.flatpickr-input').length === 2",
+  "gateNotes": "The gate waits for components from three NgModules to render inside the custom elements: the global search's autocompleter (ng-select, from OpenprojectAutocompleterModule) and both date pickers. The custom elements alone would pass with an empty NgModule scope, which is how ngp first rendered them (see ng-dynamic-component.ngp.d.ts).",
+  "lazy": {
+    "path": "menus--main-toggle",
+    "gate": "() => !!window.Stimulus?.controllers.some((c) => c.identifier === 'menus--main-toggle')"
+  },
+  "lazyNotes": "No router, so no lazy route. The lazy chunk is a Stimulus controller: application.controller loads each dynamic controller with import() when the page first uses it, and bench/index.html puts menus--main-toggle on #main. The gate waits for that controller to connect; the history entry the harness pushes changes nothing.",
+  "template": "src/app/core/global_search/input/global-search-input.component.html",
+  "ts": {
+    "file": "src/app/core/global_search/input/global-search-input.component.ts",
+    "find": "search: this.I18n.t('js.autocompleter.search')"
+  },
+  "tsNotes": "The edit changes the search button's translation key, so the button's tooltip shows I18n's missing-translation text, which contains the marker.",
+  "stub": {
+    "script": "api-stub.mjs",
+    "port": 3430,
+    "proxy": [
+      "/api",
+      "/bench"
+    ],
+    "notes": "Serves /bench/ as bench/index.html with the asset tags Rails writes in development, and answers what the page asks for at boot: /api/v3/configuration with the user's preferences, /api/v3/my_preferences, and the working and non-working days the date pickers read. Logs and 404s anything else."
+  },
+  "cli": {
+    "id": "cli",
+    "label": "Angular CLI",
+    "pkg": "@angular/build",
+    "dev": [
+      "node_modules/@angular/cli/bin/ng.js",
+      "serve",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "{port}",
+      "--serve-path",
+      "/assets/frontend",
+      "--proxy-config",
+      "bench-proxy.conf.mjs"
+    ],
+    "build": [
+      "node_modules/@angular/cli/bin/ng.js",
+      "build",
+      "--configuration",
+      "production",
+      "--named-chunks",
+      "--source-map",
+      "--index",
+      "bench/index.html"
+    ],
+    "buildNotes": "--named-chunks and --source-map as the app's build script passes them. --index writes the bench page as index.html, which the CLI otherwise skips (angular.json has index: false), so the harness can boot the build. The CLI writes into ../public/assets/frontend, where Rails serves it.",
+    "env": {
+      "NODE_OPTIONS": "--max-old-space-size=8192"
+    },
+    "outDir": "../public/assets/frontend",
+    "caches": [
+      ".angular"
+    ],
+    "devPath": "/bench/",
+    "buildBase": "/assets/frontend/"
+  },
+  "ngp": {
+    "outDir": "dist-ngp",
+    "caches": [
+      "node_modules/.vite-ngp"
+    ],
+    "devPath": "/bench/",
+    "buildBase": "/assets/frontend/"
+  },
+  "index": {
+    "from": "bench/index.html",
+    "styles": [
+      "src/spot.scss",
+      "node_modules/@blocknote/mantine/src/style.css",
+      "src/styles.scss",
+      "node_modules/codemirror/lib/codemirror.css",
+      "node_modules/flatpickr/dist/flatpickr.min.css",
+      "src/vendor/ckeditor/ckeditor.css"
+    ],
+    "entry": "src/main.ts"
+  },
+  "test": {
+    "notes": "OpenProject runs its specs with ng test: @angular-builders/custom-esbuild's unit-test builder, which is @angular/build's with the app's esbuild plugins. It bundles the specs with esbuild and runs them in Vitest 5.1.1's browser mode, in Chromium through Playwright, with the app's vitest-base.config.ts (isolate on, a console filter, no `node` resolve condition in the browser). The plugin's side is the same Vitest in the same browser mode, with vitest.config.ngp.mjs: the app's runner config merged in, the builder's defaults (globals on, setup files in its order, its TestBed init with src/test-providers.ts written out in bench-test-init.ngp.ts, the global stylesheets on the page, its resolve settings, the dot reporter angular.json asks for), and the build options it takes from OpenProject:build (production's environment.prod.ts). Both sides run in the installed Google Chrome, headless: bench-ng-test.mjs sets CHROME_BIN for the CLI, the config sets Playwright's executablePath, both from CHROME_PATH where it's set. Coverage is off on both sides, as angular.json leaves it. The patch's item 6 casts one spec's matcher argument, without which ng test builds no spec at all. 440 of the 443 spec files pass under both; the 3 left out fail on the plugin's side only, on one plugin bug (see bench-specs.txt).",
+    "specs": "bench-specs.txt",
+    "cli": {
+      "run": [
+        "bench-ng-test.mjs",
+        "test",
+        "--watch=false",
+        "--headless"
+      ],
+      "spec": [
+        "--include",
+        "{spec}"
+      ],
+      "caches": [
+        ".angular"
+      ],
+      "passed": "^\\s*Tests\\s+[^\\n]*?(\\d+) passed",
+      "failed": "^\\s*Tests\\s+[^\\n]*?(\\d+) failed",
+      "notes": "npm test, which is ng test --watch=false, through bench-ng-test.mjs, which points the builder at the installed Chrome (CHROME_BIN) and runs ng.js in the same process. --headless because outside CI the builder runs Chromium headed, with Vitest's UI; OpenProject's CI sets CI, which makes it headless. --include names each file of the list."
+    },
+    "ngp": {
+      "run": [
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--config",
+        "vitest.config.ngp.mjs"
+      ],
+      "spec": [
+        "{spec}"
+      ],
+      "caches": [
+        "node_modules/.vite-ngp-test"
+      ],
+      "passed": "^\\s*Tests\\s+[^\\n]*?(\\d+) passed",
+      "failed": "^\\s*Tests\\s+[^\\n]*?(\\d+) failed",
+      "notes": "The app's own Vitest 5.1.1 and @vitest/browser-playwright 5.1.1, on Vite 8: the runner the CLI side drives too. Vitest's module cache, its pre-bundled dependencies and the plugin's output cache are all under the cacheDir, node_modules/.vite-ngp-test. Two things in the config work around the plugin, each with a comment: nestedHmrInitializers(), for components declared inside a describe, which keep an HMR import nothing serves; and optimizeDeps.entries naming src/main.ts and the NgModules: a run loads modules no spec's source imports, so Vite's scan of the specs misses their dependencies (hammerjs, mime and nine more) and reloads the page when it meets them mid-run, failing the files in flight."
+    }
+  }
+}

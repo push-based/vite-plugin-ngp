@@ -90,5 +90,46 @@
   },
   "ignoreHttp": [
     "/api/v1/user"
-  ]
+  ],
+  "test": {
+    "notes": "The app's own runner is Jest through Nx: each project's test target is @nx/jest (jest-preset-angular for the client and libs/ui, ts-jest for libs/common, jsdom from Nx's preset). The bench runs the client and the two libraries it compiles, as it does for serve and build; the client has no spec files at this commit, so the six files are the libraries'. bench-nx-test.mjs (real/shared/) runs nx run-many -t test over the projects that own the listed files, with --skip-nx-cache so no run is an Nx cache hit, Jest's cache in .jest-cache, one --testPathPatterns per file, and adds up Nx's per-project Jest summaries. The plugin side is vitest.config.ngp.mjs: one Vitest project over the same folders, jsdom, globals, the shared Jest-compat setup (real/shared/bench-jest-compat.mjs), then each spec's own project setup (bench-jest-projects.mjs), with setupZoneTestEnv mapped to an ES module copy. Coverage is off on both sides by default. All 6 files pass on both. Each runner uses its default parallelism (Nx's, then Jest's per project).",
+    "specs": "bench-specs.txt",
+    "cli": {
+      "run": [
+        "bench-nx-test.mjs"
+      ],
+      "spec": [
+        "{spec}"
+      ],
+      "env": {
+        "NX_DAEMON": "false"
+      },
+      "caches": [
+        ".jest-cache",
+        ".nx/cache",
+        ".nx/workspace-data"
+      ],
+      "passed": "^bench-nx-test: (\\d+) passed",
+      "failed": "^bench-nx-test: \\d+ passed, (\\d+) failed",
+      "notes": "nx run-many -t test through real/shared/bench-nx-test.mjs, which prints the total of Nx's per-project Jest summaries as its last line."
+    },
+    "ngp": {
+      "run": [
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--config",
+        "vitest.config.ngp.mjs"
+      ],
+      "spec": [
+        "{spec}"
+      ],
+      "caches": [
+        "node_modules/.vite-ngp-test",
+        "node_modules/.vitest-cache"
+      ],
+      "passed": "^\\s+Tests\\s+.*?(\\d+) passed",
+      "failed": "^\\s+Tests\\s+.*?(\\d+) failed",
+      "notes": "vitest run with the bench's config. Its cacheDir, node_modules/.vite-ngp-test, holds the plugin's output cache; Vitest 5 keeps its module cache in node_modules/.vitest-cache. test-cold clears both."
+    }
+  }
 }

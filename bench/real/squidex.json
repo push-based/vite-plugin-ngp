@@ -1,0 +1,128 @@
+{
+  "name": "squidex",
+  "label": "Squidex",
+  "repo": "https://github.com/Squidex/squidex.git",
+  "homepage": "https://github.com/Squidex/squidex",
+  "sha": "7b840ccedcd0b68a0449fede362fe4230622a937",
+  "root": "frontend",
+  "angularVersion": "22.3.2",
+  "angularCliVersion": "22.3.0",
+  "extraPins": {
+    "@angular-devkit/architect": "0.2203.0"
+  },
+  "extraPinsNotes": "frontend/package.json names @angular-devkit/architect ^0.2202.6 as its own devDependency, which can't reach the 0.2203.0 that Angular CLI 22.3.0 is built with.",
+  "install": [
+    "node -e \"const fs = require('fs'); const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8')); for (const k of Object.keys(lock.packages)) if (/(^|\\/)node_modules\\/@angular(-devkit)?\\/(?!.*eslint)[^/]+$/.test(k)) delete lock.packages[k]; fs.writeFileSync('package-lock.json', JSON.stringify(lock, null, 2) + '\\n')\"",
+    "npm install --no-audit --no-fund"
+  ],
+  "installNotes": "npm, with the app's own package-lock.json, as its Dockerfile installs it (npm ci). The first step drops the lockfile's entries for @angular/* and @angular-devkit/* (not angular-eslint) so npm resolves the pinned versions afresh. Without it npm stops with an ERESOLVE it doesn't print: every @angular package is locked at 22.2.5 with an exact peer on its siblings, so npm can't move one without the others. --legacy-peer-deps would get past that but skips peers, and the app needs chart.js, which it gets only as ng2-charts' peer. npm install, not npm ci, because the pin changes package.json.",
+  "notes": "Angular CLI app on the application builder, in frontend/ of an ASP.NET repo, on zone.js, with its texts from backend/i18n. In development the backend sits in front of ng serve: it serves its own wwwroot (/scripts, /images), the API and the identity server, proxies everything else to the dev server, and injects the texts and UI options into index.html. The bench has no backend, so the dev servers sit in front of a stub API instead, and the patch makes index.html load what the backend would inject from it. The page the harness renders is the apps page of a signed-in user with one app; the stub's script leaves an oidc-client-ts user in localStorage, as signing in would.",
+  "tsconfigApp": "tsconfig.app.json",
+  "sourceDirs": [
+    "src"
+  ],
+  "rootTag": "<sqx-app",
+  "gate": "() => !!document.querySelector('sqx-app sqx-apps-page h1.apps-title')?.textContent.includes('Bench User') && !!document.querySelector('sqx-app sqx-apps-page .card-app .card-title')?.textContent.includes('Bench Blog') && !!document.querySelector('sqx-app sqx-internal-area nav sqx-profile-menu')",
+  "lazy": {
+    "path": "app/bench-blog",
+    "gate": "() => !!document.querySelector('sqx-app sqx-dashboard-page .subtext strong')?.textContent.includes('Bench Blog') && document.querySelectorAll('sqx-app sqx-dashboard-page gridster-item').length > 3"
+  },
+  "lazyNotes": "The app's dashboard, through the app card's link, as a user opens an app. Both the apps page and the dashboard are lazy routes; the dashboard's chunk also pulls in angular-gridster2 and the chart cards.",
+  "template": "src/app/features/apps/pages/apps-page.component.html",
+  "ts": null,
+  "tsNotes": "No .ts edit: every string the apps page renders comes from the backend's texts (through the sqxTranslate pipe), from the API, or from a template. No component class on the page holds a string that reaches the DOM, so there is nothing a class edit could change that the harness can see.",
+  "stub": {
+    "script": "api-stub.mjs",
+    "port": 3460,
+    "proxy": [
+      "/api",
+      "/identity-server",
+      "/bench",
+      "/scripts",
+      "/images"
+    ],
+    "notes": "Serves what the backend injects into index.html (texts, UI options, plus the signed-in user), the backend's wwwroot under /scripts and /images, and the API calls the apps page and the dashboard make: one app, no teams, UI settings with the tour completed, empty news, templates and history, usage figures for the charts, and the collaboration WebSocket under /api, accepted and quiet. Logs and 404s anything else. No 4xx reaches the page, so nothing needs ignoring."
+  },
+  "cli": {
+    "id": "cli",
+    "label": "Angular CLI",
+    "pkg": "@angular/build",
+    "dev": [
+      "node_modules/@angular/cli/bin/ng.js",
+      "serve",
+      "--ssl",
+      "false",
+      "--proxy-config",
+      "bench-proxy.conf.json",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "{port}"
+    ],
+    "build": [
+      "node_modules/@angular/cli/bin/ng.js",
+      "build"
+    ],
+    "outDir": "build/browser",
+    "caches": [
+      ".angular"
+    ],
+    "devPath": "/",
+    "buildBase": "/",
+    "devNotes": "npm start, which is ng serve with the development configuration, with --ssl false (angular.json serves HTTPS on :3000 with the repo's dev certificate, for the backend's proxy) and bench-proxy.conf.json sending the backend's paths to the stub on 3460. The app's own setup has no proxy config: the backend proxies to the dev server, not the other way round.",
+    "buildNotes": "npm run build, which is ng build with angular.json's default production configuration, as the Dockerfile runs it. It writes build/browser, which the backend serves from wwwroot/build."
+  },
+  "ngp": {
+    "outDir": "dist-ngp",
+    "caches": [
+      "node_modules/.vite-ngp"
+    ],
+    "devPath": "/",
+    "buildBase": "/"
+  },
+  "index": {
+    "from": "src/index.html",
+    "styles": [
+      "src/styles.scss"
+    ],
+    "entry": "src/main.ts"
+  },
+  "test": {
+    "notes": "Squidex runs its specs with ng test: @angular/build's unit-test builder, which bundles every spec with esbuild and hands the bundles to Vitest 4 on jsdom (the builder picks it because it is installed), with the builder's defaults, globals on and isolate off, and vitest.config.js changing neither. The plugin's side is Vitest 5 with vitest.config.ngp.mjs, on jsdom too, with the same globals, isolation and setup files: the builder's zone.js polyfills and TestBed init written out in bench-test-init.ngp.ts, then the app's src/test-setup.ts. Coverage is off on both sides, as angular.json leaves it. Every spec file passes under both, so bench-specs.txt lists all 156. 25 spec files import a helper from another spec file, which brings that file's tests along: the builder bundles each spec on its own, so they run again in every importer, while with isolate off Vitest evaluates the imported spec once per worker, so the plugin's side counts a different number of tests, and the count moves a little with how files land on workers.",
+    "specs": "bench-specs.txt",
+    "cli": {
+      "run": [
+        "node_modules/@angular/cli/bin/ng.js",
+        "test",
+        "--watch=false"
+      ],
+      "spec": [
+        "--include",
+        "{spec}"
+      ],
+      "caches": [
+        ".angular"
+      ],
+      "passed": "^\\s*Tests\\s+[^\\n]*?(\\d+) passed",
+      "failed": "^\\s*Tests\\s+[^\\n]*?(\\d+) failed",
+      "notes": "npm test, which is ng test, with --watch=false so it exits after one run. --include names each file of the list."
+    },
+    "ngp": {
+      "run": [
+        "../../../../node_modules/vitest/vitest.mjs",
+        "run",
+        "--config",
+        "vitest.config.ngp.mjs"
+      ],
+      "spec": [
+        "{spec}"
+      ],
+      "caches": [
+        "node_modules/.vite-ngp-test"
+      ],
+      "passed": "^\\s*Tests\\s+[^\\n]*?(\\d+) passed",
+      "failed": "^\\s*Tests\\s+[^\\n]*?(\\d+) failed",
+      "notes": "Vitest 5.0.4 from the bench's own node_modules (the path is from the app's folder in .work/real.noindex), not the app's Vitest 4.0.18: that one runs on Vite 7, and the plugin needs Vite 8. Vitest 5 is also what the plugin is documented and tested with. Its module cache and the plugin's output cache are both under the cacheDir, node_modules/.vite-ngp-test. jsdom comes with it: Vitest 5 imports jsdom from its own location, so the plugin's side runs on the bench's jsdom 30.1.2, the CLI's on the app's 28.0.0."
+    }
+  }
+}

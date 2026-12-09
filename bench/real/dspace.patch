@@ -1,0 +1,196 @@
+DSpace (dspace-angular) on Angular 22.3: what the Angular CLI needs to build it beyond the package
+versions, which real.mjs pins. Both the Angular CLI and the plugin build the patched sources;
+nothing here is for the plugin alone. ng update's ChangeDetectionStrategy.Eager migration is left
+out, so components without a strategy are OnPush under both tools.
+
+- scripts/generate-decorator-registries.ts: the build runs this script (ts-node) before every
+  compile. TypeScript 6 rejects its forEachChild callback, typed ImportDeclaration where the
+  callback gets a Node (TS2345); it now takes a Node and narrows it with isImportDeclaration.
+- tsconfig.json: TypeScript 6 deprecates `baseUrl` (TS5101), so `paths` become relative, plus
+  `src/*` for the `src/...` imports baseUrl used to resolve. TypeScript 6 turns `strict` on by
+  default; the app was written without it, so it's set to false explicitly. Angular 22 turns
+  strictTemplates on by default; the app was written without it and fails its template type
+  checks, so it's set to false, and Angular 22 rejects extendedDiagnostics without
+  strictTemplates, so the missingControlFlowDirective check goes. Angular 20 skipped extended
+  diagnostics without strictTemplates, so that check never ran.
+- src/app/app.config.ts: Angular 22 is zoneless by default; provideZoneChangeDetection keeps
+  zone.js change detection, as ng update's migration writes it.
+- ds-dynamic-form-control-container.component.ts: Angular 22 removed ComponentFactoryResolver.
+  This subclass of ng-dynamic-forms' container stops injecting it and passes null in its place;
+  dspace/bench-angular22-libs.mjs patches the library's container to use the component class.
+- src/config/config.server.ts: custom-webpack 22 loads the webpack config, and this file with it,
+  through jiti, whose CommonJS interop calls colors' chained getters (`red.bold`) on the wrong
+  object, so ng serve stopped with "Cannot read properties of undefined (reading 'concat')" when
+  it wrote the config. The three log lines call bold(red(...)) instead, which prints the same.
+- expandable-navbar-section.component.ts: Angular 22 type-checks host listeners, and onResize()
+  takes no argument while the listener passes $event (TS2554); the listener stops passing it.
+
+diff --git a/scripts/generate-decorator-registries.ts b/scripts/generate-decorator-registries.ts
+index 09ff660..2b3a4d1 100644
+--- a/scripts/generate-decorator-registries.ts
++++ b/scripts/generate-decorator-registries.ts
+@@ -20,12 +20,12 @@ import {
+   forEachChild,
+   getDecorators,
+   Identifier,
+-  ImportDeclaration,
+   isCallExpression,
+   isClassDeclaration,
+   isEnumDeclaration,
+   isExpressionWithTypeArguments,
+   isIdentifier,
++  isImportDeclaration,
+   isNumericLiteral,
+   isPropertyAccessExpression,
+   isStringLiteral,
+@@ -236,8 +236,8 @@ const writeRegistryFile = (
+  */
+ const generateImportsMap = (file: SourceFile): Map<string, string> => {
+   const imports: Map<string, string> = new Map();
+-  forEachChild(file, (node: ImportDeclaration) => {
+-    if (node.kind === SyntaxKind.ImportDeclaration && node.importClause?.namedBindings?.kind === SyntaxKind.NamedImports) {
++  forEachChild(file, (node: Node) => {
++    if (isImportDeclaration(node) && node.importClause?.namedBindings?.kind === SyntaxKind.NamedImports) {
+       node.importClause.namedBindings.elements.forEach(element => {
+         imports.set(element.name.text, (node.moduleSpecifier as StringLiteral).text);
+       });
+diff --git a/src/app/app.config.ts b/src/app/app.config.ts
+index 06816d8..138cf8c 100644
+--- a/src/app/app.config.ts
++++ b/src/app/app.config.ts
+@@ -4,6 +4,7 @@ import {
+   ApplicationConfig,
+   DOCUMENT,
+   importProvidersFrom,
++  provideZoneChangeDetection,
+ } from '@angular/core';
+ import {
+   NoPreloading,
+@@ -82,6 +83,7 @@ export function getMetaReducers(appConfig: AppConfig): MetaReducer<AppState>[] {
+ 
+ export const commonAppConfig: ApplicationConfig = {
+   providers: [
++    provideZoneChangeDetection(),
+     importProvidersFrom(
+       ScrollToModule.forRoot(),
+       NgbModule,
+diff --git a/src/app/navbar/expandable-navbar-section/expandable-navbar-section.component.ts b/src/app/navbar/expandable-navbar-section/expandable-navbar-section.component.ts
+index c4cdaa4..1a61620 100644
+--- a/src/app/navbar/expandable-navbar-section/expandable-navbar-section.component.ts
++++ b/src/app/navbar/expandable-navbar-section/expandable-navbar-section.component.ts
+@@ -87,7 +87,7 @@ export class ExpandableNavbarSectionComponent extends NavbarSectionComponent imp
+    */
+   hasSubSections$: Observable<boolean>;
+ 
+-  @HostListener('window:resize', ['$event'])
++  @HostListener('window:resize')
+   onResize() {
+     this.isMobile$.pipe(
+       first(),
+diff --git a/src/app/shared/form/builder/ds-dynamic-form-ui/ds-dynamic-form-control-container.component.ts b/src/app/shared/form/builder/ds-dynamic-form-ui/ds-dynamic-form-control-container.component.ts
+index 3bdd5d6..7d28912 100644
+--- a/src/app/shared/form/builder/ds-dynamic-form-ui/ds-dynamic-form-control-container.component.ts
++++ b/src/app/shared/form/builder/ds-dynamic-form-ui/ds-dynamic-form-control-container.component.ts
+@@ -9,7 +9,6 @@ import {
+   ChangeDetectionStrategy,
+   ChangeDetectorRef,
+   Component,
+-  ComponentFactoryResolver,
+   ContentChildren,
+   DoCheck,
+   EventEmitter,
+@@ -213,7 +212,6 @@ export class DsDynamicFormControlContainerComponent extends DynamicFormControlCo
+   private readonly liveRegionService = inject(LiveRegionService);
+ 
+   constructor(
+-    protected componentFactoryResolver: ComponentFactoryResolver,
+     protected dynamicFormComponentService: DynamicFormComponentService,
+     protected layoutService: DynamicFormLayoutService,
+     protected validationService: DynamicFormValidationService,
+@@ -236,7 +234,7 @@ export class DsDynamicFormControlContainerComponent extends DynamicFormControlCo
+     protected renderer: Renderer2,
+     @Inject(PLATFORM_ID) protected platformId: string,
+   ) {
+-    super(ref, componentFactoryResolver, layoutService, validationService, dynamicFormComponentService, relationService);
++    super(ref, null, layoutService, validationService, dynamicFormComponentService, relationService);
+     this.fetchThumbnail = this.appConfig.browseBy.showThumbnails;
+   }
+ 
+diff --git a/src/config/config.server.ts b/src/config/config.server.ts
+index 7e15312..2298d95 100644
+--- a/src/config/config.server.ts
++++ b/src/config/config.server.ts
+@@ -202,13 +202,13 @@ export const buildAppConfig = (destConfigPath?: string, mapping?: ServerHashedFi
+ 
+   switch (env) {
+     case 'production':
+-      console.info(`Building ${red.bold(`production`)} app config`);
++      console.info(`Building ${bold(red(`production`))} app config`);
+       break;
+     case 'test':
+-      console.info(`Building ${blue.bold(`test`)} app config`);
++      console.info(`Building ${bold(blue(`test`))} app config`);
+       break;
+     default:
+-      console.info(`Building ${green.bold(`development`)} app config`);
++      console.info(`Building ${bold(green(`development`))} app config`);
+   }
+ 
+   // override with default config
+diff --git a/tsconfig.json b/tsconfig.json
+index 8d12cc5..5bbd212 100644
+--- a/tsconfig.json
++++ b/tsconfig.json
+@@ -5,7 +5,6 @@
+     "rewriteTsconfig": false
+   },
+   "compilerOptions": {
+-    "baseUrl": "./",
+     "outDir": "./dist/out-tsc",
+     "declaration": false,
+     "emitDecoratorMetadata": false,
+@@ -16,6 +15,7 @@
+     "moduleResolution": "bundler",
+     "noEmitHelpers": true,
+     "importHelpers": true,
++    "strict": false,
+     "noImplicitAny": false,
+     "strictNullChecks": false,
+     "skipDefaultLibCheck": true,
+@@ -42,27 +42,23 @@
+     "useDefineForClassFields": false,
+     "useUnknownInCatchVariables": true,
+     "paths": {
+-      "@dspace/core/*": ["src/app/core/*"],
+-      "@dspace/config/*": ["src/config/*"],
+-      "@dspace/shared/utils/*": ["src/app/utils/*"],
++      "@dspace/core/*": ["./src/app/core/*"],
++      "@dspace/config/*": ["./src/config/*"],
++      "@dspace/shared/utils/*": ["./src/app/utils/*"],
+       "@ng-dynamic-forms/core": [
+-        "node_modules/@4science_ng-dynamic-forms/core"
++        "./node_modules/@4science_ng-dynamic-forms/core"
+       ],
+       "@ng-dynamic-forms/ui-ng-bootstrap": [
+-        "node_modules/@4science_ng-dynamic-forms/ui-ng-bootstrap"
+-      ]
++        "./node_modules/@4science_ng-dynamic-forms/ui-ng-bootstrap"
++      ],
++      "src/*": ["./src/*"]
+     }
+   },
+   "angularCompilerOptions": {
+     "fullTemplateTypeCheck": true,
++    "strictTemplates": false,
+     "strictInjectionParameters": true,
+-    "strictInputAccessModifiers": true,
+-    "extendedDiagnostics": {
+-      // The categories to use for specific diagnostics.
+-      "checks": {
+-        "missingControlFlowDirective": "error"
+-      },
+-    }
++    "strictInputAccessModifiers": true
+   },
+   "exclude": [
+     "cypress.config.ts"

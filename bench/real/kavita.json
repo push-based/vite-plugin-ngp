@@ -1,0 +1,86 @@
+{
+  "name": "kavita",
+  "label": "Kavita",
+  "repo": "https://github.com/Kareadita/Kavita.git",
+  "homepage": "https://github.com/Kareadita/Kavita",
+  "sha": "1f54e77c40517dc4d4b189ea45eac96833d2fc7b",
+  "root": "UI/Web",
+  "angularVersion": "22.3.2",
+  "angularCliVersion": "22.3.0",
+  "install": [
+    "npm install --legacy-peer-deps --no-audit --no-fund",
+    "node hash-localization.js"
+  ],
+  "installNotes": "--legacy-peer-deps because Kavita's own CI installs with it (npm ci --legacy-peer-deps in .github/workflows/build-ui.yml) and its lockfile was written that way. hash-localization.js is the app's own cache-locale step, which its start and build scripts run first: it writes i18n-cache-busting.json, a gitignored file src/httpLoader.ts imports, so without it neither tool compiles the app.",
+  "notes": "Angular CLI app on the application builder, in UI/Web of a .NET repo, zoneless, with Transloco loading translations from assets/langs at runtime. The UI needs the .NET API before it shows anything, so the harness runs a stub API and both tools serve the app the way npm run start-proxy does: the proxy configuration (environment.proxy.ts, relative /api/ URLs) with /api and /hubs proxied. The page it renders is the login page, which a signed-out visitor lands on.",
+  "tsconfigApp": "tsconfig.app.json",
+  "sourceDirs": [
+    "src"
+  ],
+  "rootTag": "<app-root",
+  "gate": "() => !!document.querySelector('app-root app-user-login form #username') && !!document.querySelector('app-root app-user-login .card-title h2')?.textContent.trim()",
+  "lazy": {
+    "path": "registration/reset-password",
+    "gate": "() => !!document.querySelector('app-root app-reset-password #email') && !!document.querySelector('app-root app-reset-password .card-title h2')?.textContent.trim()"
+  },
+  "template": "src/app/registration/user-login/user-login.component.html",
+  "ts": null,
+  "tsNotes": "No .ts edit: every string the login page renders comes from Transloco's translation files or from a template, so there is nothing a class edit could change that the harness can see. The one string a .ts file puts on the page is the auth guard's toast, and the guard runs only on the redirect to /login, not when the page reloads at /login after the edit.",
+  "stub": {
+    "script": "api-stub.mjs",
+    "port": 3440,
+    "proxy": [
+      "/api",
+      "/hubs"
+    ],
+    "notes": "Answers what the UI asks before it shows the login form: account/oidc-authenticated (false), settings/oidc (OIDC off), admin/exists (true) and locale (English). Logs and 404s anything else. No 401s reach the page, so nothing needs ignoring."
+  },
+  "cli": {
+    "id": "cli",
+    "label": "Angular CLI",
+    "pkg": "@angular/build",
+    "dev": [
+      "node_modules/@angular/cli/bin/ng.js",
+      "serve",
+      "--configuration",
+      "proxy",
+      "--proxy-config",
+      "bench-proxy.conf.json",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "{port}"
+    ],
+    "build": [
+      "node_modules/@angular/cli/bin/ng.js",
+      "build",
+      "--configuration",
+      "production"
+    ],
+    "outDir": "dist/browser",
+    "caches": [
+      ".angular"
+    ],
+    "devPath": "/",
+    "buildBase": "/",
+    "devNotes": "npm run start-proxy's command, ng serve --configuration proxy, with bench-proxy.conf.json in place of proxy.conf.json: the same /api and /hubs routes, to the stub on 3440 instead of the API on 5000. The cache-locale step it runs first happened at install.",
+    "buildNotes": "npm run prod's ng build --configuration production, without its minify-langs step, which rewrites the copied translation files after the build and has no counterpart in the plugin's setup."
+  },
+  "ngp": {
+    "outDir": "dist-ngp",
+    "caches": [
+      "node_modules/.vite-ngp"
+    ],
+    "devPath": "/",
+    "buildBase": "/"
+  },
+  "index": {
+    "from": "src/index.html",
+    "styles": [
+      "src/styles.scss",
+      "node_modules/@fortawesome/fontawesome-free/css/all.min.css"
+    ],
+    "entry": "src/main.ts"
+  },
+  "testNotes": "No specs to run: the web UI in UI/Web has no spec files at this commit, and Kavita's tests are the .NET projects (Kavita.*.Tests) for its API."
+}

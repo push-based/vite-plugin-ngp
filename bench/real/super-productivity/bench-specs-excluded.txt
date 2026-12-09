@@ -1,0 +1,24 @@
+# Super Productivity's spec files left out of bench-specs.txt, with the first error on each side; see its header.
+src/app/core-ui/magic-side-nav/magic-side-nav.component.spec.ts	Vitest: failed to load: ended the run: [vitest] Browser connection was closed while running tests. Was the page closed unexpectedly?
+src/app/core-ui/main-header/main-header.component.spec.ts	Vitest: AssertionError: expected 'visible' to be 'auto' // Object.is equality
+src/app/core-ui/work-context-menu/work-context-menu.component.spec.ts	Vitest: TypeError: actual value must be number or bigint, received "undefined"
+src/app/core/theme/custom-theme.service.spec.ts	Karma: Expected true to be false.
+src/app/features/focus-mode/focus-mode-main/focus-mode-main.component.spec.ts	Vitest: AssertionError: expected 'none' not to be 'none' // Object.is equality
+src/app/features/planner/planner-calendar-nav/planner-calendar-nav.component.spec.ts	Vitest: AssertionError: expected -0 to be +0 // Object.is equality
+src/app/features/schedule/schedule-month/schedule-month.component.spec.ts	Vitest: AssertionError: expected undefined to be defined
+src/app/features/schedule/schedule/schedule.component.spec.ts	Vitest: Error: Expected "F.WORKLOG.CMP.WEEK_NR_SHORT" to match /^Week 17 · .+ – .+$/
+src/app/features/tasks/task-attachment/task-attachment-list/task-attachment-list.component.spec.ts	Karma: error between specs: undefined
+src/app/op-log/sync/operation-log-sync.service.spec.ts	Vitest: TypeError: actual value must be number or bigint, received "undefined"
+src/app/op-log/testing/integration/schema-version-sync.integration.spec.ts	Karma: error between specs: undefined
+src/app/op-log/testing/integration/sync-fuzz/field-patch-timestamp.integration.spec.ts	Vitest: Error: SyncFuzz: service state that is neither per device (DEVICE_FIELDS) nor shared on purpose (SHARED_FIELDS): DomRendererFactory.appId, DomRendererFactory.re
+src/app/op-log/testing/integration/sync-fuzz/lww-replacement-compensation.integration.spec.ts	Vitest: Error: SyncFuzz: service state that is neither per device (DEVICE_FIELDS) nor shared on purpose (SHARED_FIELDS): DomRendererFactory.appId, DomRendererFactory.re
+src/app/op-log/testing/integration/sync-fuzz/sync-fuzz-harness.integration.spec.ts	Vitest: Error: SyncFuzz: service state that is neither per device (DEVICE_FIELDS) nor shared on purpose (SHARED_FIELDS): DomRendererFactory.appId, DomRendererFactory.re
+src/app/op-log/testing/integration/sync-fuzz/sync-fuzz-oracle.integration.spec.ts	Vitest: Error: SyncFuzz: service state that is neither per device (DEVICE_FIELDS) nor shared on purpose (SHARED_FIELDS): DomRendererFactory.appId, DomRendererFactory.re
+src/app/op-log/testing/integration/sync-fuzz/sync-fuzz-pinned.integration.spec.ts	Vitest: Error: SyncFuzz: service state that is neither per device (DEVICE_FIELDS) nor shared on purpose (SHARED_FIELDS): DomRendererFactory.appId, DomRendererFactory.re
+src/app/op-log/testing/integration/sync-fuzz/three-tracker-time-preservation.integration.spec.ts	Vitest: Error: SyncFuzz: service state that is neither per device (DEVICE_FIELDS) nor shared on purpose (SHARED_FIELDS): DomRendererFactory.appId, DomRendererFactory.re
+src/app/op-log/testing/integration/sync-fuzz/time-delta-kept-beside-timeless-winner.integration.spec.ts	Vitest: Error: SyncFuzz: service state that is neither per device (DEVICE_FIELDS) nor shared on purpose (SHARED_FIELDS): DomRendererFactory.appId, DomRendererFactory.re
+src/app/op-log/testing/integration/sync-fuzz/time-delta-upload-retry.integration.spec.ts	Vitest: Error: SyncFuzz: service state that is neither per device (DEVICE_FIELDS) nor shared on purpose (SHARED_FIELDS): DomRendererFactory.appId, DomRendererFactory.re
+src/app/op-log/testing/integration/sync-fuzz/time-preserving-resolution.integration.spec.ts	Vitest: Error: SyncFuzz: service state that is neither per device (DEVICE_FIELDS) nor shared on purpose (SHARED_FIELDS): DomRendererFactory.appId, DomRendererFactory.re
+src/app/plugins/issue-provider/plugin-time-tracking.effects.spec.ts	flaky: passed once, then Vitest: TypeError: Cannot read properties of undefined (reading 'issueLabel') in 3 of its tests
+src/app/ui/input-color-picker/input-color-picker.component.spec.ts	Vitest: AssertionError: expected 206 to be close to 260, received difference is 54, but expected 0.5
+src/app/features/tasks/task/task-shortcuts.spec.ts	flaky: passed once, then Vitest: error outside a test: Error: No el
