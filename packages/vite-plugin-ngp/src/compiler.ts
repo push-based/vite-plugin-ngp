@@ -59,7 +59,8 @@ export interface CompilerOptions {
   staticDefer?: boolean;
   /**
    * Compiles each inline style before ngp scopes it (`inlineStyleLanguage`, `processInlineCss`).
-   * Without it, inline styles reach ngp as written.
+   * Without it, inline styles reach ngp as written: the plugin leaves it out only for plain CSS
+   * with `processInlineCss: false`.
    */
   preprocessInlineStyle?: InlineStylePreprocessor;
 }

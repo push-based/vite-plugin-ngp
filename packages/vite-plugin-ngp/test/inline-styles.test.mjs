@@ -1,8 +1,8 @@
 // `inlineStyleLanguage` and `processInlineCss`: inline `styles` compiled by Vite's CSS pipeline
-// before ngp scopes them (decision 96 in docs/decisions.md). The `inline-styles` fixture's
-// card has SCSS in its `styles` that uses a partial, and its banner has SCSS that uses none. The
-// `inline-css` fixture's chip has plain CSS with an `@import`. Run `pnpm build` first; needs an
-// ngp toolchain build, and `sass`.
+// before ngp scopes them (decision 96 in docs/decisions.md). The `inline-styles` fixture's card
+// has SCSS in its `styles` that uses a partial, and its banner has SCSS that uses none. The
+// `inline-css` fixture's chip has plain CSS with an `@import`, which goes through Vite by default.
+// Run `pnpm build` first; needs an ngp toolchain build, and `sass`.
 
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -128,7 +128,7 @@ test('compiles an inline style once, until the style or a file it read changes',
   assert.match((await preprocess({...style, css: '.a { color: red; }'})).css, /color: red/);
 });
 
-test('without the option, inline styles reach the page as written', async () => {
+test('without inlineStyleLanguage, inline styles are CSS: Sass in one reaches the page as written', async () => {
   const {server, card} = await serve('plain', {});
   try {
     const code = await card();
@@ -268,8 +268,8 @@ test('vitest: specs get compiled inline styles, and watch mode reruns them when 
   }
 });
 
-test('without processInlineCss, plain-CSS inline styles skip Vite, its PostCSS config included', async () => {
-  const {server, chip} = await serve('css-plain', {}, {fixture: 'inline-css', watched: 'base.css', config: {css: {postcss}}});
+test('processInlineCss: false ships plain-CSS inline styles as written, whatever the PostCSS config', async () => {
+  const {server, chip} = await serve('css-plain', {processInlineCss: false}, {fixture: 'inline-css', watched: 'base.css', config: {css: {postcss}}});
   try {
     const code = await chip();
     // The @import is left for the browser, and `size` for nobody.
@@ -280,12 +280,8 @@ test('without processInlineCss, plain-CSS inline styles skip Vite, its PostCSS c
   }
 });
 
-test('processInlineCss, dev server: inlines @imports, applies PostCSS, and updates in place', async () => {
-  const {root, server, updates, reloads, chip, update} = await serve(
-    'css-dev',
-    {processInlineCss: true},
-    {fixture: 'inline-css', watched: 'base.css', config: {css: {postcss}}},
-  );
+test('plain CSS, dev server: by default Vite inlines @imports and applies PostCSS, and edits update in place', async () => {
+  const {root, server, updates, reloads, chip, update} = await serve('css-dev', {}, {fixture: 'inline-css', watched: 'base.css', config: {css: {postcss}}});
   try {
     // The imported file's rule is in the style, scoped with it, and `size` went through PostCSS.
     const compiled = 'inline-block | color: #0ea5e9; width: 2rem; height: 2rem;';
@@ -310,9 +306,9 @@ test('processInlineCss, dev server: inlines @imports, applies PostCSS, and updat
   }
 });
 
-test('processInlineCss, build: the processed CSS reaches the bundle', async () => {
+test('plain CSS, build: the processed CSS reaches the bundle', async () => {
   const root = await copyFixture('inline-css', 'css-build');
-  await build(root, {processInlineCss: true, typeCheck: false}, {config: {css: {postcss}}});
+  await build(root, {typeCheck: false}, {config: {css: {postcss}}});
   const code = unescaped((await readOutput(path.join(root, 'dist'))).filter((f) => f.name.endsWith('.js')).map((f) => f.content).join('\n'));
   assert.equal(chipStyle(code), 'inline-block | color: #0ea5e9; width: 2rem; height: 2rem;');
   assert.ok(!code.includes('base.css'), 'no @import left in the bundle');

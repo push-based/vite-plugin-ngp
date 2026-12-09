@@ -21,10 +21,10 @@ import type {InlineStyle, InlineStylePreprocessor, NgpCompiler} from './compiler
 //   placeholder for emulated encapsulation, and prepended to the component's `styles`. The bundle
 //   has no extra requests, like ngp's own output without externalRuntimeStyles.
 //
-// Inline `styles` never leave the component: ngp scopes them and prints them into its code. With
-// `inlineStyleLanguage` set to a preprocessor's language, or with `processInlineCss`,
+// Inline `styles` never leave the component: ngp scopes them and prints them into its code.
 // `inlineStylePreprocessor` compiles each one first, with the same Vite pipeline called as a
-// function. Otherwise they're plain CSS that Vite never sees.
+// function, in the language `inlineStyleLanguage` names. Only plain CSS with
+// `processInlineCss: false` skips it, and ships as written.
 
 /** The file extensions Vite's CSS pipeline handles. Matches Vite's own CSS_LANGS_RE. */
 const CSS_LANGS = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)/;

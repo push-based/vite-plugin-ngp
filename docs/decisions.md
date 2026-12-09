@@ -1268,22 +1268,21 @@ A file a style read, such as a Sass partial, isn't a module Vite knows. With HMR
 
 The metadata is an interface ngp already has: `processFile` takes it as an argument, and the plugin already passes it.
 
-`'css'` compiles nothing, so an app that doesn't set the option runs the code it ran before.
-
-A second option, `processInlineCss`, sends plain-CSS inline styles down the same path: `preprocessCSS` under a `.css` name, which inlines `@import`s and runs PostCSS, or Lightning CSS with `css.transformer`. It's a switch, and off by default, though `ng build` does this without asking. Turned on for everyone, every PostCSS plugin an app has would start rewriting inline styles that work today, and an `@import` the browser used to resolve against the page would be resolved against the component's folder. That's a change in what ships, for apps that asked for nothing. Time didn't decide it: the numbers are under Cost.
+Plain-CSS inline styles take the same path, under a `.css` name: `preprocessCSS` inlines their `@import`s and runs PostCSS, or Lightning CSS with `css.transformer`. That's the default because the plugin's promise is to do what the CLI does, and the CLI sends an inline style through its stylesheet pipeline, PostCSS config included, in `ng serve` and `ng build` alike (`bundleInline`, in `@angular/build`'s component stylesheet bundler). A second option, `processInlineCss`, turns it off with `false`, and plain CSS then ships as written. The first version of this change had it off by default, to keep every app's output as it was. The maintainer chose to match the CLI instead, the same day: an app with a PostCSS config expects it to apply to every style, and one without sees no change, because Vite returns a style untouched when there's no PostCSS config, `@import` or `url()`.
 
 **Cost.**
 
 - `<style>` elements in templates stay plain CSS. They aren't in the metadata: ngp finds them when it parses the template. ngtsc hands them to the same hook as `styles` (`preprocessInline`, in its component handler), so this differs from `ng build`.
 - `preprocessCSS` isn't the module pipeline. No plugin's `transform` runs, so `@tailwindcss/vite` skips inline styles, and `url()`s aren't rewritten. Vite marks the function experimental.
-- With `'css'`, PostCSS doesn't run on inline styles unless `processInlineCss` is set, which a migrating app has to find out. With a preprocessor it always does: `preprocessCSS` has no way to skip it.
-- `processInlineCss` on plain CSS costs little. On 200 generated components with a four-line plain-CSS inline style each, compiling them all in the dev server took 215 ms with the option off and 210 ms with it on, 222 ms with a PostCSS plugin that changes nothing, and 245 ms when each style also imported a file. Vite returns a style untouched when there's no PostCSS config, `@import` or `url()`. Medians of five runs, Vite 8.3.4, Node 26.14, Apple M4 Max.
+- An app with a PostCSS config ships different inline styles after updating: every plugin in the config now sees them, and an `@import` the browser used to resolve against the page is resolved from the component's folder. `processInlineCss: false` undoes it for plain CSS. With a preprocessor nothing does: `preprocessCSS` has no way to skip PostCSS.
+- What the default costs depends on the PostCSS config. On 200 generated components with a four-line plain-CSS inline style each, compiling them all in the dev server took 211 ms with `processInlineCss: false` and 213 ms by default, 241 ms with autoprefixer 10.7.1 in the PostCSS config, 224 ms with `@tailwindcss/postcss` 4.3.5 and styles that use nothing of Tailwind's, and 498 ms when each style started with `@reference "tailwindcss"` and used `@apply`. Medians of five runs, Vite 8.3.4, Node 26.14, Apple M4 Max. An `@import` of a file cost about 0.15 ms a style in an earlier run (245 ms against 215 ms).
+- Every app now depends on `preprocessCSS` and on the metadata proxy, not only the ones that set an option.
 - The proxy depends on ngp asking for metadata through `getMetadataForFile` and nothing else. The tests fail if it stops, but nothing in ngp says it won't.
 - A compile per inline style. On 200 generated components with a six-line inline style each, compiling all of them in the dev server took 226 ms as plain CSS and 407 ms as SCSS, about 0.9 ms a style, and 431 ms when each also used a partial. Medians of three runs, `sass` 1.105.2, Node 26.14, Apple M4 Max.
 - A Sass error names the component and the style's place in `styles`, and gives a line counted from the start of the style, not of the `.ts` file.
 - The plugin learns a style's partials when the style compiles. If the first compile fails on an error in a partial, fixing the partial does nothing until the page is reloaded.
 
-**Revisit when** ngp grows a resource hook, which would cover `<style>` elements too; when `preprocessCSS` changes or goes; or when most apps turn out to set `processInlineCss`, which would argue for flipping its default.
+**Revisit when** ngp grows a resource hook, which would cover `<style>` elements too; when `preprocessCSS` changes or goes; or when apps turn out to set `processInlineCss: false` to get their build times back, which would say the default costs more than these numbers show.
 
 ## 97. On Windows, hand the analyzer its own spelling of every path, and take Vite's back
 

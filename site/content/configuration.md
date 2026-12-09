@@ -25,7 +25,7 @@ description: Every option vite-plugin-ngp accepts, its default, and when to chan
 | [`budgets`](configuration#budgets) | `Budget[]`<br>Default `[]` | Checks angular.json's size budgets after `vite build` |
 | [`polyfills`](configuration#polyfills) | `string[]`<br>Default `[]` | Imports packages or files before your app, zone.js among them |
 | [`inlineStyleLanguage`](configuration#inlinestylelanguage) | `'css' \| 'scss' \| 'sass' \| 'less'`<br>Default `'css'` | Compiles Sass or Less in components' inline `styles`, as angular.json does |
-| [`processInlineCss`](configuration#processinlinecss) | `boolean`<br>Default `false` | Runs PostCSS on plain-CSS inline `styles` too, and inlines their `@import`s |
+| [`processInlineCss`](configuration#processinlinecss) | `boolean`<br>Default `true` | Runs PostCSS on plain-CSS inline `styles` and inlines their `@import`s, as the CLI does |
 | [`cache`](configuration#cache) | `boolean \| {dir?: string}`<br>Default `true` | Reuses compiled output between builds and test runs |
 | [`workspaceRoot`](configuration#workspaceroot) | `string`<br>Default: the folder of your tsconfig | Starts paths in compiled code at the workspace root, so projects share it |
 | [`test`](configuration#test) | `TestOptions`<br>Default: every switch off | Switches for specs, applied under Vitest only |
@@ -53,7 +53,7 @@ export default defineConfig({
       budgets: [],
       polyfills: [],
       inlineStyleLanguage: 'css',
-      processInlineCss: false,
+      processInlineCss: true,
       cache: true,
       workspaceRoot: undefined, // the folder of your tsconfig
       test: {}, // every switch off
@@ -298,7 +298,7 @@ On the server, `zone.js` becomes `zone.js/node`. A zoneless app, which is what `
 - Type: `'css' | 'scss' | 'sass' | 'less'`
 - Default: `'css'`
 
-angular.json's `inlineStyleLanguage`: the language your components' inline `styles` are written in. With `'css'` they ship as you wrote them. With a preprocessor's language, Vite compiles each one before ngp scopes it, under your `css` options, in the dev server, in builds and under Vitest.
+angular.json's `inlineStyleLanguage`: the language your components' inline `styles` are written in. With `'css'` Vite processes them as CSS, which [`processInlineCss`](configuration#processinlinecss) can turn off. With a preprocessor's language, Vite compiles each one before ngp scopes it, under your `css` options, in the dev server, in builds and under Vitest.
 
 **`inlineStyleLanguage: 'scss'`** is what an app made with `ng new --style=scss` has in angular.json. Install the preprocessor, as for `styleUrl` files (`npm install -D sass`), and set:
 
@@ -311,19 +311,21 @@ Sass in `styles` then works, a relative `@use` included, and edits still update 
 ### `processInlineCss`
 
 - Type: `boolean`
-- Default: `false`
+- Default: `true`
 
-Whether plain-CSS inline `styles` go through Vite before ngp scopes them. By default they don't: an inline style ships as you wrote it, your PostCSS config never sees it, and an `@import` in it is left for the browser.
+Whether plain-CSS inline `styles` go through Vite before ngp scopes them. By default they do, in the dev server and in builds, because that's what `ng serve` and `ng build` do with them. Vite inlines an `@import` of a file, found from the component's folder, and runs your PostCSS config, or Lightning CSS if that's your `css.transformer`.
 
-**`processInlineCss: true`** hands each one to Vite's CSS pipeline, under your `css` options. Vite inlines an `@import` of a file, found from the component's folder, and runs your PostCSS config, or Lightning CSS if that's your `css.transformer`. Turn it on when your inline styles need a PostCSS plugin or import files, which `ng build` gives them without asking:
+Without a PostCSS config you won't notice it: a style with no `@import` and no `url()` comes back from Vite untouched, at no cost we could measure.
+
+**`processInlineCss: false`** ships every plain-CSS inline style as you wrote it. Your PostCSS config never sees one, and an `@import` in one is left for the browser:
 
 ```ts
-ngp({processInlineCss: true});
+ngp({processInlineCss: false});
 ```
 
-It's off by default because it changes what ships, not because it's slow. Every PostCSS plugin you have would start rewriting every inline style, and an app whose inline styles work today has no use for that. A style with no `@import` and no `url()`, in an app with no PostCSS config, comes back from Vite untouched, at no cost we could measure.
+Reach for it when a PostCSS plugin does something to inline styles that you don't want, or costs more time on them than it's worth to you.
 
-With a preprocessor's [`inlineStyleLanguage`](configuration#inlinestylelanguage), inline styles take this path already and the option changes nothing. See [Plain CSS through Vite](styles#plain-css-through-vite).
+With a preprocessor's [`inlineStyleLanguage`](configuration#inlinestylelanguage), inline styles always go through PostCSS and this option changes nothing. See [Plain CSS through Vite](styles#plain-css-through-vite).
 
 ### `cache`
 
