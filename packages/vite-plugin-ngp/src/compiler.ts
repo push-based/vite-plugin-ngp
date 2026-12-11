@@ -30,12 +30,46 @@ import {vitePath, withWindowsPaths} from './windows-paths.js';
 const LOCATION_OPTIONS = ['configFilePath', 'basePath', 'genDir', 'outDir', 'declarationDir', 'tsBuildInfoFile', 'rootDir'];
 
 /**
- * `ngOptions` for the cache key: every option but the ones in `LOCATION_OPTIONS`. Whatever isn't
- * known to be about location stays in, the template checks among them, so two projects share a
- * compiled module only when they would also report the same diagnostics for it.
+ * TypeScript options that change neither the code ngp generates nor the diagnostics it reports.
+ * ngp hands TypeScript back with its types, and Vite's transform, not ngp, lowers it, so the
+ * emit options are Vite's business. The rest only affect what `tsc` would check, which ngp
+ * doesn't. Each was flipped on its own over the test fixtures without changing a byte of ngp's
+ * output or diagnostics, by scripts/flip-compiler-options.mjs (decision 120). `paths`, `experimentalDecorators`, `resolveJsonModule` and every
+ * Angular option stay in the key.
  */
-export function withoutLocation(ngOptions: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(ngOptions).filter(([name]) => !LOCATION_OPTIONS.includes(name)));
+export const OUTPUT_NEUTRAL_OPTIONS: ReadonlySet<string> = new Set([
+  'allowImportingTsExtensions', 'allowJs', 'allowSyntheticDefaultImports', 'allowUnreachableCode', 'allowUnusedLabels',
+  'alwaysStrict', 'composite', 'declaration', 'emitDecoratorMetadata', 'esModuleInterop', 'exactOptionalPropertyTypes',
+  'forceConsistentCasingInFileNames', 'ignoreDeprecations', 'importHelpers', 'inlineSources', 'isolatedModules', 'lib',
+  'module', 'moduleResolution', 'noEmit', 'noFallthroughCasesInSwitch', 'noImplicitAny', 'noImplicitOverride',
+  'noImplicitReturns', 'noImplicitThis', 'noPropertyAccessFromIndexSignature', 'noUncheckedIndexedAccess',
+  'noUncheckedSideEffectImports', 'noUnusedLocals', 'noUnusedParameters', 'skipDefaultLibCheck', 'skipLibCheck',
+  'sourceMap', 'strict', 'strictBindCallApply', 'strictFunctionTypes', 'strictNullChecks', 'strictPropertyInitialization',
+  'stripInternal', 'target', 'typeRoots', 'types', 'useDefineForClassFields', 'useUnknownInCatchVariables',
+]);
+
+/**
+ * `ngOptions` for the cache key: every option but the ones in `LOCATION_OPTIONS` and
+ * `OUTPUT_NEUTRAL_OPTIONS`, with object keys sorted. TypeScript merges an `extends` chain in the
+ * order it reads it, so two projects with the same options from differently ordered chains would
+ * otherwise miss each other's entries. Whatever isn't known to be neutral stays in, the template
+ * checks among them, so two projects share a compiled module only when they would also report the
+ * same diagnostics for it.
+ */
+export function keyOptions(ngOptions: Record<string, unknown>): Record<string, unknown> {
+  const kept = Object.entries(ngOptions).filter(([name]) => !LOCATION_OPTIONS.includes(name) && !OUTPUT_NEUTRAL_OPTIONS.has(name));
+  return sortedKeys(Object.fromEntries(kept)) as Record<string, unknown>;
+}
+
+/** `value` with the keys of every plain object in it sorted. Arrays keep their order. */
+function sortedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortedKeys);
+  }
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortedKeys((value as Record<string, unknown>)[key])]));
 }
 
 export interface CompilerOptions {
@@ -291,7 +325,7 @@ export class NgpCompiler {
           // Left out when on, so the entries written before the option existed still hit.
           ...(options.sourceMaps === false ? {sourceMaps: false} : {}),
           hybrid: {...hybridOptions, tcbConfig: undefined},
-          ngOptions: stableJson(withoutLocation(ngOptions)),
+          ngOptions: stableJson(keyOptions(ngOptions)),
         })
       : '';
     compiler = new NgpCompiler(
