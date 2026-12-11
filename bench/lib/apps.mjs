@@ -15,7 +15,7 @@ export const REAL_DIR = path.resolve(process.env['REAL_DIR'] ?? path.join(BENCH,
 
 export const GENERATED_SIZES = [100, 1000, 5000];
 
-/** @returns {{id: string, dir: string, kind: 'generated'|'playground'|'real', ...}} */
+/** @returns {{id: string, dir: string, kind: 'generated'|'real', ...}} */
 export function loadApp(id) {
   const real = path.join(REAL_DIR, id, 'bench.json');
   if (fs.existsSync(real)) return loadRealApp(id, real);
@@ -23,31 +23,6 @@ export function loadApp(id) {
   if (!fs.existsSync(dir)) {
     if (fs.existsSync(path.join(BENCH, 'real', `${id}.json`))) throw new Error(`${id} isn't set up: run \`node real.mjs ${id}\` first`);
     throw new Error(`${id} isn't set up: run \`node apps.mjs\` first`);
-  }
-  if (id === 'playground') {
-    return {
-      id,
-      label: 'playground',
-      dir,
-      kind: 'playground',
-      components: 21,
-      sourceDirs: ['src'],
-      rootTag: '<app-root',
-      // The overview page renders its hero heading and the pipeline list.
-      gate: `() => !!document.querySelector('app-root h1')?.textContent.includes('one module at a time')
-        && document.querySelectorAll('app-root ol.pipeline li').length === 4`,
-      // A build must also render a lazy route.
-      lazy: {path: 'signals', gate: `() => !!document.querySelector('app-root app-signals app-page-header h1')`},
-      template: 'src/app/pages/overview/overview.html',
-      ts: {
-        file: 'src/app/pages/overview/overview.ts',
-        find: '$localize`Only what the browser imports, when it imports it.`',
-      },
-      // `ng serve` can't run it: it reads import.meta.env and import.meta.hot, which only Vite defines.
-      unsupported: {cli: 'uses import.meta.env and import.meta.hot, which only Vite defines'},
-      paths: {},
-      ignoreHttp: [],
-    };
   }
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   const t = manifest.benchTargets;
