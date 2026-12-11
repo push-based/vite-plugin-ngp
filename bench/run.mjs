@@ -35,11 +35,11 @@ import {BENCH, hashSources, loadApp} from './lib/apps.mjs';
 import {gateHolds, launch, openApp, waitForGate} from './lib/browser.mjs';
 import {environment, waitForQuiet} from './lib/env.mjs';
 import {sampleMemory} from './lib/memory.mjs';
-import {run, start, stop, waitForHttp} from './lib/proc.mjs';
+import {NODE_OPTIONS, run, start, stop, waitForHttp} from './lib/proc.mjs';
 import {serveStatic} from './lib/serve.mjs';
 import {bundleSizes} from './lib/sizes.mjs';
 import {summarize} from './lib/stats.mjs';
-import {TOOLS} from './lib/tools.mjs';
+import {resolveTool} from './lib/tools.mjs';
 
 const {values: args} = parseArgs({
   options: {
@@ -65,8 +65,9 @@ const PORT = Number(args.port);
 const devUrl = (app, tool) => `http://127.0.0.1:${PORT}${app.paths[tool.id]?.dev ?? '/'}`;
 const metrics = args.metrics.split(',');
 const tools = args.tools.split(',').map((t) => {
-  if (!TOOLS[t]) throw new Error(`unknown tool ${t}`);
-  return TOOLS[t];
+  const tool = resolveTool(t);
+  if (!tool) throw new Error(`unknown tool ${t}`);
+  return tool;
 });
 const apps = args.apps.split(',').map(loadApp);
 
@@ -81,7 +82,7 @@ fs.mkdirSync(path.dirname(outFile), {recursive: true});
 const browser = await launch();
 const result = {
   environment: environment(await browser.version()),
-  settings: {runs: RUNS, warmup: WARMUP, edits: EDITS, editWarmup: EDIT_WARMUP, maxLoad: MAX_LOAD},
+  settings: {runs: RUNS, warmup: WARMUP, edits: EDITS, editWarmup: EDIT_WARMUP, maxLoad: MAX_LOAD, nodeOptions: NODE_OPTIONS},
   // What ran: for a real app, the commit, the patch and the files the bench added.
   apps: apps.map((a) =>
     a.kind === 'real'
@@ -484,7 +485,7 @@ async function buildSeries(app, active) {
         continue;
       }
       const warm = round < WARMUP;
-      if (!warm) samples.get(tool.id).push({ms: r.ms, load, memory: {peak: peak.rss, peakProcesses: peak.processes}});
+      if (!warm) samples.get(tool.id).push({ms: r.ms, load, memory: {peak: peak.rss, peakProcesses: peak.processes, peakByName: peak.byName}});
       console.log(`  ${tool.id} build ${warm ? 'warm-up' : `#${round - WARMUP + 1}`}: ${fmt(r.ms)} (memory ${mb(peak.rss)} peak over ${peak.processes} processes, load ${load[0]})`);
     }
   }
@@ -542,10 +543,15 @@ try {
       if (app.kind === 'real' && (tool.id === 'cli' || tool.id === 'nx') && tool.id !== app.ownTool.id) continue;
       // Nothing generated runs under Nx.
       if (app.kind !== 'real' && tool.id === 'nx') continue;
-      if (app.unsupported[tool.id]) {
-        for (const metric of metrics) record(app, tool, metric, {ok: false, unsupported: app.unsupported[tool.id]});
-        console.log(`${app.id} / ${tool.id}: not run, ${app.unsupported[tool.id]}`);
-      } else active.push(tool);
+      const unsupported = app.unsupported[tool.id] ?? (tool.release && app.kind === 'real' ? 'has no bench setup for a published release on a real app' : null);
+      if (unsupported) {
+        for (const metric of metrics) record(app, tool, metric, {ok: false, unsupported});
+        console.log(`${app.id} / ${tool.id}: not run, ${unsupported}`);
+      } else {
+        // A published release's config isn't one apps.mjs writes: it names where the release is.
+        if (tool.config) fs.writeFileSync(path.join(app.dir, `vite.config.${tool.id}.mjs`), tool.config);
+        active.push(tool);
+      }
     }
     const before = hashSources(app.dir, app.sourceDirs);
     console.log(`${app.id} (${app.components} components)`);

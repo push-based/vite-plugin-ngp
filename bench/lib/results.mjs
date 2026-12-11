@@ -18,11 +18,12 @@ export const KNOWN_APPS = [
   'ever-gauzy',
   'bitwarden',
 ];
-export const TOOL_ORDER = ['ngp', 'ngp-notc', 'ngp-tsrs', 'cli', 'nx', 'analog', 'analog-hmr', 'oxc'];
+export const TOOL_ORDER = ['ngp', 'ngp-notc', 'ngp-nocache', 'ngp-tsrs', 'cli', 'nx', 'analog', 'analog-hmr', 'oxc'];
 
 export const TOOL_LABEL = {
   ngp: 'vite-plugin-ngp',
   'ngp-notc': 'vite-plugin-ngp, `typeCheck: false`',
+  'ngp-nocache': 'vite-plugin-ngp, `typeCheck: false`, `cache: false`',
   'ngp-tsrs': "vite-plugin-ngp, `typeChecker: 'tsrs'`",
   cli: 'Angular CLI',
   nx: 'Nx',
@@ -44,11 +45,16 @@ export function loadResults(files) {
   for (const r of latest.values()) if (r.label && !appLabel[r.app]) appLabel[r.app] = r.label;
   const seen = [...new Set([...latest.values()].map((r) => r.app))];
   const apps = [...KNOWN_APPS.filter((a) => seen.includes(a)), ...seen.filter((a) => !KNOWN_APPS.includes(a))];
-  const tools = TOOL_ORDER.filter((t) => [...latest.values()].some((r) => r.tool === t));
+  // The known tools in their order, then anything else by name: a published release of the plugin
+  // (`ngp@0.4.0`) is a tool the result file names, with its own label.
+  const ran = [...new Set([...latest.values()].map((r) => r.tool))];
+  const tools = [...TOOL_ORDER.filter((t) => ran.includes(t)), ...ran.filter((t) => !TOOL_ORDER.includes(t)).sort((a, b) => a.localeCompare(b, 'en', {numeric: true}))];
+  const toolLabel = {...TOOL_LABEL};
+  for (const r of latest.values()) toolLabel[r.tool] ??= r.toolLabel;
   const get = (app, tool, metric) => latest.get(`${app}|${tool}|${metric}`);
   /** A real app's own CLI: the Angular CLI or Nx, whichever ran on it. */
   const own = (app, metric) => get(app, 'cli', metric) ?? get(app, 'nx', metric);
-  return {files: loaded, latest, apps, tools, appLabel, get, own};
+  return {files: loaded, latest, apps, tools, toolLabel, appLabel, get, own};
 }
 
 export const time = (ms) => (ms >= 10_000 ? `${(ms / 1000).toFixed(1)} s` : ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`);

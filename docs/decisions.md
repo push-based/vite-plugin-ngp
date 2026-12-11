@@ -1411,3 +1411,15 @@ A table at the top answers "what does it change" before any scrolling. A list un
 **Cost.** The Performance page has no hand-written app, and says so under its weak points. Analog's `liveReload` note keeps what the playground showed, in words, without the timing the removed series held. October's result files no longer hold everything those runs measured; git history before this change does.
 
 **Revisit when** a small hand-written app that every tool can build, the Angular CLI included, would answer a question the generated apps can't.
+
+## 103. Measure the generated apps' memory on a GitHub runner
+
+*11 December 2026*
+
+**Decision.** A second workflow, `bench-generated`, runs `bench/run.mjs` on the generated apps on one GitHub runner, on demand, on any branch. Its default is the production build of the 1,000- and 5,000-component apps under every tool. A build's memory samples now record which programs the peak was made of, and the report prints that next to the lowest and highest peak of each series. `BENCH_NODE_OPTIONS` passes `NODE_OPTIONS` to every timed command. A tool can be a published release of the plugin, `ngp@0.4.0`, installed from npm next to the workspace's, so one run can say which release changed a number. The Performance page's times still come from a laptop. A `profile` input builds the named tools once more under Node's CPU profiler, after the timed runs, and prints each build's main-thread time by package, file and function, for when a build got slower and the question is which code did it.
+
+**Why.** The page's build-memory figure drew 4.77 GB for the plugin against 4.61 GB for `ng build` at 5,000 components, which reads as the plugin holding more. The five samples behind each bar overlap, 4.14 to 5.19 GB against 4.54 to 5.07, and the run from the same afternoon had the two the other way round, 5.02 against 5.08. That run was on a laptop with a load average of 4 to 6 from other sessions, and rerunning it means an hour in which the laptop does nothing else. A runner does nothing else by construction, and memory doesn't depend on its four cores or its disk the way a time does. The split by program is there because one number can't say whether a peak is the tool's own process or the type-checker beside it. The Node option is there because a resident peak under Node's default heap limit says how much Node was allowed to keep as much as what the build needs.
+
+**Cost.** A runner has 16 GB, so anything that peaks near that fails where a 32 GB laptop wouldn't. Times from this workflow aren't comparable with the Performance page's and shouldn't be published next to them. The workflow builds ngp first, about 2 minutes with a warm cache, before it measures anything. Resident sizes still count shared pages once per process.
+
+**Revisit when** the generated apps' times are wanted from CI too: that needs a check of how far a runner's medians move between runs, which nobody has made since the bench repo's finding on 2-core runners.

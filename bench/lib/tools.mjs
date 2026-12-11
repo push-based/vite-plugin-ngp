@@ -6,6 +6,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {BENCH} from './apps.mjs';
 
 const NM = path.join(BENCH, 'node_modules');
@@ -39,6 +40,18 @@ export default defineConfig({
   cacheDir: 'node_modules/.vite-ngp-notc',
   build: {outDir: 'dist-ngp-notc'},
   plugins: [ngp({typeCheck: false})],
+});
+`,
+  // Not a default: ngp without its type-check and without its output cache, to see what writing
+  // the cache costs a cold build. Compare it with ngp-notc.
+  'ngp-nocache': `import {defineConfig} from 'vite';
+import {ngp} from '@push-based/vite-plugin-ngp';
+
+// vite-plugin-ngp's documented setup with typeCheck: false and cache: false.
+export default defineConfig({
+  cacheDir: 'node_modules/.vite-ngp-nocache',
+  build: {outDir: 'dist-ngp-nocache'},
+  plugins: [ngp({typeCheck: false, cache: false})],
 });
 `,
   // Not a default: ngp checking with tsrs instead of tsgo, to compare the two checkers.
@@ -129,9 +142,50 @@ export const TOOLS = {
   analog: viteTool('analog', 'Analog', '@analogjs/vite-plugin-angular'),
   oxc: viteTool('oxc', '@oxc-angular/vite', '@oxc-angular/vite'),
   'ngp-notc': viteTool('ngp-notc', 'vite-plugin-ngp, typeCheck off', '@push-based/vite-plugin-ngp'),
+  'ngp-nocache': viteTool('ngp-nocache', 'vite-plugin-ngp, typeCheck and cache off', '@push-based/vite-plugin-ngp'),
   'ngp-tsrs': viteTool('ngp-tsrs', 'vite-plugin-ngp, typeChecker tsrs', '@push-based/vite-plugin-ngp'),
   'analog-hmr': viteTool('analog-hmr', 'Analog, liveReload on', '@analogjs/vite-plugin-angular'),
 };
+
+// A published release of the plugin, as a tool: `ngp@0.4.0`, or `ngp-notc@0.4.0` with its
+// type-check off. It answers which release changed a number. plugins.mjs installs each release
+// into .work/plugins/<version>, without its peers, so it runs on the bench's Angular and Vite like
+// every other tool. A release runs on the ngp build it carries, so NGP_TOOLCHAIN is taken out of
+// its environment.
+export const PLUGINS_DIR = path.join(BENCH, '.work/plugins');
+export const RELEASE_TOOL = /^(ngp|ngp-notc)@(\d+\.\d+\.\d+(?:-[\w.]+)?)$/;
+
+/** The tool `id` names: one of TOOLS, or a published release of the plugin. Null when it's neither. */
+export function resolveTool(id) {
+  if (TOOLS[id]) return TOOLS[id];
+  const m = RELEASE_TOOL.exec(id);
+  if (!m) return null;
+  const [, base, version] = m;
+  const entry = path.join(PLUGINS_DIR, version, 'node_modules/@push-based/vite-plugin-ngp/dist/index.js');
+  if (!fs.existsSync(entry)) throw new Error(`${id} isn't installed: run \`node plugins.mjs ${version}\` first`);
+  const tool = viteTool(id, `vite-plugin-ngp ${version}${base === 'ngp-notc' ? ', typeCheck off' : ''}`, '@push-based/vite-plugin-ngp');
+  const ownNgp = (command) => ({...command, env: {NGP_TOOLCHAIN: undefined}});
+  return {
+    ...tool,
+    release: version,
+    // Imported through a variable, so Vite's config loader leaves the release in its own files
+    // instead of bundling it into the config.
+    config: `import {defineConfig} from 'vite';
+
+// vite-plugin-ngp ${version} from npm, with its documented setup${base === 'ngp-notc' ? ' and typeCheck: false' : ''}.
+const release = ${JSON.stringify(pathToFileURL(entry).href)};
+const {ngp} = await import(release);
+
+export default defineConfig({
+  cacheDir: 'node_modules/.vite-${id}',
+  build: {outDir: 'dist-${id}'},
+  plugins: [ngp(${base === 'ngp-notc' ? '{typeCheck: false}' : ''})],
+});
+`,
+    dev: (app, port) => ownNgp(tool.dev(app, port)),
+    build: (app) => ownNgp(tool.build(app)),
+  };
+}
 
 /** A real app's own CLI command from its pin: a script path relative to the app, run with this Node. */
 function ownCommand(app, argv, port) {
