@@ -20,8 +20,8 @@ on:
         description: Generated apps, comma-separated (standalone-100-s1, standalone-1000-s1, standalone-5000-s1)
         default: standalone-1000-s1,standalone-5000-s1
       tools:
-        description: Tools, comma-separated (ngp, ngp-notc, ngp-tsrs, cli, analog, oxc)
-        default: ngp,ngp-notc,cli,analog,oxc
+        description: Tools, comma-separated (ngp, ngp-notc, ngp-nocache, ngp-tsrs, cli, analog, oxc)
+        default: ngp,ngp-notc,ngp-nocache,cli,analog,oxc
       metrics:
         description: Metrics, comma-separated (dev-cold, dev-warm, edit, build, typecheck)
         default: build
@@ -55,7 +55,7 @@ jobs:
       NGP_TOOLCHAIN: ${{ github.workspace }}/toolchain/out
       CHROME_PATH: /usr/bin/google-chrome
       APPS: ${{ inputs.apps || 'standalone-1000-s1,standalone-5000-s1' }}
-      TOOLS: ${{ inputs.tools || 'ngp,ngp-notc,cli,analog,oxc' }}
+      TOOLS: ${{ inputs.tools || 'ngp,ngp-notc,ngp-nocache,cli,analog,oxc' }}
       METRICS: ${{ inputs.metrics || 'build' }}
       RUNS: ${{ inputs.runs || '5' }}
       WARMUP: ${{ inputs.warmup || '1' }}

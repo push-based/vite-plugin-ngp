@@ -85,7 +85,7 @@ function loadRealApp(id, benchFile) {
   // bench.json sits in the clone; the app is in its `root` subfolder, when it has one.
   const dir = path.join(path.dirname(benchFile), b.root ?? '.');
   const unsupported = {};
-  for (const t of ['cli', 'nx', 'analog', 'analog-hmr', 'oxc', 'ngp-notc']) {
+  for (const t of ['cli', 'nx', 'analog', 'analog-hmr', 'oxc', 'ngp-notc', 'ngp-nocache']) {
     if (t !== b.cli.id) unsupported[t] = t === 'cli' || t === 'nx' ? `is built with ${b.cli.label}, not that CLI` : 'has no bench setup for this tool on a real app';
   }
   return {

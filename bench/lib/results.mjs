@@ -19,11 +19,12 @@ export const KNOWN_APPS = [
   'ever-gauzy',
   'bitwarden',
 ];
-export const TOOL_ORDER = ['ngp', 'ngp-notc', 'ngp-tsrs', 'cli', 'nx', 'analog', 'analog-hmr', 'oxc'];
+export const TOOL_ORDER = ['ngp', 'ngp-notc', 'ngp-nocache', 'ngp-tsrs', 'cli', 'nx', 'analog', 'analog-hmr', 'oxc'];
 
 export const TOOL_LABEL = {
   ngp: 'vite-plugin-ngp',
   'ngp-notc': 'vite-plugin-ngp, `typeCheck: false`',
+  'ngp-nocache': 'vite-plugin-ngp, `typeCheck: false`, `cache: false`',
   'ngp-tsrs': "vite-plugin-ngp, `typeChecker: 'tsrs'`",
   cli: 'Angular CLI',
   nx: 'Nx',

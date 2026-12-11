@@ -41,6 +41,18 @@ export default defineConfig({
   plugins: [ngp({typeCheck: false})],
 });
 `,
+  // Not a default: ngp without its type-check and without its output cache, to see what writing
+  // the cache costs a cold build. Compare it with ngp-notc.
+  'ngp-nocache': `import {defineConfig} from 'vite';
+import {ngp} from '@push-based/vite-plugin-ngp';
+
+// vite-plugin-ngp's documented setup with typeCheck: false and cache: false.
+export default defineConfig({
+  cacheDir: 'node_modules/.vite-ngp-nocache',
+  build: {outDir: 'dist-ngp-nocache'},
+  plugins: [ngp({typeCheck: false, cache: false})],
+});
+`,
   // Not a default: ngp checking with tsrs instead of tsgo, to compare the two checkers.
   'ngp-tsrs': `import {defineConfig} from 'vite';
 import {ngp} from '@push-based/vite-plugin-ngp';
@@ -129,6 +141,7 @@ export const TOOLS = {
   analog: viteTool('analog', 'Analog', '@analogjs/vite-plugin-angular'),
   oxc: viteTool('oxc', '@oxc-angular/vite', '@oxc-angular/vite'),
   'ngp-notc': viteTool('ngp-notc', 'vite-plugin-ngp, typeCheck off', '@push-based/vite-plugin-ngp'),
+  'ngp-nocache': viteTool('ngp-nocache', 'vite-plugin-ngp, typeCheck and cache off', '@push-based/vite-plugin-ngp'),
   'ngp-tsrs': viteTool('ngp-tsrs', 'vite-plugin-ngp, typeChecker tsrs', '@push-based/vite-plugin-ngp'),
   'analog-hmr': viteTool('analog-hmr', 'Analog, liveReload on', '@analogjs/vite-plugin-angular'),
 };

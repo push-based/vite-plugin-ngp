@@ -76,7 +76,7 @@ Every tool runs from `bench/node_modules` with Angular 22.3.2, the version ngp i
 | Analog | `vite` with `angular()` and `resolve.mainFields: ['module']` | `vite build` | no: `disableTypeChecking` defaults to true |
 | @oxc-angular/vite | `vite` with `angular()` | `vite build` | no, by design |
 
-Three variants are opt-in, for questions the defaults can't answer: `ngp-notc` (`typeCheck: false`, to compare builds with the tools that don't type-check), `ngp-tsrs` (`typeChecker: 'tsrs'`, the plugin's check with Oxc's Rust port of TypeScript 7 instead of `tsgo`; the bench installs `tsrs` for it) and `analog-hmr` (`liveReload: true`, Analog's opt-in component HMR).
+Four variants are opt-in, for questions the defaults can't answer: `ngp-notc` (`typeCheck: false`, to compare builds with the tools that don't type-check), `ngp-nocache` (`typeCheck: false` and `cache: false`, to see next to `ngp-notc` what writing the output cache costs a cold build), `ngp-tsrs` (`typeChecker: 'tsrs'`, the plugin's check with Oxc's Rust port of TypeScript 7 instead of `tsgo`; the bench installs `tsrs` for it) and `analog-hmr` (`liveReload: true`, Analog's opt-in component HMR).
 
 Where the setup isn't what a user would get from `npm install`, and why:
 
@@ -159,7 +159,7 @@ The harness runs every timed command without the `CI` variable GitHub sets. The 
 
 It isn't run on every push, because a full run takes one to three hours per app, specs included. The result files behind the Benchmarks page are copied from the run's artifacts into [results/](results) as `ci-<app>.json`; each records the run's URL, the runner's CPU, cores and memory. A rerun of some of an app's metrics goes next to it as `ci-<app>.<what>.json`, such as `ci-super-productivity.specs.json`. That name sorts after the app's main file, and `report.mjs` and `charts.mjs` take the last file's result for each app, tool and metric, so pass them the files in that order: `results/ci-*.json` does.
 
-[.github/workflows/bench-generated.yml](../.github/workflows/bench-generated.yml) runs the generated apps on one runner. By default that's the production build of the 1,000- and 5,000-component apps under `ngp`, `ngp-notc`, `cli`, `analog` and `oxc`, for peak memory and what it's made of:
+[.github/workflows/bench-generated.yml](../.github/workflows/bench-generated.yml) runs the generated apps on one runner. By default that's the production build of the 1,000- and 5,000-component apps under `ngp`, `ngp-notc`, `ngp-nocache`, `cli`, `analog` and `oxc`, for peak memory and what it's made of:
 
 ```bash
 gh workflow run bench-generated
