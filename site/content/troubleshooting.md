@@ -131,7 +131,7 @@ Rolldown stopped the build at a re-export of an interface or a type. A per-file 
 
 ### A module fails to load, with `emitDecoratorMetadata` on {#decorator-metadata}
 
-With `emitDecoratorMetadata: true` in a tsconfig, Vite's per-file transform emits each constructor parameter's type at runtime. A type that's an interface survives as an import of nothing, and the module fails to load. Angular needs no decorator metadata: turn it off for Vite with `oxc: {decorator: {legacy: true, emitDecoratorMetadata: false}}`, or drop it from the tsconfig. TypeScript's check for this is TS1272. [Migrating inside Nx](nx#libraries-compile-with-the-app)
+With `emitDecoratorMetadata: true` in a tsconfig, Vite's per-file transform emits each constructor parameter's type at runtime. A type that's an interface survives as an import of nothing, and the module fails to load. Angular needs no decorator metadata: turn it off for Vite with `oxc: {decorator: {legacy: true, emitDecoratorMetadata: false}}`, or drop it from the tsconfig. Under Vitest the plugin turns it off itself ([Testing](testing#what-the-plugin-does-under-vitest)). TypeScript's check for this is TS1272. [Migrating inside Nx](nx#libraries-compile-with-the-app)
 
 ### The build's output looks stale {#stale-output}
 

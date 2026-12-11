@@ -15,14 +15,19 @@ const vitestBin = path.join(path.dirname(createRequire(import.meta.url).resolve(
 
 /**
  * Runs `vitest run <spec>` on a fresh copy of the fixture, with `testOptions` as `test` and
- * `angularCompilerOptions` added to its tsconfig.
+ * `angularCompilerOptions` added to its tsconfig. `specCompilerOptions` writes a tsconfig.spec.json
+ * that extends it.
  */
-async function runSpec(label, spec, testOptions, angularCompilerOptions = {}) {
+async function runSpec(label, spec, testOptions, angularCompilerOptions = {}, {specCompilerOptions} = {}) {
   const root = await copyFixture('vitest-specs', label);
   const tsconfig = path.join(root, 'tsconfig.json');
   const config = JSON.parse(await fs.readFile(tsconfig, 'utf8'));
   config.angularCompilerOptions = {...config.angularCompilerOptions, ...angularCompilerOptions};
   await fs.writeFile(tsconfig, JSON.stringify(config));
+  // A tsconfig.spec.json, which the plugin reads under Vitest and Vite's own transform doesn't.
+  if (specCompilerOptions) {
+    await fs.writeFile(path.join(root, 'tsconfig.spec.json'), JSON.stringify({extends: './tsconfig.json', compilerOptions: specCompilerOptions}));
+  }
   try {
     const {stdout, stderr} = await promisify(execFile)(process.execPath, [vitestBin, 'run', spec], {
       cwd: root,
@@ -70,6 +75,47 @@ test('jitCompat: each list in an NgModule scope call becomes a function, escaped
   );
   assert.ok(result.map.mappings.length > 0, 'with a source map');
   assert.equal(lazyNgModuleScopes('export const x = [1];', '/app/x.ts'), null);
+});
+
+test('class fields follow the tsconfig specs compile with, not the nearest tsconfig.json', async () => {
+  // tsconfig.json targets ES2022, so define semantics; tsconfig.spec.json turns them off.
+  const result = await runSpec('class-fields', 'src/class-fields.spec.ts', {}, {}, {specCompilerOptions: {useDefineForClassFields: false}});
+  assert.equal(result.ok, true, result.output);
+  assert.match(result.output, /2 passed/);
+});
+
+test('with assignment semantics, Angular statics on a subclass stay fields', async () => {
+  const result = await runSpec('statics', 'src/statics.spec.ts', {}, {}, {specCompilerOptions: {useDefineForClassFields: false}});
+  assert.equal(result.ok, true, result.output);
+  assert.match(result.output, /1 passed/);
+});
+
+test('a static block that only assigns an Angular static becomes a static field again', async () => {
+  const {angularStaticsAsFields} = await import('../dist/class-fields.js');
+  const code = 'class A extends B {\n  static { this.ɵfac = function A_Factory(t) { return new (t || A)(); }; }\n  static { this.other = 1; }\n}';
+  const result = angularStaticsAsFields(code, '/app/a.ts');
+  assert.equal(result.code, 'class A extends B {\n  static ɵfac = function A_Factory(t) { return new (t || A)(); };\n  static { this.other = 1; }\n}');
+  assert.equal(angularStaticsAsFields('class A { static { this.x = 1; } }', '/app/a.ts'), null);
+});
+
+test('the oxc options: TypeScript\'s default for class fields, and what the app sets under oxc wins', async () => {
+  const {specOxcOptions} = await import('../dist/class-fields.js');
+  const dir = await fs.mkdtemp(path.join(path.dirname(await copyFixture('vitest-specs', 'oxc-options')), 'oxc-'));
+  const tsconfig = async (compilerOptions) => {
+    const file = path.join(dir, `tsconfig.${Math.random().toString(36).slice(2)}.json`);
+    await fs.writeFile(file, JSON.stringify({compilerOptions}));
+    return file;
+  };
+  const assignment = {assumptions: {setPublicClassFields: true}};
+  assert.equal(specOxcOptions(await tsconfig({target: 'ES2022'}), undefined).assumptions, undefined, 'ES2022 defines fields');
+  assert.deepEqual(specOxcOptions(await tsconfig({target: 'ES2020'}), undefined).assumptions, assignment.assumptions, 'below ES2022 it assigns');
+  assert.deepEqual(specOxcOptions(await tsconfig({target: 'ESNext', useDefineForClassFields: false}), undefined).assumptions, assignment.assumptions);
+  const options = specOxcOptions(await tsconfig({target: 'ES2022', emitDecoratorMetadata: true}), undefined);
+  assert.deepEqual(options.decorator, {legacy: true, emitDecoratorMetadata: false});
+  assert.equal(options.typescript.removeClassFieldsWithoutInitializer, true);
+  assert.equal(options.tsconfig, false);
+  assert.equal(specOxcOptions(await tsconfig({}), {decorator: {emitDecoratorMetadata: true}}).decorator.emitDecoratorMetadata, true);
+  assert.equal(specOxcOptions(await tsconfig({}), false), null);
 });
 
 test('extendedDiagnostics: an extended diagnostic set to error warns in a spec instead of failing it', async () => {
