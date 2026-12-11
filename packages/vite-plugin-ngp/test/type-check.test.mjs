@@ -13,7 +13,7 @@ import {test} from 'node:test';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {NgpCompiler} from '../dist/compiler.js';
 import {ServerActivity, TypeChecker} from '../dist/type-check.js';
-import {codeFrame, locateInTemplate, parseTscOutput} from '../dist/type-check-diagnostics.js';
+import {codeFrame, isIgnoredInTcb, locateInTemplate, parseTscOutput} from '../dist/type-check-diagnostics.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const toolchainDir = process.env.NGP_TOOLCHAIN ?? path.join(repo, 'toolchain/out');
@@ -97,6 +97,29 @@ test('maps a template given as an expression to that expression', () => {
 test('drops errors under a D:ignore marker', () => {
   const tcb = block(['if (true) {', '(this).items /*5,10*/.map(c /*D:ignore*/ => c /*12,13*/);', '}']);
   assert.equal(locateInTemplate(tcb, ...at(tcb, 'c /*D:ignore')), 'ignore');
+});
+
+test('drops errors Angular drops: no span, a marker around the span, private members on this', () => {
+  // ngp types an input with a `transform` on a component from another file by a member only a
+  // declaration file has; no span follows it, so Angular reports nothing there.
+  const tcb = block([
+    'if (true) {',
+    'var _t1 = null! as typeof i1.Child.ngAcceptInputType_flag /*T:VAE*/;',
+    '_t1 /*141,145*/ = ((("true") as any)) /*D:ignore*/ /*141,152*/;',
+    'var _t2 /*T:DIR:0*/ /*130,159*/ = null! as i1.Child /*T:VAE*/;',
+    '_t2.fixed /*153,158*/ = ((("") as any)) /*D:ignore*/ /*153,158*/;',
+    '}',
+    'if ((true /*hostBindingsBlockGuard*/)) {',
+    '((((this).display /*287,300*/) /*287,300*/) as any);',
+    '}',
+  ]);
+  assert.equal(locateInTemplate(tcb, ...at(tcb, 'ngAcceptInputType_flag')), 'ignore');
+  // A static attribute bound to a readonly input: the marker follows the whole assignment.
+  assert.equal(locateInTemplate(tcb, ...at(tcb, 'fixed /*153')), 'ignore');
+  // TS2341 on `this`, as compiler-cli's shouldReportDiagnostic has it; on anything else it stands.
+  assert.equal(isIgnoredInTcb('TS2341', tcb, ...at(tcb, 'display /*287')), true);
+  assert.equal(isIgnoredInTcb('TS2341', tcb, ...at(tcb, 'fixed /*153')), false);
+  assert.equal(isIgnoredInTcb('TS2322', tcb, ...at(tcb, 'display /*287')), false);
 });
 
 test('leaves files that are not type-check blocks alone', () => {

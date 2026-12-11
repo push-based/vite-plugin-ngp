@@ -106,7 +106,7 @@ ngp can turn each component file into a **type-check block**: plain TypeScript t
 
 The plugin asks ngp for the block of every component file, and only regenerates the blocks of files an edit touched. It writes them into Vite's cache directory, with a tsconfig that extends yours and adds the blocks. A block imports your component from your own source file, so TypeScript checks your real code, and its errors in `.ts` files are already in the right place.
 
-Then it runs `tsgo` on that tsconfig, in a child process. For an error inside a block, it finds the nearest span comment, using the same rule as Angular's compiler, and reports the error at that place in the template. Errors that only exist because of how blocks are written, like their functions never being called, are dropped, as `ng build` drops them.
+Then it runs `tsgo` on that tsconfig, in a child process. For an error inside a block, it finds the nearest span comment, using the same rule as Angular's compiler, and reports the error at that place in the template. Errors Angular's compiler drops are dropped too, by its rules: those that only exist because of how blocks are written, like their functions never being called; those under an ignore marker, which a static attribute such as `<app-child fixed>` gets when `strictTemplates` is off; those with no span to place them; and a private member read on `this`, which a template or host binding may use. Until 9 December 2026 the plugin dropped only the first kind, so an app without `strictTemplates`, such as ThingsBoard, failed `vite build` on 80 errors `ng build` doesn't report, most of them `ngAcceptInputType_*` members ngp names for inputs with a `transform`.
 
 ## Where it's weak
 

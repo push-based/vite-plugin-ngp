@@ -191,7 +191,7 @@ export class TypeChecker {
       let mapped: CheckedDiagnostic = d;
       const tcb = d.file ? blocks.get(path.resolve(d.file)) : undefined;
       if (tcb !== undefined && d.line && d.column) {
-        if (isIgnoredInTcb(d.code)) {
+        if (isIgnoredInTcb(d.code, tcb, d.line, d.column)) {
           continue;
         }
         const location = locateInTemplate(tcb, d.line, d.column);
