@@ -7,7 +7,7 @@ description: How fast vite-plugin-ngp starts, updates and builds Angular apps of
 
 ![At 5,000 components, the largest generated app: medians from the tables below, measured on one laptop on 17 October 2026. Each metric has its own scale, the tools' bars start from the same edge, and a shorter bar is better. The last column is how many times lower the plugin's median is than the Angular CLI's.](charts/glance.svg)
 
-Generated Angular apps of 100 to 5,000 components and one hand-written one, under four toolchains, on one laptop on 17 October 2026. At 5,000 components, from the medians in the tables below:
+Generated Angular apps of 100 to 5,000 components, under four toolchains, on one laptop on 17 October 2026. At 5,000 components, from the medians in the tables below:
 
 | At 5,000 components | vite-plugin-ngp | Angular CLI | Analog | `@oxc-angular/vite` ⚠︎ |
 |---|---:|---:|---:|---:|
@@ -54,7 +54,6 @@ Four toolchains, each with its own README's setup and nothing else, on the same 
 | `@oxc-angular/vite` ⚠︎ | 0.0.41 | no, by design |
 
 - **The apps.** Generated Angular CLI workspaces of 100, 1,000 and 5,000 components, the same ones the [ngp benchmark](https://github.com/push-based/ng-hybrid-preprocessor-bench) uses: standalone components with signals, control flow, `@defer`, pipes and directives, half of them with external templates.
-- **The playground.** The fourth app is the repo's playground, 21 components. The Angular CLI can't run the playground, because it reads `import.meta.env`, which only Vite defines.
 - **Vite.** The three Vite plugins ran on Vite 8.3.4.
 - **Samples.** Each start and build ran once to warm up, then 5 measured times. Each edit ran twice to warm up, then 20 measured times. The tables show medians. A number marked ±N% varied by more than 5% from run to run, as median absolute deviation.
 - **Memory.** Recorded for every start, edit series and build: the resident memory of the tool's whole process tree, sampled every 100 ms. The [Memory](performance#memory) section has it.
@@ -76,25 +75,25 @@ From starting the process to the first contentful paint of the rendered app.
 
 ![Cold start to first contentful paint: medians of 5 runs per tool and app, one laptop, 17 October 2026.](charts/dev-cold.svg)
 
-| Toolchain | 100 | 1,000 | 5,000 | playground |
-|---|---:|---:|---:|---:|
-| vite-plugin-ngp | 784 ms | 1.00 s | 1.64 s | 770 ms |
-| vite-plugin-ngp, `typeChecker: 'tsrs'` | 778 ms | 949 ms | 1.57 s | 775 ms |
-| `ng serve` | 2.06 s | 6.92 s | 28.4 s | n/a |
-| Analog | 1.04 s | 1.94 s | 6.43 s | 1.08 s |
-| `@oxc-angular/vite` ⚠︎ | 359 ms | 532 ms | 1.09 s | 352 ms |
+| Toolchain | 100 | 1,000 | 5,000 |
+|---|---:|---:|---:|
+| vite-plugin-ngp | 784 ms | 1.00 s | 1.64 s |
+| vite-plugin-ngp, `typeChecker: 'tsrs'` | 778 ms | 949 ms | 1.57 s |
+| `ng serve` | 2.06 s | 6.92 s | 28.4 s |
+| Analog | 1.04 s | 1.94 s | 6.43 s |
+| `@oxc-angular/vite` ⚠︎ | 359 ms | 532 ms | 1.09 s |
 
 That's a cold start: every cache the toolchain keeps was deleted first. A restart keeps those caches, and is what you do every morning:
 
 ![Restart to first contentful paint, with the caches kept: medians of 5 runs.](charts/dev-warm.svg)
 
-| Toolchain | 100 | 1,000 | 5,000 | playground |
-|---|---:|---:|---:|---:|
-| vite-plugin-ngp | 405 ms | 453 ms | 570 ms | 467 ms |
-| vite-plugin-ngp, `typeChecker: 'tsrs'` | 399 ms | 451 ms | 539 ms | 463 ms |
-| `ng serve` | 1.92 s | 6.82 s | 28.1 s | n/a |
-| Analog | 909 ms | 1.74 s | 5.76 s | 948 ms |
-| `@oxc-angular/vite` ⚠︎ | 282 ms | 296 ms | 338 ms | 303 ms |
+| Toolchain | 100 | 1,000 | 5,000 |
+|---|---:|---:|---:|
+| vite-plugin-ngp | 405 ms | 453 ms | 570 ms |
+| vite-plugin-ngp, `typeChecker: 'tsrs'` | 399 ms | 451 ms | 539 ms |
+| `ng serve` | 1.92 s | 6.82 s | 28.1 s |
+| Analog | 909 ms | 1.74 s | 5.76 s |
+| `@oxc-angular/vite` ⚠︎ | 282 ms | 296 ms | 338 ms |
 
 - **`ng serve` and Analog compile the whole program before the first page**, so their start grows with the app. vite-plugin-ngp compiles only what the first page imports.
 - **At 5,000 components the plugin is 17 times faster than `ng serve` cold, and almost 50 times faster on a restart.** The CLI's cache barely helps a restart: 28.1 against 28.4 seconds.
@@ -121,13 +120,13 @@ From writing an external template to the new element in the page. "reload" means
 
 ![Template edit to the DOM: medians of 20 edits per tool and app, with the fastest edit marked by a ring.](charts/edit-template.svg)
 
-| Toolchain | 100 | 1,000 | 5,000 | playground |
-|---|---:|---:|---:|---:|
-| vite-plugin-ngp | 97 ms ±30% (59 ms) | 119 ms (56 ms) | 109 ms ±23% (60 ms) | 129 ms (66 ms) |
-| vite-plugin-ngp, `typeChecker: 'tsrs'` | 123 ms (60 ms) | 102 ms ±19% (58 ms) | 71 ms ±11% (61 ms) | 129 ms (65 ms) |
-| `ng serve` | 183 ms (179 ms) | 459 ms (442 ms) | 1.81 s (1.76 s) | n/a |
-| Analog, default | 329 ms (227 ms), reload | 789 ms (633 ms), reload | 2.72 s (2.54 s), reload | 229 ms ±15% (195 ms), reload |
-| `@oxc-angular/vite` ⚠︎ | 118 ms (16 ms) | 117 ms (15 ms) | 116 ms (16 ms) | 118 ms (16 ms) |
+| Toolchain | 100 | 1,000 | 5,000 |
+|---|---:|---:|---:|
+| vite-plugin-ngp | 97 ms ±30% (59 ms) | 119 ms (56 ms) | 109 ms ±23% (60 ms) |
+| vite-plugin-ngp, `typeChecker: 'tsrs'` | 123 ms (60 ms) | 102 ms ±19% (58 ms) | 71 ms ±11% (61 ms) |
+| `ng serve` | 183 ms (179 ms) | 459 ms (442 ms) | 1.81 s (1.76 s) |
+| Analog, default | 329 ms (227 ms), reload | 789 ms (633 ms), reload | 2.72 s (2.54 s), reload |
+| `@oxc-angular/vite` ⚠︎ | 118 ms (16 ms) | 117 ms (15 ms) | 116 ms (16 ms) |
 
 - **The plugin's time stays flat from 100 to 5,000 components**, because an edit regenerates only the edited component's update.
 - **`ng serve` rebuilds**, and its time grows to 1.8 seconds.
@@ -137,7 +136,7 @@ From writing an external template to the new element in the page. "reload" means
 <details>
 <summary>The watcher's two speeds, and what the rings show</summary>
 
-The fastest edit matters here because of macOS. In a test with no plugin at all, Vite's file watcher noticed a write after either about 10–35 ms or about 113 ms, unpredictably. Every Vite toolchain's times have that in them, so each toolchain's edits cluster around two values, and a median depends on how many of a run's edits got the slow report. That's why the plugin's median at 100 components is 97 ms with a ±30% spread and 119 ms at 1,000, and why its tsrs row reads 71 ms at 5,000 components where the default reads 109: more fast reports in those series, not a faster tool. The fastest edits, in brackets, are the same 56 to 66 ms in every plugin series.
+The fastest edit matters here because of macOS. In a test with no plugin at all, Vite's file watcher noticed a write after either about 10–35 ms or about 113 ms, unpredictably. Every Vite toolchain's times have that in them, so each toolchain's edits cluster around two values, and a median depends on how many of a run's edits got the slow report. That's why the plugin's median at 100 components is 97 ms with a ±30% spread and 119 ms at 1,000, and why its tsrs row reads 71 ms at 5,000 components where the default reads 109: more fast reports in those series, not a faster tool. The fastest edits, in brackets, are the same 56 to 61 ms in every plugin series.
 
 The rings show what the medians hide. The plugin's edits cluster around 60 ms and 120 ms, and `@oxc-angular/vite`'s, in the same run, around 16 ms and 118 ms. On a slow report the two tie. On a fast one, the plugin still waits: it holds a template update until 50 ms after the template was written, in case the same save also changes the component's class, and when the watcher reports within 10 ms about 40 ms of that window is left ([How it works](how-it-works#component-hmr)). Everything else, from the analyzer through ngp's update module to the message to the browser, takes about 5 ms. Until 17 October the wait counted from the watcher's report instead, and the plugin's edits clustered around 75 ms and 175 ms.
 
@@ -146,7 +145,7 @@ The rings show what the medians hide. The plugin's edits cluster around 60 ms an
 <details>
 <summary>Analog with its HMR turned on</summary>
 
-Analog's component HMR is off by default, and turning it on didn't work here, in a run on 16 October with the same Analog version. With `liveReload: true`, template edits on the playground updated in place in 262 ms (194 ms fastest). But on the generated apps, Analog logged an update for every template edit and the page never changed: the browser never asked for the component's new code. And on the playground, a `.ts` edit that changed a class field was sent as an update instead of a reload, so the page kept the old value. Those were the only checks that failed, so `liveReload: true` has no row in the tables.
+Analog's component HMR is off by default, and turning it on didn't work here, in a run on 16 October with the same Analog version. With `liveReload: true`, Analog logged an update for every template edit on the generated apps and the page never changed: the browser never asked for the component's new code. On a small hand-written app, this repo's demo app, which the bench also ran at the time, template edits did update in place, but a `.ts` edit that changed a class field was sent as an update instead of a reload, so the page kept the old value. Those were the only checks that failed, so `liveReload: true` has no row in the tables.
 
 </details>
 
@@ -156,13 +155,13 @@ Changing a signal's initial value in the first route's page component. Every too
 
 ![.ts edit to the DOM: medians of 20 edits, with the fastest edit marked by a ring.](charts/edit-ts.svg)
 
-| Toolchain | 100 | 1,000 | 5,000 | playground |
-|---|---:|---:|---:|---:|
-| vite-plugin-ngp | 179 ms (77 ms) | 187 ms (85 ms) | 216 ms ±17% (125 ms) | 167 ms (65 ms) |
-| vite-plugin-ngp, `typeChecker: 'tsrs'` | 181 ms (79 ms) | 185 ms (76 ms) | 210 ms (117 ms) | 140 ms ±21% (64 ms) |
-| `ng serve` | 236 ms (228 ms) | 522 ms (508 ms) | 1.89 s (1.85 s) | n/a |
-| Analog | 328 ms (218 ms) | 781 ms ±6% (627 ms) | 2.68 s (2.59 s) | 201 ms (192 ms) |
-| `@oxc-angular/vite` ⚠︎ | 167 ms (67 ms) | 171 ms (67 ms) | 180 ms (73 ms) | 162 ms (61 ms) |
+| Toolchain | 100 | 1,000 | 5,000 |
+|---|---:|---:|---:|
+| vite-plugin-ngp | 179 ms (77 ms) | 187 ms (85 ms) | 216 ms ±17% (125 ms) |
+| vite-plugin-ngp, `typeChecker: 'tsrs'` | 181 ms (79 ms) | 185 ms (76 ms) | 210 ms (117 ms) |
+| `ng serve` | 236 ms (228 ms) | 522 ms (508 ms) | 1.89 s (1.85 s) |
+| Analog | 328 ms (218 ms) | 781 ms ±6% (627 ms) | 2.68 s (2.59 s) |
+| `@oxc-angular/vite` ⚠︎ | 167 ms (67 ms) | 171 ms (67 ms) | 180 ms (73 ms) |
 
 The reload includes fetching and running every module the page needs again. The plugin and `@oxc-angular/vite` are within the watcher's noise of each other here.
 
@@ -170,14 +169,14 @@ The reload includes fetching and running every module the page needs again. The 
 
 Only vite-plugin-ngp and `ng serve` type-check in the dev server. This times planting a template type error until the terminal names it, and then removing it until the terminal reports the app clean. The plugin is here twice: with `tsgo`, the default, and with tsrs.
 
-| Toolchain | 100 | 1,000 | 5,000 | playground |
-|---|---:|---:|---:|---:|
-| vite-plugin-ngp, error shown | 496 ms | 638 ms | 1.36 s | 500 ms |
-| vite-plugin-ngp, error cleared | 502 ms | 548 ms | 1.36 s | 498 ms |
-| with tsrs, error shown | 484 ms | 557 ms | 1.02 s | 479 ms |
-| with tsrs, error cleared | 483 ms | 500 ms ±6% | 1.02 s | 477 ms |
-| `ng serve`, error shown | 182 ms | 433 ms | 1.66 s | n/a |
-| `ng serve`, error cleared | 185 ms | 455 ms | 1.78 s | n/a |
+| Toolchain | 100 | 1,000 | 5,000 |
+|---|---:|---:|---:|
+| vite-plugin-ngp, error shown | 496 ms | 638 ms | 1.36 s |
+| vite-plugin-ngp, error cleared | 502 ms | 548 ms | 1.36 s |
+| with tsrs, error shown | 484 ms | 557 ms | 1.02 s |
+| with tsrs, error cleared | 483 ms | 500 ms ±6% | 1.02 s |
+| `ng serve`, error shown | 182 ms | 433 ms | 1.66 s |
+| `ng serve`, error cleared | 185 ms | 455 ms | 1.78 s |
 
 - **On small apps `ng serve` reports first**, because the plugin waits 300 ms after an edit before it checks.
 - **At 5,000 components the plugin's whole-program `tsgo` check takes about 1.4 seconds**, a little faster than `ng serve`'s rebuild.
@@ -190,14 +189,14 @@ From starting `vite build` or `ng build` to the process exiting, with caches del
 
 ![Production build, process start to exit: medians of 5 builds per tool and app.](charts/build.svg)
 
-| Toolchain | 100 | 1,000 | 5,000 | playground |
-|---|---:|---:|---:|---:|
-| vite-plugin-ngp | 1.32 s | 4.79 s | 20.5 s | 1.08 s |
-| vite-plugin-ngp, `typeChecker: 'tsrs'` | 1.29 s | 4.65 s | 19.6 s | 1.07 s |
-| vite-plugin-ngp, `typeCheck: false` | 1.16 s | 3.88 s | 16.7 s | 1.03 s |
-| `ng build` | 2.01 s | 6.73 s | 30.2 s | n/a |
-| Analog | 1.44 s | 4.51 s | 19.3 s | 1.22 s |
-| `@oxc-angular/vite` ⚠︎ | 262 ms | 441 ms | 1.45 s | 317 ms |
+| Toolchain | 100 | 1,000 | 5,000 |
+|---|---:|---:|---:|
+| vite-plugin-ngp | 1.32 s | 4.79 s | 20.5 s |
+| vite-plugin-ngp, `typeChecker: 'tsrs'` | 1.29 s | 4.65 s | 19.6 s |
+| vite-plugin-ngp, `typeCheck: false` | 1.16 s | 3.88 s | 16.7 s |
+| `ng build` | 2.01 s | 6.73 s | 30.2 s |
+| Analog | 1.44 s | 4.51 s | 19.3 s |
+| `@oxc-angular/vite` ⚠︎ | 262 ms | 441 ms | 1.45 s |
 
 - **The fair comparisons** are the plugin against `ng build`, since both type-check, and the plugin without type-checking against Analog and `@oxc-angular/vite`, which don't.
 - **Against `ng build`, the plugin is about a third faster.**
@@ -234,14 +233,10 @@ All the JavaScript a build writes, and the initial part: what `index.html` loads
 | 5,000 | `ng build` | 9,080 kB | 2,275 kB | 268 kB | 81 kB |
 | 5,000 | Analog | 9,237 kB | 2,324 kB | 314 kB | 97 kB |
 | 5,000 | `@oxc-angular/vite` ⚠︎ | 8,570 kB | 1,506 kB | 422 kB | 129 kB |
-| playground | vite-plugin-ngp | 403 kB | 135 kB | 354 kB | 115 kB |
-| playground | Analog | 406 kB | 134 kB | 355 kB | 114 kB |
-| playground | `@oxc-angular/vite` ⚠︎ | 490 kB | 157 kB | 443 kB | 137 kB |
 
 - **The plugin's output is within 3% of `ng build`'s in total, gzipped, at every size**, because it runs the CLI's build optimizer on Angular's own compiler output.
 - **At 5,000 components its initial JavaScript is 16 kB larger gzipped than `ng build`'s.** Analog's is the same size as the plugin's, and both bundle with Rolldown, so that's likely Rolldown's chunking rather than the compiler.
-- **`@oxc-angular/vite`'s total looks a third smaller at 5,000 components, and that's not a saving.** Its build doesn't give `@defer` blocks their own chunks: the deferred component's code sits in its route's chunk, so the build writes 892 files where the plugin writes 1,884, and fewer, larger files compress better. Its initial JavaScript is 33–46% larger than the plugin's on the generated apps, gzipped, and 19% on the playground.
-- **The playground's builds carry the `$localize` runtime**, about 20 kB, 8 kB gzipped, because its copy in the benchmark imports it the way `ng add @angular/localize` would, so that all three toolchains run the same code. The plugin's own `i18n` option drops it ([Internationalization](i18n)).
+- **`@oxc-angular/vite`'s total looks a third smaller at 5,000 components, and that's not a saving.** Its build doesn't give `@defer` blocks their own chunks: the deferred component's code sits in its route's chunk, so the build writes 892 files where the plugin writes 1,884, and fewer, larger files compress better. Its initial JavaScript is 33–46% larger than the plugin's, gzipped.
 
 ## Memory
 
@@ -251,36 +246,36 @@ The resident memory of each toolchain's processes, summed over its process tree 
 
 What the dev server held once the page had rendered after a restart, and in brackets its peak between the process start and that point:
 
-| Toolchain | 100 | 1,000 | 5,000 | playground |
-|---|---:|---:|---:|---:|
-| vite-plugin-ngp | 360 MB (420 MB ±6% peak) | 551 MB (685 MB peak) | 932 MB (932 MB peak) | 336 MB (348 MB peak) |
-| vite-plugin-ngp, `typeChecker: 'tsrs'` | 368 MB (368 MB peak) | 556 MB (563 MB peak) | 939 MB (939 MB peak) | 335 MB (347 MB peak) |
-| `ng serve` | 784 MB (784 MB peak) | 1.81 GB (1.81 GB peak) | 4.67 GB (5.65 GB peak) | n/a |
-| Analog | 452 MB (452 MB peak) | 615 MB (615 MB peak) | 1.34 GB (1.34 GB peak) | 480 MB (480 MB peak) |
-| `@oxc-angular/vite` ⚠︎ | 218 MB (218 MB peak) | 218 MB (218 MB peak) | 261 MB (261 MB peak) | 205 MB (205 MB peak) |
+| Toolchain | 100 | 1,000 | 5,000 |
+|---|---:|---:|---:|
+| vite-plugin-ngp | 360 MB (420 MB ±6% peak) | 551 MB (685 MB peak) | 932 MB (932 MB peak) |
+| vite-plugin-ngp, `typeChecker: 'tsrs'` | 368 MB (368 MB peak) | 556 MB (563 MB peak) | 939 MB (939 MB peak) |
+| `ng serve` | 784 MB (784 MB peak) | 1.81 GB (1.81 GB peak) | 4.67 GB (5.65 GB peak) |
+| Analog | 452 MB (452 MB peak) | 615 MB (615 MB peak) | 1.34 GB (1.34 GB peak) |
+| `@oxc-angular/vite` ⚠︎ | 218 MB (218 MB peak) | 218 MB (218 MB peak) | 261 MB (261 MB peak) |
 
 After the edit series, 44 edits in one session, and in brackets the peak during them:
 
-| Toolchain | 100 | 1,000 | 5,000 | playground |
-|---|---:|---:|---:|---:|
-| vite-plugin-ngp | 321 MB (465 MB peak) | 517 MB (828 MB peak) | 1.67 GB (2.48 GB peak) | 319 MB (436 MB peak) |
-| vite-plugin-ngp, `typeChecker: 'tsrs'` | 321 MB (420 MB peak) | 532 MB (673 MB peak) | 1.68 GB (2.01 GB peak) | 316 MB (414 MB peak) |
-| `ng serve` | 861 MB (865 MB peak) | 1.85 GB (1.90 GB peak) | 6.07 GB (6.44 GB peak) | n/a |
-| Analog | 476 MB (532 MB peak) | 1.08 GB (1.18 GB peak) | 3.52 GB (3.60 GB peak) | 480 MB (497 MB peak) |
-| `@oxc-angular/vite` ⚠︎ | 176 MB (229 MB peak) | 176 MB (225 MB peak) | 239 MB (263 MB peak) | 193 MB (219 MB peak) |
+| Toolchain | 100 | 1,000 | 5,000 |
+|---|---:|---:|---:|
+| vite-plugin-ngp | 321 MB (465 MB peak) | 517 MB (828 MB peak) | 1.67 GB (2.48 GB peak) |
+| vite-plugin-ngp, `typeChecker: 'tsrs'` | 321 MB (420 MB peak) | 532 MB (673 MB peak) | 1.68 GB (2.01 GB peak) |
+| `ng serve` | 861 MB (865 MB peak) | 1.85 GB (1.90 GB peak) | 6.07 GB (6.44 GB peak) |
+| Analog | 476 MB (532 MB peak) | 1.08 GB (1.18 GB peak) | 3.52 GB (3.60 GB peak) |
+| `@oxc-angular/vite` ⚠︎ | 176 MB (229 MB peak) | 176 MB (225 MB peak) | 239 MB (263 MB peak) |
 
 A cold start peaks higher for every tool, because Vite's pre-bundling and the CLI's first compile run then: 1.56 GB for the plugin at 5,000 components, 5.63 GB for `ng serve`, 2.01 GB for Analog and 977 MB for `@oxc-angular/vite`.
 
 ![Peak memory of a production build: medians of 5 builds.](charts/memory-build.svg)
 
-| Toolchain | 100 | 1,000 | 5,000 | playground |
-|---|---:|---:|---:|---:|
-| vite-plugin-ngp | 644 MB | 1.46 GB | 4.77 GB ±7% | 624 MB |
-| vite-plugin-ngp, `typeChecker: 'tsrs'` | 643 MB | 1.26 GB | 4.39 GB | 612 MB |
-| vite-plugin-ngp, `typeCheck: false` | 610 MB | 1.32 GB | 3.76 GB | 566 MB |
-| `ng build` | 779 MB | 1.50 GB | 4.61 GB | n/a |
-| Analog | 672 MB | 1.12 GB | 3.39 GB | 648 MB |
-| `@oxc-angular/vite` ⚠︎ | 280 MB | 576 MB | 1.55 GB | 270 MB |
+| Toolchain | 100 | 1,000 | 5,000 |
+|---|---:|---:|---:|
+| vite-plugin-ngp | 644 MB | 1.46 GB | 4.77 GB ±7% |
+| vite-plugin-ngp, `typeChecker: 'tsrs'` | 643 MB | 1.26 GB | 4.39 GB |
+| vite-plugin-ngp, `typeCheck: false` | 610 MB | 1.32 GB | 3.76 GB |
+| `ng build` | 779 MB | 1.50 GB | 4.61 GB |
+| Analog | 672 MB | 1.12 GB | 3.39 GB |
+| `@oxc-angular/vite` ⚠︎ | 280 MB | 576 MB | 1.55 GB |
 
 - **The dev server is where the difference is.** `ng serve` holds the whole compiled program, so it grows with the app, to 4.7 GB at 5,000 components after a restart, 5.7 at its peak on the way there, and 6.1 GB after the edits.
 - **The plugin holds what the browser has asked for**: 0.9 GB after a restart at 5,000 components, less than Analog's 1.3 GB for the same page without a type-checker, and 1.7 GB after the edits where Analog holds 3.5 GB.
@@ -299,7 +294,7 @@ A cold start peaks higher for every tool, because Vite's pre-bundling and the CL
 ## Where these numbers are weak
 
 - **One laptop, with other work running.** An Apple M2 Max with 12 cores and 32 GB, on macOS 27, Node 26.12.0, headless Chrome 155. An idle virtual machine held one core for the whole run, and other development sessions' dev servers were on the same machine. Each start and build waited for the 1-minute load average to drop below 6, and samples recorded loads between 2.0 and 8.8. Waiting for the load keeps samples out of the worst spikes, not out of all of them, and starts and builds ran in rounds, one toolchain after another, so a drift lands on every toolchain in a table alike. Compare toolchains within a table, not with numbers from another run or machine: the same measurement drifts between runs, and this run's numbers differ from the afternoon run of the same day by a few percent either way, in both directions.
-- **Generated apps.** They're realistic in shape, but they're not your app: no third-party libraries beyond Angular, no large stylesheets, a global stylesheet of a few lines. The playground is the only hand-written app, and it's small. [Benchmarks on real apps](benchmarks) has nine open-source apps, up to 1,162 components.
+- **Generated apps.** They're realistic in shape, but they're not your app: no third-party libraries beyond Angular, no large stylesheets, a global stylesheet of a few lines. None of them is hand-written. [Benchmarks on real apps](benchmarks) has nine open-source apps, up to 1,162 components.
 - **Cold means the toolchains' caches, not the operating system's.** The file system cache was warm for every run. A first start after a reboot would be slower for everyone.
 - **One kind of edit each.** Adding an element to a template, and changing a string in a class. An edit that adds an import or a new component can cost more, and wasn't measured.
 - **The watcher's noise is in every Vite number.** Up to about 100 ms per edit, on macOS. Linux uses a different watcher and wasn't measured here; the real apps ran on Ubuntu runners.

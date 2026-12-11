@@ -1400,6 +1400,18 @@ A table at the top answers "what does it change" before any scrolling. A list un
 
 **Revisit when** a section's list of findings grows past five or six items, which is a paragraph again. Also when readers ask for something that sits in a closed block: it belongs in the list then.
 
+## 102. Benchmark the generated apps only, without the repo's playground
+
+*11 December 2026*
+
+**Decision.** The bench's fourth app, a copy of the repo's playground, is gone: from `apps.mjs` and `run.mjs`, from every table and figure on the Performance page, and from October's result files, where its series were removed. The two result files that held nothing else are deleted. The Performance page compares the tools on the generated apps of 100, 1,000 and 5,000 components, and [Benchmarks on real apps](../site/content/benchmarks.md) is where hand-written apps are measured.
+
+**Why.** The column confused a reader more than it told them. The playground has about 20 components, fewer than the smallest generated app, so it said nothing about scale. The Angular CLI can't build it, because it reads `import.meta.env`, so every `ng serve` and `ng build` row had an `n/a` in the comparison the page exists for. Its copy in the bench also wasn't the playground: it ran without server rendering and with `@angular/localize/init` in place of the plugin's `i18n` option, so that every tool ran the same code. When the page was written the playground was the only hand-written app measured. Nine real apps have that job now.
+
+**Cost.** The Performance page has no hand-written app, and says so under its weak points. Analog's `liveReload` note keeps what the playground showed, in words, without the timing the removed series held. October's result files no longer hold everything those runs measured; git history before this change does.
+
+**Revisit when** a small hand-written app that every tool can build, the Angular CLI included, would answer a question the generated apps can't.
+
 ## 103. Measure the generated apps' memory on a GitHub runner
 
 *11 December 2026*

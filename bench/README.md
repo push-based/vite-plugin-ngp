@@ -25,7 +25,7 @@ Starts and builds run in rounds, one tool after another, so a slow drift in the 
 
 A sample that fails any of these is not timed, and the report marks the tool as failed for that metric.
 
-1. **The app rendered.** For a generated app: every feature link in the shell and the first lazy route's page heading. For the playground: the overview's heading and its four pipeline steps.
+1. **The app rendered.** For a generated app: every feature link in the shell and the first lazy route's page heading.
 2. **No errors.** No `console.error`, uncaught exception or HTTP error in the page. The one exception is `/favicon.ico`: the generated apps have none and Chrome asks anyway.
 3. **The page settled.** If Vite's dependency optimizer reloads the page after its first paint, the harness waits for the reload and times the document that stays. `firstPaint` in the result files keeps the earlier paint.
 4. **The edit arrived and stuck.** The marker the edit wrote is in the DOM, and still there 800 ms later.
@@ -45,13 +45,13 @@ cd bench && pnpm install
 node apps.mjs
 ```
 
-That writes the three generated apps and a copy of the playground to `.work/apps.noindex`. Then, from `bench/`:
+That writes the three generated apps to `.work/apps.noindex`. Then, from `bench/`:
 
 ```bash
 NGP_TOOLCHAIN="$PWD/../toolchain/out" node run.mjs --apps standalone-1000-s1 --max-load 6
 ```
 
-Options: `--apps` (`standalone-100-s1`, `standalone-1000-s1`, `standalone-5000-s1`, `playground`, and the real apps below), `--tools` (`ngp`, `cli`, `nx`, `analog`, `oxc`, plus the variants below), `--metrics` (`dev-cold`, `dev-warm`, `edit`, `build`, and `typecheck`, which isn't in the default set), `--runs`, `--warmup`, `--edits`, `--edit-warmup`, and `--max-load`, which holds each sample until the 1-minute load average is below that number. Results go to `results/<timestamp>.json` unless `--out` says otherwise. A full run of all four apps took about an hour on an M2 Max.
+Options: `--apps` (`standalone-100-s1`, `standalone-1000-s1`, `standalone-5000-s1`, and the real apps below), `--tools` (`ngp`, `cli`, `nx`, `analog`, `oxc`, plus the variants below), `--metrics` (`dev-cold`, `dev-warm`, `edit`, `build`, and `typecheck`, which isn't in the default set), `--runs`, `--warmup`, `--edits`, `--edit-warmup`, and `--max-load`, which holds each sample until the 1-minute load average is below that number. Results go to `results/<timestamp>.json` unless `--out` says otherwise. A full run of the generated apps took about an hour on an M2 Max.
 
 ```bash
 node report.mjs results/*.json
@@ -82,9 +82,6 @@ Where the setup isn't what a user would get from `npm install`, and why:
 
 - **Analog is 2.8.2-beta.1, patched.** The latest stable, 2.8.1, fails `vite build` on Angular 22.3: its build optimizer calls `@angular/build`'s private `JavaScriptTransformer` without the `initializeHash()` call that 22.2 started to require. 2.8.2-beta.1 adds the call behind a version check, but the check computes the version with `Number('0-next.4')`, which is `NaN` for a prerelease, so it still fails. [patches/](patches) changes that one line to `parseInt`. On a stable Angular 22.2 or later, the unpatched beta would take the same path.
 - **@oxc-angular/vite 0.0.41 targets Angular 22.2.2's output.** It doesn't use Angular's compiler at all, so the Angular version only matters at runtime here.
-- **The CLI can't run the playground.** The playground reads `import.meta.env` and `import.meta.hot`, which only Vite defines. The generated apps are plain Angular CLI workspaces and run everywhere.
-- **The playground runs without SSR.** Its own config turns on vite-plugin-ngp's server rendering, which none of the others offers in the same form, so every tool renders it in the browser.
-- **The playground's copy imports `@angular/localize/init` first in `src/main.ts`.** The playground marks its text for i18n, so every component calls `$localize`, and without the runtime none of them renders. Its own config gets the runtime from vite-plugin-ngp's `i18n` option, which only ngp has. Giving each tool its own way in would mean ngp loads the runtime from a virtual module and the others from an import, and builds would differ too: ngp's `i18n` option inlines the messages, the others would ship the runtime. So every tool gets the same one line, the runtime `ng add @angular/localize` puts in an app's polyfills, and runs the same code: the source locale, untranslated, in dev and in builds. Stripping the `i18n` marks instead would also be equal, but it would measure an app that isn't the playground. The cost is that ngp's build numbers on the playground are for an app without its i18n option, so they include the `$localize` runtime a real ngp i18n build drops.
 
 ## Real apps
 
