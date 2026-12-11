@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 11 December 2026
+
+### Benchmarks
+
+- [Performance](performance) no longer has a playground column. It was this repo's own demo app, about 20 components: smaller than the smallest generated app, and the Angular CLI can't build it, so its column showed `n/a` in every `ng serve` and `ng build` row. The generated apps' numbers haven't changed. The one figure that moves is the range of the plugin's fastest template edits, 56 to 61 ms where the page said 56 to 66, because the widest value was the playground's.
+
 ## 9 December 2026
 
 ### Benchmarks

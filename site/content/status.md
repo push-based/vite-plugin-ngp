@@ -63,7 +63,7 @@ vite-plugin-ngp is a first version on top of a prototype compiler. This page say
 
 ## What has been measured, and what hasn't
 
-The [Performance](performance) page measures the plugin's dev server and builds against `ng serve`, Analog and `@oxc-angular/vite`, on generated apps of 100 to 5,000 components and the playground, on one laptop. [Benchmarks on real apps](benchmarks) measures it against each app's own build tool on nine open-source apps of 119 to 1,162 components, for time, memory and spec runs, on GitHub's Ubuntu runners. Still unmeasured:
+The [Performance](performance) page measures the plugin's dev server and builds against `ng serve`, Analog and `@oxc-angular/vite`, on generated apps of 100 to 5,000 components, on one laptop. [Benchmarks on real apps](benchmarks) measures it against each app's own build tool on nine open-source apps of 119 to 1,162 components, for time, memory and spec runs, on GitHub's Ubuntu runners. Still unmeasured:
 
 - **The largest NgModule apps.** ThingsBoard, with 1,400 components, ran out of memory under 0.4.7 and isn't measured; [#187](https://github.com/push-based/vite-plugin-ngp/pull/187) is the fix. On Ever Gauzy, Nx's dev server and spec run need more memory than a runner has, so there's nothing to compare the plugin's dev server with there.
 - **Windows.** Every number is from macOS or Ubuntu. Nobody has timed the plugin on Windows, natively or under WSL 2. CI checks that it builds, serves and updates after an edit there, not how long any of it takes.
