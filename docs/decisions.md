@@ -1461,3 +1461,17 @@ The list came from a workspace that worked around the key this way. Here [script
 **Cost.** The list is a claim about ngp's code, checked by flipping, not read from it. A later ngp that reads one of these options for a check, a type-aware extended diagnostic say, would serve a module with another project's diagnostics. The output cache entries already hold diagnostics, and `typeCheck` doesn't go through this cache, so a type error is never hidden: what could go wrong is an extended-diagnostic warning that one project should see and doesn't. Sorting costs nothing.
 
 **Revisit when** the toolchain moves to a new Angular release: run that script again, which exits non-zero when a flip changes a module. Also when ngp gains type-aware extended diagnostics: `strict`, `strictNullChecks` and `exactOptionalPropertyTypes` leave the list then.
+
+## 107. Under `test.jitCompat`, pass an NgModule's scope lists as functions
+
+*17 December 2026*
+
+**Decision.** Under `test.jitCompat`, a transform that runs right after the compiler plugin ([lazy-scopes.ts](../packages/vite-plugin-ngp/src/lazy-scopes.ts)) rewrites every array literal in the second argument of an `ɵɵsetNgModuleScope` call to `() => [...]`. It matches the call by name, `ɵ` written as is or as `\u0275`, parses with Vite's oxc parser and edits with magic-string, so Vite chains its source map with ngp's.
+
+**Why.** `ngJitMode: true` keeps the call, which TestBed's JIT overrides read, and it runs as the NgModule's file loads. In an import cycle, where a declaration's file imports the NgModule's file back, the file asked for first runs second, so the call reads a class whose file hasn't run: under Vitest's module runner that's `undefined` in the list, and TestBed later throws `Cannot read properties of undefined (reading 'ngModule')`. JIT read the decorator only when TestBed compiled, and a build drops the call, so specs written for JIT and the app itself never met the cycle. `ɵɵsetNgModuleScope` takes each list as an array or a function and unwraps it when the scope is computed, so the function form defers the read until TestBed asks.
+
+Libraries aren't touched: the linker's JIT mode puts an NgModule's lists into `ɵɵdefineNgModule` itself, not into a separate call, and a published library with a cycle between its NgModule and a declaration hasn't come up.
+
+**Cost.** One more parse of each app module that contains the call, in specs with `jitCompat` only. A spec that reads `ɵmod.declarations` straight off a class now sees a function; Angular's own code unwraps it, and nothing in the repo reads it directly.
+
+**Revisit when** ngp emits the lists lazily itself, or drops the call under `ngJitMode`.
