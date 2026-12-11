@@ -59,7 +59,7 @@ jobs:
       # TEMPORARY, for this pull request's sweep of the published releases: back to the inputs'
       # defaults before it merges.
       APPS: ${{ inputs.apps || 'standalone-5000-s1' }}
-      TOOLS: ${{ inputs.tools || 'ngp-notc@0.2.0,ngp-notc@0.3.0,ngp-notc@0.4.0,ngp-notc@0.4.3,ngp-notc@0.4.4,ngp-notc@0.4.7,ngp-notc,ngp@0.2.0,ngp@0.4.7,ngp' }}
+      TOOLS: ${{ inputs.tools || 'ngp-notc@0.2.0,ngp-notc@0.4.7,ngp-notc,ngp@0.2.0,ngp@0.4.7,ngp,analog,cli' }}
       METRICS: ${{ inputs.metrics || 'build' }}
       RUNS: ${{ inputs.runs || '3' }}
       WARMUP: ${{ inputs.warmup || '1' }}

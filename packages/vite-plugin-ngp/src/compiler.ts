@@ -56,6 +56,11 @@ export interface CompilerOptions {
    */
   enableHmr: boolean;
   /**
+   * Every module is compiled once and the process exits, as in `vite build` without `--watch`:
+   * ngp then skips the bookkeeping it keeps for rebuilds.
+   */
+  oneShot?: boolean;
+  /**
    * File replacements, from replaced file to replacement, as absolute paths. The analyzer reads
    * each replacement's content as the replaced file's, before it compiles anything.
    */
@@ -225,7 +230,13 @@ export class NgpCompiler {
           },
         })
       : analyzer;
-    const hybrid = new api.HybridCompiler(styledAnalyzer, hybridOptions);
+    // ngp keeps, for a session of rebuilds, a fingerprint of every file's inputs and every file's
+    // processed output, to reuse what an edit didn't touch. A build compiles each module once and
+    // exits, so there it's a hash over every file and its dependencies, and the whole app's output
+    // held until the end, for nothing. Not part of `hybridOptions`: the output is the same either
+    // way, so the output cache's key shouldn't change with it.
+    const session = options.oneShot ? {incremental: false} : {};
+    const hybrid = new api.HybridCompiler(styledAnalyzer, {...hybridOptions, ...session});
     // A mistyped `extendedDiagnostics` check or category, or `extendedDiagnostics` next to
     // `strictTemplates: false`. ngc reports these and compiles nothing; ngp compiles on but turns
     // every extended diagnostic off, which would hide the lot without a word. Fail as ngc does.
@@ -235,7 +246,7 @@ export class NgpCompiler {
     }
     // On the analyzer as it is: a type-check block has no styles in it, and the check covers every
     // file of the program, most of which the page never asks for.
-    const typeCheckHybrid = new api.HybridCompiler(analyzer, {...hybridOptions, enableHmr: false, preserveWhitespaces: true});
+    const typeCheckHybrid = new api.HybridCompiler(analyzer, {...hybridOptions, ...session, enableHmr: false, preserveWhitespaces: true});
     // Not under `staticDefer`, which compiles in HMR mode for another reason and runs no HMR.
     const remoteScoped = options.enableHmr ? new Set<string>() : null;
     if (remoteScoped) {
