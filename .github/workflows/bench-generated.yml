@@ -38,6 +38,14 @@ on:
           NODE_OPTIONS for every timed command, such as --max-old-space-size=2048 (empty: Node's
           defaults)
         default: ''
+      profile:
+        description: >-
+          Tools to build once more under Node's CPU profiler, comma-separated, for a table of
+          where each build's time goes (empty: none)
+        default: ''
+      profile_app:
+        description: The generated app the profiled builds run on
+        default: standalone-5000-s1
   pull_request:
     paths:
       - .github/workflows/bench-generated.yml
@@ -61,6 +69,8 @@ jobs:
       METRICS: ${{ inputs.metrics || 'build' }}
       RUNS: ${{ inputs.runs || '5' }}
       WARMUP: ${{ inputs.warmup || '1' }}
+      PROFILE: ${{ inputs.profile }}
+      PROFILE_APP: ${{ inputs.profile_app || 'standalone-5000-s1' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -102,7 +112,7 @@ jobs:
 
       # Only when the tools name a published release, such as ngp-notc@0.4.0.
       - name: Install published releases of the plugin
-        run: node plugins.mjs "$TOOLS"
+        run: node plugins.mjs "$TOOLS,$PROFILE"
         working-directory: bench
 
       # The result goes outside the checkout, so a job that fails before run.mjs writes uploads
@@ -122,6 +132,15 @@ jobs:
             node bench/report.mjs "$RUNNER_TEMP/bench-generated/ci-generated.json" --out "$RUNNER_TEMP/bench-generated/report.md"
             cat "$RUNNER_TEMP/bench-generated/report.md" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # After the timed runs, so the profiler never runs beside one. The profiles go in the artifact.
+      - name: Profile
+        if: env.PROFILE != ''
+        run: |
+          node profile.mjs --app "$PROFILE_APP" --tools "$PROFILE" --out "$RUNNER_TEMP/bench-generated/profiles" \
+            > "$RUNNER_TEMP/bench-generated/profile.md"
+          cat "$RUNNER_TEMP/bench-generated/profile.md" >> "$GITHUB_STEP_SUMMARY"
+        working-directory: bench
 
       - uses: actions/upload-artifact@v4
         if: always()
