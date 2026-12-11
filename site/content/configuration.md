@@ -379,7 +379,7 @@ Switches for specs written for TestBed under JIT, and for workspaces with many V
 - Type: `boolean`
 - Default: off
 
-Specs see what JIT TestBed saw. Libraries are linked for JIT and `ngJitMode` is `true`, so NgModules keep their scopes and `TestBed.overrideComponent`, `overrideModule` and `overrideTemplate` work on components that import one. `@defer` dependencies stay static imports, so class metadata is set without `compileComponents()`, and ng-mocks' `MockComponent()` works with such components. See [Specs written for JIT](testing#specs-written-for-jit).
+Specs see what JIT TestBed saw. Libraries are linked for JIT and `ngJitMode` is `true`, so NgModules keep their scopes and `TestBed.overrideComponent`, `overrideModule` and `overrideTemplate` work on components that import one. `@defer` dependencies stay static imports, so class metadata is set without `compileComponents()`, and ng-mocks' `MockComponent()` works with such components. An NgModule's scope lists are functions Angular reads when TestBed asks, so an NgModule in an import cycle works. See [Specs written for JIT](testing#specs-written-for-jit).
 
 #### `test.runtimeScopes`
 
