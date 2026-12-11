@@ -156,6 +156,11 @@ export interface HybridCompilerOptions {
   /** Keep whitespace in templates. A component's own `preserveWhitespaces` wins. */
   preserveWhitespaces?: boolean;
   /**
+   * Fingerprint every file's inputs and keep its processed output, to reuse across the rebuilds of
+   * a session. ngp defaults to true.
+   */
+  incremental?: boolean;
+  /**
    * Leave `styleUrl` files out of the component and emit `ɵɵExternalStylesFeature([paths])`, for
    * the runtime to load them. Inline styles are compiled in either way.
    */

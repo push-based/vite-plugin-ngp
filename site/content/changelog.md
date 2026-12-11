@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 11 December 2026
 
+### Builds
+
+- `vite build` is faster and holds less memory on a large app. ngp keeps a fingerprint of every file and every file's output for the next rebuild, and a build that runs once has no next rebuild, so the plugin now turns that off there. On a GitHub runner, the 5,000-component generated app built in 46.9 s and 5.78 GB, against 52.0 s and 6.11 GB before. The dev server, `vite build --watch` and Vitest are unchanged. [Compiling one module](how-it-works#compiling-one-module) has the numbers.
+
 ### Benchmarks
 
 - [Performance](performance) no longer has a playground column. It was this repo's own demo app, about 20 components: smaller than the smallest generated app, and the Angular CLI can't build it, so its column showed `n/a` in every `ng serve` and `ng build` row. The generated apps' numbers haven't changed. The one figure that moves is the range of the plugin's fastest template edits, 56 to 61 ms where the page said 56 to 66, because the widest value was the playground's.

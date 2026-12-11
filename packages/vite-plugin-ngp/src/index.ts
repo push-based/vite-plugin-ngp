@@ -551,6 +551,7 @@ function compilerPlugin(
         rootDir: options.workspaceRoot === undefined ? undefined : path.resolve(config.root, options.workspaceRoot),
         analyzerTsconfig,
         enableHmr: hmr && consumer === 'client',
+        oneShot: config.command === 'build' && !config.build.watch && !testing,
         fileReplacements: replacements.byFile,
         cache: cache ?? undefined,
         runtimeScopes: testing && options.test?.runtimeScopes === true,
