@@ -56,12 +56,10 @@ jobs:
     env:
       NGP_TOOLCHAIN: ${{ github.workspace }}/toolchain/out
       CHROME_PATH: /usr/bin/google-chrome
-      # TEMPORARY, for this pull request's sweep of the published releases: back to the inputs'
-      # defaults before it merges.
-      APPS: ${{ inputs.apps || 'standalone-5000-s1' }}
-      TOOLS: ${{ inputs.tools || 'ngp-notc@0.2.0,ngp-notc@0.3.0,ngp-notc@0.4.0,ngp-notc@0.4.3,ngp-notc@0.4.4,ngp-notc@0.4.7,ngp-notc,ngp@0.2.0,ngp@0.4.7,ngp' }}
+      APPS: ${{ inputs.apps || 'standalone-1000-s1,standalone-5000-s1' }}
+      TOOLS: ${{ inputs.tools || 'ngp,ngp-notc,ngp-nocache,cli,analog,oxc' }}
       METRICS: ${{ inputs.metrics || 'build' }}
-      RUNS: ${{ inputs.runs || '3' }}
+      RUNS: ${{ inputs.runs || '5' }}
       WARMUP: ${{ inputs.warmup || '1' }}
     steps:
       - uses: actions/checkout@v4
