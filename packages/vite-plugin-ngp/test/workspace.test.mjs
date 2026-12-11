@@ -129,3 +129,26 @@ test('a production build is the same with workspaceRoot, and the type-check stil
   const {logger} = recordingLogger();
   await assert.rejects(build(root, {cache: false, workspaceRoot: '..'}, {logger}), /src\/app\.ts[\s\S]*Property 'statu' does not exist/);
 });
+
+test('under Vitest, workspaceRoot goes into server.fs.allow, next to Vite\'s own default', async () => {
+  const {resolveConfig, searchForWorkspaceRoot} = await import('vite');
+  const {ngp} = await import('../dist/index.js');
+  const workspace = await copyFixture('workspace', 'fs-allow');
+  const root = path.join(workspace, 'libs/a');
+  const allowed = async (options) => {
+    process.env.VITEST = 'true';
+    try {
+      // `build`: a resolved `serve` config would start the plugin's dev-server work.
+      const config = await resolveConfig({root, configFile: false, cacheDir: path.join(root, '.vite'), logLevel: 'silent', plugins: ngp({toolchain, cache: false, ...options})}, 'build');
+      return config.server.fs.allow;
+    } finally {
+      delete process.env.VITEST;
+    }
+  };
+  // ngp loads a library's stylesheet as `<file>?inline` from outside the project: Vite serves it
+  // only from a folder in this list.
+  const withRoot = await allowed({workspaceRoot: '../..'});
+  assert.ok(withRoot.includes(workspace), withRoot.join(', '));
+  assert.ok(withRoot.includes(searchForWorkspaceRoot(root)), 'an allow list replaces Vite\'s default, so it stays in');
+  assert.deepEqual(await allowed({}), [searchForWorkspaceRoot(root)], 'without workspaceRoot, Vite\'s default alone');
+});
