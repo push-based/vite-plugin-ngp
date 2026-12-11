@@ -262,7 +262,7 @@ export function devStylesheetUrl(
  */
 export function scopeStylesheet(css: string, params: URLSearchParams): string | null {
   if (params.has(SCOPED_QUERY)) {
-    return encapsulateStyle(css, ID_PLACEHOLDER);
+    return withoutEmptySelectors(encapsulateStyle(css, ID_PLACEHOLDER));
   }
   const componentId = params.get('ngcomp');
   if (!componentId) {
@@ -271,7 +271,55 @@ export function scopeStylesheet(css: string, params: URLSearchParams): string | 
   if (!COMPONENT_ID.test(componentId)) {
     throw new Error(`vite-plugin-ngp: invalid component stylesheet id ${JSON.stringify(componentId)}`);
   }
-  return encapsulateStyle(css, componentId);
+  return withoutEmptySelectors(encapsulateStyle(css, componentId));
+}
+
+/**
+ * Drops each rule Angular's scoping left without a selector. A `::ng-deep { ... }` block in Sass
+ * compiles to a rule of its own when it holds a comment, `::ng-deep { /* note *\/ }`, and scoping
+ * removes `::ng-deep`, leaving `{ ... }`. A browser ignores such a rule, but a CSS minifier
+ * rejects it: Lightning CSS fails `vite build` with "Invalid empty selector". The Angular CLI
+ * never minifies after scoping, so it never sees one.
+ */
+export function withoutEmptySelectors(css: string): string {
+  let out = '';
+  /** Where the current rule's prelude starts: after the last `{`, `}` or `;`. */
+  let prelude = 0;
+  let i = 0;
+  while (i < css.length) {
+    const c = css[i];
+    if (c === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      i = end < 0 ? css.length : end + 2;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      for (i++; i < css.length && css[i] !== c; i++) {
+        if (css[i] === '\\') i++;
+      }
+      i++;
+      continue;
+    }
+    if (c === '{' && css.slice(prelude, i).replace(/\/\*[\s\S]*?\*\//g, '').trim() === '') {
+      // Skip the block, nested blocks included.
+      let depth = 0;
+      let j = i;
+      for (; j < css.length; j++) {
+        if (css[j] === '{') depth++;
+        else if (css[j] === '}' && --depth === 0) break;
+      }
+      out += css.slice(prelude, i);
+      i = j + 1;
+      prelude = i;
+      continue;
+    }
+    if (c === '{' || c === '}' || c === ';') {
+      out += css.slice(prelude, i + 1);
+      prelude = i + 1;
+    }
+    i++;
+  }
+  return out + css.slice(prelude);
 }
 
 /**
