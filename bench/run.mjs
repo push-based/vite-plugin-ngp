@@ -35,7 +35,7 @@ import {BENCH, hashSources, loadApp} from './lib/apps.mjs';
 import {gateHolds, launch, openApp, waitForGate} from './lib/browser.mjs';
 import {environment, waitForQuiet} from './lib/env.mjs';
 import {sampleMemory} from './lib/memory.mjs';
-import {run, start, stop, waitForHttp} from './lib/proc.mjs';
+import {NODE_OPTIONS, run, start, stop, waitForHttp} from './lib/proc.mjs';
 import {serveStatic} from './lib/serve.mjs';
 import {bundleSizes} from './lib/sizes.mjs';
 import {summarize} from './lib/stats.mjs';
@@ -81,7 +81,7 @@ fs.mkdirSync(path.dirname(outFile), {recursive: true});
 const browser = await launch();
 const result = {
   environment: environment(await browser.version()),
-  settings: {runs: RUNS, warmup: WARMUP, edits: EDITS, editWarmup: EDIT_WARMUP, maxLoad: MAX_LOAD},
+  settings: {runs: RUNS, warmup: WARMUP, edits: EDITS, editWarmup: EDIT_WARMUP, maxLoad: MAX_LOAD, nodeOptions: NODE_OPTIONS},
   // What ran: for a real app, the commit, the patch and the files the bench added.
   apps: apps.map((a) =>
     a.kind === 'real'
@@ -484,7 +484,7 @@ async function buildSeries(app, active) {
         continue;
       }
       const warm = round < WARMUP;
-      if (!warm) samples.get(tool.id).push({ms: r.ms, load, memory: {peak: peak.rss, peakProcesses: peak.processes}});
+      if (!warm) samples.get(tool.id).push({ms: r.ms, load, memory: {peak: peak.rss, peakProcesses: peak.processes, peakByName: peak.byName}});
       console.log(`  ${tool.id} build ${warm ? 'warm-up' : `#${round - WARMUP + 1}`}: ${fmt(r.ms)} (memory ${mb(peak.rss)} peak over ${peak.processes} processes, load ${load[0]})`);
     }
   }

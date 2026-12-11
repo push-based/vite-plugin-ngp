@@ -15,7 +15,7 @@ This measures vite-plugin-ngp against the three other ways to run Angular on Vit
 | Type error in dev (ngp and the CLI only) | planting `{{ benchMissingN }}` in a template | the dev server's terminal naming `benchMissingN`; then, after removing it, the terminal reporting the app clean |
 | Memory | every start, edit series and build | the peak resident memory of the tool's whole process tree, sampled every 100 ms with `ps`, and for a dev server what it holds once the page has rendered and settled, and after the edits |
 
-Memory is the sum of each process's resident set size: the Vite or CLI process plus what it spawned, which is esbuild, `tsgo`, Sass's Dart VM and worker processes, depending on the tool. Pages shared between processes count once per process, so a tree's sum is an upper bound. It's the number `top` would add up, and the one a laptop runs out of. Headless Chrome isn't in it. See [lib/memory.mjs](lib/memory.mjs).
+Memory is the sum of each process's resident set size: the Vite or CLI process plus what it spawned, which is esbuild, `tsgo`, Sass's Dart VM and worker processes, depending on the tool. Pages shared between processes count once per process, so a tree's sum is an upper bound. It's the number `top` would add up, and the one a laptop runs out of. Headless Chrome isn't in it. A build's samples also record which programs the peak was made of, such as `node` and `tsgo`, and the report prints that split next to the lowest and highest peak of the series. See [lib/memory.mjs](lib/memory.mjs).
 
 Starts and builds take 1 warm-up and 5 measured runs by default. Edits take 2 warm-ups and 10 measured edits in one dev-server session. Reported numbers are medians. A result whose median absolute deviation exceeds 5% of its median is marked noisy in the report.
 
@@ -157,7 +157,21 @@ gh workflow run bench-real
 
 The harness runs every timed command without the `CI` variable GitHub sets. The Angular CLI turns its persistent build cache off when `CI` is true, so a CLI restart on a runner would be a second cold start, and a developer's machine doesn't set it. Results from before 9 December 2026 were taken with it set: in those, the CLI's restart is a cold start.
 
-It isn't run on every push, because a full run takes one to three hours per app, specs included. The result files behind the Benchmarks page are copied from the run's artifacts into [results/](results) as `ci-<app>.json`; each records the run's URL, the runner's CPU, cores and memory. A rerun of some of an app's metrics goes next to it as `ci-<app>.<what>.json`, such as `ci-super-productivity.specs.json`. That name sorts after the app's main file, and `report.mjs` and `charts.mjs` take the last file's result for each app, tool and metric, so pass them the files in that order: `results/ci-*.json` does. The generated apps don't run on CI: the [bench repo](https://github.com/push-based/ng-hybrid-preprocessor-bench) found that a 2-core runner's network disk adds more noise than the comparison can stand, and the Performance page's numbers come from one laptop.
+It isn't run on every push, because a full run takes one to three hours per app, specs included. The result files behind the Benchmarks page are copied from the run's artifacts into [results/](results) as `ci-<app>.json`; each records the run's URL, the runner's CPU, cores and memory. A rerun of some of an app's metrics goes next to it as `ci-<app>.<what>.json`, such as `ci-super-productivity.specs.json`. That name sorts after the app's main file, and `report.mjs` and `charts.mjs` take the last file's result for each app, tool and metric, so pass them the files in that order: `results/ci-*.json` does.
+
+[.github/workflows/bench-generated.yml](../.github/workflows/bench-generated.yml) runs the generated apps on one runner. By default that's the production build of the 1,000- and 5,000-component apps under `ngp`, `ngp-notc`, `cli`, `analog` and `oxc`, for peak memory and what it's made of:
+
+```bash
+gh workflow run bench-generated
+```
+
+```bash
+gh workflow run bench-generated --ref my-branch -f node_options=--max-old-space-size=2048
+```
+
+`--ref` measures a branch, and the inputs choose the apps, tools, metrics and runs. `node_options` sets `BENCH_NODE_OPTIONS`, which reaches every timed command as `NODE_OPTIONS`, and not the harness. It's for questions about Node rather than about a tool: `--max-old-space-size=2048` shows how much of a build's peak a smaller heap limit gives back, and whether the build still finishes. The result file records it, and the report says so under Environment. A pull request that changes the workflow file runs it once with the defaults. The report is in the run's summary and the result file in its `bench-generated` artifact.
+
+It's there for memory, which doesn't depend on what else a machine is doing. The Performance page's times still come from one laptop: the [bench repo](https://github.com/push-based/ng-hybrid-preprocessor-bench) found that a 2-core runner's network disk adds more noise than the comparison can stand, and nobody has checked whether that holds on today's 4-core runners.
 
 ## Noise, and what it can't tell you
 

@@ -84,6 +84,23 @@ if (editMemRows.length) {
 out += table('Specs memory, cold', 'test-cold', 'memoryPeak', "Peak resident memory of the test run's whole process tree, browsers included where the runner starts one. Median.", () => '', mem);
 out += table('Production build memory', 'build', 'memoryPeak', "Peak resident memory of the build's whole process tree, sampled every 100 ms. Median.", () => '', mem);
 
+// What each build's peak was made of, where the result file has it (since 11 December 2026): the
+// lowest and highest peak of the series, and the programs in the tree at the median one.
+const split = [];
+for (const a of APPS) {
+  for (const t of TOOLS) {
+    const s = (get(a, t, 'build')?.samples ?? []).filter((x) => x.memory?.peakByName);
+    if (!get(a, t, 'build')?.ok || s.length === 0) continue;
+    const sorted = [...s].sort((x, y) => x.memory.peak - y.memory.peak);
+    const mid = sorted[Math.floor((sorted.length - 1) / 2)].memory;
+    const parts = mid.peakByName.map((p) => `${p.name}${p.processes > 1 ? ` ×${p.processes}` : ''} ${mem(p.rss)}`).join(', ');
+    split.push(`| ${APP_LABEL[a]} | ${TOOL_LABEL[t]} | ${mem(sorted[0].memory.peak)} | ${mem(mid.peak)} | ${mem(sorted.at(-1).memory.peak)} | ${parts} |`);
+  }
+}
+if (split.length) {
+  out += `### Production build memory, by process\n\nThe lowest, middle and highest peak of each series, and the programs the middle one was made of when it peaked. Resident sizes, so memory two processes share counts in both.\n\n| App | Tool | Lowest | Middle | Highest | Made of |\n|---|---|---:|---:|---:|---|\n${split.join('\n')}\n\n`;
+}
+
 // Sizes: one table per app.
 const sizeRows = [];
 for (const a of APPS) {
@@ -146,7 +163,7 @@ for (const f of envs) {
   const e = f.environment;
   const loads = f.results.flatMap((r) => (r.samples ?? []).map((s) => s.load?.[0]).filter((l) => l != null));
   const loadRange = loads.length ? `${Math.min(...loads).toFixed(1)}–${Math.max(...loads).toFixed(1)}` : 'n/a';
-  out += `- \`${path.basename(f.file)}\`: ${e.date.slice(0, 16).replace('T', ' ')} UTC, plugin at \`${e.ngp.plugin}\`${e.pluginDirty ? ' (uncommitted changes)' : ''}, repo at \`${e.commit}\`, ${e.ci ? `GitHub Actions [run](${e.ci.run})${e.ci.image ? ` on ${e.ci.image}` : ''}, ` : ''}${e.machine.cpu}, ${e.machine.cores} cores, ${e.machine.memoryGB} GB, ${e.machine.os}, ${e.machine.power ?? ''}. Node ${e.node}, Chrome ${e.chrome}. ${f.settings.warmup} warm-up and ${f.settings.runs} measured runs per start or build, ${f.settings.editWarmup} warm-up and ${f.settings.edits} measured edits. 1-minute load average during samples: ${loadRange}.\n`;
+  out += `- \`${path.basename(f.file)}\`: ${e.date.slice(0, 16).replace('T', ' ')} UTC, plugin at \`${e.ngp.plugin}\`${e.pluginDirty ? ' (uncommitted changes)' : ''}, repo at \`${e.commit}\`, ${e.ci ? `GitHub Actions [run](${e.ci.run})${e.ci.image ? ` on ${e.ci.image}` : ''}, ` : ''}${e.machine.cpu}, ${e.machine.cores} cores, ${e.machine.memoryGB} GB, ${e.machine.os}, ${e.machine.power ?? ''}. Node ${e.node}, Chrome ${e.chrome}. ${f.settings.warmup} warm-up and ${f.settings.runs} measured runs per start or build, ${f.settings.editWarmup} warm-up and ${f.settings.edits} measured edits. 1-minute load average during samples: ${loadRange}.${f.settings.nodeOptions ? ` Every timed command ran with \`NODE_OPTIONS=${f.settings.nodeOptions}\`.` : ''}\n`;
   out += `  Versions: ${Object.entries(e.versions).map(([k, v]) => `${k} ${v}`).join(', ')}. Patches: ${e.patches.join(', ') || 'none'}.\n`;
 }
 

@@ -7,13 +7,19 @@ import {setTimeout as sleep} from 'node:timers/promises';
 // and the Angular CLI turns its persistent build cache off when it sees that, so a CLI restart
 // there would be a second cold start. Custom webpack configs that set a filesystem cache also
 // fail schema validation once Angular has chosen a memory cache.
+//
+// BENCH_NODE_OPTIONS reaches every timed command as NODE_OPTIONS, and not the harness itself. It's
+// for questions about Node rather than about a tool, such as how much of a build's peak memory a
+// smaller heap limit gives back (`--max-old-space-size=2048`). The result file records it.
 const {CI: _ci, ...inherited} = process.env;
+export const NODE_OPTIONS = process.env['BENCH_NODE_OPTIONS'] || null;
 const ENV = {
   ...inherited,
   NG_CLI_ANALYTICS: 'false',
   NO_COLOR: '1',
   FORCE_COLOR: '0',
   BROWSER: 'none',
+  ...(NODE_OPTIONS ? {NODE_OPTIONS} : {}),
 };
 
 /** Starts a long-running process in its own group, keeping the tail of its output. */

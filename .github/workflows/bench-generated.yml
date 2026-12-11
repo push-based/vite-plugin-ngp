@@ -1,0 +1,125 @@
+# Benchmarks vite-plugin-ngp against the Angular CLI, Analog and @oxc-angular/vite on the bench's
+# generated apps, on a GitHub runner, so a measurement doesn't depend on what else a laptop is doing.
+#
+# One job: it builds ngp, generates the apps (bench/apps.mjs), and runs bench/run.mjs. By default
+# that's the production build of the 1,000- and 5,000-component apps under every tool, for its
+# peak memory and what that peak is made of. The report goes to the run's summary and the result
+# file to an artifact.
+#
+# The Performance page's times come from a laptop, not from here: a runner has 4 cores and a
+# network disk. Memory doesn't depend on either, which is what this workflow is for.
+#
+# Runs on demand ("Run workflow", or `gh workflow run bench-generated --ref <branch>` for a
+# branch), and once on a pull request that changes this file.
+name: bench-generated
+
+on:
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: Generated apps, comma-separated (standalone-100-s1, standalone-1000-s1, standalone-5000-s1)
+        default: standalone-1000-s1,standalone-5000-s1
+      tools:
+        description: Tools, comma-separated (ngp, ngp-notc, ngp-tsrs, cli, analog, oxc)
+        default: ngp,ngp-notc,cli,analog,oxc
+      metrics:
+        description: Metrics, comma-separated (dev-cold, dev-warm, edit, build, typecheck)
+        default: build
+      runs:
+        description: Measured runs per start or build
+        default: '5'
+      warmup:
+        description: Warm-up runs per start or build
+        default: '1'
+      node_options:
+        description: >-
+          NODE_OPTIONS for every timed command, such as --max-old-space-size=2048 (empty: Node's
+          defaults)
+        default: ''
+  pull_request:
+    paths:
+      - .github/workflows/bench-generated.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-generated-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      NGP_TOOLCHAIN: ${{ github.workspace }}/toolchain/out
+      CHROME_PATH: /usr/bin/google-chrome
+      APPS: ${{ inputs.apps || 'standalone-1000-s1,standalone-5000-s1' }}
+      TOOLS: ${{ inputs.tools || 'ngp,ngp-notc,cli,analog,oxc' }}
+      METRICS: ${{ inputs.metrics || 'build' }}
+      RUNS: ${{ inputs.runs || '5' }}
+      WARMUP: ${{ inputs.warmup || '1' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Same cache as ci.yml: Rust, wasm-bindgen and Cargo's build cache, keyed on the pins.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            toolchain/.cache/rust
+            toolchain/.cache/target
+          key: ngp-${{ runner.os }}-${{ hashFiles('toolchain/versions.env') }}
+
+      - run: pnpm toolchain
+
+      - run: pnpm build
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: bench
+
+      # The runner, for the record: the result file keeps the CPU model, cores and memory too.
+      - name: Describe the runner
+        run: |
+          nproc
+          free -h
+          df -h "$GITHUB_WORKSPACE" | tail -1
+          google-chrome --version
+
+      - name: Generate the apps
+        run: node apps.mjs
+        working-directory: bench
+
+      # The result goes outside the checkout, so a job that fails before run.mjs writes uploads
+      # nothing rather than a committed file.
+      - name: Benchmark
+        env:
+          BENCH_NODE_OPTIONS: ${{ inputs.node_options }}
+        run: |
+          node run.mjs --apps "$APPS" --tools "$TOOLS" --metrics "$METRICS" \
+            --runs "$RUNS" --warmup "$WARMUP" --out "$RUNNER_TEMP/bench-generated/ci-generated.json"
+        working-directory: bench
+
+      - name: Report
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/bench-generated/ci-generated.json" ]; then
+            node bench/report.mjs "$RUNNER_TEMP/bench-generated/ci-generated.json" --out "$RUNNER_TEMP/bench-generated/report.md"
+            cat "$RUNNER_TEMP/bench-generated/report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-generated
+          path: ${{ runner.temp }}/bench-generated
+          if-no-files-found: warn
+          retention-days: 90
