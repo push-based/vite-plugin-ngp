@@ -171,6 +171,14 @@ gh workflow run bench-generated --ref my-branch -f node_options=--max-old-space-
 
 `--ref` measures a branch, and the inputs choose the apps, tools, metrics and runs. A tool can also be a published release of the plugin, `ngp@0.4.0` or `ngp-notc@0.4.0`, to find which release changed a number: [plugins.mjs](plugins.mjs) installs each from npm into `.work/plugins/`, and it runs on the ngp build it carries. The releases before 0.4.3 name one Angular version, and their ngp only loads with that Angular's compiler, so they get it next to them while the app keeps the bench's Angular; read such a row for what the compile cost, not as a build a user would ship. `node_options` sets `BENCH_NODE_OPTIONS`, which reaches every timed command as `NODE_OPTIONS`, and not the harness. It's for questions about Node rather than about a tool: `--max-old-space-size=2048` shows how much of a build's peak a smaller heap limit gives back, and whether the build still finishes. The result file records it, and the report says so under Environment. A pull request that changes the workflow file runs it once with the defaults. The report is in the run's summary and the result file in its `bench-generated` artifact.
 
+When a build got slower and the question is which code did it, the `profile` input names tools to build once more under Node's CPU profiler, after the timed runs:
+
+```sh
+gh workflow run bench-generated -f tools=ngp-notc -f runs=1 -f profile=ngp-notc@0.2.0,ngp-notc
+```
+
+[profile.mjs](profile.mjs) runs each build with `--cpu-prof` and prints, tool beside tool, the main thread's self time by package, by file and by function, and the inclusive time of the functions in ngp and the plugin. The tables go in the run's summary and the `.cpuprofile` files in the artifact, to open in Chrome's DevTools. A profiled build runs slower than a timed one, and native code such as Rolldown and the analyzer shows only as idle time, so compare the columns and don't quote the seconds.
+
 It's there for memory, which doesn't depend on what else a machine is doing. The Performance page's times still come from one laptop: the [bench repo](https://github.com/push-based/ng-hybrid-preprocessor-bench) found that a 2-core runner's network disk adds more noise than the comparison can stand, and nobody has checked whether that holds on today's 4-core runners.
 
 ## Noise, and what it can't tell you
