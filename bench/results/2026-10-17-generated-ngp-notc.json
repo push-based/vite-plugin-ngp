@@ -61,12 +61,6 @@
       "label": "5,000",
       "kind": "generated",
       "components": 5000
-    },
-    {
-      "id": "playground",
-      "label": "playground",
-      "kind": "playground",
-      "components": 21
     }
   ],
   "results": [
@@ -417,123 +411,6 @@
             "files": 1,
             "raw": 39,
             "gzip": 59
-          }
-        }
-      }
-    },
-    {
-      "app": "playground",
-      "label": "playground",
-      "kind": "playground",
-      "components": 21,
-      "tool": "ngp-notc",
-      "toolLabel": "vite-plugin-ngp, typeCheck off",
-      "metric": "build",
-      "ok": true,
-      "errors": [],
-      "samples": [
-        {
-          "ms": 1010.1054160000058,
-          "load": [
-            4.44,
-            4.2,
-            5.2
-          ],
-          "memory": {
-            "peak": 571506688,
-            "peakProcesses": 2
-          }
-        },
-        {
-          "ms": 1009.2270840000128,
-          "load": [
-            4.44,
-            4.2,
-            5.2
-          ],
-          "memory": {
-            "peak": 567230464,
-            "peakProcesses": 2
-          }
-        },
-        {
-          "ms": 1051.129791000014,
-          "load": [
-            4.44,
-            4.2,
-            5.2
-          ],
-          "memory": {
-            "peak": 623722496,
-            "peakProcesses": 1
-          }
-        },
-        {
-          "ms": 1006.7467079999915,
-          "load": [
-            4.41,
-            4.2,
-            5.19
-          ],
-          "memory": {
-            "peak": 580681728,
-            "peakProcesses": 2
-          }
-        },
-        {
-          "ms": 1017.4198329999927,
-          "load": [
-            4.41,
-            4.2,
-            5.19
-          ],
-          "memory": {
-            "peak": 558284800,
-            "peakProcesses": 1
-          }
-        }
-      ],
-      "time": {
-        "n": 5,
-        "median": 1010.1054160000058,
-        "min": 1006.7467079999915,
-        "max": 1051.129791000014,
-        "madPct": 0.332510641643197
-      },
-      "memoryPeak": {
-        "n": 5,
-        "median": 571506688,
-        "min": 558284800,
-        "max": 623722496,
-        "madPct": 1.6054125336849951
-      },
-      "boot": {
-        "errors": [],
-        "lazyRoute": "signals"
-      },
-      "sizes": {
-        "total": {
-          "js": {
-            "files": 13,
-            "raw": 412896,
-            "gzip": 138123
-          },
-          "css": {
-            "files": 1,
-            "raw": 4451,
-            "gzip": 1565
-          }
-        },
-        "initial": {
-          "js": {
-            "files": 1,
-            "raw": 362937,
-            "gzip": 117262
-          },
-          "css": {
-            "files": 1,
-            "raw": 4451,
-            "gzip": 1565
           }
         }
       }

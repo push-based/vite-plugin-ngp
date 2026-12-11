@@ -8,7 +8,6 @@ export const KNOWN_APPS = [
   'standalone-100-s1',
   'standalone-1000-s1',
   'standalone-5000-s1',
-  'playground',
   'super-productivity',
   'ghostfolio',
   'kavita',
@@ -42,7 +41,6 @@ export function loadResults(files) {
     'standalone-100-s1': '100',
     'standalone-1000-s1': '1,000',
     'standalone-5000-s1': '5,000',
-    playground: 'playground',
   };
   for (const r of latest.values()) if (r.label && !appLabel[r.app]) appLabel[r.app] = r.label;
   const seen = [...new Set([...latest.values()].map((r) => r.app))];

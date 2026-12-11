@@ -456,7 +456,7 @@ function sizeBar(r, part, series) {
 if (args.generated) {
   const R = loadResults(args.generated.split(','));
   const apps = R.apps.filter((a) => R.appLabel[a] !== undefined);
-  const panelTitle = (a) => (a === 'playground' ? 'The playground, 21 components' : `${R.appLabel[a]} components`);
+  const panelTitle = (a) => `${R.appLabel[a]} components`;
   const tools = ['ngp', 'cli', 'analog', 'oxc'];
   const series = tools.map((t) => ({id: t, label: TOOL_LABEL[t], emphasis: t === 'ngp'}));
   const byTool = (metric, key, opts, extraTools = []) => ({

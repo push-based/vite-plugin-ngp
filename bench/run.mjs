@@ -16,8 +16,8 @@
 // what it held once the page had rendered and settled.
 //
 // Every sample passes its gate or isn't counted: the app rendered (every feature link and the
-// first route's heading, or the playground's overview, or a real app's shell and first page), the
-// page logged no errors, an edit's marker reached the DOM, a build exited 0 and its output boots.
+// first route's heading, or a real app's shell and first page), the page logged no errors, an
+// edit's marker reached the DOM, a build exited 0 and its output boots.
 // The app's sources are hashed before and after.
 //
 // Usage: node run.mjs [--apps standalone-100-s1,...,super-productivity,ghostfolio]
@@ -43,7 +43,7 @@ import {resolveTool} from './lib/tools.mjs';
 
 const {values: args} = parseArgs({
   options: {
-    apps: {type: 'string', default: 'standalone-100-s1,standalone-1000-s1,standalone-5000-s1,playground'},
+    apps: {type: 'string', default: 'standalone-100-s1,standalone-1000-s1,standalone-5000-s1'},
     tools: {type: 'string', default: 'ngp,cli,analog,oxc'},
     metrics: {type: 'string', default: 'dev-cold,dev-warm,edit,build'},
     runs: {type: 'string', default: '5'},
