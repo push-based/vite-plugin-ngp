@@ -23,6 +23,8 @@ When the browser asks for a `.ts` file, Vite hands its code to the plugin's `tra
 
 Files without Angular decorators come back unchanged. One compiler lives as long as the dev server, so nothing is analyzed twice.
 
+A build that runs once is the exception. For the next rebuild, ngp fingerprints every file's inputs and keeps every file's output, so it can reuse what an edit didn't touch. `vite build` compiles each module once and exits, so the plugin turns that off there, with ngp's `incremental: false`. The dev server, `vite build --watch` and Vitest keep it. On a GitHub runner, the 5,000-component generated app built in 46.9 s and peaked at 5.78 GB with it off, against 52.0 s and 6.11 GB for 0.4.7, and in 39.3 s and 4.09 GB against 40.3 s and 4.30 GB with `typeCheck: false` (medians of 3 builds each in [one run](https://github.com/push-based/vite-plugin-ngp/actions/runs/48828547694); [decision 104](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#104-turn-ngps-incremental-compilation-off-in-a-build-that-runs-once)).
+
 The plugin always uses ngp's **optimize mode**, in development and in production. ngp's other mode, local, compiled 745 of 1,089 modules differently when they were compiled one at a time: components lost `ChangeDetectionStrategy.OnPush`, which changes how an app behaves at runtime. Optimize mode matched a full build for every module.
 
 ## Handling an edit

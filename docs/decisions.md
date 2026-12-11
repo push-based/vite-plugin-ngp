@@ -1411,3 +1411,15 @@ A table at the top answers "what does it change" before any scrolling. A list un
 **Cost.** A runner has 16 GB, so anything that peaks near that fails where a 32 GB laptop wouldn't. Times from this workflow aren't comparable with the Performance page's and shouldn't be published next to them. The workflow builds ngp first, about 2 minutes with a warm cache, before it measures anything. Resident sizes still count shared pages once per process.
 
 **Revisit when** the generated apps' times are wanted from CI too: that needs a check of how far a runner's medians move between runs, which nobody has made since the bench repo's finding on 2-core runners.
+
+## 104. Turn ngp's incremental compilation off in a build that runs once
+
+*11 December 2026*
+
+**Decision.** In `vite build` without `--watch`, and outside Vitest, the plugin creates both of ngp's compilers with `incremental: false`. The dev server, `vite build --watch` and Vitest keep ngp's default.
+
+**Why.** A sweep of the published releases on a GitHub runner found that the 5,000-component generated app's build went from 29.2 s and 3.64 GB under 0.2.0 to 42.4 s and 4.28 GB under 0.3.0, with `typeCheck: false`, and stayed there through 0.4.7. 0.3.0 moved ngp from Angular 22.3.0-next.2 to next.4, where `HybridCompiler` gained incremental compilation, on by default: a fingerprint of every file's inputs, a record of which components use which templates, and every file's processed output, all kept to reuse on a rebuild. A build that runs once compiles each module once and exits, so it paid for all of it and reused nothing. Under Node's CPU profiler, the same build's main thread was busy for 43.6 s with it off and 48.3 s under 0.4.7. With it off, the build took 46.9 s and 5.78 GB against 52.0 s and 6.11 GB for 0.4.7, and 39.3 s and 4.09 GB against 40.3 s and 4.30 GB with `typeCheck: false` (medians of 3 builds each, one runner, [run 48828547694](https://github.com/push-based/vite-plugin-ngp/actions/runs/48828547694)). The bundle is byte for byte the same.
+
+**Cost.** It gives back about a tenth of the build with the type-check on, and a small part of what the build lost since 0.2.0. The profile spreads the rest over work the newer ngp does per file and that the plugin can't turn off without losing diagnostics: a second, span-faithful parse of every template, extended diagnostics, source-mapped output, and a dependency's template parsed again when its own file compiles. About 3 s more is the plugin's own output cache, written on a cold build. The option isn't in the output cache's key, because the output doesn't depend on it; if ngp ever makes it change the output, the key has to include it.
+
+**Revisit when** ngp's compile gets cheaper for a single pass, or the build reuses the compile's own type-check block instead of generating a second one for the type-check, which the same profile put at about 5 s of main-thread time.

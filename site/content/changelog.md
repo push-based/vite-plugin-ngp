@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 11 December 2026
+
+### Builds
+
+- `vite build` is faster and holds less memory on a large app. ngp keeps a fingerprint of every file and every file's output for the next rebuild, and a build that runs once has no next rebuild, so the plugin now turns that off there. On a GitHub runner, the 5,000-component generated app built in 46.9 s and 5.78 GB, against 52.0 s and 6.11 GB before. The dev server, `vite build --watch` and Vitest are unchanged. [Compiling one module](how-it-works#compiling-one-module) has the numbers.
+
 ## 9 December 2026
 
 ### Benchmarks
