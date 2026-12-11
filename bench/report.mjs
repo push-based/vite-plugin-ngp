@@ -6,16 +6,16 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {parseArgs} from 'node:util';
-import {TOOL_LABEL as TOOL_LABELS, TOOL_ORDER, kb, loadResults, mem, time} from './lib/results.mjs';
+import {kb, loadResults, mem, time} from './lib/results.mjs';
 
 const {values: args, positionals} = parseArgs({allowPositionals: true, options: {out: {type: 'string'}}});
 if (positionals.length === 0) throw new Error('Usage: node report.mjs <results.json> [...]');
 
-const {files, latest, apps: APPS, appLabel: APP_LABEL, get: getRaw} = loadResults(positionals);
+const {files, latest, apps: APPS, tools, toolLabel, appLabel: APP_LABEL, get: getRaw} = loadResults(positionals);
 // Once `cli` stands for "the app's own tool", it answers for Nx too.
 const get = (app, tool, metric) => getRaw(app, tool, metric) ?? (tool === 'cli' && realOnly ? getRaw(app, 'nx', metric) : undefined);
-const TOOLS = TOOL_ORDER.filter((t) => [...latest.values()].some((r) => r.tool === t));
-const TOOL_LABEL = {...TOOL_LABELS};
+const TOOLS = [...tools];
+const TOOL_LABEL = {...toolLabel};
 // A real app's own CLI is both "its CLI" and a tool: one row for `cli` and `nx` together when
 // only real apps are in the tables, so Super Productivity's Angular CLI and Ghostfolio's Nx share
 // the row "the app's own tool".

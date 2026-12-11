@@ -20,7 +20,9 @@ on:
         description: Generated apps, comma-separated (standalone-100-s1, standalone-1000-s1, standalone-5000-s1)
         default: standalone-1000-s1,standalone-5000-s1
       tools:
-        description: Tools, comma-separated (ngp, ngp-notc, ngp-nocache, ngp-tsrs, cli, analog, oxc)
+        description: >-
+          Tools, comma-separated (ngp, ngp-notc, ngp-nocache, ngp-tsrs, cli, analog, oxc, and a
+          published release as ngp@0.4.0 or ngp-notc@0.4.0)
         default: ngp,ngp-notc,ngp-nocache,cli,analog,oxc
       metrics:
         description: Metrics, comma-separated (dev-cold, dev-warm, edit, build, typecheck)
@@ -54,10 +56,12 @@ jobs:
     env:
       NGP_TOOLCHAIN: ${{ github.workspace }}/toolchain/out
       CHROME_PATH: /usr/bin/google-chrome
-      APPS: ${{ inputs.apps || 'standalone-1000-s1,standalone-5000-s1' }}
-      TOOLS: ${{ inputs.tools || 'ngp,ngp-notc,ngp-nocache,cli,analog,oxc' }}
+      # TEMPORARY, for this pull request's sweep of the published releases: back to the inputs'
+      # defaults before it merges.
+      APPS: ${{ inputs.apps || 'standalone-5000-s1' }}
+      TOOLS: ${{ inputs.tools || 'ngp-notc@0.2.0,ngp-notc@0.3.0,ngp-notc@0.4.0,ngp-notc@0.4.3,ngp-notc@0.4.4,ngp-notc@0.4.7,ngp-notc,ngp@0.2.0,ngp@0.4.7,ngp' }}
       METRICS: ${{ inputs.metrics || 'build' }}
-      RUNS: ${{ inputs.runs || '5' }}
+      RUNS: ${{ inputs.runs || '3' }}
       WARMUP: ${{ inputs.warmup || '1' }}
     steps:
       - uses: actions/checkout@v4
@@ -96,6 +100,11 @@ jobs:
 
       - name: Generate the apps
         run: node apps.mjs
+        working-directory: bench
+
+      # Only when the tools name a published release, such as ngp-notc@0.4.0.
+      - name: Install published releases of the plugin
+        run: node plugins.mjs "$TOOLS"
         working-directory: bench
 
       # The result goes outside the checkout, so a job that fails before run.mjs writes uploads
