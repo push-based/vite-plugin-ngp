@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 14 December 2026
+
+### Docs
+
+- [Benchmarks on real apps](benchmarks) and [Status](status#what-has-been-measured-and-what-hasnt) no longer name a fix for ThingsBoard running out of memory. The pull request they pointed to is closed: it freed memory by telling ngp's analyzer that unchanged files had changed, a misuse of its invalidation API. There's no fix yet.
+
 ## 13 December 2026
 
 ### Docs

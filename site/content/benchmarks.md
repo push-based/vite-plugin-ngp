@@ -249,7 +249,7 @@ A cold start peaks higher than a restart for both tools; the result files have t
 <details>
 <summary>Why the plugin's build can hold more</summary>
 
-The plugin's build runs the type-check in a child process next to Rolldown, and on an NgModule app ngp holds each component's whole compilation scope while it compiles it. The largest app tried, ThingsBoard, with 1,400 components in NgModules that share a module of about 500 declarations, ran out of memory under 0.4.7 and isn't on this page; [pull request #187](https://github.com/push-based/vite-plugin-ngp/pull/187) keeps ngp's memory flat on such apps.
+The plugin's build runs the type-check in a child process next to Rolldown, and on an NgModule app ngp holds each component's whole compilation scope while it compiles it. The largest app tried, ThingsBoard, with 1,400 components in NgModules that share a module of about 500 declarations, ran out of memory under 0.4.7 and isn't on this page. There's no fix for that yet.
 
 </details>
 
@@ -275,7 +275,7 @@ A row where either side failed, couldn't run, or ran only through a workaround f
 | Ever Gauzy's dev server, edits and specs | **The app's own tool doesn't fit on a runner.** Nx's dev server peaks at 21 to 25 GB and its Jest run near 30 GB, and a runner has 16 |
 | Bitwarden's specs | **The app's own runner is flaky.** Jest failed one of its 15,953 tests now and then, in two of six cold runs and in the warm series, so its series never completes |
 | Kavita's specs | **Nothing to measure.** Its UI has no spec files |
-| ThingsBoard, the largest app tried | **Waiting on plugin fixes**: [#187](https://github.com/push-based/vite-plugin-ngp/pull/187), [#189](https://github.com/push-based/vite-plugin-ngp/pull/189) and [#190](https://github.com/push-based/vite-plugin-ngp/pull/190) |
+| ThingsBoard, the largest app tried | **Runs out of memory** under 0.4.7, and there's no fix yet. Its build also waits on [#189](https://github.com/push-based/vite-plugin-ngp/pull/189) and [#190](https://github.com/push-based/vite-plugin-ngp/pull/190) |
 
 ## Where these numbers are weak
 
