@@ -1,10 +1,11 @@
 # Benchmarks vite-plugin-ngp against the Angular CLI, Analog and @oxc-angular/vite on the bench's
 # generated apps, on a GitHub runner, so a measurement doesn't depend on what else a laptop is doing.
 #
-# One job: it builds ngp, generates the apps (bench/apps.mjs), and runs bench/run.mjs. By default
-# that's the production build of the 1,000- and 5,000-component apps under every tool, for its
-# peak memory and what that peak is made of. The report goes to the run's summary and the result
-# file to an artifact.
+# One job per app, each on its own runner, so the apps run in parallel: it builds ngp, generates
+# the app (bench/apps.mjs), and runs bench/run.mjs. By default that's the production build of the
+# 1,000- and 5,000-component apps under every tool, for its peak memory and what that peak is made
+# of. A last job merges the result files into one report in the run's summary; the result files
+# go to artifacts.
 #
 # The Performance page's times come from a laptop, not from here: a runner has 4 cores and a
 # network disk. Memory doesn't depend on either, which is what this workflow is for.
@@ -21,7 +22,7 @@ on:
         default: standalone-1000-s1,standalone-5000-s1
       tools:
         description: >-
-          Tools, comma-separated (ngp, ngp-notc, ngp-nocache, ngp-tsrs, cli, analog, oxc, and a
+          Tools, comma-separated (ngp, ngp-notc, ngp-nocache, ngp-tsgo, cli, analog, oxc, and a
           published release as ngp@0.4.0 or ngp-notc@0.4.0)
         default: ngp,ngp-notc,ngp-nocache,cli,analog,oxc
       metrics:
@@ -58,13 +59,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  bench:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    outputs:
+      apps: ${{ steps.plan.outputs.apps }}
+    steps:
+      - id: plan
+        env:
+          APPS: ${{ inputs.apps || 'standalone-1000-s1,standalone-5000-s1' }}
+        run: echo "apps=$(echo "$APPS" | tr -d ' ' | jq -Rc 'split(",") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
+
+  bench:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.plan.outputs.apps) }}
     env:
       NGP_TOOLCHAIN: ${{ github.workspace }}/toolchain/out
       CHROME_PATH: /usr/bin/google-chrome
-      APPS: ${{ inputs.apps || 'standalone-1000-s1,standalone-5000-s1' }}
+      APP: ${{ matrix.app }}
       TOOLS: ${{ inputs.tools || 'ngp,ngp-notc,ngp-nocache,cli,analog,oxc' }}
       METRICS: ${{ inputs.metrics || 'build' }}
       RUNS: ${{ inputs.runs || '5' }}
@@ -106,8 +122,11 @@ jobs:
           df -h "$GITHUB_WORKSPACE" | tail -1
           google-chrome --version
 
-      - name: Generate the apps
-        run: node apps.mjs
+      # An app's name says its size and seed: standalone-<components>-s<seed>.
+      - name: Generate ${{ matrix.app }}
+        run: |
+          [[ "$APP" =~ ^standalone-([0-9]+)-s([0-9]+)$ ]] || { echo "not a generated app: $APP"; exit 1; }
+          node apps.mjs --sizes "${BASH_REMATCH[1]}" --seed "${BASH_REMATCH[2]}"
         working-directory: bench
 
       # Only when the tools name a published release, such as ngp-notc@0.4.0.
@@ -121,21 +140,14 @@ jobs:
         env:
           BENCH_NODE_OPTIONS: ${{ inputs.node_options }}
         run: |
-          node run.mjs --apps "$APPS" --tools "$TOOLS" --metrics "$METRICS" \
-            --runs "$RUNS" --warmup "$WARMUP" --out "$RUNNER_TEMP/bench-generated/ci-generated.json"
+          node run.mjs --apps "$APP" --tools "$TOOLS" --metrics "$METRICS" \
+            --runs "$RUNS" --warmup "$WARMUP" --out "$RUNNER_TEMP/bench-generated/ci-$APP.json"
         working-directory: bench
 
-      - name: Report
-        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/bench-generated/ci-generated.json" ]; then
-            node bench/report.mjs "$RUNNER_TEMP/bench-generated/ci-generated.json" --out "$RUNNER_TEMP/bench-generated/report.md"
-            cat "$RUNNER_TEMP/bench-generated/report.md" >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      # After the timed runs, so the profiler never runs beside one. The profiles go in the artifact.
+      # After the timed runs, so the profiler never runs beside one, and only on the profiled app's
+      # runner. The profiles go in the artifact.
       - name: Profile
-        if: env.PROFILE != ''
+        if: env.PROFILE != '' && env.PROFILE_APP == matrix.app
         run: |
           node profile.mjs --app "$PROFILE_APP" --tools "$PROFILE" --out "$RUNNER_TEMP/bench-generated/profiles" \
             > "$RUNNER_TEMP/bench-generated/profile.md"
@@ -145,7 +157,32 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bench-generated
+          name: bench-generated-${{ matrix.app }}
           path: ${{ runner.temp }}/bench-generated
           if-no-files-found: warn
+          retention-days: 90
+
+  report:
+    needs: bench
+    if: always() && needs.bench.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-generated-*
+          path: downloaded
+          merge-multiple: true
+      - name: Report
+        run: |
+          ls downloaded
+          node bench/report.mjs downloaded/ci-*.json --out downloaded/report.md
+          cat downloaded/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-generated-report
+          path: downloaded
           retention-days: 90

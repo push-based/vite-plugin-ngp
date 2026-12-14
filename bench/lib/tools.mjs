@@ -24,11 +24,12 @@ export const VITE_CONFIGS = {
   ngp: `import {defineConfig} from 'vite';
 import {ngp} from '@push-based/vite-plugin-ngp';
 
-// vite-plugin-ngp's documented setup. The toolchain comes from NGP_TOOLCHAIN.
+// vite-plugin-ngp's documented setup, type-checking with tsrs, which the bench installs next to
+// it. The toolchain comes from NGP_TOOLCHAIN.
 export default defineConfig({
   cacheDir: 'node_modules/.vite-ngp',
   build: {outDir: 'dist-ngp'},
-  plugins: [ngp()],
+  plugins: [ngp({typeChecker: 'tsrs'})],
 });
 `,
   // Not a default: ngp with its type-check off, to compare with tools that don't type-check.
@@ -54,15 +55,16 @@ export default defineConfig({
   plugins: [ngp({typeCheck: false, cache: false})],
 });
 `,
-  // Not a default: ngp checking with tsrs instead of tsgo, to compare the two checkers.
-  'ngp-tsrs': `import {defineConfig} from 'vite';
+  // Not a default: ngp checking with tsgo, the plugin's default checker, instead of tsrs, to
+  // compare the two checkers.
+  'ngp-tsgo': `import {defineConfig} from 'vite';
 import {ngp} from '@push-based/vite-plugin-ngp';
 
-// vite-plugin-ngp's documented setup with typeChecker: 'tsrs', which the bench installs next to it.
+// vite-plugin-ngp's documented setup, type-checking with tsgo, the plugin's default.
 export default defineConfig({
-  cacheDir: 'node_modules/.vite-ngp-tsrs',
-  build: {outDir: 'dist-ngp-tsrs'},
-  plugins: [ngp({typeChecker: 'tsrs'})],
+  cacheDir: 'node_modules/.vite-ngp-tsgo',
+  build: {outDir: 'dist-ngp-tsgo'},
+  plugins: [ngp()],
 });
 `,
   analog: `import {defineConfig} from 'vite';
@@ -143,7 +145,7 @@ export const TOOLS = {
   oxc: viteTool('oxc', '@oxc-angular/vite', '@oxc-angular/vite'),
   'ngp-notc': viteTool('ngp-notc', 'vite-plugin-ngp, typeCheck off', '@push-based/vite-plugin-ngp'),
   'ngp-nocache': viteTool('ngp-nocache', 'vite-plugin-ngp, typeCheck and cache off', '@push-based/vite-plugin-ngp'),
-  'ngp-tsrs': viteTool('ngp-tsrs', 'vite-plugin-ngp, typeChecker tsrs', '@push-based/vite-plugin-ngp'),
+  'ngp-tsgo': viteTool('ngp-tsgo', 'vite-plugin-ngp, typeChecker tsgo', '@push-based/vite-plugin-ngp'),
   'analog-hmr': viteTool('analog-hmr', 'Analog, liveReload on', '@analogjs/vite-plugin-angular'),
 };
 

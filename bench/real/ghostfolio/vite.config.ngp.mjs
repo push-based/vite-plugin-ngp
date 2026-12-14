@@ -52,6 +52,7 @@ export default defineConfig(({mode}) => ({
   plugins: [
     angularServiceWorker({root: here, config: 'apps/client/ngsw-config.json', localized: true}),
     ngp({
+      typeChecker: 'tsrs',
       tsconfig: 'apps/client/tsconfig.app.json',
       entries: ['apps/client/src/main.ts'],
       polyfills: ['apps/client/src/polyfills.ts'],

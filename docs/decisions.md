@@ -1435,3 +1435,15 @@ A table at the top answers "what does it change" before any scrolling. A list un
 **Cost.** It gives back about a tenth of the build with the type-check on, and a small part of what the build lost since 0.2.0. The profile spreads the rest over work the newer ngp does per file and that the plugin can't turn off without losing diagnostics: a second, span-faithful parse of every template, extended diagnostics, source-mapped output, and a dependency's template parsed again when its own file compiles. About 3 s more is the plugin's own output cache, written on a cold build. The option isn't in the output cache's key, because the output doesn't depend on it; if ngp ever makes it change the output, the key has to include it.
 
 **Revisit when** ngp's compile gets cheaper for a single pass, or the build reuses the compile's own type-check block instead of generating a second one for the type-check, which the same profile put at about 5 s of main-thread time.
+
+## 105. Type-check with tsrs in the benchmarks
+
+*14 December 2026*
+
+**Decision.** Every plugin config in the bench sets `typeChecker: 'tsrs'`: the `ngp` tool on the generated apps and each real app's `vite.config.ngp.mjs`. `ngp-tsgo` is the opt-in variant with the plugin's default `tsgo`, and replaces `ngp-tsrs`. `real.mjs` links the bench's tsrs into each real app. The specs don't change, because the plugin doesn't type-check under Vitest. `bench-generated` now runs each app on its own runner, as `bench-real` does, and merges the result files in a last job.
+
+**Why.** The bench is there to show the plugin at its best documented setup, and tsrs is the faster checker the plugin offers: on the 5,000-component app a planted error reached the terminal in 1.02 s against 1.36 s with `tsgo`, and the dev server's and a build's peaks were about half a gigabyte lower ([Type-checking](../site/content/type-checking.md#checking-with-tsrs)). The real apps' builds and dev servers ran `tsgo` until now. One runner per generated app lets a full run of every app and metric finish in the time of its slowest app.
+
+**Cost.** The plugin's row no longer measures what a user gets from `ngp()` with no options; it measures one option away from it, and the pages have to say so. tsrs is pre-1.0 and tracks TypeScript 7.1's development branch, so a real app's check can pass with one checker and fail with the other. Result files from before this date ran `ngp` with `tsgo`, so a merge of old and new files mixes the two under one tool name. Parallel runners each build ngp first, about 2 minutes apiece.
+
+**Revisit when** the plugin's default checker changes, or tsrs falls behind `tsgo` on a real app.

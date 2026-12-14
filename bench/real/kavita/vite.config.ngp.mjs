@@ -79,6 +79,7 @@ export default defineConfig(({mode}) => ({
   plugins: [
     angularAssets(ASSETS),
     ngp({
+      typeChecker: 'tsrs',
       tsconfig: 'tsconfig.app.json',
       polyfills: ['@angular/localize/init'],
       fileReplacements: [

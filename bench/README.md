@@ -15,7 +15,7 @@ This measures vite-plugin-ngp against the three other ways to run Angular on Vit
 | Type error in dev (ngp and the CLI only) | planting `{{ benchMissingN }}` in a template | the dev server's terminal naming `benchMissingN`; then, after removing it, the terminal reporting the app clean |
 | Memory | every start, edit series and build | the peak resident memory of the tool's whole process tree, sampled every 100 ms with `ps`, and for a dev server what it holds once the page has rendered and settled, and after the edits |
 
-Memory is the sum of each process's resident set size: the Vite or CLI process plus what it spawned, which is esbuild, `tsgo`, Sass's Dart VM and worker processes, depending on the tool. Pages shared between processes count once per process, so a tree's sum is an upper bound. It's the number `top` would add up, and the one a laptop runs out of. Headless Chrome isn't in it. A build's samples also record which programs the peak was made of, such as `node` and `tsgo`, and the report prints that split next to the lowest and highest peak of the series. See [lib/memory.mjs](lib/memory.mjs).
+Memory is the sum of each process's resident set size: the Vite or CLI process plus what it spawned, which is esbuild, the plugin's type checker (tsrs, or `tsgo` in the `ngp-tsgo` variant), Sass's Dart VM and worker processes, depending on the tool. Pages shared between processes count once per process, so a tree's sum is an upper bound. It's the number `top` would add up, and the one a laptop runs out of. Headless Chrome isn't in it. A build's samples also record which programs the peak was made of, such as `node` and `tsrs`, and the report prints that split next to the lowest and highest peak of the series. See [lib/memory.mjs](lib/memory.mjs).
 
 Starts and builds take 1 warm-up and 5 measured runs by default. Edits take 2 warm-ups and 10 measured edits in one dev-server session. Reported numbers are medians. A result whose median absolute deviation exceeds 5% of its median is marked noisy in the report.
 
@@ -71,16 +71,17 @@ Every tool runs from `bench/node_modules` with Angular 22.3.2, the version ngp i
 
 | Tool | Dev | Build | Type-checks? |
 |---|---|---|---|
-| vite-plugin-ngp | `vite` with `ngp()` | `vite build` | yes, in a background `tsgo` process in dev, and before a build finishes |
+| vite-plugin-ngp | `vite` with `ngp({typeChecker: 'tsrs'})` | `vite build` | yes, in a background tsrs process in dev, and before a build finishes |
 | Angular CLI | `ng serve` (development) | `ng build` (production) | yes, in both |
 | Analog | `vite` with `angular()` and `resolve.mainFields: ['module']` | `vite build` | no: `disableTypeChecking` defaults to true |
 | @oxc-angular/vite | `vite` with `angular()` | `vite build` | no, by design |
 
-Four variants are opt-in, for questions the defaults can't answer: `ngp-notc` (`typeCheck: false`, to compare builds with the tools that don't type-check), `ngp-nocache` (`typeCheck: false` and `cache: false`, to see next to `ngp-notc` what writing the output cache costs a cold build), `ngp-tsrs` (`typeChecker: 'tsrs'`, the plugin's check with Oxc's Rust port of TypeScript 7 instead of `tsgo`; the bench installs `tsrs` for it) and `analog-hmr` (`liveReload: true`, Analog's opt-in component HMR).
+Four variants are opt-in, for questions the defaults can't answer: `ngp-notc` (`typeCheck: false`, to compare builds with the tools that don't type-check), `ngp-nocache` (`typeCheck: false` and `cache: false`, to see next to `ngp-notc` what writing the output cache costs a cold build), `ngp-tsgo` (the plugin's default `typeChecker: 'tsgo'`, to compare its check with tsrs's) and `analog-hmr` (`liveReload: true`, Analog's opt-in component HMR).
 
 Where the setup isn't what a user would get from `npm install`, and why:
 
 - **Analog is 2.8.2-beta.1, patched.** The latest stable, 2.8.1, fails `vite build` on Angular 22.3: its build optimizer calls `@angular/build`'s private `JavaScriptTransformer` without the `initializeHash()` call that 22.2 started to require. 2.8.2-beta.1 adds the call behind a version check, but the check computes the version with `Number('0-next.4')`, which is `NaN` for a prerelease, so it still fails. [patches/](patches) changes that one line to `parseInt`. On a stable Angular 22.2 or later, the unpatched beta would take the same path.
+- **The plugin type-checks with tsrs, not its default `tsgo`.** Every plugin config in the bench, on the generated apps and in each real app's `vite.config.ngp.mjs`, sets `typeChecker: 'tsrs'`: it's the faster of the two checkers the plugin offers, and the bench measures the plugin at its best documented setup. The bench installs tsrs 0.16.0-ts7.1.0-dev.20260929 and links it into each real app. Results from before 14 Dec 2026 ran `ngp` with `tsgo` and named the tsrs variant `ngp-tsrs`. Specs aren't affected: the plugin doesn't type-check under Vitest.
 - **@oxc-angular/vite 0.0.41 targets Angular 22.2.2's output.** It doesn't use Angular's compiler at all, so the Angular version only matters at runtime here.
 
 ## Real apps
@@ -156,7 +157,7 @@ The harness runs every timed command without the `CI` variable GitHub sets. The 
 
 It isn't run on every push, because a full run takes one to three hours per app, specs included. The result files behind the Benchmarks page are copied from the run's artifacts into [results/](results) as `ci-<app>.json`; each records the run's URL, the runner's CPU, cores and memory. A rerun of some of an app's metrics goes next to it as `ci-<app>.<what>.json`, such as `ci-super-productivity.specs.json`. That name sorts after the app's main file, and `report.mjs` and `charts.mjs` take the last file's result for each app, tool and metric, so pass them the files in that order: `results/ci-*.json` does.
 
-[.github/workflows/bench-generated.yml](../.github/workflows/bench-generated.yml) runs the generated apps on one runner. By default that's the production build of the 1,000- and 5,000-component apps under `ngp`, `ngp-notc`, `ngp-nocache`, `cli`, `analog` and `oxc`, for peak memory and what it's made of:
+[.github/workflows/bench-generated.yml](../.github/workflows/bench-generated.yml) runs the generated apps, one app per job on its own runner, so the apps run in parallel. By default that's the production build of the 1,000- and 5,000-component apps under `ngp`, `ngp-notc`, `ngp-nocache`, `cli`, `analog` and `oxc`, for peak memory and what it's made of:
 
 ```bash
 gh workflow run bench-generated
@@ -166,7 +167,7 @@ gh workflow run bench-generated
 gh workflow run bench-generated --ref my-branch -f node_options=--max-old-space-size=2048
 ```
 
-`--ref` measures a branch, and the inputs choose the apps, tools, metrics and runs. A tool can also be a published release of the plugin, `ngp@0.4.0` or `ngp-notc@0.4.0`, to find which release changed a number: [plugins.mjs](plugins.mjs) installs each from npm into `.work/plugins/`, and it runs on the ngp build it carries. The releases before 0.4.3 name one Angular version, and their ngp only loads with that Angular's compiler, so they get it next to them while the app keeps the bench's Angular; read such a row for what the compile cost, not as a build a user would ship. `node_options` sets `BENCH_NODE_OPTIONS`, which reaches every timed command as `NODE_OPTIONS`, and not the harness. It's for questions about Node rather than about a tool: `--max-old-space-size=2048` shows how much of a build's peak a smaller heap limit gives back, and whether the build still finishes. The result file records it, and the report says so under Environment. A pull request that changes the workflow file runs it once with the defaults. The report is in the run's summary and the result file in its `bench-generated` artifact.
+`--ref` measures a branch, and the inputs choose the apps, tools, metrics and runs. A tool can also be a published release of the plugin, `ngp@0.4.0` or `ngp-notc@0.4.0`, to find which release changed a number: [plugins.mjs](plugins.mjs) installs each from npm into `.work/plugins/`, and it runs on the ngp build it carries. The releases before 0.4.3 name one Angular version, and their ngp only loads with that Angular's compiler, so they get it next to them while the app keeps the bench's Angular; read such a row for what the compile cost, not as a build a user would ship. `node_options` sets `BENCH_NODE_OPTIONS`, which reaches every timed command as `NODE_OPTIONS`, and not the harness. It's for questions about Node rather than about a tool: `--max-old-space-size=2048` shows how much of a build's peak a smaller heap limit gives back, and whether the build still finishes. The result file records it, and the report says so under Environment. A pull request that changes the workflow file runs it once with the defaults. A last job merges the result files into one report in the run's summary; each app's result file is in its `bench-generated-<app>` artifact, and all of them in `bench-generated-report`.
 
 When a build got slower and the question is which code did it, the `profile` input names tools to build once more under Node's CPU profiler, after the timed runs:
 

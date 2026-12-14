@@ -306,6 +306,7 @@ export default defineConfig(({mode}) => ({
     themedImports(),
     compression(),
     ngp({
+      typeChecker: 'tsrs',
       tsconfig: 'tsconfig.app.json',
       entries: ['src/main.browser.ts'],
       polyfills: ['src/polyfills.ts'],

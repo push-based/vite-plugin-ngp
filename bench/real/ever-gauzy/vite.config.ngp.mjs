@@ -153,6 +153,7 @@ export default defineConfig(({mode}) => ({
   plugins: [
     angularAssets(ASSETS, SCRIPTS),
     ngp({
+      typeChecker: 'tsrs',
       tsconfig: 'tsconfig.ngp.json',
       entries: ['apps/gauzy/src/main.ts'],
       polyfills: ['apps/gauzy/src/polyfills.ts'],

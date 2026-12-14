@@ -125,6 +125,7 @@ export default defineConfig(({mode}) => ({
     requireTextsGlob(),
     angularAssets(ASSETS),
     ngp({
+      typeChecker: 'tsrs',
       tsconfig: 'tsconfig.app.json',
       polyfills: ['zone.js'],
       fileReplacements: mode === 'production' ? [{replace: 'src/environments/environment.ts', with: 'src/environments/environment.prod.ts'}] : [],

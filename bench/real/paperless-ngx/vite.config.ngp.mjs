@@ -136,6 +136,7 @@ export default defineConfig(({mode}) => ({
     angularAssets(ASSETS),
     emptyPolyfillsChunk(),
     ngp({
+      typeChecker: 'tsrs',
       tsconfig: 'tsconfig.app.json',
       polyfills: ['src/polyfills.ts'],
       fileReplacements: [

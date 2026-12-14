@@ -98,6 +98,7 @@ export default defineConfig(({mode}) => ({
     angularAssets(ASSETS),
     angularServiceWorker({root: here, config: 'ngsw-config.json'}),
     ngp({
+      typeChecker: 'tsrs',
       tsconfig: 'src/tsconfig.app.json',
       polyfills: ['src/polyfills.ts'],
       fileReplacements:

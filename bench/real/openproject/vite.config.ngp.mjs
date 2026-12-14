@@ -133,6 +133,7 @@ export default defineConfig(({command, mode}) => ({
     lazyComponentDependencies(),
     absoluteComponentStylesheets(),
     ngp({
+      typeChecker: 'tsrs',
       tsconfig: 'tsconfig.ngp.json',
       entries: ['src/main.ts'],
       polyfills: ['src/polyfills.ts'],

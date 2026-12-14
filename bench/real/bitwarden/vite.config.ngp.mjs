@@ -217,6 +217,7 @@ export default defineConfig(({command, mode}) => {
         },
       },
       ngp({
+        typeChecker: 'tsrs',
         tsconfig: 'apps/web/tsconfig.build.json',
         entries: ['apps/web/src/main.ts'],
         polyfills: ['apps/web/src/polyfills.ts'],
