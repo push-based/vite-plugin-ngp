@@ -233,10 +233,15 @@ async function editSeries(app, tool) {
     opened = await openApp(browser, url, app.gate, {markers: onMarker, ignoreHttp: app.ignoreHttp});
     await sleep(1000);
     const page = opened.page;
+    // A page that's stuck answers nothing, and Puppeteer waits 3 minutes for each call. So a try
+    // gets 10 seconds and all of them together a minute, or one stuck page holds the whole job.
     const timeOrigin = async () => {
-      for (let i = 0; i < 200; i++) {
+      const read = async () => ((await gateHolds(page, app.gate)) ? page.evaluate(() => performance.timeOrigin) : null);
+      const deadline = Date.now() + 60_000;
+      while (Date.now() < deadline) {
         try {
-          if (await gateHolds(page, app.gate)) return await page.evaluate(() => performance.timeOrigin);
+          const origin = await Promise.race([read(), sleep(10_000, null, {ref: false})]);
+          if (origin) return origin;
         } catch {}
         await sleep(25);
       }
