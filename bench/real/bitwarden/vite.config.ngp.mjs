@@ -37,6 +37,10 @@ import {ngp} from '@push-based/vite-plugin-ngp';
 //   before initialization", and the app doesn't start. With it off, ngp lists only what a
 //   template uses, as ngc does. A template edit then reloads the page, as it does under webpack's
 //   dev server, which runs with `hot: false`.
+// - `typeChecker: 'tsgo'`, where the bench's other apps check with tsrs. tsrs
+//   0.16.0-ts7.1.0-dev.20260929 reports TS7022 on `groupComponent` in
+//   libs/components/src/toggle-group/toggle.component.ts, which fails the build. The benchmark's
+//   earlier runs built the same commit with tsgo.
 
 // The repository root, whatever the working directory: Vite keeps import.meta.url pointing here.
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -217,7 +221,8 @@ export default defineConfig(({command, mode}) => {
         },
       },
       ngp({
-        typeChecker: 'tsrs',
+        // Not tsrs, as in the other apps' configs; see the header.
+        typeChecker: 'tsgo',
         tsconfig: 'apps/web/tsconfig.build.json',
         entries: ['apps/web/src/main.ts'],
         polyfills: ['apps/web/src/polyfills.ts'],

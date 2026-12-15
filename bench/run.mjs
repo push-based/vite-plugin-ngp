@@ -564,8 +564,9 @@ try {
         // runner at all: Nx's dev server on Ever Gauzy needs more memory than a runner has.
         // `cli.ciSkip` is the app's own tool's; a top-level `ciSkip` is both tools', for a
         // comparison that has nothing to compare with once one side can't run.
-        const ciSkip = (tool) =>
-          process.env['GITHUB_ACTIONS'] ? (app.pin?.ciSkip?.[metric] ?? (tool.id !== 'ngp' ? app.pin?.cli?.ciSkip?.[metric] : null)) : null;
+        // `typecheck` runs in a dev server, so what keeps a tool's dev server off CI keeps it off too.
+        const skipIn = (reasons) => reasons?.[metric] ?? (metric === 'typecheck' ? reasons?.['dev-cold'] : undefined);
+        const ciSkip = (tool) => (process.env['GITHUB_ACTIONS'] ? (skipIn(app.pin?.ciSkip) ?? (tool.id !== 'ngp' ? skipIn(app.pin?.cli?.ciSkip) : null)) : null);
         const runnable = active.filter((tool) => {
           const why = ciSkip(tool);
           if (!why) return true;
