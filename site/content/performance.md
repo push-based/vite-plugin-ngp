@@ -25,7 +25,7 @@ Generated Angular apps of 100 to 5,000 components, under four toolchains, on one
 - **`@oxc-angular/vite` matches the plugin's typical template edit and is faster and lighter at everything else**, but it uses its own compiler, doesn't type-check, and its builds don't split `@defer` blocks into their own chunks.
 
 > [!NOTE]
-> Every figure on this page is from 17 October 2026, on Angular `22.3.0-next.2`, when the plugin linked libraries with Angular's Babel linker. Two changes have landed since, and the bench hasn't been rerun after either: on 9 November the plugin moved to Angular's linker over Vite's oxc parser ([How it works](how-it-works#linking-libraries)), and its ngp is now built from Angular `22.3.2`. [Issue #158](https://github.com/push-based/vite-plugin-ngp/issues/158) tracks the rerun. [Benchmarks on real apps](benchmarks) has a newer run, from 8 and 9 December 2026 on `22.3.2` and the plugin's 0.4.7.
+> Every figure on this page, and every table but [the one from a GitHub runner](performance#on-a-github-runner-14-december), is from 17 October 2026, on Angular `22.3.0-next.2`, when the plugin linked libraries with Angular's Babel linker. Two changes have landed since, and the laptop run hasn't been repeated after either: on 9 November the plugin moved to Angular's linker over Vite's oxc parser ([How it works](how-it-works#linking-libraries)), and its ngp is now built from Angular `22.3.2`. [Issue #158](https://github.com/push-based/vite-plugin-ngp/issues/158) tracks the rerun. [Benchmarks on real apps](benchmarks) has newer runs, from December 2026 on `22.3.2`.
 
 > [!WARNING]
 > ⚠︎ marks `@oxc-angular/vite` in every table and figure. It's an experiment, not a tool to move an app to: VoidZero built it to show that Angular could compile in Rust, and the launch post called it "an experiment for research purposes". It's missing features Angular's compiler has, such as giving `@defer` blocks their own chunks. It passed every check on these generated apps, but don't expect a real app to behave as it does under `ng build`, and its README says it's "actively seeking maintainers", so don't count on fixes. Read its numbers as what a compiler written in Rust can reach, not as a tool you can rely on. [Comparison](comparison#maturity-and-installing-it) has more.
@@ -282,6 +282,28 @@ A cold start peaks higher for every tool, because Vite's pre-bundling and the CL
 - **Both peak higher during the edits**, the plugin at 2.5 GB and Analog at 3.6. The plugin's check runs again after each edit, and the harness doesn't separate its share from Vite's, but the tsrs row does: with tsrs the same edits peak at 2.0 GB, so about half a gigabyte of that peak is `tsgo`.
 - **`@oxc-angular/vite` holds a quarter of a gigabyte at every size**, with no type-checker and a compiler that keeps no program.
 - **Builds are even.** The plugin's build of the 5,000-component app peaks at 4.8 GB against `ng build`'s 4.6, and 3.8 GB without the type-check, a little above Analog's 3.4. The gigabyte between those two plugin rows is `tsgo` checking the program next to Rolldown: the harness can't separate the two processes, but the type-check is the only difference between the rows. With tsrs the same build peaks at 4.4 GB.
+
+## On a GitHub runner, 14 December
+
+The 5,000-component app again, on current versions: Angular 22.3.2 and the plugin at commit `f3c606e`, which is 0.4.7 plus what merged since. Every tool ran on one 4-core GitHub runner ([the run](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340178483)). Medians of 5 starts or builds and 10 edits.
+
+| At 5,000 components | Plugin, `tsrs` | Plugin, `tsgo` | Angular CLI | Analog | `@oxc-angular/vite` ⚠︎ |
+|---|---:|---:|---:|---:|---:|
+| Dev server, cold start | 2.57 s | 2.64 s | 42.2 s | 9.01 s | 2.35 s |
+| Dev server, restart | 1.16 s | 1.18 s | 38.7 s | 7.65 s | 896 ms |
+| Template edit | 73 ms ±6% | 73 ms | 3.42 s | 4.40 s ±7%, reload | 10 ms ±5% |
+| `.ts` edit, reload | 226 ms | 352 ms ±14% | 3.69 s | 4.24 s ±9% | 145 ms ±5% |
+| Type error shown | 894 ms | 1.94 s | 3.19 s | — | — |
+| Production build | 36.9 s | 39.7 s | 40.9 s | 29.4 s | 3.52 s |
+| Dev server memory, restarted | 1,004 MB | 1,009 MB | 5.26 GB | 1.45 GB | 386 MB |
+| Build memory, peak | 4.97 GB | 5.76 GB | 4.47 GB | 3.53 GB | 1.66 GB |
+
+- **The dev server's lead over `ng serve` holds**: 16 times faster cold, 33 times on a restart, and a fifth of the memory.
+- **The build's lead is smaller here.** With tsrs the plugin builds 10% faster than `ng build`, where the laptop had a third. A runner has 4 cores and the laptop 12, which may be why; nobody has checked.
+- **The plugin's build holds more memory than `ng build`'s**, by 0.5 GB with tsrs and 1.3 GB with `tsgo`. Without the type-check it's 4.10 GB and 33.2 s.
+- **tsrs halves the wait for a type error** and takes 0.8 GB off a build's peak. Its builds were 7% faster at the median, but the two series overlap.
+
+The same run measured the 100- and 1,000-component apps, each on a runner of its own. Those runners had three different CPUs, so their times can't show how a tool grows with the app, and they aren't in the tables above. They're in the [result files](https://github.com/push-based/vite-plugin-ngp/tree/main/bench/results), as `2026-12-14-runner-standalone-*.json`. At 1,000 components the plugin's build also peaked above `ng build`'s, 1.58 GB against 1.34, and at 100 `ng serve` named a type error sooner, in 245 ms against 397.
 
 ## What it adds up to
 

@@ -17,7 +17,7 @@ description: How the benchmark runs Kavita's web UI: its commit, the ng serve an
 | The page measured | The login page, where a signed-out visitor lands |
 | Specs | None: the UI has no spec files |
 | Backend | A stub for the .NET API |
-| Measured in | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) on an AMD EPYC 9V45 |
+| Measured in | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) on an AMD EPYC 9V45 |
 
 ## The files
 
@@ -78,4 +78,4 @@ There's no `.ts` edit. Every string the login page renders comes from Transloco'
 - **The specs.** The web UI has no spec files at this commit; Kavita's tests are the .NET projects for its API.
 - **A `.ts` edit**, for the reason above.
 
-A result that was measured and isn't published yet is listed in the note at the top of [Benchmarks on real apps](benchmarks), with the reason.
+A result that was measured and isn't published is listed under [What isn't on this page](benchmarks#what-isnt-on-this-page), with the reason.

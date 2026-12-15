@@ -17,7 +17,7 @@ description: How the benchmark runs paperless-ngx's UI: its commit, the ng serve
 | The page measured | The dashboard of a signed-in superuser with an empty archive |
 | Specs | Jest under `ng test`: 200 of 201 spec files |
 | Backend | A stub for the Django API and its status WebSocket |
-| Measured in | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) on an AMD EPYC 9V45, [48229812167](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229812167) on an AMD EPYC 7763 for the specs in `vmForks` |
+| Measured in | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) on an AMD EPYC 9V74, [48229812167](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229812167) on an AMD EPYC 7763 for the specs in `vmForks` |
 
 ## The files
 
@@ -102,4 +102,4 @@ Vitest's default pool builds a fresh jsdom for every spec file, as Jest does, an
 
 Nothing is structurally missing: every metric has a series on both sides.
 
-A result that was measured and isn't published yet is listed in the note at the top of [Benchmarks on real apps](benchmarks), with the reason.
+A result that was measured and isn't published is listed under [What isn't on this page](benchmarks#what-isnt-on-this-page), with the reason.

@@ -13,6 +13,14 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - [Benchmarks on real apps](benchmarks) and [Status](status#what-has-been-measured-and-what-hasnt) no longer name a fix for ThingsBoard running out of memory. The pull request they pointed to is closed: it freed memory by telling ngp's analyzer that unchanged files had changed, a misuse of its invalidation API. There's no fix yet.
 
+## 15 December 2026
+
+### Benchmarks
+
+- [Benchmarks on real apps](benchmarks) has new numbers for seven of its nine apps, with the plugin checking types with [tsrs](type-checking#checking-with-tsrs). Its builds are 1.2 to 4.4 times faster than the app's own tool on those seven, up from 1.03 to 4.3 on 8 December, and hold less memory than it on six. Two changes are behind that, tsrs and the [build change of 11 December](how-it-works#compiling-one-module), and the run doesn't separate them. Ever Gauzy and Bitwarden keep their earlier numbers: one runner shut down, and tsrs reports a type error on Bitwarden that fails its build. [What changed since 8 December](benchmarks-method#what-changed-since-8-december)
+- The page now has the comparisons it held back because the plugin was slower. The spec suites of Super Productivity, DSpace and paperless-ngx run 1.5 to 3.3 times slower under Vitest with the plugin than under Karma or Jest, and Ghostfolio's warm run 1.5 times slower. OpenProject's dev server, slower on 8 December, is now 1.1 to 1.3 times faster than `ng serve`. [Running the specs](benchmarks#running-the-specs)
+- [Performance](performance#on-a-github-runner-14-december) has the 5,000-component app on current versions, on a GitHub runner, next to October's laptop run. tsrs names a type error there in 894 ms where `tsgo` takes 1.94 s.
+
 ## 13 December 2026
 
 ### Docs

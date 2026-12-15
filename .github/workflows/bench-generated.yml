@@ -1,7 +1,8 @@
 # Benchmarks vite-plugin-ngp against the Angular CLI, Analog and @oxc-angular/vite on the bench's
 # generated apps, on a GitHub runner, so a measurement doesn't depend on what else a laptop is doing.
 #
-# One job per app, each on its own runner, so the apps run in parallel: it builds ngp, generates
+# One job per app, each on its own runner, so the apps run in parallel. The runners' CPUs differ, so
+# compare the tools at one size, not one size with another. Each job: it builds ngp, generates
 # the app (bench/apps.mjs), and runs bench/run.mjs. By default that's the production build of the
 # 1,000- and 5,000-component apps under every tool, for its peak memory and what that peak is made
 # of. A last job merges the result files into one report in the run's summary; the result files

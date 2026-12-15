@@ -17,7 +17,7 @@ description: How the benchmark runs DSpace's UI: its commit, the webpack and plu
 | The page measured | The home page for a visitor: the theme's news, five communities and the recent submissions |
 | Specs | Karma and Jasmine in Chrome: 741 of 960 spec files |
 | Backend | A stub for the Java REST API, from saved responses of the public demo |
-| Measured in | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) on an AMD EPYC 9V74 |
+| Measured in | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) on an AMD EPYC 7763 |
 
 ## The files
 
@@ -104,4 +104,4 @@ Over the list Karma counts 4,623 tests and Vitest 5,566. The difference is spec 
 
 - **The server build.** DSpace renders on the server in production, through its Express `server.ts`. The bench measures the browser app only: `ng serve` and `ng build` without the server build, against the plugin's dev server and `vite build`.
 
-A result that was measured and isn't published yet is listed in the note at the top of [Benchmarks on real apps](benchmarks), with the reason.
+A result that was measured and isn't published is listed under [What isn't on this page](benchmarks#what-isnt-on-this-page), with the reason.

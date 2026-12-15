@@ -17,7 +17,7 @@ description: How the benchmark runs Squidex's frontend: its commit, the ng serve
 | The page measured | The apps page of a signed-in user with one app |
 | Specs | `ng test`'s unit-test builder, Vitest on jsdom: all 156 spec files |
 | Backend | A stub for the ASP.NET backend, including what it injects into `index.html` |
-| Measured in | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) on an AMD EPYC 7763 |
+| Measured in | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) on an AMD EPYC 7763 |
 
 ## The files
 
@@ -89,4 +89,4 @@ The two sides count different numbers of tests. 25 specs import a helper from an
 
 - **A `.ts` edit**, for the reason above.
 
-A result that was measured and isn't published yet is listed in the note at the top of [Benchmarks on real apps](benchmarks), with the reason.
+A result that was measured and isn't published is listed under [What isn't on this page](benchmarks#what-isnt-on-this-page), with the reason.

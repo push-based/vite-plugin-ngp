@@ -1,7 +1,7 @@
 {
   "environment": {
-    "date": "2026-12-08T22:39:40.473Z",
-    "commit": "1d72aaf",
+    "date": "2026-12-14T16:52:58.768Z",
+    "commit": "f3c606e",
     "pluginDirty": false,
     "machine": {
       "cpu": "AMD EPYC 9V45 96-Core Processor",
@@ -26,6 +26,7 @@
     },
     "patches": [
       "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
       "real/dspace.patch",
       "real/ever-gauzy.patch",
       "real/ghostfolio.patch",
@@ -36,14 +37,14 @@
       "real/super-productivity.patch"
     ],
     "ci": {
-      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485",
-      "runner": "GitHub Actions 1000011813",
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981",
+      "runner": "GitHub Actions 1000012912",
       "image": "ubuntu26 20261129.15.1"
     },
     "ngp": {
       "toolchain": "toolchain/out",
       "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from. a16abcc is the commit the 22.3.2 release was cut at.\nANGULAR_SHA=a16abcc45717019eeac3dbac099ed79a5fc5847d\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.3.2, so it stays on the CLI's\n# newest 22.3 release (packages/vite-plugin-ngp/package.json holds that version). The plugin's\n# peer range is wider: site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.3.2\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
-      "plugin": "1d72aaf"
+      "plugin": "f3c606e"
     }
   },
   "settings": {
@@ -51,7 +52,8 @@
     "warmup": 1,
     "edits": 10,
     "editWarmup": 2,
-    "maxLoad": null
+    "maxLoad": null,
+    "nodeOptions": null
   },
   "apps": [
     {
@@ -100,130 +102,130 @@
       "errors": [],
       "samples": [
         {
-          "fcp": 6150.5,
-          "firstPaint": 6150.5,
-          "rendered": 7674,
-          "answered": 356,
+          "fcp": 5317.300048828125,
+          "firstPaint": 5317.300048828125,
+          "rendered": 6709,
+          "answered": 324,
           "documents": 1,
           "memory": {
-            "peak": 1853997056,
+            "peak": 1928220672,
             "peakProcesses": 2,
-            "settled": 1842872320,
+            "settled": 1744674816,
             "settledProcesses": 2
           },
           "load": [
-            2.4,
-            0.94,
-            0.35
+            3.01,
+            1.21,
+            0.45
           ]
         },
         {
-          "fcp": 6256.699951171875,
-          "firstPaint": 6256.699951171875,
-          "rendered": 7818,
-          "answered": 380,
+          "fcp": 5446.300048828125,
+          "firstPaint": 5446.300048828125,
+          "rendered": 6985,
+          "answered": 313,
           "documents": 1,
           "memory": {
-            "peak": 1776914432,
+            "peak": 1805221888,
             "peakProcesses": 2,
-            "settled": 1776914432,
+            "settled": 1670991872,
             "settledProcesses": 2
           },
           "load": [
-            3.22,
-            1.29,
-            0.49
+            3.17,
+            1.44,
+            0.55
           ]
         },
         {
-          "fcp": 6122.10009765625,
-          "firstPaint": 6122.10009765625,
-          "rendered": 7658,
-          "answered": 375,
+          "fcp": 5479.800048828125,
+          "firstPaint": 5479.800048828125,
+          "rendered": 6795,
+          "answered": 353,
           "documents": 1,
           "memory": {
-            "peak": 1744793600,
+            "peak": 1828425728,
             "peakProcesses": 2,
-            "settled": 1744793600,
+            "settled": 1621458944,
             "settledProcesses": 2
           },
           "load": [
-            2.42,
-            1.31,
-            0.52
-          ]
-        },
-        {
-          "fcp": 5858.800048828125,
-          "firstPaint": 5858.800048828125,
-          "rendered": 7392,
-          "answered": 372,
-          "documents": 1,
-          "memory": {
-            "peak": 1718452224,
-            "peakProcesses": 2,
-            "settled": 1662685184,
-            "settledProcesses": 2
-          },
-          "load": [
-            2.37,
-            1.39,
+            2.49,
+            1.45,
             0.58
           ]
         },
         {
-          "fcp": 6184.800048828125,
-          "firstPaint": 6184.800048828125,
-          "rendered": 7664,
-          "answered": 372,
+          "fcp": 6096.39990234375,
+          "firstPaint": 6096.39990234375,
+          "rendered": 7680,
+          "answered": 360,
           "documents": 1,
           "memory": {
-            "peak": 1757081600,
+            "peak": 1792307200,
             "peakProcesses": 2,
-            "settled": 1681149952,
+            "settled": 1690439680,
             "settledProcesses": 2
           },
           "load": [
-            2.32,
-            1.49,
-            0.64
+            3.86,
+            1.85,
+            0.74
+          ]
+        },
+        {
+          "fcp": 5811.89990234375,
+          "firstPaint": 5811.89990234375,
+          "rendered": 7352,
+          "answered": 336,
+          "documents": 1,
+          "memory": {
+            "peak": 1862127616,
+            "peakProcesses": 2,
+            "settled": 1741328384,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.21,
+            1.92,
+            0.81
           ]
         }
       ],
       "fcp": {
         "n": 5,
-        "median": 6150.5,
-        "min": 5858.800048828125,
-        "max": 6256.699951171875,
-        "madPct": 0.5576790314303716
+        "median": 5479.800048828125,
+        "min": 5317.300048828125,
+        "max": 6096.39990234375,
+        "madPct": 2.96543666834616
       },
       "rendered": {
         "n": 5,
-        "median": 7664,
-        "min": 7392,
-        "max": 7818,
-        "madPct": 0.1304801670146138
+        "median": 6985,
+        "min": 6709,
+        "max": 7680,
+        "madPct": 3.9513242662848964
       },
       "answered": {
         "n": 5,
-        "median": 372,
-        "min": 356,
-        "max": 380,
-        "madPct": 0.8064516129032258
+        "median": 336,
+        "min": 313,
+        "max": 360,
+        "madPct": 5.059523809523809
       },
       "memoryPeak": {
         "n": 5,
-        "median": 1757081600,
-        "min": 1718452224,
-        "max": 1853997056,
-        "madPct": 1.1287371058919518
+        "median": 1828425728,
+        "min": 1792307200,
+        "max": 1928220672,
+        "madPct": 1.8432188676793766
       },
       "memorySettled": {
         "n": 5,
-        "median": 1744793600,
-        "min": 1662685184,
-        "max": 1842872320,
-        "madPct": 3.647631903280709
+        "median": 1690439680,
+        "min": 1621458944,
+        "max": 1744674816,
+        "madPct": 3.0103827188912176
       }
     },
     {
@@ -238,130 +240,130 @@
       "errors": [],
       "samples": [
         {
-          "fcp": 19473.10009765625,
-          "firstPaint": 19473.10009765625,
-          "rendered": 19590,
-          "answered": 17284,
+          "fcp": 16405,
+          "firstPaint": 16405,
+          "rendered": 16493,
+          "answered": 14549,
           "documents": 1,
           "memory": {
-            "peak": 3470262272,
+            "peak": 3551924224,
             "peakProcesses": 4,
-            "settled": 3470262272,
+            "settled": 3551924224,
             "settledProcesses": 4
           },
           "load": [
-            2.35,
-            0.97,
-            0.37
+            3.37,
+            1.35,
+            0.5
           ]
         },
         {
-          "fcp": 19418.89990234375,
-          "firstPaint": 19418.89990234375,
-          "rendered": 19530,
-          "answered": 17301,
+          "fcp": 16867.800048828125,
+          "firstPaint": 16867.800048828125,
+          "rendered": 16953,
+          "answered": 15012,
           "documents": 1,
           "memory": {
-            "peak": 3527634944,
+            "peak": 3572572160,
             "peakProcesses": 4,
-            "settled": 3527634944,
+            "settled": 3572572160,
             "settledProcesses": 4
           },
           "load": [
-            2.88,
-            1.28,
-            0.49
+            2.99,
+            1.46,
+            0.57
           ]
         },
         {
-          "fcp": 18764,
-          "firstPaint": 18764,
-          "rendered": 18859,
-          "answered": 16688,
+          "fcp": 17424,
+          "firstPaint": 17424,
+          "rendered": 17523,
+          "answered": 15451,
           "documents": 1,
           "memory": {
-            "peak": 3489775616,
+            "peak": 3553767424,
             "peakProcesses": 4,
-            "settled": 3489775616,
+            "settled": 3553767424,
             "settledProcesses": 4
           },
           "load": [
-            2.2,
-            1.3,
-            0.53
+            2.93,
+            1.56,
+            0.62
           ]
         },
         {
-          "fcp": 18785.39990234375,
-          "firstPaint": 18785.39990234375,
-          "rendered": 18899,
-          "answered": 16624,
+          "fcp": 18224.5,
+          "firstPaint": 18224.5,
+          "rendered": 18312,
+          "answered": 16205,
           "documents": 1,
           "memory": {
-            "peak": 3520765952,
+            "peak": 3526877184,
+            "peakProcesses": 4,
+            "settled": 3521556480,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.97,
+            1.94,
+            0.78
+          ]
+        },
+        {
+          "fcp": 17746.800048828125,
+          "firstPaint": 17746.800048828125,
+          "rendered": 17841,
+          "answered": 15793,
+          "documents": 1,
+          "memory": {
+            "peak": 3515445248,
             "peakProcesses": 4,
             "settled": 3515445248,
             "settledProcesses": 4
           },
           "load": [
-            2.31,
-            1.41,
-            0.59
-          ]
-        },
-        {
-          "fcp": 17645.89990234375,
-          "firstPaint": 17645.89990234375,
-          "rendered": 17724,
-          "answered": 15724,
-          "documents": 1,
-          "memory": {
-            "peak": 3523866624,
-            "peakProcesses": 4,
-            "settled": 3523866624,
-            "settledProcesses": 4
-          },
-          "load": [
-            2.11,
-            1.47,
-            0.64
+            3.65,
+            2.06,
+            0.86
           ]
         }
       ],
       "fcp": {
         "n": 5,
-        "median": 18785.39990234375,
-        "min": 17645.89990234375,
-        "max": 19473.10009765625,
-        "madPct": 3.3722997822418552
+        "median": 17424,
+        "min": 16405,
+        "max": 18224.5,
+        "madPct": 3.1921484800957014
       },
       "rendered": {
         "n": 5,
-        "median": 18899,
-        "min": 17724,
-        "max": 19590,
-        "madPct": 3.3388009947616277
+        "median": 17523,
+        "min": 16493,
+        "max": 18312,
+        "madPct": 3.2528676596473205
       },
       "answered": {
         "n": 5,
-        "median": 16688,
-        "min": 15724,
-        "max": 17301,
-        "madPct": 3.5714285714285716
+        "median": 15451,
+        "min": 14549,
+        "max": 16205,
+        "madPct": 2.8412400491877547
       },
       "memoryPeak": {
         "n": 5,
-        "median": 3520765952,
-        "min": 3470262272,
-        "max": 3527634944,
-        "madPct": 0.19509936456008992
+        "median": 3551924224,
+        "min": 3515445248,
+        "max": 3572572160,
+        "madPct": 0.581316905931831
       },
       "memorySettled": {
         "n": 5,
-        "median": 3515445248,
-        "min": 3470262272,
-        "max": 3527634944,
-        "madPct": 0.3467468596455865
+        "median": 3551924224,
+        "min": 3515445248,
+        "max": 3572572160,
+        "madPct": 0.581316905931831
       }
     },
     {
@@ -376,130 +378,130 @@
       "errors": [],
       "samples": [
         {
-          "fcp": 3566.5,
-          "firstPaint": 3566.5,
-          "rendered": 4981,
-          "answered": 329,
-          "documents": 1,
-          "memory": {
-            "peak": 1161052160,
-            "peakProcesses": 2,
-            "settled": 1161052160,
-            "settledProcesses": 2
-          },
-          "load": [
-            2.95,
-            1.9,
-            0.86
-          ]
-        },
-        {
-          "fcp": 3504.699951171875,
-          "firstPaint": 3504.699951171875,
-          "rendered": 4914,
+          "fcp": 3810.39990234375,
+          "firstPaint": 3810.39990234375,
+          "rendered": 5277,
           "answered": 330,
           "documents": 1,
           "memory": {
-            "peak": 1180491776,
+            "peak": 1099165696,
             "peakProcesses": 2,
-            "settled": 1180491776,
+            "settled": 1099165696,
             "settledProcesses": 2
           },
           "load": [
-            2.22,
-            1.83,
-            0.87
+            3.51,
+            2.43,
+            1.09
           ]
         },
         {
-          "fcp": 3507.199951171875,
-          "firstPaint": 3507.199951171875,
-          "rendered": 4911,
-          "answered": 327,
+          "fcp": 3777.89990234375,
+          "firstPaint": 3777.89990234375,
+          "rendered": 5384,
+          "answered": 340,
           "documents": 1,
           "memory": {
-            "peak": 1132122112,
+            "peak": 1095053312,
             "peakProcesses": 2,
-            "settled": 1129676800,
+            "settled": 1095053312,
             "settledProcesses": 2
           },
           "load": [
-            2,
-            1.81,
-            0.89
+            2.84,
+            2.36,
+            1.11
           ]
         },
         {
-          "fcp": 3647.89990234375,
-          "firstPaint": 3647.89990234375,
-          "rendered": 5099,
-          "answered": 336,
+          "fcp": 3187.5,
+          "firstPaint": 3187.5,
+          "rendered": 4485,
+          "answered": 309,
           "documents": 1,
           "memory": {
-            "peak": 1127612416,
+            "peak": 1094066176,
             "peakProcesses": 2,
-            "settled": 1127612416,
+            "settled": 1094066176,
             "settledProcesses": 2
           },
           "load": [
-            2.59,
-            1.97,
-            0.97
+            2.69,
+            2.38,
+            1.15
           ]
         },
         {
-          "fcp": 3682.60009765625,
-          "firstPaint": 3682.60009765625,
-          "rendered": 5287,
-          "answered": 334,
+          "fcp": 3252.5,
+          "firstPaint": 3252.5,
+          "rendered": 4576,
+          "answered": 314,
           "documents": 1,
           "memory": {
-            "peak": 1153908736,
+            "peak": 1151307776,
             "peakProcesses": 2,
-            "settled": 1150164992,
+            "settled": 1113649152,
             "settledProcesses": 2
           },
           "load": [
-            2.85,
-            2.1,
-            1.04
+            2.89,
+            2.43,
+            1.2
+          ]
+        },
+        {
+          "fcp": 3260.800048828125,
+          "firstPaint": 3260.800048828125,
+          "rendered": 4581,
+          "answered": 354,
+          "documents": 1,
+          "memory": {
+            "peak": 1144561664,
+            "peakProcesses": 2,
+            "settled": 1144561664,
+            "settledProcesses": 2
+          },
+          "load": [
+            2.43,
+            2.37,
+            1.21
           ]
         }
       ],
       "fcp": {
         "n": 5,
-        "median": 3566.5,
-        "min": 3504.699951171875,
-        "max": 3682.60009765625,
-        "madPct": 1.7327926210044862
+        "median": 3260.800048828125,
+        "min": 3187.5,
+        "max": 3810.39990234375,
+        "madPct": 2.247916085945465
       },
       "rendered": {
         "n": 5,
-        "median": 4981,
-        "min": 4911,
-        "max": 5287,
-        "madPct": 1.4053402931138326
+        "median": 4581,
+        "min": 4485,
+        "max": 5384,
+        "madPct": 2.0956123117223315
       },
       "answered": {
         "n": 5,
         "median": 330,
-        "min": 327,
-        "max": 336,
-        "madPct": 0.9090909090909091
+        "min": 309,
+        "max": 354,
+        "madPct": 4.848484848484849
       },
       "memoryPeak": {
         "n": 5,
-        "median": 1153908736,
-        "min": 1127612416,
-        "max": 1180491776,
-        "madPct": 1.888071675020233
+        "median": 1099165696,
+        "min": 1094066176,
+        "max": 1151307776,
+        "madPct": 0.4639446098579845
       },
       "memorySettled": {
         "n": 5,
-        "median": 1150164992,
-        "min": 1127612416,
-        "max": 1180491776,
-        "madPct": 1.78132634382946
+        "median": 1099165696,
+        "min": 1094066176,
+        "max": 1144561664,
+        "madPct": 0.4639446098579845
       }
     },
     {
@@ -514,130 +516,130 @@
       "errors": [],
       "samples": [
         {
-          "fcp": 16164,
-          "firstPaint": 16164,
-          "rendered": 16265,
-          "answered": 15508,
+          "fcp": 17041.10009765625,
+          "firstPaint": 17041.10009765625,
+          "rendered": 17138,
+          "answered": 16413,
           "documents": 1,
           "memory": {
-            "peak": 2749440000,
+            "peak": 2699173888,
             "peakProcesses": 4,
-            "settled": 2749440000,
+            "settled": 2699173888,
             "settledProcesses": 4
           },
           "load": [
-            2.81,
-            1.91,
-            0.87
+            3.31,
+            2.41,
+            1.09
           ]
         },
         {
-          "fcp": 16498.60009765625,
-          "firstPaint": 16498.60009765625,
-          "rendered": 16599,
-          "answered": 15903,
+          "fcp": 16743.300048828125,
+          "firstPaint": 16743.300048828125,
+          "rendered": 16839,
+          "answered": 16227,
           "documents": 1,
           "memory": {
-            "peak": 2691805184,
+            "peak": 2721366016,
             "peakProcesses": 4,
-            "settled": 2691805184,
+            "settled": 2721366016,
             "settledProcesses": 4
           },
           "load": [
-            2.12,
-            1.81,
-            0.87
+            2.78,
+            2.37,
+            1.12
           ]
         },
         {
-          "fcp": 16788.5,
-          "firstPaint": 16788.5,
-          "rendered": 16887,
-          "answered": 16190,
+          "fcp": 14608.199951171875,
+          "firstPaint": 14608.199951171875,
+          "rendered": 14703,
+          "answered": 14059,
           "documents": 1,
           "memory": {
-            "peak": 2609111040,
+            "peak": 2585337856,
             "peakProcesses": 4,
-            "settled": 2609111040,
+            "settled": 2580037632,
             "settledProcesses": 4
           },
           "load": [
-            2.08,
-            1.83,
-            0.9
+            2.64,
+            2.37,
+            1.15
           ]
         },
         {
-          "fcp": 16681.5,
-          "firstPaint": 16681.5,
-          "rendered": 16824,
-          "answered": 16109,
+          "fcp": 14594.5,
+          "firstPaint": 14594.5,
+          "rendered": 14678,
+          "answered": 14047,
           "documents": 1,
           "memory": {
-            "peak": 2694631424,
+            "peak": 2632609792,
             "peakProcesses": 4,
-            "settled": 2694631424,
+            "settled": 2632609792,
             "settledProcesses": 4
           },
           "load": [
-            2.88,
-            2.05,
-            1.01
+            2.83,
+            2.44,
+            1.21
           ]
         },
         {
-          "fcp": 17079.10009765625,
-          "firstPaint": 17079.10009765625,
-          "rendered": 17154,
-          "answered": 16497,
+          "fcp": 14724.699951171875,
+          "firstPaint": 14724.699951171875,
+          "rendered": 14793,
+          "answered": 14183,
           "documents": 1,
           "memory": {
-            "peak": 2706935808,
+            "peak": 2716422144,
             "peakProcesses": 4,
-            "settled": 2706935808,
+            "settled": 2711121920,
             "settledProcesses": 4
           },
           "load": [
-            2.7,
-            2.08,
-            1.04
+            3.42,
+            2.58,
+            1.29
           ]
         }
       ],
       "fcp": {
         "n": 5,
-        "median": 16681.5,
-        "min": 16164,
-        "max": 17079.10009765625,
-        "madPct": 1.0964235970611156
+        "median": 14724.699951171875,
+        "min": 14594.5,
+        "max": 17041.10009765625,
+        "madPct": 0.8842282124839695
       },
       "rendered": {
         "n": 5,
-        "median": 16824,
-        "min": 16265,
-        "max": 17154,
-        "madPct": 1.3373751783166905
+        "median": 14793,
+        "min": 14678,
+        "max": 17138,
+        "madPct": 0.7773947137159467
       },
       "answered": {
         "n": 5,
-        "median": 16109,
-        "min": 15508,
-        "max": 16497,
-        "madPct": 1.2787882550127259
+        "median": 14183,
+        "min": 14047,
+        "max": 16413,
+        "madPct": 0.9588944511034337
       },
       "memoryPeak": {
         "n": 5,
-        "median": 2694631424,
-        "min": 2609111040,
-        "max": 2749440000,
-        "madPct": 0.4566258632037685
+        "median": 2699173888,
+        "min": 2585337856,
+        "max": 2721366016,
+        "madPct": 0.8221822276312715
       },
       "memorySettled": {
         "n": 5,
-        "median": 2694631424,
-        "min": 2609111040,
-        "max": 2749440000,
-        "madPct": 0.4566258632037685
+        "median": 2699173888,
+        "min": 2580037632,
+        "max": 2721366016,
+        "madPct": 0.8221822276312715
       }
     },
     {
@@ -651,8 +653,8 @@
       "ok": false,
       "unsupported": "No .ts edit: every string the login page renders comes from Transloco's translation files or from a template, so there is nothing a class edit could change that the harness can see. The one string a .ts file puts on the page is the auth guard's toast, and the guard runs only on the redirect to /login, not when the page reloads at /login after the edit.",
       "memory": {
-        "peak": 1872949248,
-        "afterEdits": 1246900224,
+        "peak": 1508212736,
+        "afterEdits": 1301626880,
         "processes": 2
       }
     },
@@ -668,108 +670,108 @@
       "errors": [],
       "samples": [
         {
-          "ms": 102,
-          "mode": "in-place",
-          "load": [
-            2.61,
-            2.12,
-            1.09
-          ]
-        },
-        {
-          "ms": 66,
-          "mode": "in-place",
-          "load": [
-            2.61,
-            2.12,
-            1.09
-          ]
-        },
-        {
-          "ms": 75,
-          "mode": "in-place",
-          "load": [
-            2.61,
-            2.12,
-            1.09
-          ]
-        },
-        {
-          "ms": 110,
-          "mode": "in-place",
-          "load": [
-            2.61,
-            2.12,
-            1.09
-          ]
-        },
-        {
-          "ms": 71,
-          "mode": "in-place",
-          "load": [
-            2.72,
-            2.15,
-            1.11
-          ]
-        },
-        {
           "ms": 67,
           "mode": "in-place",
           "load": [
-            2.72,
-            2.15,
-            1.11
+            3.51,
+            2.68,
+            1.36
           ]
         },
         {
           "ms": 68,
           "mode": "in-place",
           "load": [
-            2.72,
-            2.15,
-            1.11
+            3.51,
+            2.68,
+            1.36
           ]
         },
         {
-          "ms": 67,
+          "ms": 63,
           "mode": "in-place",
           "load": [
-            2.72,
-            2.15,
-            1.11
+            3.51,
+            2.68,
+            1.36
           ]
         },
         {
-          "ms": 65,
+          "ms": 64,
           "mode": "in-place",
           "load": [
-            2.72,
-            2.15,
-            1.11
+            3.51,
+            2.68,
+            1.36
           ]
         },
         {
-          "ms": 65,
+          "ms": 64,
           "mode": "in-place",
           "load": [
-            2.5,
-            2.11,
-            1.1
+            3.51,
+            2.68,
+            1.36
+          ]
+        },
+        {
+          "ms": 64,
+          "mode": "in-place",
+          "load": [
+            3.23,
+            2.63,
+            1.35
+          ]
+        },
+        {
+          "ms": 63,
+          "mode": "in-place",
+          "load": [
+            3.23,
+            2.63,
+            1.35
+          ]
+        },
+        {
+          "ms": 63,
+          "mode": "in-place",
+          "load": [
+            3.23,
+            2.63,
+            1.35
+          ]
+        },
+        {
+          "ms": 66,
+          "mode": "in-place",
+          "load": [
+            3.23,
+            2.63,
+            1.35
+          ]
+        },
+        {
+          "ms": 63,
+          "mode": "in-place",
+          "load": [
+            3.23,
+            2.63,
+            1.35
           ]
         }
       ],
       "latency": {
         "n": 10,
-        "median": 67.5,
-        "min": 65,
-        "max": 110,
-        "madPct": 3.7037037037037037
+        "median": 64,
+        "min": 63,
+        "max": 68,
+        "madPct": 1.5625
       },
       "mode": "in-place",
       "typeChecks": [],
       "memory": {
-        "peak": 1872949248,
-        "afterEdits": 1246900224,
+        "peak": 1508212736,
+        "afterEdits": 1301626880,
         "processes": 2
       }
     },
@@ -784,8 +786,8 @@
       "ok": false,
       "unsupported": "No .ts edit: every string the login page renders comes from Transloco's translation files or from a template, so there is nothing a class edit could change that the harness can see. The one string a .ts file puts on the page is the auth guard's toast, and the guard runs only on the redirect to /login, not when the page reloads at /login after the edit.",
       "memory": {
-        "peak": 3322093568,
-        "afterEdits": 3181826048,
+        "peak": 3306246144,
+        "afterEdits": 3020210176,
         "processes": 4
       }
     },
@@ -801,108 +803,108 @@
       "errors": [],
       "samples": [
         {
-          "ms": 2117,
+          "ms": 1859,
           "mode": "reload",
           "load": [
-            2.57,
-            2.17,
-            1.14
+            2.64,
+            2.54,
+            1.35
           ]
         },
         {
-          "ms": 2056,
-          "mode": "reload",
-          "load": [
-            2.57,
-            2.17,
-            1.14
-          ]
-        },
-        {
-          "ms": 2363,
-          "mode": "reload",
-          "load": [
-            3.24,
-            2.31,
-            1.2
-          ]
-        },
-        {
-          "ms": 2053,
-          "mode": "reload",
-          "load": [
-            2.98,
-            2.28,
-            1.19
-          ]
-        },
-        {
-          "ms": 1980,
-          "mode": "reload",
-          "load": [
-            2.98,
-            2.28,
-            1.19
-          ]
-        },
-        {
-          "ms": 2117,
+          "ms": 1884,
           "mode": "reload",
           "load": [
             3.15,
-            2.32,
-            1.21
+            2.64,
+            1.39
           ]
         },
         {
-          "ms": 2039,
+          "ms": 2286,
           "mode": "reload",
           "load": [
             3.15,
-            2.32,
-            1.21
+            2.64,
+            1.39
           ]
         },
         {
-          "ms": 2002,
+          "ms": 1970,
           "mode": "reload",
           "load": [
-            3.45,
-            2.4,
-            1.24
+            3.78,
+            2.78,
+            1.44
           ]
         },
         {
-          "ms": 2132,
+          "ms": 1955,
           "mode": "reload",
           "load": [
-            3.45,
-            2.4,
-            1.24
+            3.47,
+            2.74,
+            1.44
           ]
         },
         {
-          "ms": 2030,
+          "ms": 1970,
           "mode": "reload",
           "load": [
-            3.18,
-            2.36,
-            1.24
+            3.47,
+            2.74,
+            1.44
+          ]
+        },
+        {
+          "ms": 1899,
+          "mode": "reload",
+          "load": [
+            3.68,
+            2.79,
+            1.46
+          ]
+        },
+        {
+          "ms": 1865,
+          "mode": "reload",
+          "load": [
+            3.68,
+            2.79,
+            1.46
+          ]
+        },
+        {
+          "ms": 1833,
+          "mode": "reload",
+          "load": [
+            3.46,
+            2.76,
+            1.46
+          ]
+        },
+        {
+          "ms": 1887,
+          "mode": "reload",
+          "load": [
+            3.46,
+            2.76,
+            1.46
           ]
         }
       ],
       "latency": {
         "n": 10,
-        "median": 2054.5,
-        "min": 1980,
-        "max": 2363,
-        "madPct": 2.798734485276223
+        "median": 1893,
+        "min": 1833,
+        "max": 2286,
+        "madPct": 2.4828314844162707
       },
       "mode": "reload",
       "typeChecks": [],
       "memory": {
-        "peak": 3322093568,
-        "afterEdits": 3181826048,
+        "peak": 3306246144,
+        "afterEdits": 3020210176,
         "processes": 4
       }
     },
@@ -918,79 +920,164 @@
       "errors": [],
       "samples": [
         {
-          "ms": 10591.940332999977,
+          "ms": 9157.936538000009,
           "load": [
-            3.45,
-            2.51,
-            1.33
+            3.33,
+            2.79,
+            1.52
           ],
           "memory": {
-            "peak": 3009597440,
-            "peakProcesses": 4
+            "peak": 2611556352,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2338058240,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 221941760,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 51556352,
+                "processes": 2
+              }
+            ]
           }
         },
         {
-          "ms": 11063.384678000002,
+          "ms": 9257.999564000056,
           "load": [
-            3.53,
-            2.64,
-            1.42
-          ],
-          "memory": {
-            "peak": 3115016192,
-            "peakProcesses": 4
-          }
-        },
-        {
-          "ms": 11366.516170000075,
-          "load": [
-            3.51,
-            2.71,
-            1.48
-          ],
-          "memory": {
-            "peak": 3153084416,
-            "peakProcesses": 4
-          }
-        },
-        {
-          "ms": 10723.807208999991,
-          "load": [
-            4.38,
-            3,
+            3.87,
+            2.96,
             1.61
           ],
           "memory": {
-            "peak": 3135217664,
-            "peakProcesses": 4
+            "peak": 2496634880,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2211430400,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 233181184,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 52023296,
+                "processes": 2
+              }
+            ]
           }
         },
         {
-          "ms": 10852.904863999924,
+          "ms": 9193.162076000008,
           "load": [
-            3.82,
-            3,
+            3.76,
+            3.01,
             1.67
           ],
           "memory": {
-            "peak": 2965372928,
-            "peakProcesses": 4
+            "peak": 2581598208,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2295984128,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 231305216,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 54308864,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 8834.49716099992,
+          "load": [
+            3.21,
+            2.95,
+            1.69
+          ],
+          "memory": {
+            "peak": 2511396864,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2242097152,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 217759744,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 51539968,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 8806.918966000085,
+          "load": [
+            3.75,
+            3.08,
+            1.77
+          ],
+          "memory": {
+            "peak": 2570612736,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2292756480,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 225976320,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 51879936,
+                "processes": 2
+              }
+            ]
           }
         }
       ],
       "time": {
         "n": 5,
-        "median": 10852.904863999924,
-        "min": 10591.940332999977,
-        "max": 11366.516170000075,
-        "madPct": 1.9393868889264776
+        "median": 9157.936538000009,
+        "min": 8806.918966000085,
+        "max": 9257.999564000056,
+        "madPct": 1.092637250595097
       },
       "memoryPeak": {
         "n": 5,
-        "median": 3115016192,
-        "min": 2965372928,
-        "max": 3153084416,
-        "madPct": 1.2220875158776703
+        "median": 2570612736,
+        "min": 2496634880,
+        "max": 2611556352,
+        "madPct": 1.592757066305922
       },
       "boot": {
         "errors": [],
@@ -1035,79 +1122,164 @@
       "errors": [],
       "samples": [
         {
-          "ms": 20483.30686100002,
+          "ms": 20112.494875999982,
           "load": [
-            3.22,
-            2.49,
-            1.34
+            3.44,
+            2.83,
+            1.54
           ],
           "memory": {
-            "peak": 3441098752,
-            "peakProcesses": 3
+            "peak": 3522609152,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2616254464,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 850935808,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 55418880,
+                "processes": 1
+              }
+            ]
           }
         },
         {
-          "ms": 21045.360115000047,
+          "ms": 19830.01608999999,
           "load": [
-            3.46,
-            2.66,
-            1.43
+            3.51,
+            2.91,
+            1.61
           ],
           "memory": {
-            "peak": 3485646848,
-            "peakProcesses": 3
+            "peak": 3479674880,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2583437312,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 836861952,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 59375616,
+                "processes": 1
+              }
+            ]
           }
         },
         {
-          "ms": 20896.26658299996,
+          "ms": 19330.160286,
           "load": [
-            3.85,
-            2.8,
-            1.52
+            3.5,
+            2.98,
+            1.68
           ],
           "memory": {
-            "peak": 3452346368,
-            "peakProcesses": 3
+            "peak": 3483865088,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2610253824,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 814714880,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 58896384,
+                "processes": 1
+              }
+            ]
           }
         },
         {
-          "ms": 20134.55375099997,
+          "ms": 18846.419343999936,
           "load": [
-            3.86,
-            2.95,
-            1.62
+            3.04,
+            2.92,
+            1.69
           ],
           "memory": {
-            "peak": 3514515456,
-            "peakProcesses": 3
+            "peak": 3566800896,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2637873152,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 872087552,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 56840192,
+                "processes": 1
+              }
+            ]
           }
         },
         {
-          "ms": 19963.900325000053,
+          "ms": 18559.76000000001,
           "load": [
-            3.38,
-            2.93,
-            1.66
+            3.77,
+            3.11,
+            1.8
           ],
           "memory": {
-            "peak": 3390390272,
-            "peakProcesses": 3
+            "peak": 3502514176,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2656227328,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 790994944,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 55291904,
+                "processes": 1
+              }
+            ]
           }
         }
       ],
       "time": {
         "n": 5,
-        "median": 20483.30686100002,
-        "min": 19963.900325000053,
-        "max": 21045.360115000047,
-        "madPct": 2.016079360633961
+        "median": 19330.160286,
+        "min": 18559.76000000001,
+        "max": 20112.494875999982,
+        "madPct": 2.5858854588082005
       },
       "memoryPeak": {
         "n": 5,
-        "median": 3452346368,
-        "min": 3390390272,
-        "max": 3514515456,
-        "madPct": 0.9645752902624167
+        "median": 3502514176,
+        "min": 3479674880,
+        "max": 3566800896,
+        "madPct": 0.5737300404862087
       },
       "boot": {
         "errors": [],
@@ -1138,6 +1310,140 @@
             "gzip": 80064
           }
         }
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 615,
+          "clean": 614
+        },
+        {
+          "error": 638,
+          "clean": 870
+        },
+        {
+          "error": 659,
+          "clean": 651
+        },
+        {
+          "error": 639,
+          "clean": 641
+        },
+        {
+          "error": 630,
+          "clean": 640
+        },
+        {
+          "error": 721,
+          "clean": 647
+        },
+        {
+          "error": 632,
+          "clean": 634
+        },
+        {
+          "error": 645,
+          "clean": 651
+        },
+        {
+          "error": 634,
+          "clean": 657
+        },
+        {
+          "error": 625,
+          "clean": 621
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 636,
+        "min": 615,
+        "max": 721,
+        "madPct": 1.179245283018868
+      },
+      "clean": {
+        "n": 10,
+        "median": 644,
+        "min": 614,
+        "max": 870,
+        "madPct": 1.3198757763975155
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 1968,
+          "clean": 1825
+        },
+        {
+          "error": 1642,
+          "clean": 1836
+        },
+        {
+          "error": 1625,
+          "clean": 1721
+        },
+        {
+          "error": 1561,
+          "clean": 1710
+        },
+        {
+          "error": 1618,
+          "clean": 1680
+        },
+        {
+          "error": 1561,
+          "clean": 1697
+        },
+        {
+          "error": 1583,
+          "clean": 1681
+        },
+        {
+          "error": 1630,
+          "clean": 1711
+        },
+        {
+          "error": 1558,
+          "clean": 1896
+        },
+        {
+          "error": 1594,
+          "clean": 1631
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 1606,
+        "min": 1558,
+        "max": 1968,
+        "madPct": 1.86799501867995
+      },
+      "clean": {
+        "n": 10,
+        "median": 1710.5,
+        "min": 1631,
+        "max": 1896,
+        "madPct": 1.7538731365097924
       }
     },
     {

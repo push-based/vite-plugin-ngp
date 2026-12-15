@@ -1,0 +1,4978 @@
+{
+  "environment": {
+    "date": "2026-12-14T16:52:53.564Z",
+    "commit": "f3c606e",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1020-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/158.0.8127.88",
+    "versions": {
+      "@angular/core": "22.3.2",
+      "@angular/compiler-cli": "22.3.2",
+      "@angular/build": "22.3.0",
+      "@angular/cli": "22.3.0",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.3.1",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/49340178483",
+      "runner": "GitHub Actions 1000012913",
+      "image": "ubuntu26 20261129.15.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from. a16abcc is the commit the 22.3.2 release was cut at.\nANGULAR_SHA=a16abcc45717019eeac3dbac099ed79a5fc5847d\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.3.2, so it stays on the CLI's\n# newest 22.3 release (packages/vite-plugin-ngp/package.json holds that version). The plugin's\n# peer range is wider: site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.3.2\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "f3c606e"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null,
+    "nodeOptions": null
+  },
+  "apps": [
+    {
+      "id": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000
+    }
+  ],
+  "results": [
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 2437.300048828125,
+          "firstPaint": 2437.300048828125,
+          "rendered": 3303,
+          "answered": 378,
+          "documents": 1,
+          "memory": {
+            "peak": 1696862208,
+            "peakProcesses": 1,
+            "settled": 1696862208,
+            "settledProcesses": 1
+          },
+          "load": [
+            3.58,
+            1.72,
+            0.68
+          ]
+        },
+        {
+          "fcp": 2567.89990234375,
+          "firstPaint": 2567.89990234375,
+          "rendered": 3479,
+          "answered": 335,
+          "documents": 1,
+          "memory": {
+            "peak": 1666383872,
+            "peakProcesses": 1,
+            "settled": 1666383872,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.19,
+            1.79,
+            0.81
+          ]
+        },
+        {
+          "fcp": 2609.39990234375,
+          "firstPaint": 2609.39990234375,
+          "rendered": 3495,
+          "answered": 454,
+          "documents": 1,
+          "memory": {
+            "peak": 1657430016,
+            "peakProcesses": 1,
+            "settled": 1657430016,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.11,
+            1.93,
+            0.96
+          ]
+        },
+        {
+          "fcp": 2693,
+          "firstPaint": 2693,
+          "rendered": 3629,
+          "answered": 420,
+          "documents": 1,
+          "memory": {
+            "peak": 1646145536,
+            "peakProcesses": 1,
+            "settled": 1646145536,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.27,
+            2.11,
+            1.13
+          ]
+        },
+        {
+          "fcp": 2566.89990234375,
+          "firstPaint": 2566.89990234375,
+          "rendered": 3497,
+          "answered": 370,
+          "documents": 1,
+          "memory": {
+            "peak": 1672376320,
+            "peakProcesses": 1,
+            "settled": 1672376320,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.65,
+            2.23,
+            1.27
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 2567.89990234375,
+        "min": 2437.300048828125,
+        "max": 2693,
+        "madPct": 1.6161066076649835
+      },
+      "rendered": {
+        "n": 5,
+        "median": 3495,
+        "min": 3303,
+        "max": 3629,
+        "madPct": 0.45779685264663805
+      },
+      "answered": {
+        "n": 5,
+        "median": 378,
+        "min": 335,
+        "max": 454,
+        "madPct": 11.11111111111111
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1666383872,
+        "min": 1646145536,
+        "max": 1696862208,
+        "madPct": 0.5373225311676564
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1666383872,
+        "min": 1646145536,
+        "max": 1696862208,
+        "madPct": 0.5373225311676564
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-tsgo",
+      "toolLabel": "vite-plugin-ngp, typeChecker tsgo",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 2405.39990234375,
+          "firstPaint": 2405.39990234375,
+          "rendered": 3239,
+          "answered": 384,
+          "documents": 1,
+          "memory": {
+            "peak": 1688485888,
+            "peakProcesses": 1,
+            "settled": 1688485888,
+            "settledProcesses": 1
+          },
+          "load": [
+            3.18,
+            1.7,
+            0.68
+          ]
+        },
+        {
+          "fcp": 2635.800048828125,
+          "firstPaint": 2635.800048828125,
+          "rendered": 3514,
+          "answered": 416,
+          "documents": 1,
+          "memory": {
+            "peak": 1673371648,
+            "peakProcesses": 1,
+            "settled": 1673371648,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.17,
+            1.8,
+            0.82
+          ]
+        },
+        {
+          "fcp": 2536.699951171875,
+          "firstPaint": 2536.699951171875,
+          "rendered": 3414,
+          "answered": 351,
+          "documents": 1,
+          "memory": {
+            "peak": 1663979520,
+            "peakProcesses": 1,
+            "settled": 1663979520,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.26,
+            1.97,
+            0.99
+          ]
+        },
+        {
+          "fcp": 2648.10009765625,
+          "firstPaint": 2648.10009765625,
+          "rendered": 3560,
+          "answered": 420,
+          "documents": 1,
+          "memory": {
+            "peak": 1652715520,
+            "peakProcesses": 1,
+            "settled": 1652715520,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.29,
+            2.12,
+            1.14
+          ]
+        },
+        {
+          "fcp": 2647.60009765625,
+          "firstPaint": 2647.60009765625,
+          "rendered": 3548,
+          "answered": 371,
+          "documents": 1,
+          "memory": {
+            "peak": 1654075392,
+            "peakProcesses": 1,
+            "settled": 1654075392,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.55,
+            2.22,
+            1.27
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 2635.800048828125,
+        "min": 2405.39990234375,
+        "max": 2648.10009765625,
+        "madPct": 0.4666533348610261
+      },
+      "rendered": {
+        "n": 5,
+        "median": 3514,
+        "min": 3239,
+        "max": 3560,
+        "madPct": 1.3090495162208309
+      },
+      "answered": {
+        "n": 5,
+        "median": 384,
+        "min": 351,
+        "max": 420,
+        "madPct": 8.333333333333334
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1663979520,
+        "min": 1652715520,
+        "max": 1688485888,
+        "madPct": 0.5952073256286231
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1663979520,
+        "min": 1652715520,
+        "max": 1688485888,
+        "madPct": 0.5952073256286231
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-notc",
+      "toolLabel": "vite-plugin-ngp, typeCheck off",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 2553.39990234375,
+          "firstPaint": 2553.39990234375,
+          "rendered": 3428,
+          "answered": 365,
+          "documents": 1,
+          "memory": {
+            "peak": 1562038272,
+            "peakProcesses": 1,
+            "settled": 1562038272,
+            "settledProcesses": 1
+          },
+          "load": [
+            3.44,
+            1.81,
+            0.73
+          ]
+        },
+        {
+          "fcp": 2521.199951171875,
+          "firstPaint": 2521.199951171875,
+          "rendered": 3371,
+          "answered": 386,
+          "documents": 1,
+          "memory": {
+            "peak": 1541959680,
+            "peakProcesses": 1,
+            "settled": 1541959680,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.43,
+            1.87,
+            0.86
+          ]
+        },
+        {
+          "fcp": 2510.199951171875,
+          "firstPaint": 2510.199951171875,
+          "rendered": 3369,
+          "answered": 409,
+          "documents": 1,
+          "memory": {
+            "peak": 1552949248,
+            "peakProcesses": 1,
+            "settled": 1552949248,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.07,
+            1.94,
+            0.99
+          ]
+        },
+        {
+          "fcp": 2663.89990234375,
+          "firstPaint": 2663.89990234375,
+          "rendered": 3588,
+          "answered": 435,
+          "documents": 1,
+          "memory": {
+            "peak": 1561272320,
+            "peakProcesses": 1,
+            "settled": 1561272320,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.09,
+            2.08,
+            1.14
+          ]
+        },
+        {
+          "fcp": 2614.199951171875,
+          "firstPaint": 2614.199951171875,
+          "rendered": 3536,
+          "answered": 371,
+          "documents": 1,
+          "memory": {
+            "peak": 1536249856,
+            "peakProcesses": 1,
+            "settled": 1536249856,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.62,
+            2.25,
+            1.29
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 2553.39990234375,
+        "min": 2510.199951171875,
+        "max": 2663.89990234375,
+        "madPct": 1.6918599837112092
+      },
+      "rendered": {
+        "n": 5,
+        "median": 3428,
+        "min": 3369,
+        "max": 3588,
+        "madPct": 1.721120186697783
+      },
+      "answered": {
+        "n": 5,
+        "median": 386,
+        "min": 365,
+        "max": 435,
+        "madPct": 5.4404145077720205
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1552949248,
+        "min": 1536249856,
+        "max": 1562038272,
+        "madPct": 0.5852750185948125
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1552949248,
+        "min": 1536249856,
+        "max": 1562038272,
+        "madPct": 0.5852750185948125
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-nocache",
+      "toolLabel": "vite-plugin-ngp, typeCheck and cache off",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 2480.199951171875,
+          "firstPaint": 2480.199951171875,
+          "rendered": 3328,
+          "answered": 355,
+          "documents": 1,
+          "memory": {
+            "peak": 1572675584,
+            "peakProcesses": 1,
+            "settled": 1572675584,
+            "settledProcesses": 1
+          },
+          "load": [
+            3.14,
+            1.8,
+            0.74
+          ]
+        },
+        {
+          "fcp": 2509.5,
+          "firstPaint": 2509.5,
+          "rendered": 3421,
+          "answered": 412,
+          "documents": 1,
+          "memory": {
+            "peak": 1569271808,
+            "peakProcesses": 1,
+            "settled": 1569271808,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.48,
+            1.89,
+            0.87
+          ]
+        },
+        {
+          "fcp": 2500.60009765625,
+          "firstPaint": 2500.60009765625,
+          "rendered": 3355,
+          "answered": 383,
+          "documents": 1,
+          "memory": {
+            "peak": 1578790912,
+            "peakProcesses": 1,
+            "settled": 1578790912,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.22,
+            1.97,
+            1
+          ]
+        },
+        {
+          "fcp": 2654,
+          "firstPaint": 2654,
+          "rendered": 3571,
+          "answered": 425,
+          "documents": 1,
+          "memory": {
+            "peak": 1546821632,
+            "peakProcesses": 1,
+            "settled": 1546821632,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.25,
+            2.11,
+            1.15
+          ]
+        },
+        {
+          "fcp": 2645.10009765625,
+          "firstPaint": 2645.10009765625,
+          "rendered": 3538,
+          "answered": 373,
+          "documents": 1,
+          "memory": {
+            "peak": 1561518080,
+            "peakProcesses": 1,
+            "settled": 1561518080,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.29,
+            2.19,
+            1.28
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 2509.5,
+        "min": 2480.199951171875,
+        "max": 2654,
+        "madPct": 1.16756520534469
+      },
+      "rendered": {
+        "n": 5,
+        "median": 3421,
+        "min": 3328,
+        "max": 3571,
+        "madPct": 2.7185033615901784
+      },
+      "answered": {
+        "n": 5,
+        "median": 383,
+        "min": 355,
+        "max": 425,
+        "madPct": 7.310704960835509
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1569271808,
+        "min": 1546821632,
+        "max": 1578790912,
+        "madPct": 0.49409719593968515
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1569271808,
+        "min": 1546821632,
+        "max": 1578790912,
+        "madPct": 0.49409719593968515
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 40818.699951171875,
+          "firstPaint": 40818.699951171875,
+          "rendered": 40871,
+          "answered": 40392,
+          "documents": 1,
+          "memory": {
+            "peak": 5677576192,
+            "peakProcesses": 3,
+            "settled": 5677576192,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.97,
+            1.78,
+            0.74
+          ]
+        },
+        {
+          "fcp": 41179.39990234375,
+          "firstPaint": 41179.39990234375,
+          "rendered": 41227,
+          "answered": 40732,
+          "documents": 1,
+          "memory": {
+            "peak": 5915942912,
+            "peakProcesses": 3,
+            "settled": 5915942912,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.47,
+            1.91,
+            0.89
+          ]
+        },
+        {
+          "fcp": 42686.800048828125,
+          "firstPaint": 42686.800048828125,
+          "rendered": 42744,
+          "answered": 42167,
+          "documents": 1,
+          "memory": {
+            "peak": 5994160128,
+            "peakProcesses": 3,
+            "settled": 5994160128,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.84,
+            2.11,
+            1.05
+          ]
+        },
+        {
+          "fcp": 42364,
+          "firstPaint": 42364,
+          "rendered": 42422,
+          "answered": 41893,
+          "documents": 1,
+          "memory": {
+            "peak": 5828280320,
+            "peakProcesses": 3,
+            "settled": 5828280320,
+            "settledProcesses": 3
+          },
+          "load": [
+            1.97,
+            2.06,
+            1.15
+          ]
+        },
+        {
+          "fcp": 42238,
+          "firstPaint": 42238,
+          "rendered": 42289,
+          "answered": 41716,
+          "documents": 1,
+          "memory": {
+            "peak": 5837877248,
+            "peakProcesses": 3,
+            "settled": 5837877248,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.1,
+            2.16,
+            1.28
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 42238,
+        "min": 40818.699951171875,
+        "max": 42686.800048828125,
+        "madPct": 1.0625504257496212
+      },
+      "rendered": {
+        "n": 5,
+        "median": 42289,
+        "min": 40871,
+        "max": 42744,
+        "madPct": 1.0759299108515217
+      },
+      "answered": {
+        "n": 5,
+        "median": 41716,
+        "min": 40392,
+        "max": 42167,
+        "madPct": 1.0811199539744942
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 5837877248,
+        "min": 5677576192,
+        "max": 5994160128,
+        "madPct": 1.3372268837400536
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 5837877248,
+        "min": 5677576192,
+        "max": 5994160128,
+        "madPct": 1.3372268837400536
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "analog",
+      "toolLabel": "Analog",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 8790.699951171875,
+          "firstPaint": 8790.699951171875,
+          "rendered": 9154,
+          "answered": 7290,
+          "documents": 1,
+          "memory": {
+            "peak": 2329759744,
+            "peakProcesses": 1,
+            "settled": 2324058112,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.5,
+            1.81,
+            0.79
+          ]
+        },
+        {
+          "fcp": 8933.300048828125,
+          "firstPaint": 8933.300048828125,
+          "rendered": 9288,
+          "answered": 7432,
+          "documents": 1,
+          "memory": {
+            "peak": 2316484608,
+            "peakProcesses": 1,
+            "settled": 2311770112,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.42,
+            1.97,
+            0.95
+          ]
+        },
+        {
+          "fcp": 9107.199951171875,
+          "firstPaint": 9107.199951171875,
+          "rendered": 9508,
+          "answered": 7493,
+          "documents": 1,
+          "memory": {
+            "peak": 2316771328,
+            "peakProcesses": 1,
+            "settled": 2312052736,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.78,
+            2.18,
+            1.13
+          ]
+        },
+        {
+          "fcp": 9046,
+          "firstPaint": 9046,
+          "rendered": 9471,
+          "answered": 7444,
+          "documents": 1,
+          "memory": {
+            "peak": 2299637760,
+            "peakProcesses": 1,
+            "settled": 2294595584,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.32,
+            2.16,
+            1.23
+          ]
+        },
+        {
+          "fcp": 9011.60009765625,
+          "firstPaint": 9011.60009765625,
+          "rendered": 9411,
+          "answered": 7355,
+          "documents": 1,
+          "memory": {
+            "peak": 2288263168,
+            "peakProcesses": 1,
+            "settled": 2283544576,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.24,
+            2.19,
+            1.33
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 9011.60009765625,
+        "min": 8790.699951171875,
+        "max": 9107.199951171875,
+        "madPct": 0.8688806425008738
+      },
+      "rendered": {
+        "n": 5,
+        "median": 9411,
+        "min": 9154,
+        "max": 9508,
+        "madPct": 1.0307087450855381
+      },
+      "answered": {
+        "n": 5,
+        "median": 7432,
+        "min": 7290,
+        "max": 7493,
+        "madPct": 0.8207750269106566
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2316484608,
+        "min": 2288263168,
+        "max": 2329759744,
+        "madPct": 0.5730724889841358
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2311770112,
+        "min": 2283544576,
+        "max": 2324058112,
+        "madPct": 0.531540741711951
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "oxc",
+      "toolLabel": "@oxc-angular/vite",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 2260.199951171875,
+          "firstPaint": 2260.199951171875,
+          "rendered": 2382,
+          "answered": 144,
+          "documents": 1,
+          "memory": {
+            "peak": 1137897472,
+            "peakProcesses": 1,
+            "settled": 1137852416,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.38,
+            1.82,
+            0.81
+          ]
+        },
+        {
+          "fcp": 2421,
+          "firstPaint": 2421,
+          "rendered": 2549,
+          "answered": 202,
+          "documents": 1,
+          "memory": {
+            "peak": 1106628608,
+            "peakProcesses": 1,
+            "settled": 1098616832,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.29,
+            1.97,
+            0.97
+          ]
+        },
+        {
+          "fcp": 2350.300048828125,
+          "firstPaint": 2350.300048828125,
+          "rendered": 2477,
+          "answered": 199,
+          "documents": 1,
+          "memory": {
+            "peak": 1120059392,
+            "peakProcesses": 1,
+            "settled": 1107415040,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.38,
+            2.13,
+            1.13
+          ]
+        },
+        {
+          "fcp": 2279,
+          "firstPaint": 2279,
+          "rendered": 2397,
+          "answered": 246,
+          "documents": 1,
+          "memory": {
+            "peak": 1126170624,
+            "peakProcesses": 1,
+            "settled": 1126170624,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.27,
+            2.15,
+            1.23
+          ]
+        },
+        {
+          "fcp": 2463,
+          "firstPaint": 2463,
+          "rendered": 2592,
+          "answered": 199,
+          "documents": 1,
+          "memory": {
+            "peak": 1108979712,
+            "peakProcesses": 1,
+            "settled": 1103028224,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.61,
+            2.27,
+            1.36
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 2350.300048828125,
+        "min": 2260.199951171875,
+        "max": 2463,
+        "madPct": 3.033657292551888
+      },
+      "rendered": {
+        "n": 5,
+        "median": 2477,
+        "min": 2382,
+        "max": 2592,
+        "madPct": 3.229713362939039
+      },
+      "answered": {
+        "n": 5,
+        "median": 199,
+        "min": 144,
+        "max": 246,
+        "madPct": 1.5075376884422111
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1120059392,
+        "min": 1106628608,
+        "max": 1137897472,
+        "madPct": 0.9892046867457542
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1107415040,
+        "min": 1098616832,
+        "max": 1137852416,
+        "madPct": 0.7944815342222551
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 1159.10009765625,
+          "firstPaint": 1159.10009765625,
+          "rendered": 1996,
+          "answered": 317,
+          "documents": 1,
+          "memory": {
+            "peak": 1068027904,
+            "peakProcesses": 1,
+            "settled": 1068027904,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.43,
+            2.29,
+            1.53
+          ]
+        },
+        {
+          "fcp": 1151.39990234375,
+          "firstPaint": 1151.39990234375,
+          "rendered": 2024,
+          "answered": 306,
+          "documents": 1,
+          "memory": {
+            "peak": 1057247232,
+            "peakProcesses": 1,
+            "settled": 1057247232,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.41,
+            2.3,
+            1.59
+          ]
+        },
+        {
+          "fcp": 1163.800048828125,
+          "firstPaint": 1163.800048828125,
+          "rendered": 2033,
+          "answered": 316,
+          "documents": 1,
+          "memory": {
+            "peak": 1053249536,
+            "peakProcesses": 1,
+            "settled": 1053249536,
+            "settledProcesses": 1
+          },
+          "load": [
+            2,
+            2.18,
+            1.61
+          ]
+        },
+        {
+          "fcp": 1221.39990234375,
+          "firstPaint": 1221.39990234375,
+          "rendered": 2145,
+          "answered": 325,
+          "documents": 1,
+          "memory": {
+            "peak": 1019449344,
+            "peakProcesses": 1,
+            "settled": 1019449344,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.14,
+            2.21,
+            1.67
+          ]
+        },
+        {
+          "fcp": 1199.699951171875,
+          "firstPaint": 1199.699951171875,
+          "rendered": 2113,
+          "answered": 327,
+          "documents": 1,
+          "memory": {
+            "peak": 1048186880,
+            "peakProcesses": 1,
+            "settled": 1048186880,
+            "settledProcesses": 1
+          },
+          "load": [
+            1.95,
+            2.17,
+            1.71
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 1163.800048828125,
+        "min": 1151.39990234375,
+        "max": 1221.39990234375,
+        "madPct": 1.065487709582173
+      },
+      "rendered": {
+        "n": 5,
+        "median": 2033,
+        "min": 1996,
+        "max": 2145,
+        "madPct": 1.8199704869650764
+      },
+      "answered": {
+        "n": 5,
+        "median": 317,
+        "min": 306,
+        "max": 327,
+        "madPct": 2.5236593059936907
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1053249536,
+        "min": 1019449344,
+        "max": 1068027904,
+        "madPct": 0.48067013817322013
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1053249536,
+        "min": 1019449344,
+        "max": 1068027904,
+        "madPct": 0.48067013817322013
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-tsgo",
+      "toolLabel": "vite-plugin-ngp, typeChecker tsgo",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 1195.89990234375,
+          "firstPaint": 1195.89990234375,
+          "rendered": 2057,
+          "answered": 309,
+          "documents": 1,
+          "memory": {
+            "peak": 1058377728,
+            "peakProcesses": 1,
+            "settled": 1058377728,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.29,
+            2.26,
+            1.53
+          ]
+        },
+        {
+          "fcp": 1147.89990234375,
+          "firstPaint": 1147.89990234375,
+          "rendered": 1992,
+          "answered": 306,
+          "documents": 1,
+          "memory": {
+            "peak": 1071222784,
+            "peakProcesses": 1,
+            "settled": 1071222784,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.19,
+            2.25,
+            1.58
+          ]
+        },
+        {
+          "fcp": 1146.89990234375,
+          "firstPaint": 1146.89990234375,
+          "rendered": 1987,
+          "answered": 305,
+          "documents": 1,
+          "memory": {
+            "peak": 1052332032,
+            "peakProcesses": 1,
+            "settled": 1052332032,
+            "settledProcesses": 1
+          },
+          "load": [
+            1.93,
+            2.16,
+            1.61
+          ]
+        },
+        {
+          "fcp": 1178.60009765625,
+          "firstPaint": 1178.60009765625,
+          "rendered": 2076,
+          "answered": 304,
+          "documents": 1,
+          "memory": {
+            "peak": 1070628864,
+            "peakProcesses": 1,
+            "settled": 1070628864,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.21,
+            2.22,
+            1.68
+          ]
+        },
+        {
+          "fcp": 1238.300048828125,
+          "firstPaint": 1238.300048828125,
+          "rendered": 2155,
+          "answered": 342,
+          "documents": 1,
+          "memory": {
+            "peak": 1037680640,
+            "peakProcesses": 1,
+            "settled": 1037680640,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.2,
+            2.22,
+            1.73
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 1178.60009765625,
+        "min": 1146.89990234375,
+        "max": 1238.300048828125,
+        "madPct": 2.604801694276968
+      },
+      "rendered": {
+        "n": 5,
+        "median": 2057,
+        "min": 1987,
+        "max": 2155,
+        "madPct": 3.1599416626154593
+      },
+      "answered": {
+        "n": 5,
+        "median": 306,
+        "min": 304,
+        "max": 342,
+        "madPct": 0.6535947712418301
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1058377728,
+        "min": 1037680640,
+        "max": 1071222784,
+        "madPct": 1.1575390974213697
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1058377728,
+        "min": 1037680640,
+        "max": 1071222784,
+        "madPct": 1.1575390974213697
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-notc",
+      "toolLabel": "vite-plugin-ngp, typeCheck off",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 1217.699951171875,
+          "firstPaint": 1217.699951171875,
+          "rendered": 2072,
+          "answered": 337,
+          "documents": 1,
+          "memory": {
+            "peak": 864931840,
+            "peakProcesses": 1,
+            "settled": 864931840,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.17,
+            2.23,
+            1.53
+          ]
+        },
+        {
+          "fcp": 1164.199951171875,
+          "firstPaint": 1164.199951171875,
+          "rendered": 2009,
+          "answered": 321,
+          "documents": 1,
+          "memory": {
+            "peak": 862924800,
+            "peakProcesses": 1,
+            "settled": 862924800,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.23,
+            2.26,
+            1.59
+          ]
+        },
+        {
+          "fcp": 1174.300048828125,
+          "firstPaint": 1174.300048828125,
+          "rendered": 2003,
+          "answered": 302,
+          "documents": 1,
+          "memory": {
+            "peak": 862531584,
+            "peakProcesses": 1,
+            "settled": 862531584,
+            "settledProcesses": 1
+          },
+          "load": [
+            1.94,
+            2.15,
+            1.61
+          ]
+        },
+        {
+          "fcp": 1166.300048828125,
+          "firstPaint": 1166.300048828125,
+          "rendered": 2014,
+          "answered": 321,
+          "documents": 1,
+          "memory": {
+            "peak": 866557952,
+            "peakProcesses": 1,
+            "settled": 866557952,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.1,
+            2.19,
+            1.68
+          ]
+        },
+        {
+          "fcp": 1249.39990234375,
+          "firstPaint": 1249.39990234375,
+          "rendered": 2172,
+          "answered": 329,
+          "documents": 1,
+          "memory": {
+            "peak": 855080960,
+            "peakProcesses": 1,
+            "settled": 855080960,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.38,
+            2.26,
+            1.75
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 1174.300048828125,
+        "min": 1164.199951171875,
+        "max": 1249.39990234375,
+        "madPct": 0.8600951406183829
+      },
+      "rendered": {
+        "n": 5,
+        "median": 2014,
+        "min": 2003,
+        "max": 2172,
+        "madPct": 0.5461767626613704
+      },
+      "answered": {
+        "n": 5,
+        "median": 321,
+        "min": 302,
+        "max": 337,
+        "madPct": 2.4922118380062304
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 862924800,
+        "min": 855080960,
+        "max": 866557952,
+        "madPct": 0.23258573632372137
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 862924800,
+        "min": 855080960,
+        "max": 866557952,
+        "madPct": 0.23258573632372137
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-nocache",
+      "toolLabel": "vite-plugin-ngp, typeCheck and cache off",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 1172.699951171875,
+          "firstPaint": 1172.699951171875,
+          "rendered": 2030,
+          "answered": 320,
+          "documents": 1,
+          "memory": {
+            "peak": 846471168,
+            "peakProcesses": 1,
+            "settled": 846471168,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.17,
+            2.23,
+            1.53
+          ]
+        },
+        {
+          "fcp": 1152.300048828125,
+          "firstPaint": 1152.300048828125,
+          "rendered": 1988,
+          "answered": 320,
+          "documents": 1,
+          "memory": {
+            "peak": 852504576,
+            "peakProcesses": 1,
+            "settled": 852504576,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.13,
+            2.24,
+            1.59
+          ]
+        },
+        {
+          "fcp": 1151,
+          "firstPaint": 1151,
+          "rendered": 1999,
+          "answered": 318,
+          "documents": 1,
+          "memory": {
+            "peak": 857726976,
+            "peakProcesses": 1,
+            "settled": 857726976,
+            "settledProcesses": 1
+          },
+          "load": [
+            1.94,
+            2.15,
+            1.61
+          ]
+        },
+        {
+          "fcp": 1167.10009765625,
+          "firstPaint": 1167.10009765625,
+          "rendered": 2025,
+          "answered": 306,
+          "documents": 1,
+          "memory": {
+            "peak": 866541568,
+            "peakProcesses": 1,
+            "settled": 866541568,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.01,
+            2.17,
+            1.67
+          ]
+        },
+        {
+          "fcp": 1204.300048828125,
+          "firstPaint": 1204.300048828125,
+          "rendered": 2124,
+          "answered": 335,
+          "documents": 1,
+          "memory": {
+            "peak": 870838272,
+            "peakProcesses": 1,
+            "settled": 870838272,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.35,
+            2.26,
+            1.75
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 1167.10009765625,
+        "min": 1151,
+        "max": 1204.300048828125,
+        "madPct": 1.2681044974502358
+      },
+      "rendered": {
+        "n": 5,
+        "median": 2025,
+        "min": 1988,
+        "max": 2124,
+        "madPct": 1.2839506172839505
+      },
+      "answered": {
+        "n": 5,
+        "median": 320,
+        "min": 306,
+        "max": 335,
+        "madPct": 0.625
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 857726976,
+        "min": 846471168,
+        "max": 870838272,
+        "madPct": 1.0276687391956296
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 857726976,
+        "min": 846471168,
+        "max": 870838272,
+        "madPct": 1.0276687391956296
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 38543.800048828125,
+          "firstPaint": 38543.800048828125,
+          "rendered": 38591,
+          "answered": 38340,
+          "documents": 1,
+          "memory": {
+            "peak": 5671256064,
+            "peakProcesses": 3,
+            "settled": 5671256064,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.07,
+            2.21,
+            1.52
+          ]
+        },
+        {
+          "fcp": 38269.89990234375,
+          "firstPaint": 38269.89990234375,
+          "rendered": 38317,
+          "answered": 38065,
+          "documents": 1,
+          "memory": {
+            "peak": 5553508352,
+            "peakProcesses": 3,
+            "settled": 5553508352,
+            "settledProcesses": 3
+          },
+          "load": [
+            1.96,
+            2.2,
+            1.58
+          ]
+        },
+        {
+          "fcp": 38724,
+          "firstPaint": 38724,
+          "rendered": 38774,
+          "answered": 38506,
+          "documents": 1,
+          "memory": {
+            "peak": 5646770176,
+            "peakProcesses": 3,
+            "settled": 5646770176,
+            "settledProcesses": 3
+          },
+          "load": [
+            1.86,
+            2.13,
+            1.61
+          ]
+        },
+        {
+          "fcp": 40547.10009765625,
+          "firstPaint": 40547.10009765625,
+          "rendered": 40613,
+          "answered": 40327,
+          "documents": 1,
+          "memory": {
+            "peak": 5535977472,
+            "peakProcesses": 3,
+            "settled": 5535977472,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.17,
+            2.2,
+            1.69
+          ]
+        },
+        {
+          "fcp": 41781.39990234375,
+          "firstPaint": 41781.39990234375,
+          "rendered": 41843,
+          "answered": 41484,
+          "documents": 1,
+          "memory": {
+            "peak": 5684400128,
+            "peakProcesses": 3,
+            "settled": 5684400128,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.88,
+            2.37,
+            1.79
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 38724,
+        "min": 38269.89990234375,
+        "max": 41781.39990234375,
+        "madPct": 1.1726580354721878
+      },
+      "rendered": {
+        "n": 5,
+        "median": 38774,
+        "min": 38317,
+        "max": 41843,
+        "madPct": 1.1786248517047506
+      },
+      "answered": {
+        "n": 5,
+        "median": 38506,
+        "min": 38065,
+        "max": 41484,
+        "madPct": 1.14527606087363
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 5646770176,
+        "min": 5535977472,
+        "max": 5684400128,
+        "madPct": 0.6663977960345451
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 5646770176,
+        "min": 5535977472,
+        "max": 5684400128,
+        "madPct": 0.6663977960345451
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "analog",
+      "toolLabel": "Analog",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 7254.5,
+          "firstPaint": 7254.5,
+          "rendered": 7582,
+          "answered": 6839,
+          "documents": 1,
+          "memory": {
+            "peak": 1586761728,
+            "peakProcesses": 1,
+            "settled": 1586761728,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.32,
+            2.27,
+            1.58
+          ]
+        },
+        {
+          "fcp": 7312.5,
+          "firstPaint": 7312.5,
+          "rendered": 7643,
+          "answered": 6884,
+          "documents": 1,
+          "memory": {
+            "peak": 1573634048,
+            "peakProcesses": 1,
+            "settled": 1573634048,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.39,
+            2.26,
+            1.63
+          ]
+        },
+        {
+          "fcp": 7653.39990234375,
+          "firstPaint": 7653.39990234375,
+          "rendered": 8034,
+          "answered": 7220,
+          "documents": 1,
+          "memory": {
+            "peak": 1535197184,
+            "peakProcesses": 1,
+            "settled": 1530470400,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.36,
+            2.25,
+            1.68
+          ]
+        },
+        {
+          "fcp": 7666.300048828125,
+          "firstPaint": 7666.300048828125,
+          "rendered": 8010,
+          "answered": 7225,
+          "documents": 1,
+          "memory": {
+            "peak": 1561346048,
+            "peakProcesses": 1,
+            "settled": 1556619264,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.33,
+            2.25,
+            1.73
+          ]
+        },
+        {
+          "fcp": 7930.60009765625,
+          "firstPaint": 7930.60009765625,
+          "rendered": 8323,
+          "answered": 7488,
+          "documents": 1,
+          "memory": {
+            "peak": 1543864320,
+            "peakProcesses": 1,
+            "settled": 1539137536,
+            "settledProcesses": 1
+          },
+          "load": [
+            3.16,
+            2.53,
+            1.87
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 7653.39990234375,
+        "min": 7254.5,
+        "max": 7930.60009765625,
+        "madPct": 3.621922267874846
+      },
+      "rendered": {
+        "n": 5,
+        "median": 8010,
+        "min": 7582,
+        "max": 8323,
+        "madPct": 3.9076154806491887
+      },
+      "answered": {
+        "n": 5,
+        "median": 7220,
+        "min": 6839,
+        "max": 7488,
+        "madPct": 3.7119113573407203
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1561346048,
+        "min": 1535197184,
+        "max": 1586761728,
+        "madPct": 1.1196574918412963
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1556619264,
+        "min": 1530470400,
+        "max": 1586761728,
+        "madPct": 1.1230574106527311
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "oxc",
+      "toolLabel": "@oxc-angular/vite",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 884.39990234375,
+          "firstPaint": 884.39990234375,
+          "rendered": 997,
+          "answered": 142,
+          "documents": 1,
+          "memory": {
+            "peak": 402210816,
+            "peakProcesses": 1,
+            "settled": 402210816,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.41,
+            2.3,
+            1.59
+          ]
+        },
+        {
+          "fcp": 857.800048828125,
+          "firstPaint": 857.800048828125,
+          "rendered": 970,
+          "answered": 138,
+          "documents": 1,
+          "memory": {
+            "peak": 416440320,
+            "peakProcesses": 1,
+            "settled": 415612928,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.18,
+            2.22,
+            1.62
+          ]
+        },
+        {
+          "fcp": 895.60009765625,
+          "firstPaint": 895.60009765625,
+          "rendered": 1019,
+          "answered": 139,
+          "documents": 1,
+          "memory": {
+            "peak": 390467584,
+            "peakProcesses": 1,
+            "settled": 390467584,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.14,
+            2.21,
+            1.67
+          ]
+        },
+        {
+          "fcp": 904.60009765625,
+          "firstPaint": 904.60009765625,
+          "rendered": 1034,
+          "answered": 144,
+          "documents": 1,
+          "memory": {
+            "peak": 405188608,
+            "peakProcesses": 1,
+            "settled": 405188608,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.12,
+            2.21,
+            1.72
+          ]
+        },
+        {
+          "fcp": 921.699951171875,
+          "firstPaint": 921.699951171875,
+          "rendered": 1047,
+          "answered": 173,
+          "documents": 1,
+          "memory": {
+            "peak": 420134912,
+            "peakProcesses": 1,
+            "settled": 420134912,
+            "settledProcesses": 1
+          },
+          "load": [
+            3.42,
+            2.61,
+            1.9
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 895.60009765625,
+        "min": 857.800048828125,
+        "max": 921.699951171875,
+        "madPct": 1.2505799565911693
+      },
+      "rendered": {
+        "n": 5,
+        "median": 1019,
+        "min": 970,
+        "max": 1047,
+        "madPct": 2.1589793915603535
+      },
+      "answered": {
+        "n": 5,
+        "median": 142,
+        "min": 138,
+        "max": 173,
+        "madPct": 2.112676056338028
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 405188608,
+        "min": 390467584,
+        "max": 420134912,
+        "madPct": 2.776907291529776
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 405188608,
+        "min": 390467584,
+        "max": 420134912,
+        "madPct": 2.5727080658694135
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 68,
+          "mode": "in-place",
+          "load": [
+            3.21,
+            2.59,
+            1.91
+          ]
+        },
+        {
+          "ms": 74,
+          "mode": "in-place",
+          "load": [
+            3.21,
+            2.59,
+            1.91
+          ]
+        },
+        {
+          "ms": 76,
+          "mode": "in-place",
+          "load": [
+            3.21,
+            2.59,
+            1.91
+          ]
+        },
+        {
+          "ms": 74,
+          "mode": "in-place",
+          "load": [
+            3.21,
+            2.59,
+            1.91
+          ]
+        },
+        {
+          "ms": 81,
+          "mode": "in-place",
+          "load": [
+            3.44,
+            2.65,
+            1.93
+          ]
+        },
+        {
+          "ms": 72,
+          "mode": "in-place",
+          "load": [
+            3.44,
+            2.65,
+            1.93
+          ]
+        },
+        {
+          "ms": 69,
+          "mode": "in-place",
+          "load": [
+            3.44,
+            2.65,
+            1.93
+          ]
+        },
+        {
+          "ms": 88,
+          "mode": "in-place",
+          "load": [
+            3.44,
+            2.65,
+            1.93
+          ]
+        },
+        {
+          "ms": 62,
+          "mode": "in-place",
+          "load": [
+            3.44,
+            2.65,
+            1.93
+          ]
+        },
+        {
+          "ms": 65,
+          "mode": "in-place",
+          "load": [
+            3.48,
+            2.67,
+            1.94
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 73,
+        "min": 62,
+        "max": 88,
+        "madPct": 6.164383561643835
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 2376892416,
+        "afterEdits": 1992507392,
+        "processes": 1
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 218,
+          "mode": "reload",
+          "load": [
+            3.48,
+            2.67,
+            1.94
+          ]
+        },
+        {
+          "ms": 199,
+          "mode": "reload",
+          "load": [
+            3.36,
+            2.66,
+            1.94
+          ]
+        },
+        {
+          "ms": 187,
+          "mode": "reload",
+          "load": [
+            3.36,
+            2.66,
+            1.94
+          ]
+        },
+        {
+          "ms": 224,
+          "mode": "reload",
+          "load": [
+            3.36,
+            2.66,
+            1.94
+          ]
+        },
+        {
+          "ms": 225,
+          "mode": "reload",
+          "load": [
+            3.36,
+            2.66,
+            1.94
+          ]
+        },
+        {
+          "ms": 235,
+          "mode": "reload",
+          "load": [
+            3.36,
+            2.66,
+            1.94
+          ]
+        },
+        {
+          "ms": 228,
+          "mode": "reload",
+          "load": [
+            3.09,
+            2.61,
+            1.93
+          ]
+        },
+        {
+          "ms": 229,
+          "mode": "reload",
+          "load": [
+            3.09,
+            2.61,
+            1.93
+          ]
+        },
+        {
+          "ms": 242,
+          "mode": "reload",
+          "load": [
+            3.09,
+            2.61,
+            1.93
+          ]
+        },
+        {
+          "ms": 227,
+          "mode": "reload",
+          "load": [
+            3.09,
+            2.61,
+            1.93
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 226,
+        "min": 187,
+        "max": 242,
+        "madPct": 2.433628318584071
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 2376892416,
+        "afterEdits": 1992507392,
+        "processes": 1
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-tsgo",
+      "toolLabel": "vite-plugin-ngp, typeChecker tsgo",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 69,
+          "mode": "in-place",
+          "load": [
+            2.93,
+            2.59,
+            1.93
+          ]
+        },
+        {
+          "ms": 72,
+          "mode": "in-place",
+          "load": [
+            2.93,
+            2.59,
+            1.93
+          ]
+        },
+        {
+          "ms": 76,
+          "mode": "in-place",
+          "load": [
+            2.93,
+            2.59,
+            1.93
+          ]
+        },
+        {
+          "ms": 72,
+          "mode": "in-place",
+          "load": [
+            2.93,
+            2.59,
+            1.93
+          ]
+        },
+        {
+          "ms": 73,
+          "mode": "in-place",
+          "load": [
+            2.93,
+            2.6,
+            1.94
+          ]
+        },
+        {
+          "ms": 73,
+          "mode": "in-place",
+          "load": [
+            2.93,
+            2.6,
+            1.94
+          ]
+        },
+        {
+          "ms": 69,
+          "mode": "in-place",
+          "load": [
+            2.93,
+            2.6,
+            1.94
+          ]
+        },
+        {
+          "ms": 92,
+          "mode": "in-place",
+          "load": [
+            2.93,
+            2.6,
+            1.94
+          ]
+        },
+        {
+          "ms": 92,
+          "mode": "in-place",
+          "load": [
+            2.93,
+            2.6,
+            1.94
+          ]
+        },
+        {
+          "ms": 98,
+          "mode": "in-place",
+          "load": [
+            2.93,
+            2.6,
+            1.94
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 73,
+        "min": 69,
+        "max": 98,
+        "madPct": 4.794520547945205
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 3192897536,
+        "afterEdits": 2364694528,
+        "processes": 2
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-tsgo",
+      "toolLabel": "vite-plugin-ngp, typeChecker tsgo",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 250,
+          "mode": "reload",
+          "load": [
+            3.42,
+            2.71,
+            1.97
+          ]
+        },
+        {
+          "ms": 483,
+          "mode": "reload",
+          "load": [
+            3.38,
+            2.71,
+            1.98
+          ]
+        },
+        {
+          "ms": 351,
+          "mode": "reload",
+          "load": [
+            3.38,
+            2.71,
+            1.98
+          ]
+        },
+        {
+          "ms": 417,
+          "mode": "reload",
+          "load": [
+            3.38,
+            2.71,
+            1.98
+          ]
+        },
+        {
+          "ms": 255,
+          "mode": "reload",
+          "load": [
+            3.38,
+            2.71,
+            1.98
+          ]
+        },
+        {
+          "ms": 383,
+          "mode": "reload",
+          "load": [
+            3.27,
+            2.7,
+            1.98
+          ]
+        },
+        {
+          "ms": 353,
+          "mode": "reload",
+          "load": [
+            3.27,
+            2.7,
+            1.98
+          ]
+        },
+        {
+          "ms": 393,
+          "mode": "reload",
+          "load": [
+            3.27,
+            2.7,
+            1.98
+          ]
+        },
+        {
+          "ms": 316,
+          "mode": "reload",
+          "load": [
+            3.27,
+            2.7,
+            1.98
+          ]
+        },
+        {
+          "ms": 296,
+          "mode": "reload",
+          "load": [
+            3.01,
+            2.65,
+            1.97
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 352,
+        "min": 250,
+        "max": 483,
+        "madPct": 13.778409090909092
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 3192897536,
+        "afterEdits": 2364694528,
+        "processes": 2
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-notc",
+      "toolLabel": "vite-plugin-ngp, typeCheck off",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 68,
+          "mode": "in-place",
+          "load": [
+            3.41,
+            2.74,
+            2
+          ]
+        },
+        {
+          "ms": 65,
+          "mode": "in-place",
+          "load": [
+            3.14,
+            2.7,
+            1.99
+          ]
+        },
+        {
+          "ms": 66,
+          "mode": "in-place",
+          "load": [
+            3.14,
+            2.7,
+            1.99
+          ]
+        },
+        {
+          "ms": 62,
+          "mode": "in-place",
+          "load": [
+            3.14,
+            2.7,
+            1.99
+          ]
+        },
+        {
+          "ms": 65,
+          "mode": "in-place",
+          "load": [
+            3.14,
+            2.7,
+            1.99
+          ]
+        },
+        {
+          "ms": 64,
+          "mode": "in-place",
+          "load": [
+            3.14,
+            2.7,
+            1.99
+          ]
+        },
+        {
+          "ms": 63,
+          "mode": "in-place",
+          "load": [
+            3.14,
+            2.7,
+            1.99
+          ]
+        },
+        {
+          "ms": 63,
+          "mode": "in-place",
+          "load": [
+            2.89,
+            2.65,
+            1.98
+          ]
+        },
+        {
+          "ms": 65,
+          "mode": "in-place",
+          "load": [
+            2.89,
+            2.65,
+            1.98
+          ]
+        },
+        {
+          "ms": 64,
+          "mode": "in-place",
+          "load": [
+            2.89,
+            2.65,
+            1.98
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 64.5,
+        "min": 62,
+        "max": 68,
+        "madPct": 1.550387596899225
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 870391808,
+        "afterEdits": 792428544,
+        "processes": 1
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-notc",
+      "toolLabel": "vite-plugin-ngp, typeCheck off",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 209,
+          "mode": "reload",
+          "load": [
+            2.65,
+            2.61,
+            1.97
+          ]
+        },
+        {
+          "ms": 179,
+          "mode": "reload",
+          "load": [
+            2.65,
+            2.61,
+            1.97
+          ]
+        },
+        {
+          "ms": 167,
+          "mode": "reload",
+          "load": [
+            2.65,
+            2.61,
+            1.97
+          ]
+        },
+        {
+          "ms": 170,
+          "mode": "reload",
+          "load": [
+            2.65,
+            2.61,
+            1.97
+          ]
+        },
+        {
+          "ms": 175,
+          "mode": "reload",
+          "load": [
+            2.52,
+            2.58,
+            1.96
+          ]
+        },
+        {
+          "ms": 154,
+          "mode": "reload",
+          "load": [
+            2.52,
+            2.58,
+            1.96
+          ]
+        },
+        {
+          "ms": 179,
+          "mode": "reload",
+          "load": [
+            2.52,
+            2.58,
+            1.96
+          ]
+        },
+        {
+          "ms": 163,
+          "mode": "reload",
+          "load": [
+            2.52,
+            2.58,
+            1.96
+          ]
+        },
+        {
+          "ms": 182,
+          "mode": "reload",
+          "load": [
+            2.52,
+            2.58,
+            1.96
+          ]
+        },
+        {
+          "ms": 157,
+          "mode": "reload",
+          "load": [
+            2.32,
+            2.54,
+            1.95
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 172.5,
+        "min": 154,
+        "max": 209,
+        "madPct": 4.63768115942029
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 870391808,
+        "afterEdits": 792428544,
+        "processes": 1
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-nocache",
+      "toolLabel": "vite-plugin-ngp, typeCheck and cache off",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 91,
+          "mode": "in-place",
+          "load": [
+            2.45,
+            2.56,
+            1.96
+          ]
+        },
+        {
+          "ms": 66,
+          "mode": "in-place",
+          "load": [
+            2.45,
+            2.56,
+            1.96
+          ]
+        },
+        {
+          "ms": 66,
+          "mode": "in-place",
+          "load": [
+            2.45,
+            2.56,
+            1.96
+          ]
+        },
+        {
+          "ms": 66,
+          "mode": "in-place",
+          "load": [
+            2.26,
+            2.52,
+            1.95
+          ]
+        },
+        {
+          "ms": 66,
+          "mode": "in-place",
+          "load": [
+            2.26,
+            2.52,
+            1.95
+          ]
+        },
+        {
+          "ms": 64,
+          "mode": "in-place",
+          "load": [
+            2.26,
+            2.52,
+            1.95
+          ]
+        },
+        {
+          "ms": 65,
+          "mode": "in-place",
+          "load": [
+            2.26,
+            2.52,
+            1.95
+          ]
+        },
+        {
+          "ms": 64,
+          "mode": "in-place",
+          "load": [
+            2.26,
+            2.52,
+            1.95
+          ]
+        },
+        {
+          "ms": 64,
+          "mode": "in-place",
+          "load": [
+            2.16,
+            2.49,
+            1.95
+          ]
+        },
+        {
+          "ms": 64,
+          "mode": "in-place",
+          "load": [
+            2.16,
+            2.49,
+            1.95
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 65.5,
+        "min": 64,
+        "max": 91,
+        "madPct": 1.5267175572519085
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 869990400,
+        "afterEdits": 804233216,
+        "processes": 1
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-nocache",
+      "toolLabel": "vite-plugin-ngp, typeCheck and cache off",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 194,
+          "mode": "reload",
+          "load": [
+            2.06,
+            2.47,
+            1.94
+          ]
+        },
+        {
+          "ms": 168,
+          "mode": "reload",
+          "load": [
+            2.06,
+            2.47,
+            1.94
+          ]
+        },
+        {
+          "ms": 178,
+          "mode": "reload",
+          "load": [
+            2.06,
+            2.47,
+            1.94
+          ]
+        },
+        {
+          "ms": 174,
+          "mode": "reload",
+          "load": [
+            2.06,
+            2.47,
+            1.94
+          ]
+        },
+        {
+          "ms": 179,
+          "mode": "reload",
+          "load": [
+            2.06,
+            2.47,
+            1.94
+          ]
+        },
+        {
+          "ms": 187,
+          "mode": "reload",
+          "load": [
+            2.14,
+            2.48,
+            1.95
+          ]
+        },
+        {
+          "ms": 178,
+          "mode": "reload",
+          "load": [
+            2.14,
+            2.48,
+            1.95
+          ]
+        },
+        {
+          "ms": 163,
+          "mode": "reload",
+          "load": [
+            2.14,
+            2.48,
+            1.95
+          ]
+        },
+        {
+          "ms": 210,
+          "mode": "reload",
+          "load": [
+            2.14,
+            2.48,
+            1.95
+          ]
+        },
+        {
+          "ms": 153,
+          "mode": "reload",
+          "load": [
+            2.14,
+            2.48,
+            1.95
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 178,
+        "min": 153,
+        "max": 210,
+        "madPct": 5.337078651685394
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 869990400,
+        "afterEdits": 804233216,
+        "processes": 1
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 3583,
+          "mode": "in-place",
+          "load": [
+            3.21,
+            2.66,
+            2.04
+          ]
+        },
+        {
+          "ms": 3401,
+          "mode": "in-place",
+          "load": [
+            3.28,
+            2.68,
+            2.05
+          ]
+        },
+        {
+          "ms": 3387,
+          "mode": "in-place",
+          "load": [
+            3.5,
+            2.74,
+            2.07
+          ]
+        },
+        {
+          "ms": 3393,
+          "mode": "in-place",
+          "load": [
+            3.3,
+            2.71,
+            2.06
+          ]
+        },
+        {
+          "ms": 3273,
+          "mode": "in-place",
+          "load": [
+            3.3,
+            2.71,
+            2.06
+          ]
+        },
+        {
+          "ms": 3536,
+          "mode": "in-place",
+          "load": [
+            3.03,
+            2.66,
+            2.05
+          ]
+        },
+        {
+          "ms": 4084,
+          "mode": "in-place",
+          "load": [
+            2.87,
+            2.63,
+            2.05
+          ]
+        },
+        {
+          "ms": 3473,
+          "mode": "in-place",
+          "load": [
+            2.8,
+            2.62,
+            2.05
+          ]
+        },
+        {
+          "ms": 3375,
+          "mode": "in-place",
+          "load": [
+            3.3,
+            2.73,
+            2.08
+          ]
+        },
+        {
+          "ms": 3443,
+          "mode": "in-place",
+          "load": [
+            3.43,
+            2.77,
+            2.1
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 3422,
+        "min": 3273,
+        "max": 4084,
+        "madPct": 1.4319111630625365
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 6090543104,
+        "afterEdits": 6029582336,
+        "processes": 3
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 3778,
+          "mode": "reload",
+          "load": [
+            3.05,
+            2.71,
+            2.09
+          ]
+        },
+        {
+          "ms": 3720,
+          "mode": "reload",
+          "load": [
+            2.96,
+            2.7,
+            2.09
+          ]
+        },
+        {
+          "ms": 3760,
+          "mode": "reload",
+          "load": [
+            3.21,
+            2.75,
+            2.11
+          ]
+        },
+        {
+          "ms": 4238,
+          "mode": "reload",
+          "load": [
+            3.51,
+            2.83,
+            2.14
+          ]
+        },
+        {
+          "ms": 3659,
+          "mode": "reload",
+          "load": [
+            4.03,
+            2.94,
+            2.18
+          ]
+        },
+        {
+          "ms": 3615,
+          "mode": "reload",
+          "load": [
+            4.11,
+            2.98,
+            2.2
+          ]
+        },
+        {
+          "ms": 3578,
+          "mode": "reload",
+          "load": [
+            4.26,
+            3.03,
+            2.22
+          ]
+        },
+        {
+          "ms": 3670,
+          "mode": "reload",
+          "load": [
+            4,
+            3,
+            2.21
+          ]
+        },
+        {
+          "ms": 3790,
+          "mode": "reload",
+          "load": [
+            3.68,
+            2.95,
+            2.2
+          ]
+        },
+        {
+          "ms": 3649,
+          "mode": "reload",
+          "load": [
+            3.38,
+            2.9,
+            2.19
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 3695,
+        "min": 3578,
+        "max": 4238,
+        "madPct": 1.9621109607577807
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 6090543104,
+        "afterEdits": 6029582336,
+        "processes": 3
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "analog",
+      "toolLabel": "Analog",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 4590,
+          "mode": "reload",
+          "load": [
+            2.66,
+            2.77,
+            2.16
+          ]
+        },
+        {
+          "ms": 4032,
+          "mode": "reload",
+          "load": [
+            2.45,
+            2.73,
+            2.15
+          ]
+        },
+        {
+          "ms": 4380,
+          "mode": "reload",
+          "load": [
+            2.25,
+            2.68,
+            2.14
+          ]
+        },
+        {
+          "ms": 4634,
+          "mode": "reload",
+          "load": [
+            2.07,
+            2.64,
+            2.13
+          ]
+        },
+        {
+          "ms": 3801,
+          "mode": "reload",
+          "load": [
+            1.98,
+            2.61,
+            2.12
+          ]
+        },
+        {
+          "ms": 4429,
+          "mode": "reload",
+          "load": [
+            1.82,
+            2.57,
+            2.11
+          ]
+        },
+        {
+          "ms": 4027,
+          "mode": "reload",
+          "load": [
+            2,
+            2.59,
+            2.12
+          ]
+        },
+        {
+          "ms": 5060,
+          "mode": "reload",
+          "load": [
+            1.84,
+            2.55,
+            2.11
+          ]
+        },
+        {
+          "ms": 4181,
+          "mode": "reload",
+          "load": [
+            1.93,
+            2.55,
+            2.11
+          ]
+        },
+        {
+          "ms": 4784,
+          "mode": "reload",
+          "load": [
+            1.94,
+            2.54,
+            2.11
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 4404.5,
+        "min": 3801,
+        "max": 5060,
+        "madPct": 6.833919854694063
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 3466522624,
+        "afterEdits": 2552553472,
+        "processes": 1
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "analog",
+      "toolLabel": "Analog",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 4666,
+          "mode": "reload",
+          "load": [
+            1.73,
+            2.46,
+            2.09
+          ]
+        },
+        {
+          "ms": 3864,
+          "mode": "reload",
+          "load": [
+            1.76,
+            2.45,
+            2.09
+          ]
+        },
+        {
+          "ms": 4684,
+          "mode": "reload",
+          "load": [
+            1.69,
+            2.43,
+            2.09
+          ]
+        },
+        {
+          "ms": 3717,
+          "mode": "reload",
+          "load": [
+            2.12,
+            2.5,
+            2.11
+          ]
+        },
+        {
+          "ms": 3728,
+          "mode": "reload",
+          "load": [
+            2.03,
+            2.48,
+            2.11
+          ]
+        },
+        {
+          "ms": 4283,
+          "mode": "reload",
+          "load": [
+            1.95,
+            2.45,
+            2.1
+          ]
+        },
+        {
+          "ms": 4882,
+          "mode": "reload",
+          "load": [
+            1.87,
+            2.43,
+            2.09
+          ]
+        },
+        {
+          "ms": 3951,
+          "mode": "reload",
+          "load": [
+            2.12,
+            2.47,
+            2.11
+          ]
+        },
+        {
+          "ms": 4203,
+          "mode": "reload",
+          "load": [
+            2.27,
+            2.5,
+            2.12
+          ]
+        },
+        {
+          "ms": 4491,
+          "mode": "reload",
+          "load": [
+            2.17,
+            2.47,
+            2.11
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 4243,
+        "min": 3717,
+        "max": 4882,
+        "madPct": 9.450860240395945
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 3466522624,
+        "afterEdits": 2552553472,
+        "processes": 1
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "oxc",
+      "toolLabel": "@oxc-angular/vite",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 30,
+          "mode": "in-place",
+          "load": [
+            2.1,
+            2.45,
+            2.11
+          ]
+        },
+        {
+          "ms": 11,
+          "mode": "in-place",
+          "load": [
+            2.1,
+            2.45,
+            2.11
+          ]
+        },
+        {
+          "ms": 10,
+          "mode": "in-place",
+          "load": [
+            2.1,
+            2.45,
+            2.11
+          ]
+        },
+        {
+          "ms": 10,
+          "mode": "in-place",
+          "load": [
+            2.1,
+            2.45,
+            2.11
+          ]
+        },
+        {
+          "ms": 9,
+          "mode": "in-place",
+          "load": [
+            2.1,
+            2.45,
+            2.11
+          ]
+        },
+        {
+          "ms": 9,
+          "mode": "in-place",
+          "load": [
+            2.1,
+            2.45,
+            2.11
+          ]
+        },
+        {
+          "ms": 10,
+          "mode": "in-place",
+          "load": [
+            1.93,
+            2.41,
+            2.1
+          ]
+        },
+        {
+          "ms": 9,
+          "mode": "in-place",
+          "load": [
+            1.93,
+            2.41,
+            2.1
+          ]
+        },
+        {
+          "ms": 9,
+          "mode": "in-place",
+          "load": [
+            1.93,
+            2.41,
+            2.1
+          ]
+        },
+        {
+          "ms": 9,
+          "mode": "in-place",
+          "load": [
+            1.93,
+            2.41,
+            2.1
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 9.5,
+        "min": 9,
+        "max": 30,
+        "madPct": 5.2631578947368425
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 429867008,
+        "afterEdits": 394555392,
+        "processes": 1
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "oxc",
+      "toolLabel": "@oxc-angular/vite",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 159,
+          "mode": "reload",
+          "load": [
+            2.02,
+            2.42,
+            2.1
+          ]
+        },
+        {
+          "ms": 154,
+          "mode": "reload",
+          "load": [
+            2.02,
+            2.42,
+            2.1
+          ]
+        },
+        {
+          "ms": 155,
+          "mode": "reload",
+          "load": [
+            2.02,
+            2.42,
+            2.1
+          ]
+        },
+        {
+          "ms": 144,
+          "mode": "reload",
+          "load": [
+            2.02,
+            2.42,
+            2.1
+          ]
+        },
+        {
+          "ms": 142,
+          "mode": "reload",
+          "load": [
+            1.94,
+            2.39,
+            2.1
+          ]
+        },
+        {
+          "ms": 137,
+          "mode": "reload",
+          "load": [
+            1.94,
+            2.39,
+            2.1
+          ]
+        },
+        {
+          "ms": 146,
+          "mode": "reload",
+          "load": [
+            1.94,
+            2.39,
+            2.1
+          ]
+        },
+        {
+          "ms": 138,
+          "mode": "reload",
+          "load": [
+            1.94,
+            2.39,
+            2.1
+          ]
+        },
+        {
+          "ms": 154,
+          "mode": "reload",
+          "load": [
+            1.94,
+            2.39,
+            2.1
+          ]
+        },
+        {
+          "ms": 138,
+          "mode": "reload",
+          "load": [
+            1.78,
+            2.35,
+            2.09
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 145,
+        "min": 137,
+        "max": 159,
+        "madPct": 5.172413793103448
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 429867008,
+        "afterEdits": 394555392,
+        "processes": 1
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 35605.11515100021,
+          "load": [
+            2.13,
+            2.36,
+            2.16
+          ],
+          "memory": {
+            "peak": 5562404864,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 5131902976,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 430501888,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 37611.17910299986,
+          "load": [
+            1.83,
+            2.2,
+            2.14
+          ],
+          "memory": {
+            "peak": 5181255680,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4748955648,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 432300032,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 36875.344668000005,
+          "load": [
+            2.26,
+            2.21,
+            2.16
+          ],
+          "memory": {
+            "peak": 5335404544,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4904411136,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 430993408,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 39691.49426300032,
+          "load": [
+            1.68,
+            2.01,
+            2.08
+          ],
+          "memory": {
+            "peak": 5362257920,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4927950848,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 434307072,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 35130.11152500007,
+          "load": [
+            3.36,
+            2.51,
+            2.26
+          ],
+          "memory": {
+            "peak": 5323288576,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4893638656,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 429649920,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 36875.344668000005,
+        "min": 35130.11152500007,
+        "max": 39691.49426300032,
+        "madPct": 3.44465801861938
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 5335404544,
+        "min": 5181255680,
+        "max": 5562404864,
+        "madPct": 0.5033053403644587
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "f224"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 1884,
+            "raw": 9521894,
+            "gzip": 2397593
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 2,
+            "raw": 323029,
+            "gzip": 99830
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        }
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-tsgo",
+      "toolLabel": "vite-plugin-ngp, typeChecker tsgo",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 39749.9115269999,
+          "load": [
+            2.48,
+            2.39,
+            2.17
+          ],
+          "memory": {
+            "peak": 6149627904,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4871045120,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1278582784,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 42081.57199899992,
+          "load": [
+            1.95,
+            2.19,
+            2.14
+          ],
+          "memory": {
+            "peak": 6179794944,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4890050560,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1289744384,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 39704.861942999996,
+          "load": [
+            2.15,
+            2.17,
+            2.15
+          ],
+          "memory": {
+            "peak": 6199488512,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4905181184,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1294307328,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 42967.37180799991,
+          "load": [
+            2.2,
+            2.09,
+            2.11
+          ],
+          "memory": {
+            "peak": 6157860864,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4897251328,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1260609536,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 38146.5267289998,
+          "load": [
+            2.34,
+            2.35,
+            2.21
+          ],
+          "memory": {
+            "peak": 6317056000,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 5012582400,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1304473600,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 39749.9115269999,
+        "min": 38146.5267289998,
+        "max": 42967.37180799991,
+        "madPct": 4.033681425708359
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 6179794944,
+        "min": 6149627904,
+        "max": 6317056000,
+        "madPct": 0.3549321652055127
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "f224"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 1884,
+            "raw": 9521894,
+            "gzip": 2397593
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 2,
+            "raw": 323029,
+            "gzip": 99830
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        }
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-notc",
+      "toolLabel": "vite-plugin-ngp, typeCheck off",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 29896.871293999953,
+          "load": [
+            2.47,
+            2.41,
+            2.19
+          ],
+          "memory": {
+            "peak": 4376936448,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4376936448,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 33154.56718800031,
+          "load": [
+            2.29,
+            2.25,
+            2.16
+          ],
+          "memory": {
+            "peak": 4418994176,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4418994176,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 33572.74117799988,
+          "load": [
+            2.13,
+            2.15,
+            2.14
+          ],
+          "memory": {
+            "peak": 4365701120,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4365701120,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 33201.507774000056,
+          "load": [
+            2.89,
+            2.27,
+            2.17
+          ],
+          "memory": {
+            "peak": 4407312384,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4407312384,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 31322.029281999916,
+          "load": [
+            2.19,
+            2.31,
+            2.2
+          ],
+          "memory": {
+            "peak": 4433125376,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4433125376,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 33154.56718800031,
+        "min": 29896.871293999953,
+        "max": 33572.74117799988,
+        "madPct": 1.2612862283146442
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4407312384,
+        "min": 4365701120,
+        "max": 4433125376,
+        "madPct": 0.5856855550722859
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "f224"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 1884,
+            "raw": 9521894,
+            "gzip": 2397593
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 2,
+            "raw": 323029,
+            "gzip": 99830
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        }
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-nocache",
+      "toolLabel": "vite-plugin-ngp, typeCheck and cache off",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 26763.35973399994,
+          "load": [
+            1.96,
+            2.29,
+            2.15
+          ],
+          "memory": {
+            "peak": 4438970368,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4438970368,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 28385.66528399987,
+          "load": [
+            1.98,
+            2.19,
+            2.14
+          ],
+          "memory": {
+            "peak": 4896497664,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4896497664,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 30826.358483000193,
+          "load": [
+            2.2,
+            2.16,
+            2.14
+          ],
+          "memory": {
+            "peak": 4713013248,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4713013248,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 29193.956195000093,
+          "load": [
+            2.37,
+            2.2,
+            2.15
+          ],
+          "memory": {
+            "peak": 4783661056,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4783661056,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 27598.749636000022,
+          "load": [
+            2.44,
+            2.36,
+            2.22
+          ],
+          "memory": {
+            "peak": 4643201024,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4643201024,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 28385.66528399987,
+        "min": 26763.35973399994,
+        "max": 30826.358483000193,
+        "madPct": 2.8475320303865868
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4713013248,
+        "min": 4438970368,
+        "max": 4896497664,
+        "madPct": 1.498994470893539
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "f224"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 1884,
+            "raw": 9521894,
+            "gzip": 2397593
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 2,
+            "raw": 323029,
+            "gzip": 99830
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        }
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 40910.40766800009,
+          "load": [
+            1.95,
+            2.25,
+            2.14
+          ],
+          "memory": {
+            "peak": 4549165056,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3380031488,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1169133568,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 42521.09200000018,
+          "load": [
+            2.27,
+            2.23,
+            2.16
+          ],
+          "memory": {
+            "peak": 4892590080,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3612405760,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1280184320,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 44177.17952700006,
+          "load": [
+            2.1,
+            2.15,
+            2.14
+          ],
+          "memory": {
+            "peak": 4804698112,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3624787968,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1179910144,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 40285.548762000166,
+          "load": [
+            2.39,
+            2.22,
+            2.15
+          ],
+          "memory": {
+            "peak": 4829855744,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3570270208,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1259585536,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 39799.84493499994,
+          "load": [
+            2.26,
+            2.31,
+            2.21
+          ],
+          "memory": {
+            "peak": 4774440960,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3601575936,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1172865024,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 40910.40766800009,
+        "min": 39799.84493499994,
+        "max": 44177.17952700006,
+        "madPct": 2.7146215261717397
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4804698112,
+        "min": 4549165056,
+        "max": 4892590080,
+        "madPct": 0.6297409596750956
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "f224"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 2223,
+            "raw": 9299876,
+            "gzip": 2325002
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 1,
+            "raw": 277398,
+            "gzip": 83452
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        }
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "analog",
+      "toolLabel": "Analog",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 29937.72932299995,
+          "load": [
+            2.42,
+            2.35,
+            2.18
+          ],
+          "memory": {
+            "peak": 3788627968,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 3788627968,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 29378.94057099987,
+          "load": [
+            2.12,
+            2.2,
+            2.15
+          ],
+          "memory": {
+            "peak": 3791065088,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 3791065088,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 30041.583885999862,
+          "load": [
+            1.7,
+            2.03,
+            2.1
+          ],
+          "memory": {
+            "peak": 3816071168,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 3816071168,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 26689.95480399998,
+          "load": [
+            3.07,
+            2.4,
+            2.22
+          ],
+          "memory": {
+            "peak": 3725176832,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 3725176832,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 26642.270661999937,
+          "load": [
+            2.98,
+            2.46,
+            2.26
+          ],
+          "memory": {
+            "peak": 3764490240,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 3764490240,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 29378.94057099987,
+        "min": 26642.270661999937,
+        "max": 30041.583885999862,
+        "madPct": 2.2555044604096213
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3788627968,
+        "min": 3725176832,
+        "max": 3816071168,
+        "madPct": 0.637110009319342
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "f224"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 1894,
+            "raw": 9461107,
+            "gzip": 2380004
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 2,
+            "raw": 323642,
+            "gzip": 100025
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        }
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "oxc",
+      "toolLabel": "@oxc-angular/vite",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 3504.125273999991,
+          "load": [
+            1.98,
+            2.25,
+            2.15
+          ],
+          "memory": {
+            "peak": 1788895232,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1788895232,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 3668.368238000199,
+          "load": [
+            1.79,
+            2.12,
+            2.13
+          ],
+          "memory": {
+            "peak": 1790111744,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1790111744,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 3767.5959939998575,
+          "load": [
+            1.74,
+            2.03,
+            2.09
+          ],
+          "memory": {
+            "peak": 1764839424,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1764839424,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 3463.3399169999175,
+          "load": [
+            2.78,
+            2.38,
+            2.21
+          ],
+          "memory": {
+            "peak": 1783463936,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1783463936,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 3515.6337760002352,
+          "load": [
+            2.55,
+            2.41,
+            2.25
+          ],
+          "memory": {
+            "peak": 1754656768,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1754656768,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 3515.6337760002352,
+        "min": 3463.3399169999175,
+        "max": 3767.5959939998575,
+        "madPct": 1.4874660539816777
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1783463936,
+        "min": 1754656768,
+        "max": 1790111744,
+        "madPct": 0.3727469821963364
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "f224"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 892,
+            "raw": 8779588,
+            "gzip": 1542403
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 1,
+            "raw": 435378,
+            "gzip": 132592
+          },
+          "css": {
+            "files": 1,
+            "raw": 39,
+            "gzip": 59
+          }
+        }
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 901,
+          "clean": 877
+        },
+        {
+          "error": 900,
+          "clean": 965
+        },
+        {
+          "error": 892,
+          "clean": 925
+        },
+        {
+          "error": 904,
+          "clean": 913
+        },
+        {
+          "error": 896,
+          "clean": 944
+        },
+        {
+          "error": 946,
+          "clean": 878
+        },
+        {
+          "error": 885,
+          "clean": 915
+        },
+        {
+          "error": 876,
+          "clean": 929
+        },
+        {
+          "error": 890,
+          "clean": 948
+        },
+        {
+          "error": 877,
+          "clean": 922
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 894,
+        "min": 876,
+        "max": 946,
+        "madPct": 0.8948545861297539
+      },
+      "clean": {
+        "n": 10,
+        "median": 923.5,
+        "min": 877,
+        "max": 965,
+        "madPct": 1.6783974011911207
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "ngp-tsgo",
+      "toolLabel": "vite-plugin-ngp, typeChecker tsgo",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 1928,
+          "clean": 1830
+        },
+        {
+          "error": 1865,
+          "clean": 1884
+        },
+        {
+          "error": 1957,
+          "clean": 1945
+        },
+        {
+          "error": 1889,
+          "clean": 1950
+        },
+        {
+          "error": 1980,
+          "clean": 1829
+        },
+        {
+          "error": 2015,
+          "clean": 1893
+        },
+        {
+          "error": 1896,
+          "clean": 1932
+        },
+        {
+          "error": 1987,
+          "clean": 1933
+        },
+        {
+          "error": 1980,
+          "clean": 1955
+        },
+        {
+          "error": 1838,
+          "clean": 1942
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 1942.5,
+        "min": 1838,
+        "max": 2015,
+        "madPct": 2.3423423423423424
+      },
+      "clean": {
+        "n": 10,
+        "median": 1932.5,
+        "min": 1829,
+        "max": 1955,
+        "madPct": 1.034928848641656
+      }
+    },
+    {
+      "app": "standalone-5000-s1",
+      "label": "5,000",
+      "kind": "generated",
+      "components": 5000,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 3378,
+          "clean": 3353
+        },
+        {
+          "error": 3190,
+          "clean": 3334
+        },
+        {
+          "error": 3193,
+          "clean": 3311
+        },
+        {
+          "error": 3118,
+          "clean": 3409
+        },
+        {
+          "error": 3305,
+          "clean": 4093
+        },
+        {
+          "error": 3392,
+          "clean": 3441
+        },
+        {
+          "error": 3250,
+          "clean": 3384
+        },
+        {
+          "error": 3179,
+          "clean": 3312
+        },
+        {
+          "error": 3175,
+          "clean": 3311
+        },
+        {
+          "error": 3082,
+          "clean": 3337
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 3191.5,
+        "min": 3082,
+        "max": 3392,
+        "madPct": 2.067993106689644
+      },
+      "clean": {
+        "n": 10,
+        "median": 3345,
+        "min": 3311,
+        "max": 4093,
+        "madPct": 1.0164424514200299
+      }
+    }
+  ]
+}

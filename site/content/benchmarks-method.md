@@ -56,7 +56,7 @@ Each page has the app's commit, the commands both tools run, links to its pin, p
 
 Every other dependency stays where the app's lockfile had it, except where the CLI needs a matching release. Ghostfolio and Ever Gauzy move to Nx 23.3.3, because the Nx releases at their commits can't start Angular CLI 22.3. DSpace and Bitwarden were on older Angular at their commits; their patches carry what `ng update` and the CLI need on 22.3.
 
-The plugin's setup is a `vite.config.ngp.mjs` written the way [Migrating from ng build](migrating-from-ng-build) says to. Everything else an app needed is in its patch, and **both tools compile the patched sources**. So a change made for the plugin, such as `export type` on a re-export, is also in what `ng build` builds.
+The plugin's setup is a `vite.config.ngp.mjs` written the way [Migrating from ng build](migrating-from-ng-build) says to, with one addition: it checks types with [tsrs](type-checking#checking-with-tsrs) in place of the default `tsgo`. Bitwarden's keeps `tsgo`, because tsrs reports a type error on its sources that stops the build. Everything else an app needed is in its patch, and **both tools compile the patched sources**. So a change made for the plugin, such as `export type` on a re-export, is also in what `ng build` builds.
 
 Where the plugin has no option for something the app's CLI does, the bench adds it next to the plugin in the app's Vite config, as a Vite user would: typia's compile-time transform on Super Productivity, Angular's `ngsw-config` after the build for a service worker. Those cost the plugin time the CLI also spends, and they're in its numbers.
 
@@ -104,6 +104,7 @@ Three things differ from what a developer would run:
 | Dev server, restart | the same, keeping the caches the previous start wrote | the same |
 | Template edit | writing an external template of the first page | the new element in the DOM, and whether the page reloaded to get it |
 | `.ts` edit | changing a string in a component class of the first page, on the three apps that render one | the new text in the DOM |
+| Type error | writing a type error into a template of the first page | the dev server's terminal naming it |
 | Production build | spawning the build, caches deleted | the process exiting, then a boot check and the bundle's size |
 | Specs, cold | spawning the test runner over the spec files that pass under both runners, caches deleted | the process exiting |
 | Specs, warm | the same, keeping the caches the previous run wrote | the same |
@@ -174,18 +175,17 @@ A suite of thousands of tests has a timing-sensitive test or a browser page that
 
 `ubuntu-latest`: 4 cores and 16 GB, one app per runner, nothing else on it. The [`bench-real`](https://github.com/push-based/vite-plugin-ngp/blob/main/.github/workflows/bench-real.yml) workflow builds ngp, sets the app up at its commit and runs the harness, and a last job merges the result files into one report in the run's summary. It runs on demand, not on every push, because a full run takes one to three hours per app.
 
-GitHub assigns each job a machine. These are the runs behind the published numbers, measured on 8 and 9 December 2026:
+GitHub assigns each job a machine. These are the runs behind the published numbers. Run 49340171981 is from 14 December 2026, the others from 8 and 9 December:
 
 | Result file | Run | CPU |
 |---|---|---|
-| Super Productivity | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 9V45 |
-| Super Productivity, specs | [48196070280](https://github.com/push-based/vite-plugin-ngp/actions/runs/48196070280) | Intel Xeon Platinum 8573C |
-| Ghostfolio | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | Intel Xeon 6975P-C |
-| Kavita | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 9V45 |
-| paperless-ngx | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 9V45 |
-| Squidex | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 7763 |
-| OpenProject | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | Intel Xeon Platinum 8370C |
-| DSpace | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) | AMD EPYC 9V74 |
+| Super Productivity | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) | Intel Xeon 6973P-C |
+| Ghostfolio | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) | AMD EPYC 9V45 |
+| Kavita | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) | AMD EPYC 9V45 |
+| paperless-ngx | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) | AMD EPYC 9V74 |
+| Squidex | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) | AMD EPYC 7763 |
+| OpenProject | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) | AMD EPYC 9V74 |
+| DSpace | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) | AMD EPYC 7763 |
 | Ever Gauzy | [48195800128](https://github.com/push-based/vite-plugin-ngp/actions/runs/48195800128) | AMD EPYC 7763 |
 | Bitwarden | [48198245717](https://github.com/push-based/vite-plugin-ngp/actions/runs/48198245717) | AMD EPYC 9V74 |
 | Bitwarden, specs cold | [48229480644](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229480644) | Intel Xeon 6975P-C |
@@ -193,9 +193,9 @@ GitHub assigns each job a machine. These are the runs behind the published numbe
 | paperless-ngx, `vmForks` | [48229812167](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229812167) | AMD EPYC 7763 |
 | Ghostfolio, `vmForks` | [48229825156](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229825156) | AMD EPYC 9V45 |
 
-Node 26.12.0 and Chrome 158 on all of them. The plugin ran on Vite 8.3.4 and Vitest 5.0.4, on Angular 22.3.2, as released in 0.4.7.
+Node 26.12.0 and Chrome 158 on all of them. The plugin ran on Vite 8.3.4 and Vitest 5.0.4, on Angular 22.3.2. In the run of 14 December it's the repo at commit `f3c606e`, which is 0.4.7 plus what merged since, checking types with [tsrs](type-checking#checking-with-tsrs). In the others it's as released in 0.4.7, checking with `tsgo`, its default.
 
-Compare the two tools within a row, not one app's row with another's: the jobs landed on six CPU models. [Where these numbers are weak](benchmarks#where-these-numbers-are-weak) has the rest of the caveats.
+Compare the two tools within a row, not one app's row with another's: the jobs landed on four CPU models. [Where these numbers are weak](benchmarks#where-these-numbers-are-weak) has the rest of the caveats.
 
 ## What changed since 2 December
 
@@ -203,12 +203,32 @@ The results page's previous run, on 2 December 2026, measured two of these apps,
 
 With the cache on, the CLIs' restarts are up to 25% faster than their cold starts, and on Squidex and OpenProject about the same. Ghostfolio's Nx restart is 11.8 seconds where the last run had 21, and the plugin's restart is 4 times faster where the last run said 5. Super Productivity's `ng serve` restarts in 16.2 seconds against the plugin's 9.6, where the last run had 27 against 15. Part of that move is the runners: these jobs landed on other CPUs, and both tools' times moved. Within one run, the plugin's restart is 25% of Nx's on Ghostfolio and 59% of `ng serve`'s on Super Productivity, where the last run had 21% and 56%.
 
+## What changed since 8 December
+
+The run of 14 December measured the nine apps again, with the plugin checking types with tsrs. Seven finished. Bitwarden's build failed on a type error only tsrs reports, and Ever Gauzy's runner shut down before its results were saved, so those two keep their earlier numbers.
+
+Raw times moved with the runners: paperless-ngx's job got a slower CPU, and both tools took about 70% longer. How many times faster the plugin is than the app's own tool can be compared between runs:
+
+| App | Build, 8 December | 14 December | Restart, 8 December | 14 December |
+|---|---:|---:|---:|---:|
+| Super Productivity | 1.87× | 2.21× | 1.69× | 1.68× |
+| Ghostfolio | 1.47× | 1.65× | 4.02× | 4.04× |
+| Kavita | 1.89× | 2.11× | 4.68× | 4.52× |
+| paperless-ngx | 1.15× | 1.16× | 1.99× | 2.00× |
+| Squidex | 1.67× | 2.24× | 5.10× | 5.13× |
+| OpenProject | 1.03× | 1.23× | 0.92× | 1.30× |
+| DSpace | 4.29× | 4.42× | 14.69× | 14.37× |
+
+Builds gained on all seven. Two changes are behind that and the runs don't separate them: tsrs, and the plugin turning off ngp's rebuild bookkeeping in a build that runs once ([How it works](how-it-works#compiling-one-module)). Why OpenProject's dev server went from slower than `ng serve` to faster isn't known.
+
+The run also repeated the spec comparisons that had come out slower under the plugin and were held back. They came out slower again, so they're published.
+
 ## The result files
 
 Each run writes one JSON file, and the published ones are in [bench/results](https://github.com/push-based/vite-plugin-ngp/tree/main/bench/results), copied from the workflow run's artifacts:
 
 - `ci-<app>.json` is an app's main run.
-- `ci-<app>.<what>.json` is a rerun of some of its metrics, such as `ci-super-productivity.specs.json`. It sorts after the main file, and the later file wins for the same app, tool and metric.
+- `ci-<app>.<what>.json` is a rerun of some of its metrics, such as `ci-bitwarden.specs-cold.json`. It sorts after the main file, and the later file wins for the same app, tool and metric.
 - `vmforks-<app>.json` is the separate `vmForks` measurement.
 
 A file records the run's URL, the runner's CPU, cores and memory, Node, Chrome and package versions, the plugin's commit, and every sample of every series, the failed ones with their errors. The results page's tables and figures come from these files: `node report.mjs results/ci-*.json` prints the tables, and `node charts.mjs` draws the figures.
@@ -233,7 +253,7 @@ Run both tools over it. `cli` is the Angular CLI or webpack and `nx` is Nx; the 
 NGP_TOOLCHAIN="$PWD/../toolchain/out" node run.mjs --apps ghostfolio --tools ngp,cli,nx
 ```
 
-`--metrics` takes `dev-cold`, `dev-warm`, `edit`, `build`, `test-cold` and `test-warm`, and the default leaves the two spec metrics out. Then print the tables:
+`--metrics` takes `dev-cold`, `dev-warm`, `edit`, `build`, `typecheck`, `test-cold` and `test-warm`, and the default leaves `typecheck` and the two spec metrics out. Then print the tables:
 
 ```bash
 node report.mjs results/*.json

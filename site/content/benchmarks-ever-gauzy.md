@@ -110,4 +110,4 @@ On a GitHub runner, only the production build compares the two tools. The pin's 
 - **The specs.** Nx's Jest run over the list peaks near 30 GB over 116 processes on a laptop, and took the runner down during its first cold run. With no Nx number to compare, the plugin's side isn't run either.
 - **A `.ts` edit**, for the reason above.
 
-A result that was measured and isn't published yet is listed in the note at the top of [Benchmarks on real apps](benchmarks), with the reason.
+A result that was measured and isn't published is listed under [What isn't on this page](benchmarks#what-isnt-on-this-page), with the reason.

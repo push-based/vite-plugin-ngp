@@ -17,7 +17,7 @@ description: How the benchmark runs OpenProject's frontend: its commit, the comm
 | The page measured | A page cut down from the Rails layout: the global search and two date pickers |
 | Specs | `ng test`'s unit-test builder, Vitest in Chrome: 440 of 443 spec files, 5,754 tests |
 | Backend | A stub that stands in for Rails and the API |
-| Measured in | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) on an Intel Xeon Platinum 8370C |
+| Measured in | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) on an AMD EPYC 9V74 |
 
 ## The files
 
@@ -110,4 +110,4 @@ It also sets three things for the plugin:
 
 Nothing is structurally missing: every metric has a series on both sides.
 
-A result that was measured and isn't published yet is listed in the note at the top of [Benchmarks on real apps](benchmarks), with the reason.
+A result that was measured and isn't published is listed under [What isn't on this page](benchmarks#what-isnt-on-this-page), with the reason.

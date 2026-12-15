@@ -17,7 +17,7 @@ description: How the benchmark runs Super Productivity: its commit, the commands
 | The page measured | The Today view, with the header or the side navigation |
 | Specs | Karma and Jasmine in Chrome: 900 of 923 spec files, 16,669 tests |
 | Backend | None needed |
-| Measured in | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) on an AMD EPYC 9V45, [48196070280](https://github.com/push-based/vite-plugin-ngp/actions/runs/48196070280) on an Intel Xeon Platinum 8573C for the specs |
+| Measured in | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) on an Intel Xeon 6973P-C |
 
 ## The files
 
@@ -32,8 +32,7 @@ Everything the bench knows about this app is in the repo's `bench/real`:
 
 The measurements are in `bench/results`:
 
-- [`ci-super-productivity.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-super-productivity.json): dev server, edits, build
-- [`ci-super-productivity.specs.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-super-productivity.specs.json): the specs, rerun
+- [`ci-super-productivity.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-super-productivity.json): every metric
 
 ## Run it
 
@@ -99,4 +98,4 @@ The plugin's side is Vitest 5 in browser mode on the same Chrome ([`vitest.confi
 
 - **A `.ts` edit**, for the reason above.
 
-A result that was measured and isn't published yet is listed in the note at the top of [Benchmarks on real apps](benchmarks), with the reason.
+A result that was measured and isn't published is listed under [What isn't on this page](benchmarks#what-isnt-on-this-page), with the reason.

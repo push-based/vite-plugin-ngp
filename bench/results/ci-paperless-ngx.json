@@ -1,10 +1,10 @@
 {
   "environment": {
-    "date": "2026-12-08T22:39:35.442Z",
-    "commit": "1d72aaf",
+    "date": "2026-12-14T16:53:27.899Z",
+    "commit": "f3c606e",
     "pluginDirty": false,
     "machine": {
-      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
       "cores": 4,
       "memoryGB": 16,
       "os": "Linux 7.0.0-1020-azure x64",
@@ -26,6 +26,7 @@
     },
     "patches": [
       "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
       "real/dspace.patch",
       "real/ever-gauzy.patch",
       "real/ghostfolio.patch",
@@ -36,14 +37,14 @@
       "real/super-productivity.patch"
     ],
     "ci": {
-      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485",
-      "runner": "GitHub Actions 1000011810",
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981",
+      "runner": "GitHub Actions 1000012910",
       "image": "ubuntu26 20261129.15.1"
     },
     "ngp": {
       "toolchain": "toolchain/out",
       "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from. a16abcc is the commit the 22.3.2 release was cut at.\nANGULAR_SHA=a16abcc45717019eeac3dbac099ed79a5fc5847d\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.3.2, so it stays on the CLI's\n# newest 22.3 release (packages/vite-plugin-ngp/package.json holds that version). The plugin's\n# peer range is wider: site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.3.2\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
-      "plugin": "1d72aaf"
+      "plugin": "f3c606e"
     }
   },
   "settings": {
@@ -51,7 +52,8 @@
     "warmup": 1,
     "edits": 10,
     "editWarmup": 2,
-    "maxLoad": null
+    "maxLoad": null,
+    "nodeOptions": null
   },
   "apps": [
     {
@@ -101,130 +103,130 @@
       "errors": [],
       "samples": [
         {
-          "fcp": 4946.800048828125,
-          "firstPaint": 4946.800048828125,
-          "rendered": 4950,
-          "answered": 287,
+          "fcp": 8625.199951171875,
+          "firstPaint": 8625.199951171875,
+          "rendered": 8638,
+          "answered": 487,
           "documents": 1,
           "memory": {
-            "peak": 1926107136,
+            "peak": 1724997632,
             "peakProcesses": 4,
-            "settled": 1649467392,
+            "settled": 1611726848,
             "settledProcesses": 3
           },
           "load": [
-            2.25,
-            0.9,
-            0.36
+            2.63,
+            1.43,
+            0.57
           ]
         },
         {
-          "fcp": 4911.699951171875,
-          "firstPaint": 4911.699951171875,
-          "rendered": 4918,
-          "answered": 285,
+          "fcp": 8641.800048828125,
+          "firstPaint": 8641.800048828125,
+          "rendered": 8648,
+          "answered": 484,
           "documents": 1,
           "memory": {
-            "peak": 1892458496,
+            "peak": 1632731136,
             "peakProcesses": 4,
-            "settled": 1620201472,
+            "settled": 1516335104,
             "settledProcesses": 3
           },
           "load": [
-            2.54,
-            1.06,
-            0.43
+            3.19,
+            1.67,
+            0.68
           ]
         },
         {
-          "fcp": 5034,
-          "firstPaint": 5034,
-          "rendered": 5036,
-          "answered": 283,
+          "fcp": 16319.699951171875,
+          "firstPaint": 16319.699951171875,
+          "rendered": 16325,
+          "answered": 491,
           "documents": 1,
           "memory": {
-            "peak": 1904918528,
-            "peakProcesses": 4,
-            "settled": 1619963904,
+            "peak": 2133827584,
+            "peakProcesses": 3,
+            "settled": 1932107776,
             "settledProcesses": 3
           },
           "load": [
-            2.59,
-            1.17,
-            0.48
+            2.89,
+            1.72,
+            0.72
           ]
         },
         {
-          "fcp": 4951.199951171875,
-          "firstPaint": 4951.199951171875,
-          "rendered": 4956,
-          "answered": 291,
+          "fcp": 8542.199951171875,
+          "firstPaint": 8542.199951171875,
+          "rendered": 8553,
+          "answered": 485,
           "documents": 1,
           "memory": {
-            "peak": 1915035648,
+            "peak": 1677955072,
             "peakProcesses": 4,
-            "settled": 1635893248,
+            "settled": 1557774336,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.94,
+            1.87,
+            0.82
+          ]
+        },
+        {
+          "fcp": 8588.800048828125,
+          "firstPaint": 8588.800048828125,
+          "rendered": 8599,
+          "answered": 487,
+          "documents": 1,
+          "memory": {
+            "peak": 1713668096,
+            "peakProcesses": 4,
+            "settled": 1592258560,
             "settledProcesses": 3
           },
           "load": [
             3.01,
-            1.34,
-            0.54
-          ]
-        },
-        {
-          "fcp": 4894.60009765625,
-          "firstPaint": 4894.60009765625,
-          "rendered": 4899,
-          "answered": 285,
-          "documents": 1,
-          "memory": {
-            "peak": 1847017472,
-            "peakProcesses": 4,
-            "settled": 1581809664,
-            "settledProcesses": 3
-          },
-          "load": [
-            2.51,
-            1.33,
-            0.56
+            1.99,
+            0.89
           ]
         }
       ],
       "fcp": {
         "n": 5,
-        "median": 4946.800048828125,
-        "min": 4894.60009765625,
-        "max": 5034,
-        "madPct": 0.7095515749532884
+        "median": 8625.199951171875,
+        "min": 8542.199951171875,
+        "max": 16319.699951171875,
+        "madPct": 0.42201806972375727
       },
       "rendered": {
         "n": 5,
-        "median": 4950,
-        "min": 4899,
-        "max": 5036,
-        "madPct": 0.6464646464646465
+        "median": 8638,
+        "min": 8553,
+        "max": 16325,
+        "madPct": 0.4514934012502894
       },
       "answered": {
         "n": 5,
-        "median": 285,
-        "min": 283,
-        "max": 291,
-        "madPct": 0.7017543859649122
+        "median": 487,
+        "min": 484,
+        "max": 491,
+        "madPct": 0.4106776180698152
       },
       "memoryPeak": {
         "n": 5,
-        "median": 1904918528,
-        "min": 1847017472,
-        "max": 1926107136,
-        "madPct": 0.6540978953615385
+        "median": 1713668096,
+        "min": 1632731136,
+        "max": 2133827584,
+        "madPct": 2.0840105550987627
       },
       "memorySettled": {
         "n": 5,
-        "median": 1620201472,
-        "min": 1581809664,
-        "max": 1649467392,
-        "madPct": 0.9685076992696375
+        "median": 1592258560,
+        "min": 1516335104,
+        "max": 1932107776,
+        "madPct": 2.165742729623008
       }
     },
     {
@@ -239,130 +241,130 @@
       "errors": [],
       "samples": [
         {
-          "fcp": 9008.10009765625,
-          "firstPaint": 9008.10009765625,
-          "rendered": 9008,
-          "answered": 7730,
+          "fcp": 15245.800048828125,
+          "firstPaint": 15245.800048828125,
+          "rendered": 15248,
+          "answered": 13103,
           "documents": 1,
           "memory": {
-            "peak": 2591715328,
+            "peak": 2608254976,
             "peakProcesses": 4,
-            "settled": 2591715328,
+            "settled": 2608254976,
             "settledProcesses": 4
           },
           "load": [
-            2.15,
-            0.91,
-            0.37
+            2.62,
+            1.46,
+            0.59
           ]
         },
         {
-          "fcp": 9027.60009765625,
-          "firstPaint": 9027.60009765625,
-          "rendered": 9028,
-          "answered": 7703,
+          "fcp": 15382.5,
+          "firstPaint": 15382.5,
+          "rendered": 15384,
+          "answered": 13138,
           "documents": 1,
           "memory": {
-            "peak": 2646491136,
+            "peak": 2547752960,
             "peakProcesses": 4,
-            "settled": 2644971520,
+            "settled": 2547752960,
             "settledProcesses": 4
           },
           "load": [
-            2.5,
-            1.07,
-            0.43
+            2.93,
+            1.67,
+            0.69
           ]
         },
         {
-          "fcp": 9058.89990234375,
-          "firstPaint": 9058.89990234375,
-          "rendered": 9060,
-          "answered": 7785,
+          "fcp": 15589.199951171875,
+          "firstPaint": 15589.199951171875,
+          "rendered": 15581,
+          "answered": 13330,
           "documents": 1,
           "memory": {
-            "peak": 2553131008,
+            "peak": 2566946816,
             "peakProcesses": 4,
-            "settled": 2553131008,
+            "settled": 2566946816,
             "settledProcesses": 4
           },
           "load": [
-            3.11,
-            1.3,
-            0.52
+            2.72,
+            1.75,
+            0.76
           ]
         },
         {
-          "fcp": 8991.199951171875,
-          "firstPaint": 8991.199951171875,
-          "rendered": 8991,
-          "answered": 7710,
+          "fcp": 15538.199951171875,
+          "firstPaint": 15538.199951171875,
+          "rendered": 15540,
+          "answered": 13356,
           "documents": 1,
           "memory": {
-            "peak": 2610176000,
+            "peak": 2599915520,
             "peakProcesses": 4,
-            "settled": 2610176000,
+            "settled": 2599915520,
             "settledProcesses": 4
           },
           "load": [
-            2.7,
-            1.32,
-            0.55
+            2.95,
+            1.91,
+            0.84
           ]
         },
         {
-          "fcp": 8946.800048828125,
-          "firstPaint": 8946.800048828125,
-          "rendered": 8945,
-          "answered": 7634,
+          "fcp": 15738.60009765625,
+          "firstPaint": 15738.60009765625,
+          "rendered": 15742,
+          "answered": 13484,
           "documents": 1,
           "memory": {
-            "peak": 2685046784,
+            "peak": 2623090688,
             "peakProcesses": 4,
-            "settled": 2685046784,
+            "settled": 2623090688,
             "settledProcesses": 4
           },
           "load": [
-            2.49,
-            1.37,
-            0.58
+            2.77,
+            1.98,
+            0.9
           ]
         }
       ],
       "fcp": {
         "n": 5,
-        "median": 9008.10009765625,
-        "min": 8946.800048828125,
-        "max": 9058.89990234375,
-        "madPct": 0.21647183966210098
+        "median": 15538.199951171875,
+        "min": 15245.800048828125,
+        "max": 15738.60009765625,
+        "madPct": 1.0020462580038576
       },
       "rendered": {
         "n": 5,
-        "median": 9008,
-        "min": 8945,
-        "max": 9060,
-        "madPct": 0.22202486678507993
+        "median": 15540,
+        "min": 15248,
+        "max": 15742,
+        "madPct": 1.0038610038610039
       },
       "answered": {
         "n": 5,
-        "median": 7710,
-        "min": 7634,
-        "max": 7785,
-        "madPct": 0.2594033722438392
+        "median": 13330,
+        "min": 13103,
+        "max": 13484,
+        "madPct": 1.1552888222055513
       },
       "memoryPeak": {
         "n": 5,
-        "median": 2610176000,
-        "min": 2553131008,
-        "max": 2685046784,
-        "madPct": 1.3912907022361711
+        "median": 2599915520,
+        "min": 2547752960,
+        "max": 2623090688,
+        "madPct": 0.8913815784291329
       },
       "memorySettled": {
         "n": 5,
-        "median": 2610176000,
-        "min": 2553131008,
-        "max": 2685046784,
-        "madPct": 1.3330717928599451
+        "median": 2599915520,
+        "min": 2547752960,
+        "max": 2623090688,
+        "madPct": 0.8913815784291329
       }
     },
     {
@@ -377,130 +379,130 @@
       "errors": [],
       "samples": [
         {
-          "fcp": 3833.199951171875,
-          "firstPaint": 3833.199951171875,
-          "rendered": 3838,
-          "answered": 282,
+          "fcp": 6599,
+          "firstPaint": 6599,
+          "rendered": 6614,
+          "answered": 483,
           "documents": 1,
           "memory": {
-            "peak": 1047441408,
+            "peak": 928419840,
             "peakProcesses": 4,
-            "settled": 935211008,
+            "settled": 909914112,
             "settledProcesses": 3
           },
           "load": [
-            2.18,
-            1.44,
-            0.64
+            2.55,
+            2.06,
+            1
           ]
         },
         {
-          "fcp": 3825.10009765625,
-          "firstPaint": 3825.10009765625,
-          "rendered": 3825,
-          "answered": 282,
+          "fcp": 6585.800048828125,
+          "firstPaint": 6585.800048828125,
+          "rendered": 6594,
+          "answered": 485,
           "documents": 1,
           "memory": {
-            "peak": 1061269504,
+            "peak": 985866240,
             "peakProcesses": 4,
-            "settled": 928534528,
+            "settled": 922308608,
             "settledProcesses": 3
           },
           "load": [
-            1.92,
-            1.42,
-            0.65
+            2.62,
+            2.1,
+            1.04
           ]
         },
         {
-          "fcp": 3830.300048828125,
-          "firstPaint": 3830.300048828125,
-          "rendered": 3831,
-          "answered": 283,
+          "fcp": 6655.800048828125,
+          "firstPaint": 6655.800048828125,
+          "rendered": 6665,
+          "answered": 487,
           "documents": 1,
           "memory": {
-            "peak": 1037053952,
+            "peak": 1054420992,
             "peakProcesses": 4,
-            "settled": 926085120,
+            "settled": 981979136,
             "settledProcesses": 3
           },
           "load": [
-            3.08,
-            1.69,
-            0.75
+            2.72,
+            2.16,
+            1.09
           ]
         },
         {
-          "fcp": 3836.39990234375,
-          "firstPaint": 3836.39990234375,
-          "rendered": 3840,
-          "answered": 280,
+          "fcp": 6710.10009765625,
+          "firstPaint": 6710.10009765625,
+          "rendered": 6723,
+          "answered": 490,
           "documents": 1,
           "memory": {
-            "peak": 1022967808,
+            "peak": 1008832512,
             "peakProcesses": 4,
-            "settled": 921436160,
+            "settled": 934449152,
             "settledProcesses": 3
           },
           "load": [
-            2.93,
-            1.73,
-            0.78
+            2.98,
+            2.26,
+            1.15
           ]
         },
         {
-          "fcp": 3821.60009765625,
-          "firstPaint": 3821.60009765625,
-          "rendered": 3823,
-          "answered": 286,
+          "fcp": 6821,
+          "firstPaint": 6821,
+          "rendered": 6825,
+          "answered": 481,
           "documents": 1,
           "memory": {
-            "peak": 1056256000,
+            "peak": 919523328,
             "peakProcesses": 4,
-            "settled": 942030848,
+            "settled": 905682944,
             "settledProcesses": 3
           },
           "load": [
-            2.67,
-            1.76,
-            0.81
+            3.5,
+            2.44,
+            1.24
           ]
         }
       ],
       "fcp": {
         "n": 5,
-        "median": 3830.300048828125,
-        "min": 3821.60009765625,
-        "max": 3836.39990234375,
-        "madPct": 0.1357583245590882
+        "median": 6655.800048828125,
+        "min": 6585.800048828125,
+        "max": 6821,
+        "madPct": 0.8533917547316597
       },
       "rendered": {
         "n": 5,
-        "median": 3831,
-        "min": 3823,
-        "max": 3840,
-        "madPct": 0.18271991647089533
+        "median": 6665,
+        "min": 6594,
+        "max": 6825,
+        "madPct": 0.8702175543885972
       },
       "answered": {
         "n": 5,
-        "median": 282,
-        "min": 280,
-        "max": 286,
-        "madPct": 0.3546099290780142
+        "median": 485,
+        "min": 481,
+        "max": 490,
+        "madPct": 0.41237113402061853
       },
       "memoryPeak": {
         "n": 5,
-        "median": 1047441408,
-        "min": 1022967808,
-        "max": 1061269504,
-        "madPct": 0.9916980482788017
+        "median": 985866240,
+        "min": 919523328,
+        "max": 1054420992,
+        "madPct": 5.82699738252524
       },
       "memorySettled": {
         "n": 5,
-        "median": 928534528,
-        "min": 921436160,
-        "max": 942030848,
-        "madPct": 0.719034112213434
+        "median": 922308608,
+        "min": 905682944,
+        "max": 981979136,
+        "madPct": 1.343855613239598
       }
     },
     {
@@ -515,130 +517,130 @@
       "errors": [],
       "samples": [
         {
-          "fcp": 7605.5,
-          "firstPaint": 7605.5,
-          "rendered": 7599,
-          "answered": 6941,
+          "fcp": 13126.89990234375,
+          "firstPaint": 13126.89990234375,
+          "rendered": 13121,
+          "answered": 12028,
           "documents": 1,
           "memory": {
-            "peak": 1883242496,
+            "peak": 1759956992,
             "peakProcesses": 4,
-            "settled": 1865068544,
+            "settled": 1759956992,
             "settledProcesses": 4
           },
           "load": [
-            2.01,
-            1.42,
-            0.64
+            2.48,
+            2.06,
+            1.01
           ]
         },
         {
-          "fcp": 7617.699951171875,
-          "firstPaint": 7617.699951171875,
-          "rendered": 7619,
-          "answered": 6966,
+          "fcp": 13302.39990234375,
+          "firstPaint": 13302.39990234375,
+          "rendered": 13306,
+          "answered": 12157,
           "documents": 1,
           "memory": {
-            "peak": 1883176960,
+            "peak": 1784217600,
             "peakProcesses": 4,
-            "settled": 1876439040,
+            "settled": 1784217600,
             "settledProcesses": 4
           },
           "load": [
-            2.16,
-            1.48,
-            0.67
+            2.61,
+            2.12,
+            1.06
           ]
         },
         {
-          "fcp": 7633.89990234375,
-          "firstPaint": 7633.89990234375,
-          "rendered": 7634,
-          "answered": 6967,
+          "fcp": 13261.300048828125,
+          "firstPaint": 13261.300048828125,
+          "rendered": 13265,
+          "answered": 12149,
           "documents": 1,
           "memory": {
-            "peak": 1884078080,
+            "peak": 1790984192,
             "peakProcesses": 4,
-            "settled": 1884078080,
+            "settled": 1790984192,
             "settledProcesses": 4
           },
           "load": [
-            2.99,
-            1.7,
-            0.76
+            2.86,
+            2.21,
+            1.12
           ]
         },
         {
-          "fcp": 7574.89990234375,
-          "firstPaint": 7574.89990234375,
-          "rendered": 7568,
-          "answered": 6907,
+          "fcp": 13400.5,
+          "firstPaint": 13400.5,
+          "rendered": 13404,
+          "answered": 12306,
           "documents": 1,
           "memory": {
-            "peak": 1795805184,
+            "peak": 1791631360,
             "peakProcesses": 4,
-            "settled": 1784324096,
+            "settled": 1791631360,
             "settledProcesses": 4
           },
           "load": [
-            3.07,
-            1.8,
-            0.81
+            3.31,
+            2.35,
+            1.2
           ]
         },
         {
-          "fcp": 7618.699951171875,
-          "firstPaint": 7618.699951171875,
-          "rendered": 7621,
-          "answered": 6978,
+          "fcp": 13532.5,
+          "firstPaint": 13532.5,
+          "rendered": 13537,
+          "answered": 12366,
           "documents": 1,
           "memory": {
-            "peak": 1877716992,
+            "peak": 1796345856,
             "peakProcesses": 4,
-            "settled": 1877716992,
+            "settled": 1779150848,
             "settledProcesses": 4
           },
           "load": [
-            2.54,
-            1.74,
-            0.81
+            3.36,
+            2.44,
+            1.25
           ]
         }
       ],
       "fcp": {
         "n": 5,
-        "median": 7617.699951171875,
-        "min": 7574.89990234375,
-        "max": 7633.89990234375,
-        "madPct": 0.16015268716377062
+        "median": 13302.39990234375,
+        "min": 13126.89990234375,
+        "max": 13532.5,
+        "madPct": 0.737461648848534
       },
       "rendered": {
         "n": 5,
-        "median": 7619,
-        "min": 7568,
-        "max": 7634,
-        "madPct": 0.19687623047644048
+        "median": 13306,
+        "min": 13121,
+        "max": 13537,
+        "madPct": 0.7365098451826244
       },
       "answered": {
         "n": 5,
-        "median": 6966,
-        "min": 6907,
-        "max": 6978,
-        "madPct": 0.17226528854435832
+        "median": 12157,
+        "min": 12028,
+        "max": 12366,
+        "madPct": 1.0611170519042528
       },
       "memoryPeak": {
         "n": 5,
-        "median": 1883176960,
-        "min": 1795805184,
-        "max": 1884078080,
-        "madPct": 0.04785105272315991
+        "median": 1790984192,
+        "min": 1759956992,
+        "max": 1796345856,
+        "madPct": 0.2993696998527165
       },
       "memorySettled": {
         "n": 5,
-        "median": 1876439040,
-        "min": 1784324096,
-        "max": 1884078080,
-        "madPct": 0.4071030199840651
+        "median": 1784217600,
+        "min": 1759956992,
+        "max": 1791631360,
+        "madPct": 0.379247015610652
       }
     },
     {
@@ -653,108 +655,108 @@
       "errors": [],
       "samples": [
         {
-          "ms": 67,
+          "ms": 76,
           "mode": "in-place",
           "load": [
-            2.82,
-            1.84,
-            0.86
+            2.94,
+            2.42,
+            1.28
           ]
         },
         {
-          "ms": 68,
+          "ms": 78,
           "mode": "in-place",
           "load": [
-            2.82,
-            1.84,
-            0.86
+            2.95,
+            2.43,
+            1.29
           ]
         },
         {
-          "ms": 81,
+          "ms": 78,
           "mode": "in-place",
           "load": [
-            2.68,
-            1.83,
-            0.86
+            2.95,
+            2.43,
+            1.29
           ]
         },
         {
-          "ms": 68,
+          "ms": 75,
           "mode": "in-place",
           "load": [
-            2.68,
-            1.83,
-            0.86
+            2.95,
+            2.43,
+            1.29
           ]
         },
         {
-          "ms": 68,
+          "ms": 74,
           "mode": "in-place",
           "load": [
-            2.68,
-            1.83,
-            0.86
+            2.95,
+            2.43,
+            1.29
           ]
         },
         {
-          "ms": 67,
+          "ms": 78,
           "mode": "in-place",
           "load": [
-            2.68,
-            1.83,
-            0.86
+            2.95,
+            2.43,
+            1.29
           ]
         },
         {
-          "ms": 67,
+          "ms": 76,
           "mode": "in-place",
           "load": [
-            2.68,
-            1.83,
-            0.86
+            2.95,
+            2.43,
+            1.29
           ]
         },
         {
-          "ms": 69,
+          "ms": 77,
           "mode": "in-place",
           "load": [
-            2.68,
-            1.83,
-            0.86
+            2.87,
+            2.42,
+            1.29
           ]
         },
         {
-          "ms": 66,
+          "ms": 76,
           "mode": "in-place",
           "load": [
-            2.46,
-            1.79,
-            0.85
+            2.87,
+            2.42,
+            1.29
           ]
         },
         {
-          "ms": 70,
+          "ms": 76,
           "mode": "in-place",
           "load": [
-            2.46,
-            1.79,
-            0.85
+            2.87,
+            2.42,
+            1.29
           ]
         }
       ],
       "latency": {
         "n": 10,
-        "median": 68,
-        "min": 66,
-        "max": 81,
-        "madPct": 1.4705882352941178
+        "median": 76,
+        "min": 74,
+        "max": 78,
+        "madPct": 1.3157894736842106
       },
       "mode": "in-place",
       "typeChecks": [],
       "memory": {
-        "peak": 1095933952,
-        "afterEdits": 816377856,
+        "peak": 1058787328,
+        "afterEdits": 908832768,
         "processes": 3
       }
     },
@@ -770,108 +772,108 @@
       "errors": [],
       "samples": [
         {
-          "ms": 427,
+          "ms": 849,
           "mode": "reload",
           "load": [
-            2.27,
-            1.76,
-            0.85
+            2.96,
+            2.45,
+            1.31
           ]
         },
         {
-          "ms": 457,
+          "ms": 772,
           "mode": "reload",
           "load": [
-            2.27,
-            1.76,
-            0.85
+            2.72,
+            2.41,
+            1.3
           ]
         },
         {
-          "ms": 452,
+          "ms": 714,
           "mode": "reload",
           "load": [
-            2.27,
-            1.76,
-            0.85
+            2.72,
+            2.41,
+            1.3
           ]
         },
         {
-          "ms": 463,
+          "ms": 879,
           "mode": "reload",
           "load": [
-            2.08,
-            1.73,
-            0.84
+            2.72,
+            2.41,
+            1.3
           ]
         },
         {
-          "ms": 396,
+          "ms": 942,
           "mode": "reload",
           "load": [
-            2.08,
-            1.73,
-            0.84
+            2.72,
+            2.41,
+            1.3
           ]
         },
         {
-          "ms": 463,
+          "ms": 837,
           "mode": "reload",
           "load": [
-            2.08,
-            1.73,
-            0.84
+            2.59,
+            2.38,
+            1.3
           ]
         },
         {
-          "ms": 469,
+          "ms": 861,
           "mode": "reload",
           "load": [
-            2.08,
-            1.73,
-            0.84
+            2.59,
+            2.38,
+            1.3
           ]
         },
         {
-          "ms": 410,
+          "ms": 932,
           "mode": "reload",
           "load": [
-            1.92,
-            1.71,
-            0.84
+            2.46,
+            2.36,
+            1.3
           ]
         },
         {
-          "ms": 310,
+          "ms": 795,
           "mode": "reload",
           "load": [
-            1.92,
-            1.71,
-            0.84
+            2.46,
+            2.36,
+            1.3
           ]
         },
         {
-          "ms": 478,
+          "ms": 744,
           "mode": "reload",
           "load": [
-            1.92,
-            1.71,
-            0.84
+            2.46,
+            2.36,
+            1.3
           ]
         }
       ],
       "latency": {
         "n": 10,
-        "median": 454.5,
-        "min": 310,
-        "max": 478,
-        "madPct": 4.18041804180418
+        "median": 843,
+        "min": 714,
+        "max": 942,
+        "madPct": 7.0581257413997625
       },
       "mode": "reload",
       "typeChecks": [],
       "memory": {
-        "peak": 1095933952,
-        "afterEdits": 816377856,
+        "peak": 1058787328,
+        "afterEdits": 908832768,
         "processes": 3
       }
     },
@@ -887,108 +889,108 @@
       "errors": [],
       "samples": [
         {
-          "ms": 1773,
+          "ms": 3110,
           "mode": "in-place",
           "load": [
-            2.66,
-            1.89,
-            0.92
+            2.9,
+            2.49,
+            1.37
           ]
         },
         {
-          "ms": 1707,
+          "ms": 2864,
           "mode": "in-place",
           "load": [
-            2.66,
-            1.89,
-            0.92
+            3.07,
+            2.53,
+            1.39
           ]
         },
         {
-          "ms": 1716,
+          "ms": 2810,
           "mode": "in-place",
           "load": [
-            2.44,
-            1.86,
-            0.91
+            3.14,
+            2.55,
+            1.4
           ]
         },
         {
-          "ms": 1819,
+          "ms": 3111,
           "mode": "in-place",
           "load": [
-            2.44,
-            1.86,
-            0.91
+            2.89,
+            2.51,
+            1.39
           ]
         },
         {
-          "ms": 1744,
+          "ms": 2845,
           "mode": "in-place",
           "load": [
-            2.25,
-            1.82,
-            0.91
+            2.89,
+            2.51,
+            1.39
           ]
         },
         {
-          "ms": 1704,
+          "ms": 2894,
           "mode": "in-place",
           "load": [
-            2.25,
-            1.82,
-            0.91
+            2.98,
+            2.54,
+            1.41
           ]
         },
         {
-          "ms": 1800,
+          "ms": 2963,
           "mode": "in-place",
           "load": [
-            2.07,
-            1.79,
-            0.9
+            2.82,
+            2.51,
+            1.4
           ]
         },
         {
-          "ms": 1759,
+          "ms": 3087,
           "mode": "in-place",
           "load": [
-            2.07,
-            1.79,
-            0.9
+            2.6,
+            2.47,
+            1.4
           ]
         },
         {
-          "ms": 1699,
+          "ms": 2823,
           "mode": "in-place",
           "load": [
-            1.98,
-            1.78,
-            0.9
+            2.6,
+            2.47,
+            1.4
           ]
         },
         {
-          "ms": 1818,
+          "ms": 2969,
           "mode": "in-place",
           "load": [
-            1.98,
-            1.78,
-            0.9
+            2.79,
+            2.51,
+            1.42
           ]
         }
       ],
       "latency": {
         "n": 10,
-        "median": 1751.5,
-        "min": 1699,
-        "max": 1819,
-        "madPct": 2.626320296888381
+        "median": 2928.5,
+        "min": 2810,
+        "max": 3111,
+        "madPct": 3.226907973365204
       },
       "mode": "in-place",
       "typeChecks": [],
       "memory": {
-        "peak": 2433466368,
-        "afterEdits": 2248970240,
+        "peak": 2468974592,
+        "afterEdits": 2165846016,
         "processes": 4
       }
     },
@@ -1004,108 +1006,108 @@
       "errors": [],
       "samples": [
         {
-          "ms": 2132,
+          "ms": 3570,
           "mode": "reload",
           "load": [
-            1.83,
-            1.75,
-            0.9
+            2.54,
+            2.47,
+            1.42
           ]
         },
         {
-          "ms": 2138,
+          "ms": 3556,
           "mode": "reload",
           "load": [
-            2.08,
-            1.81,
-            0.93
+            2.42,
+            2.44,
+            1.42
           ]
         },
         {
-          "ms": 2199,
+          "ms": 3764,
           "mode": "reload",
           "load": [
-            2.08,
-            1.81,
-            0.93
+            2.62,
+            2.49,
+            1.44
           ]
         },
         {
-          "ms": 2158,
+          "ms": 3806,
           "mode": "reload",
           "load": [
-            2.23,
-            1.85,
-            0.94
+            2.49,
+            2.46,
+            1.43
           ]
         },
         {
-          "ms": 2107,
+          "ms": 3573,
           "mode": "reload",
           "load": [
-            2.05,
-            1.81,
-            0.94
+            2.37,
+            2.44,
+            1.43
           ]
         },
         {
-          "ms": 2232,
+          "ms": 3737,
           "mode": "reload",
           "load": [
-            2.05,
-            1.81,
-            0.94
+            2.18,
+            2.4,
+            1.42
           ]
         },
         {
-          "ms": 2163,
+          "ms": 3631,
           "mode": "reload",
           "load": [
-            2.05,
-            1.82,
-            0.94
+            2.18,
+            2.4,
+            1.42
           ]
         },
         {
-          "ms": 2122,
+          "ms": 3532,
           "mode": "reload",
           "load": [
-            2.05,
-            1.82,
-            0.94
+            2.41,
+            2.44,
+            1.44
           ]
         },
         {
-          "ms": 2202,
+          "ms": 3671,
           "mode": "reload",
           "load": [
-            1.97,
-            1.8,
-            0.94
+            3.1,
+            2.58,
+            1.5
           ]
         },
         {
-          "ms": 2103,
+          "ms": 3508,
           "mode": "reload",
           "load": [
-            1.81,
-            1.77,
-            0.94
+            3.01,
+            2.57,
+            1.5
           ]
         }
       ],
       "latency": {
         "n": 10,
-        "median": 2148,
-        "min": 2103,
-        "max": 2232,
-        "madPct": 1.5595903165735567
+        "median": 3602,
+        "min": 3508,
+        "max": 3806,
+        "madPct": 1.929483620210994
       },
       "mode": "reload",
       "typeChecks": [],
       "memory": {
-        "peak": 2433466368,
-        "afterEdits": 2248970240,
+        "peak": 2468974592,
+        "afterEdits": 2165846016,
         "processes": 4
       }
     },
@@ -1121,79 +1123,139 @@
       "errors": [],
       "samples": [
         {
-          "ms": 16737.739700999984,
+          "ms": 26704.070243999944,
           "load": [
-            2.35,
-            1.93,
-            1.03
+            2.7,
+            2.55,
+            1.56
           ],
           "memory": {
-            "peak": 3114057728,
-            "peakProcesses": 2
+            "peak": 2704601088,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2521919488,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 182681600,
+                "processes": 1
+              }
+            ]
           }
         },
         {
-          "ms": 15985.038187000027,
+          "ms": 26468.417345999973,
           "load": [
+            3.61,
+            2.8,
+            1.71
+          ],
+          "memory": {
+            "peak": 2554294272,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2377027584,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 177266688,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 27399.95949099993,
+          "load": [
+            2.68,
             2.69,
-            2.06,
-            1.11
+            1.73
           ],
           "memory": {
-            "peak": 3006455808,
-            "peakProcesses": 2
+            "peak": 2577338368,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2390298624,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 187039744,
+                "processes": 1
+              }
+            ]
           }
         },
         {
-          "ms": 15987.285246999993,
+          "ms": 27298.922785999952,
           "load": [
-            2.92,
-            2.17,
-            1.18
+            2.56,
+            2.63,
+            1.77
           ],
           "memory": {
-            "peak": 3049541632,
-            "peakProcesses": 2
+            "peak": 2777485312,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2598006784,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 179478528,
+                "processes": 1
+              }
+            ]
           }
         },
         {
-          "ms": 16032.291578000004,
+          "ms": 27538.58870099997,
           "load": [
-            2.62,
-            2.17,
-            1.21
+            2.93,
+            2.7,
+            1.85
           ],
           "memory": {
-            "peak": 3004362752,
-            "peakProcesses": 2
-          }
-        },
-        {
-          "ms": 15938.078362,
-          "load": [
-            2.53,
-            2.2,
-            1.26
-          ],
-          "memory": {
-            "peak": 3072192512,
-            "peakProcesses": 2
+            "peak": 2774528000,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2593607680,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 180920320,
+                "processes": 1
+              }
+            ]
           }
         }
       ],
       "time": {
         "n": 5,
-        "median": 15987.285246999993,
-        "min": 15938.078362,
-        "max": 16737.739700999984,
-        "madPct": 0.28151327948850374
+        "median": 27298.922785999952,
+        "min": 26468.417345999973,
+        "max": 27538.58870099997,
+        "madPct": 0.877931766314715
       },
       "memoryPeak": {
         "n": 5,
-        "median": 3049541632,
-        "min": 3004362752,
-        "max": 3114057728,
-        "madPct": 1.4128622986446246
+        "median": 2704601088,
+        "min": 2554294272,
+        "max": 2777485312,
+        "madPct": 2.6948234371190196
       },
       "boot": {
         "errors": [],
@@ -1238,79 +1300,164 @@
       "errors": [],
       "samples": [
         {
-          "ms": 18321.434810999956,
+          "ms": 31569.95239900006,
           "load": [
-            2.62,
-            2.01,
-            1.07
+            2.75,
+            2.57,
+            1.6
           ],
           "memory": {
-            "peak": 2771599360,
-            "peakProcesses": 3
+            "peak": 2800496640,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2506031104,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 241963008,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 52502528,
+                "processes": 1
+              }
+            ]
           }
         },
         {
-          "ms": 18386.729093,
+          "ms": 31360.38598599995,
           "load": [
-            2.31,
-            2.01,
-            1.1
+            3.25,
+            2.78,
+            1.73
           ],
           "memory": {
-            "peak": 2736758784,
-            "peakProcesses": 3
+            "peak": 2923278336,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2630680576,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 241229824,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 51367936,
+                "processes": 1
+              }
+            ]
           }
         },
         {
-          "ms": 19147.84825400001,
+          "ms": 31270.065790000022,
+          "load": [
+            2.23,
+            2.57,
+            1.73
+          ],
+          "memory": {
+            "peak": 2872762368,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2570452992,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 249757696,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 52551680,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 32266.332112999982,
           "load": [
             2.65,
-            2.14,
-            1.18
+            2.65,
+            1.81
           ],
           "memory": {
-            "peak": 3140333568,
-            "peakProcesses": 3
+            "peak": 3096686592,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2790797312,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 256143360,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 49745920,
+                "processes": 1
+              }
+            ]
           }
         },
         {
-          "ms": 19299.774905,
+          "ms": 31646.55440600007,
           "load": [
             2.55,
-            2.18,
-            1.23
+            2.63,
+            1.86
           ],
           "memory": {
-            "peak": 3136765952,
-            "peakProcesses": 3
-          }
-        },
-        {
-          "ms": 18371.667599999928,
-          "load": [
-            2.27,
-            2.15,
-            1.26
-          ],
-          "memory": {
-            "peak": 2813161472,
-            "peakProcesses": 3
+            "peak": 2879827968,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2587594752,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 242618368,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 49614848,
+                "processes": 1
+              }
+            ]
           }
         }
       ],
       "time": {
         "n": 5,
-        "median": 18386.729093,
-        "min": 18321.434810999956,
-        "max": 19299.774905,
-        "madPct": 0.35511635413666026
+        "median": 31569.95239900006,
+        "min": 31270.065790000022,
+        "max": 32266.332112999982,
+        "madPct": 0.6638160563293956
       },
       "memoryPeak": {
         "n": 5,
-        "median": 2813161472,
-        "min": 2736758784,
-        "max": 3140333568,
-        "madPct": 2.715901264838594
+        "median": 2879827968,
+        "min": 2800496640,
+        "max": 3096686592,
+        "madPct": 1.5087834579985577
       },
       "boot": {
         "errors": [],
@@ -1350,96 +1497,231 @@
       "components": 119,
       "tool": "ngp",
       "toolLabel": "vite-plugin-ngp",
-      "metric": "test-cold",
+      "metric": "typecheck",
       "ok": true,
       "errors": [],
       "samples": [
         {
-          "ms": 90744.319839,
+          "error": 573,
+          "clean": 566
+        },
+        {
+          "error": 571,
+          "clean": 567
+        },
+        {
+          "error": 571,
+          "clean": 569
+        },
+        {
+          "error": 564,
+          "clean": 566
+        },
+        {
+          "error": 581,
+          "clean": 567
+        },
+        {
+          "error": 569,
+          "clean": 568
+        },
+        {
+          "error": 566,
+          "clean": 565
+        },
+        {
+          "error": 571,
+          "clean": 569
+        },
+        {
+          "error": 577,
+          "clean": 567
+        },
+        {
+          "error": 563,
+          "clean": 566
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 571,
+        "min": 563,
+        "max": 581,
+        "madPct": 0.6129597197898424
+      },
+      "clean": {
+        "n": 10,
+        "median": 567,
+        "min": 565,
+        "max": 569,
+        "madPct": 0.1763668430335097
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 1833,
+          "clean": 1960
+        },
+        {
+          "error": 1766,
+          "clean": 1844
+        },
+        {
+          "error": 1818,
+          "clean": 1859
+        },
+        {
+          "error": 1775,
+          "clean": 1887
+        },
+        {
+          "error": 1821,
+          "clean": 1917
+        },
+        {
+          "error": 1681,
+          "clean": 1832
+        },
+        {
+          "error": 1877,
+          "clean": 1811
+        },
+        {
+          "error": 1719,
+          "clean": 1860
+        },
+        {
+          "error": 1709,
+          "clean": 1906
+        },
+        {
+          "error": 1721,
+          "clean": 1890
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 1770.5,
+        "min": 1681,
+        "max": 1877,
+        "madPct": 2.8805422197119457
+      },
+      "clean": {
+        "n": 10,
+        "median": 1873.5,
+        "min": 1811,
+        "max": 1960,
+        "madPct": 1.6546570589805178
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 159248.06522800005,
           "passed": 1944,
           "files": 200,
           "load": [
-            6.2,
-            3.66,
-            1.97
+            7.29,
+            5.05,
+            3.13
           ],
           "memory": {
-            "peak": 2778558464,
+            "peak": 2665959424,
             "peakProcesses": 5
           }
         },
         {
-          "ms": 90706.510886,
+          "ms": 161697.315894,
           "passed": 1944,
           "files": 200,
           "load": [
-            7.05,
-            4.77,
-            2.63
+            7.25,
+            5.82,
+            3.9
           ],
           "memory": {
-            "peak": 2837348352,
+            "peak": 2666369024,
             "peakProcesses": 5
           }
         },
         {
-          "ms": 90822.94755000004,
+          "ms": 159105.9621260001,
           "passed": 1944,
           "files": 200,
           "load": [
-            7.96,
-            5.8,
-            3.33
+            7.19,
+            6.29,
+            4.56
           ],
           "memory": {
-            "peak": 2843160576,
+            "peak": 2727010304,
             "peakProcesses": 5
           }
         },
         {
-          "ms": 90721.0795150001,
+          "ms": 158558.596011,
           "passed": 1944,
           "files": 200,
           "load": [
-            6.89,
-            5.85,
-            3.69
+            6.56,
+            6.11,
+            4.89
           ],
           "memory": {
-            "peak": 2978533376,
+            "peak": 2658697216,
             "peakProcesses": 5
           }
         },
         {
-          "ms": 90627.01168400003,
+          "ms": 160462.58750699973,
           "passed": 1944,
           "files": 200,
           "load": [
-            6.49,
-            5.95,
-            4.05
+            8.61,
+            6.7,
+            5.37
           ],
           "memory": {
-            "peak": 2766917632,
+            "peak": 2802839552,
             "peakProcesses": 5
           }
         }
       ],
       "time": {
         "n": 5,
-        "median": 90721.0795150001,
-        "min": 90627.01168400003,
-        "max": 90822.94755000004,
-        "madPct": 0.02561733626202499
+        "median": 159248.06522800005,
+        "min": 158558.596011,
+        "max": 161697.315894,
+        "madPct": 0.4329529630472625
       },
       "passed": 1944,
       "files": 200,
       "memoryPeak": {
         "n": 5,
-        "median": 2837348352,
-        "min": 2766917632,
-        "max": 2978533376,
-        "madPct": 2.0720010624906164
+        "median": 2666369024,
+        "min": 2658697216,
+        "max": 2802839552,
+        "madPct": 0.2877249147040796
       }
     },
     {
@@ -1452,93 +1734,94 @@
       "metric": "test-cold",
       "ok": true,
       "errors": [],
+      "retried": [],
       "samples": [
         {
-          "ms": 58993.90929099999,
+          "ms": 100964.51735800016,
           "passed": 1944,
           "files": 200,
           "load": [
-            5.78,
-            4.14,
-            2.3
+            5.37,
+            5.27,
+            3.52
           ],
           "memory": {
-            "peak": 2710941696,
+            "peak": 3002392576,
             "peakProcesses": 7
           }
         },
         {
-          "ms": 59010.685931999935,
+          "ms": 101570.37306200014,
           "passed": 1944,
           "files": 200,
           "load": [
-            6.84,
-            5.26,
-            3
+            5.7,
+            5.96,
+            4.27
           ],
           "memory": {
-            "peak": 2654830592,
+            "peak": 2835197952,
             "peakProcesses": 7
           }
         },
         {
-          "ms": 57999.384072999936,
+          "ms": 100276.27680200012,
           "passed": 1944,
           "files": 200,
           "load": [
-            5.24,
-            5.47,
-            3.44
+            6.13,
+            6.06,
+            4.74
           ],
           "memory": {
-            "peak": 2596589568,
+            "peak": 3084091392,
             "peakProcesses": 7
           }
         },
         {
-          "ms": 59029.068991000066,
+          "ms": 100645.98064199975,
           "passed": 1944,
           "files": 200,
           "load": [
-            5.36,
-            5.68,
-            3.84
+            5.85,
+            6,
+            5.04
           ],
           "memory": {
-            "peak": 2693816320,
+            "peak": 2862649344,
             "peakProcesses": 7
           }
         },
         {
-          "ms": 59279.64674,
+          "ms": 102456.39599999972,
           "passed": 1944,
           "files": 200,
           "load": [
-            6.35,
-            5.99,
-            4.24
+            5.39,
+            6.09,
+            5.35
           ],
           "memory": {
-            "peak": 2843217920,
+            "peak": 2602393600,
             "peakProcesses": 7
           }
         }
       ],
       "time": {
         "n": 5,
-        "median": 59010.685931999935,
-        "min": 57999.384072999936,
-        "max": 59279.64674,
-        "madPct": 0.03115208493138714
+        "median": 100964.51735800016,
+        "min": 100276.27680200012,
+        "max": 102456.39599999972,
+        "madPct": 0.6000679445153416
       },
       "passed": 1944,
       "files": 200,
       "memoryPeak": {
         "n": 5,
-        "median": 2693816320,
-        "min": 2596589568,
-        "max": 2843217920,
-        "madPct": 1.4472303738957228
+        "median": 2862649344,
+        "min": 2602393600,
+        "max": 3084091392,
+        "madPct": 4.8816049472806124
       }
     },
     {
@@ -1551,93 +1834,94 @@
       "metric": "test-warm",
       "ok": true,
       "errors": [],
+      "retried": [],
       "samples": [
         {
-          "ms": 89213.16393100005,
+          "ms": 153353.3404740002,
           "passed": 1944,
           "files": 200,
           "load": [
-            7.15,
-            6.4,
-            4.94
+            7.35,
+            6.46,
+            5.89
           ],
           "memory": {
-            "peak": 2527510528,
+            "peak": 2542227456,
             "peakProcesses": 4
           }
         },
         {
-          "ms": 87351.45153199998,
+          "ms": 152941.42461099988,
           "passed": 1944,
           "files": 200,
           "load": [
-            7.11,
-            6.57,
-            5.21
+            6.97,
+            6.58,
+            6.06
           ],
           "memory": {
-            "peak": 2580262912,
+            "peak": 2556416000,
             "peakProcesses": 4
           }
         },
         {
-          "ms": 87740.52063100017,
+          "ms": 152382.07627299987,
           "passed": 1944,
           "files": 200,
           "load": [
-            6.85,
-            6.7,
-            5.45
+            7.63,
+            6.93,
+            6.3
           ],
           "memory": {
-            "peak": 2575749120,
+            "peak": 2599993344,
             "peakProcesses": 4
           }
         },
         {
-          "ms": 87916.81984900031,
+          "ms": 155252.01510800002,
           "passed": 1944,
           "files": 200,
           "load": [
-            7.72,
-            6.85,
-            5.66
+            6.96,
+            6.53,
+            6.26
           ],
           "memory": {
-            "peak": 2500640768,
+            "peak": 2564964352,
             "peakProcesses": 4
           }
         },
         {
-          "ms": 88726.28629199974,
+          "ms": 153967.25732299965,
           "passed": 1944,
           "files": 200,
           "load": [
-            7.69,
-            6.83,
-            5.8
+            7.29,
+            6.41,
+            6.22
           ],
           "memory": {
-            "peak": 2578120704,
+            "peak": 2633314304,
             "peakProcesses": 4
           }
         }
       ],
       "time": {
         "n": 5,
-        "median": 87916.81984900031,
-        "min": 87351.45153199998,
-        "max": 89213.16393100005,
-        "madPct": 0.6430718467426046
+        "median": 153353.3404740002,
+        "min": 152382.07627299987,
+        "max": 155252.01510800002,
+        "madPct": 0.4003283183150045
       },
       "passed": 1944,
       "files": 200,
       "memoryPeak": {
         "n": 5,
-        "median": 2575749120,
-        "min": 2500640768,
-        "max": 2580262912,
-        "madPct": 0.1752419117588595
+        "median": 2564964352,
+        "min": 2542227456,
+        "max": 2633314304,
+        "madPct": 0.8864410135864531
       }
     },
     {
@@ -1650,93 +1934,94 @@
       "metric": "test-warm",
       "ok": true,
       "errors": [],
+      "retried": [],
       "samples": [
         {
-          "ms": 54251.849651,
+          "ms": 89195.55939799966,
           "passed": 1944,
           "files": 200,
           "load": [
-            6.63,
+            5.97,
+            6.33,
+            5.93
+          ],
+          "memory": {
+            "peak": 2843639808,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 89088.98052100046,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            6.53,
+            6.56,
+            6.13
+          ],
+          "memory": {
+            "peak": 2673217536,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 91187.48872500006,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.57,
             6.43,
-            5.08
+            6.21
           ],
           "memory": {
-            "peak": 2483064832,
+            "peak": 2900656128,
             "peakProcesses": 4
           }
         },
         {
-          "ms": 52959.71270699985,
+          "ms": 90754.51534399996,
           "passed": 1944,
           "files": 200,
           "load": [
-            6.99,
-            6.65,
-            5.36
+            5.52,
+            6.04,
+            6.11
           ],
           "memory": {
-            "peak": 2864721920,
+            "peak": 2633281536,
             "peakProcesses": 4
           }
         },
         {
-          "ms": 53163.24140900001,
+          "ms": 90193.55875999993,
           "passed": 1944,
           "files": 200,
           "load": [
-            6.09,
-            6.5,
-            5.49
+            5.47,
+            6.02,
+            6.1
           ],
           "memory": {
-            "peak": 2728718336,
-            "peakProcesses": 4
-          }
-        },
-        {
-          "ms": 52831.066784000024,
-          "passed": 1944,
-          "files": 200,
-          "load": [
-            6,
-            6.48,
-            5.64
-          ],
-          "memory": {
-            "peak": 2722754560,
-            "peakProcesses": 4
-          }
-        },
-        {
-          "ms": 57386.106155999936,
-          "passed": 1944,
-          "files": 200,
-          "load": [
-            5.95,
-            6.5,
-            5.78
-          ],
-          "memory": {
-            "peak": 2453696512,
+            "peak": 2757017600,
             "peakProcesses": 4
           }
         }
       ],
       "time": {
         "n": 5,
-        "median": 53163.24140900001,
-        "min": 52831.066784000024,
-        "max": 57386.106155999936,
-        "madPct": 0.6248201129131138
+        "median": 90193.55875999993,
+        "min": 89088.98052100046,
+        "max": 91187.48872500006,
+        "madPct": 1.1019966155730994
       },
       "passed": 1944,
       "files": 200,
       "memoryPeak": {
         "n": 5,
-        "median": 2722754560,
-        "min": 2453696512,
-        "max": 2864721920,
-        "madPct": 5.214107877575274
+        "median": 2757017600,
+        "min": 2633281536,
+        "max": 2900656128,
+        "madPct": 3.1418808497994353
       }
     }
   ]

@@ -17,7 +17,7 @@ description: How the benchmark runs Ghostfolio: its commit, the Nx and plugin co
 | The page measured | The landing page, with its heading and the header |
 | Specs | Jest through Nx: 6 spec files, 183 tests |
 | Backend | A stub for the API's `/api/v1/info` |
-| Measured in | [48178467485](https://github.com/push-based/vite-plugin-ngp/actions/runs/48178467485) on an Intel Xeon 6975P-C, [48229825156](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229825156) on an AMD EPYC 9V45 for the specs in `vmForks` |
+| Measured in | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) on an AMD EPYC 9V45, [48229825156](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229825156) on an AMD EPYC 9V45 for the specs in `vmForks` |
 
 ## The files
 
@@ -94,4 +94,4 @@ All 6 files pass on both sides.
 
 Nothing is structurally missing: every metric has a series on both sides.
 
-A result that was measured and isn't published yet is listed in the note at the top of [Benchmarks on real apps](benchmarks), with the reason.
+A result that was measured and isn't published is listed under [What isn't on this page](benchmarks#what-isnt-on-this-page), with the reason.
