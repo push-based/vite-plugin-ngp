@@ -17,7 +17,7 @@ description: How the benchmark runs Ever Gauzy: its commit, the Nx and plugin co
 | The page measured | The sign-in page, where a signed-out visitor lands |
 | Specs | Jest through Nx: 580 of 582 spec files in scope |
 | Backend | A stub for the NestJS API |
-| Measured in | [48195800128](https://github.com/push-based/vite-plugin-ngp/actions/runs/48195800128) on an AMD EPYC 7763, [48207394480](https://github.com/push-based/vite-plugin-ngp/actions/runs/48207394480) on an Intel Xeon 6975P-C for the specs |
+| Measured in | [49542694149](https://github.com/push-based/vite-plugin-ngp/actions/runs/49542694149) on an AMD EPYC 9V74, [48207394480](https://github.com/push-based/vite-plugin-ngp/actions/runs/48207394480) on an Intel Xeon 6975P-C for the specs |
 
 ## The files
 
@@ -33,7 +33,7 @@ Everything the bench knows about this app is in the repo's `bench/real`:
 
 The measurements are in `bench/results`:
 
-- [`ci-ever-gauzy.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-ever-gauzy.json): dev server, edits, build
+- [`ci-ever-gauzy.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-ever-gauzy.json): dev server, build
 - [`ci-ever-gauzy.specs.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-ever-gauzy.specs.json): the specs: no series completed
 
 ## Run it
