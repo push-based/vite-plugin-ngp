@@ -175,7 +175,7 @@ A suite of thousands of tests has a timing-sensitive test or a browser page that
 
 `ubuntu-latest`: 4 cores and 16 GB, one app per runner, nothing else on it. The [`bench-real`](https://github.com/push-based/vite-plugin-ngp/blob/main/.github/workflows/bench-real.yml) workflow builds ngp, sets the app up at its commit and runs the harness, and a last job merges the result files into one report in the run's summary. It runs on demand, not on every push, because a full run takes one to three hours per app.
 
-GitHub assigns each job a machine. These are the runs behind the published numbers. Run 49340171981 is from 14 December 2026, the others from 8 and 9 December:
+GitHub assigns each job a machine. These are the runs behind the published numbers. Run 49340171981 is from 14 December 2026, run 49519756672 from 15 December, the others from 8 and 9 December:
 
 | Result file | Run | CPU |
 |---|---|---|
@@ -187,13 +187,13 @@ GitHub assigns each job a machine. These are the runs behind the published numbe
 | OpenProject | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) | AMD EPYC 9V74 |
 | DSpace | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) | AMD EPYC 7763 |
 | Ever Gauzy | [48195800128](https://github.com/push-based/vite-plugin-ngp/actions/runs/48195800128) | AMD EPYC 7763 |
-| Bitwarden | [48198245717](https://github.com/push-based/vite-plugin-ngp/actions/runs/48198245717) | AMD EPYC 9V74 |
+| Bitwarden | [49519756672](https://github.com/push-based/vite-plugin-ngp/actions/runs/49519756672) | AMD EPYC 9V74 |
 | Bitwarden, specs cold | [48229480644](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229480644) | Intel Xeon 6975P-C |
 | Bitwarden, specs warm | [48229493096](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229493096) | AMD EPYC 9V45 |
 | paperless-ngx, `vmForks` | [48229812167](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229812167) | AMD EPYC 7763 |
 | Ghostfolio, `vmForks` | [48229825156](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229825156) | AMD EPYC 9V45 |
 
-Node 26.12.0 and Chrome 158 on all of them. The plugin ran on Vite 8.3.4 and Vitest 5.0.4, on Angular 22.3.2. In the run of 14 December it's the repo at commit `f3c606e`, which is 0.4.7 plus what merged since, checking types with [tsrs](type-checking#checking-with-tsrs). In the others it's as released in 0.4.7, checking with `tsgo`, its default.
+Node 26.12.0 and Chrome 158 on all of them. The plugin ran on Vite 8.3.4 and Vitest 5.0.4, on Angular 22.3.2. In the run of 14 December it's the repo at commit `f3c606e`, which is 0.4.7 plus what merged since, checking types with [tsrs](type-checking#checking-with-tsrs). In Bitwarden's of 15 December it's the same plugin code at `c4d8b7d`, checking with `tsgo`. In the others it's as released in 0.4.7, checking with `tsgo`, its default.
 
 Compare the two tools within a row, not one app's row with another's: the jobs landed on four CPU models. [Where these numbers are weak](benchmarks#where-these-numbers-are-weak) has the rest of the caveats.
 
@@ -205,11 +205,11 @@ With the cache on, the CLIs' restarts are up to 25% faster than their cold start
 
 ## What changed since 8 December
 
-The run of 14 December measured the nine apps again, with the plugin checking types with tsrs. Seven finished. Bitwarden's build failed on a type error only tsrs reports, and Ever Gauzy's runner shut down before its results were saved, so those two keep their earlier numbers.
+The run of 14 December measured the nine apps again, with the plugin checking types with tsrs. Seven finished. Bitwarden's build failed on a type error only tsrs reports, so it ran again on 15 December with `tsgo`, without its specs. Ever Gauzy's runner shut down before its results were saved, so it keeps its earlier numbers.
 
 Raw times moved with the runners: paperless-ngx's job got a slower CPU, and both tools took about 70% longer. How many times faster the plugin is than the app's own tool can be compared between runs:
 
-| App | Build, 8 December | 14 December | Restart, 8 December | 14 December |
+| App | Build, 8 December | 14–15 December | Restart, 8 December | 14–15 December |
 |---|---:|---:|---:|---:|
 | Super Productivity | 1.87× | 2.21× | 1.69× | 1.68× |
 | Ghostfolio | 1.47× | 1.65× | 4.02× | 4.04× |
@@ -218,8 +218,9 @@ Raw times moved with the runners: paperless-ngx's job got a slower CPU, and both
 | Squidex | 1.67× | 2.24× | 5.10× | 5.13× |
 | OpenProject | 1.03× | 1.23× | 0.92× | 1.30× |
 | DSpace | 4.29× | 4.42× | 14.69× | 14.37× |
+| Bitwarden | 7.30× | 7.74× | 5.74× | 5.37× |
 
-Builds gained on all seven. Two changes are behind that and the runs don't separate them: tsrs, and the plugin turning off ngp's rebuild bookkeeping in a build that runs once ([How it works](how-it-works#compiling-one-module)). Why OpenProject's dev server went from slower than `ng serve` to faster isn't known.
+Builds gained on all eight. Two changes can be behind that and the runs don't separate them: tsrs, on every app but Bitwarden, and the plugin turning off ngp's rebuild bookkeeping in a build that runs once ([How it works](how-it-works#compiling-one-module)). Why OpenProject's dev server went from slower than `ng serve` to faster isn't known.
 
 The run also repeated the spec comparisons that had come out slower under the plugin and were held back. They came out slower again, so they're published.
 

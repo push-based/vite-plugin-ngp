@@ -17,7 +17,7 @@ description: How the benchmark runs Bitwarden's web vault: its commit, the webpa
 | The page measured | The log-in page, where a signed-out visitor lands |
 | Specs | Jest: 964 of 1,001 spec files in scope |
 | Backend | A stub for the server config the app asks for |
-| Measured in | [48198245717](https://github.com/push-based/vite-plugin-ngp/actions/runs/48198245717) on an AMD EPYC 9V74, [48229480644](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229480644) on an Intel Xeon 6975P-C for the specs, cold, [48229493096](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229493096) on an AMD EPYC 9V45 for the specs, warm |
+| Measured in | [49519756672](https://github.com/push-based/vite-plugin-ngp/actions/runs/49519756672) on an AMD EPYC 9V74, [48229480644](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229480644) on an Intel Xeon 6975P-C for the specs, cold, [48229493096](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229493096) on an AMD EPYC 9V45 for the specs, warm |
 
 ## The files
 
