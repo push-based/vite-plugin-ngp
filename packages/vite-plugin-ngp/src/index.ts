@@ -30,6 +30,7 @@ import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
 import {addEventDispatchContract, serverTemplatePlugin} from './event-dispatch.js';
 import {i18nPlugin, type I18nApi, type I18nOptions} from './i18n.js';
 import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
+import {lazyScopesPlugin} from './lazy-scopes.js';
 import {link, LINKER_MARKER} from './linker.js';
 import {linkerKey, withoutSourceMapComment} from './linker-filter.js';
 import type {LinkHookOptions} from './link-hook.js';
@@ -331,6 +332,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   const i18n = options.i18n ? i18nPlugin(options.i18n, () => compiler.api.entries(), !!options.ssr && !isVitest()) : null;
   return [
     compiler,
+    ...(jitCompat ? [lazyScopesPlugin()] : []),
     ...(options.fileReplacements?.length ? [fileReplacementsPlugin(options.fileReplacements, replacements)] : []),
     // Measures component stylesheets before the styles plugin scopes them.
     ...(options.budgets?.length ? [budgetsPlugin(options.budgets, compiler.api)] : []),
