@@ -1604,3 +1604,18 @@ The static blocks: with the assumption, oxc assigns `ɵfac` and `ɵcmp` in stati
 **Cost.** Specs no longer run with the class semantics of the nearest `tsconfig.json`; a project whose spec tsconfig and `tsconfig.json` disagree on `useDefineForClassFields` behaves differently after updating. `tsconfig: false` also stops oxc from reading `jsx` and the other options it takes from a tsconfig; Angular specs have no JSX. One more parse for each app module whose output has a static block.
 
 **Revisit when** oxc lets an assumption skip named fields, or Vite reads the tsconfig a plugin names instead of the nearest one. Also when builds want the same alignment: the dev server and `vite build` read `tsconfig.json`, which is usually what the app compiles with.
+
+## 123. Declare esbuild's `async` helpers as functions, so a hoisted `vi.mock` factory can call them
+
+*24 December 2026*
+
+**Decision.** In the `transform` of `vite-plugin-ngp:zone-async` ([polyfills.ts](../packages/vite-plugin-ngp/src/polyfills.ts)), the helpers esbuild declares at the top of a lowered module, `var __async = (...) => {...}` and the rest, become function declarations (`hoistHelpers`). The build's `renderChunk` keeps esbuild's output as it is.
+
+**Why.** Vitest hoists `vi.mock(path, factory)` above the module's imports and runs the factory while the imports load. The `var` statements esbuild put first haven't run by then, so a factory written as `async () => ...`, which lowered to a call to `__async`, threw `__async is not a function`. A function declaration is defined before any statement of its scope runs, so wherever Vitest moves the call, the helper is there. Only arrows that don't read `this` or `arguments`, and anonymous function expressions, are rewritten: an arrow that did would change meaning as a function.
+
+What was weighed: importing the helpers from a module of the plugin's; Vitest turns imports into awaited calls that run after the hoisted mocks, so the import would come too late. Leaving `vi.mock` factories unlowered: the factory's own `await` would then bypass zone.js, and finding factories means knowing Vitest's hoisting rules. Skipping the transform in projects whose environment is `node`, which load no zone.js: that avoids the error only where no zone.js is wanted.
+
+**Cost.** One more parse per lowered module, in the dev server and in specs. The rewrite trusts that esbuild puts its helpers first, as `var __name = ...`; when it stops matching, nothing is rewritten and the old failure comes back, which the test catches.
+
+**Revisit when** esbuild can emit helpers as function declarations or import them, or Vitest stops hoisting mock factories above code that runs at load.
+
