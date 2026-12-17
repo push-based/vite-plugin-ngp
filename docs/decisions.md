@@ -1475,3 +1475,19 @@ Libraries aren't touched: the linker's JIT mode puts an NgModule's lists into `�
 **Cost.** One more parse of each app module that contains the call, in specs with `jitCompat` only. A spec that reads `ɵmod.declarations` straight off a class now sees a function; Angular's own code unwraps it, and nothing in the repo reads it directly.
 
 **Revisit when** ngp emits the lists lazily itself, or drops the call under `ngJitMode`.
+
+## 108. Under Vitest, set Vite's oxc options from the spec tsconfig
+
+*17 December 2026*
+
+**Decision.** Under Vitest, the plugin's `config` hook returns Vite's `oxc` option, worked out from the tsconfig the plugin compiles specs with (`tsconfig.spec.json` first): `tsconfig: false`, `typescript.removeClassFieldsWithoutInitializer: true`, `typescript.onlyRemoveTypeImports` from `verbatimModuleSyntax`, `decorator: {legacy, emitDecoratorMetadata: false}`, and `assumptions.setPublicClassFields` when `useDefineForClassFields` works out to `false`: the tsconfig's own value, else `true` from `target` ES2022 on, as TypeScript decides. What the app's config sets under `oxc` wins, merged over the plugin's, and `oxc: false` leaves it all off. A post transform ([class-fields.ts](../packages/vite-plugin-ngp/src/class-fields.ts)) turns a static block whose only statement is `this.ɵ<name> = <expr>;` back into `static ɵ<name> = <expr>;`. Builds and the dev server are unchanged.
+
+**Why.** Vite's oxc transform reads each file's nearest `tsconfig.json`, and the plugin compiles specs with `tsconfig.spec.json`, so a spec ran with the class semantics of a tsconfig it didn't compile with. Code written for `useDefineForClassFields: false` reads constructor parameter properties in field initializers; with define semantics those run first and read `undefined`. `override value: T;` without an initializer became a field that hid the inherited getter. And a workspace tsconfig with `emitDecoratorMetadata: true`, which Nx writes, broke modules the way [Troubleshooting](../site/content/troubleshooting.md#decorator-metadata) describes.
+
+The static blocks: with the assumption, oxc assigns `ɵfac` and `ɵcmp` in static blocks. `TestBed.overrideComponent` compiles the overridden class with JIT, which defines `ɵfac` as a getter without a setter, so a subclass whose file loads afterwards throws on the assignment. Excluding Angular's statics from the assumption would be cleaner, but oxc's assumption applies to every public field of a class, with no exceptions.
+
+`removeClassFieldsWithoutInitializer` is on whatever `useDefineForClassFields` says, though TypeScript with `true` keeps such a field. Specs written for JIT came from `false`, and a field with no initializer has no value to lose.
+
+**Cost.** Specs no longer run with the class semantics of the nearest `tsconfig.json`; a project whose spec tsconfig and `tsconfig.json` disagree on `useDefineForClassFields` behaves differently after updating. `tsconfig: false` also stops oxc from reading `jsx` and the other options it takes from a tsconfig; Angular specs have no JSX. One more parse for each app module whose output has a static block.
+
+**Revisit when** oxc lets an assumption skip named fields, or Vite reads the tsconfig a plugin names instead of the nearest one. Also when builds want the same alignment: the dev server and `vite build` read `tsconfig.json`, which is usually what the app compiles with.

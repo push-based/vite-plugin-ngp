@@ -109,7 +109,7 @@ The playground's specs are in its `src/` folder, next to the files they test: a 
 
 ## What the plugin does under Vitest
 
-The plugin knows Vitest is running from the `VITEST` environment variable, and changes five things from how it works in the dev server. In browser mode, where Vite serves the specs to a browser, only the first, third and fifth apply: Angular's libraries are pre-bundled by Vite's dependency optimizer and linked there, as in the dev server.
+The plugin knows Vitest is running from the `VITEST` environment variable, and changes six things from how it works in the dev server. In browser mode, where Vite serves the specs to a browser, only the first, third, fifth and sixth apply: Angular's libraries are pre-bundled by Vite's dependency optimizer and linked there, as in the dev server.
 
 **Specs compile on demand.** In the dev server, ngp's analyzer starts from `src/main.ts`. Under Vitest it starts from nothing. Vitest asks for a spec, the plugin compiles it, and the analyzer follows that spec's imports. So a run filtered to one file compiles only that file's dependency tree. To see it, set `DEBUG=vite-plugin-ngp`:
 
@@ -133,6 +133,14 @@ That's 3 of the playground's 29 modules. All three specs together load 10. The r
 **No HMR, no SSR.** Compiled components carry no HMR code, and the `ssr` option is ignored. `ngDevMode` stays on, as in the dev server, and `ngJitMode` is `false`, unless [`test.jitCompat`](testing#specs-written-for-jit) is on. `ngServerMode` follows Vitest's environment: `true` under `node`, where Vitest runs specs in a server environment, undefined under jsdom, which Vitest treats as a client, and `false` in browser mode. So on the server platform Angular takes the same code paths it takes in `main.server.ts`, and in a browser the ones it takes in `main.ts`.
 
 **Watch mode follows edits Angular cares about.** `vitest` without `run` reruns the specs that depend on what you saved. Edit a template, and the plugin tells Vitest its component changed, so that component's specs rerun with the new template. That holds for a template outside Vitest's root too, like a library's in `libs/ui` next to the app: Vitest watches only its root, so the plugin adds each such template to its watcher when it compiles the component, and a test edits one under `vitest` and sees the spec rerun. Edit a child component, and the parents that use it are compiled again too, so a renamed input fails the parent's spec with `NG8002: Can't bind to 'eyebrow'` instead of passing on stale code.
+
+**Classes follow the tsconfig your specs compile with.** Vite strips types with oxc, which by default reads each file's nearest `tsconfig.json`. That isn't `tsconfig.spec.json`, so a spec could compile with one tsconfig and run with the class semantics of another. Since 17 December 2026 the plugin sets Vite's `oxc` option from the tsconfig it compiles specs with:
+
+- `useDefineForClassFields` as TypeScript works it out: the tsconfig's own value, else `true` from `target` ES2022 on, else `false`. With `false`, fields are assigned after the constructor's parameter properties, so a field initializer that reads `this.name` from `constructor(private name: string)` sees the value, as it did under Jest or Karma.
+- A field without an initializer is dropped, as TypeScript drops it with `false`. Otherwise `override value: string;` becomes a field set to `undefined` that hides the parent's getter.
+- `emitDecoratorMetadata` off, whatever the tsconfig says, for the reason in [Troubleshooting](troubleshooting#decorator-metadata).
+
+With `false`, oxc writes Angular's `static ɵfac = …` as an assignment in a static block. TestBed gives an overridden parent class an `ɵfac` getter with no setter, so a subclass that loads afterwards would throw `Cannot set property ɵfac`; the plugin turns those blocks back into static fields. Anything you set under `oxc` in your Vitest config wins over the plugin's values, and `oxc: false` turns the lot off. Builds and the dev server keep Vite's own reading of the tsconfig.
 
 ## Specs written for JIT
 
