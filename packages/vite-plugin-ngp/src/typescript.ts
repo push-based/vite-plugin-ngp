@@ -13,3 +13,8 @@ import type * as TS from 'typescript';
 const require = createRequire(import.meta.url);
 
 export const ts: typeof TS = createRequire(require.resolve('@angular/compiler-cli/package.json'))('typescript');
+
+/** The compiler options `tsconfig` resolves to, its `extends` chain included. Empty if it can't be read. */
+export function compilerOptionsOf(tsconfig: string): TS.CompilerOptions {
+  return ts.getParsedCommandLineOfConfigFile(tsconfig, {}, {...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {}})?.options ?? {};
+}

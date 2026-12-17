@@ -1,7 +1,7 @@
 import MagicString from 'magic-string';
 import {mergeConfig, parseSync, type Plugin, type UserConfig} from 'vite';
 import {walk, type Node} from './ast-walk.js';
-import {ts} from './typescript.js';
+import {compilerOptionsOf, ts} from './typescript.js';
 
 /**
  * Vite's `oxc` option. Its type leaves out `tsconfig`, which Vite hands to oxc as it is: `false`
@@ -31,7 +31,7 @@ export function specOxcOptions(tsconfig: string, userOxc: UserConfig['oxc']): Ox
   if (userOxc === false) {
     return null;
   }
-  const options = ts.getParsedCommandLineOfConfigFile(tsconfig, {}, {...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {}})?.options ?? {};
+  const options = compilerOptionsOf(tsconfig);
   const target = options.target ?? ts.ScriptTarget.ES5;
   const defineFields = options.useDefineForClassFields ?? target >= ts.ScriptTarget.ES2022;
   const ours: OxcOptions = {
