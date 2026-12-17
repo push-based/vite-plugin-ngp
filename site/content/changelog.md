@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 17 December 2026
+
+### Testing
+
+- Under Vitest, with `workspaceRoot`, a library's component stylesheets load when the library sits outside the project. Vite refused them with "Denied ID", because ngp has Vite load each one as `<file>?inline` and Vite serves only files under `server.fs.allow`. The plugin now adds the workspace root there, next to Vite's own default. [Configuration](configuration#workspaceroot)
+
 ## 14 December 2026
 
 ### Docs
