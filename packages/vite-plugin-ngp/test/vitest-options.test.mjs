@@ -124,6 +124,17 @@ test('zone.js: a vi.mock factory written as an async function runs with async lo
   assert.match(result.output, /2 passed/);
 });
 
+test('zone.js: under Vitest, a spec tsconfig that targets below ES2017 lowers async functions', async () => {
+  const below = await runSpec('zone-es2016', 'src/zone-async.spec.ts', {}, {}, {specCompilerOptions: {target: 'ES2016'}});
+  assert.equal(below.ok, true, below.output);
+  assert.match(below.output, /2 passed/);
+
+  // ES2022 and no zone.js in polyfills: nothing to lower for.
+  const native = await runSpec('zone-es2022', 'src/zone-async.spec.ts', {});
+  assert.equal(native.ok, false);
+  assert.match(native.output, /expected 'AsyncFunction' to be 'Function'/);
+});
+
 test('zone.js: esbuild\'s helpers become function declarations, which run before any statement', async () => {
   const {hoistHelpers} = await import('../dist/polyfills.js');
   const code = [

@@ -283,7 +283,7 @@ A size is a number with `b`, `kb`, `mb` or `gb`, in any case, in powers of 1,000
 - Type: `string[]`
 - Default: `[]`
 
-angular.json's `polyfills`: packages or files imported before your app, at the top of each module in [`entries`](configuration#entries). `zone.js` also makes the plugin rewrite `async`/`await` so zone.js can track it.
+angular.json's `polyfills`: packages or files imported before your app, at the top of each module in [`entries`](configuration#entries). `zone.js` also makes the plugin rewrite `async`/`await` so zone.js can track it. Under Vitest the plugin also rewrites it when your spec tsconfig targets below ES2017, with or without this option, as [Limits](testing#limits) explains.
 
 It's only needed for apps that still run on zone.js, and for polyfill packages:
 
@@ -549,7 +549,7 @@ You don't configure these, but they explain what you see when you debug:
   - Angular's linker in `optimizeDeps.rolldownOptions.plugins`, for browser mode's pre-bundling. With `test.jitCompat` it links for JIT, and `optimizeDeps.rolldownOptions.transform.define` sets `ngJitMode: 'true'` so a pre-bundle linked one way isn't reused for the other.
   - A cache key generator that keeps your app's modules out of Vitest's module cache, and a watcher that sends edits to the analyzer, since Vitest turns Vite's HMR off. See [Testing with Vitest](testing).
 - With `fileReplacements`: a `load` hook that returns the replacement's content for the replaced file, and watches the replacement.
-- With `polyfills`: one import per polyfill at the top of each module in `entries`. With `zone.js`, a `transform` in the dev server and a `renderChunk` in builds that rewrite `async` functions with esbuild. The `transform` declares esbuild's helpers, such as `__async`, as functions, so Vitest's hoisted `vi.mock` factories can call them.
+- With `polyfills`: one import per polyfill at the top of each module in `entries`. With `zone.js`, a `transform` in the dev server and a `renderChunk` in builds that rewrite `async` functions with esbuild. The `transform` declares esbuild's helpers, such as `__async`, as functions, so Vitest's hoisted `vi.mock` factories can call them. Under Vitest the `transform` also runs, without `zone.js` in `polyfills`, when the spec tsconfig targets below ES2017.
 - With `budgets`: on the browser build, a `transform` that measures each component stylesheet after `vite:css`, and a `generateBundle` hook that checks the sizes and logs the CLI's messages.
 - With `i18n`: any `@angular/localize` entry in `polyfills` is dropped. In the dev server: `optimizeDeps.include` with `@angular/localize`, its `init` entry and the dev locale's data, for the `ssr` environment too when `ssr` is on, and an import added to the top of each entry module that sets up `$localize`. In `vite build` and `vite preview`: `base: './'` and `build.copyPublicDir: false`, because the plugin writes every file below `<outDir>/<locale>/` itself, including the public directory. `vite preview` gets a middleware that serves each locale's `index.html` and redirects `/` to a locale. See [Internationalization](i18n).
 

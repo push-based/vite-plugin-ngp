@@ -1506,3 +1506,17 @@ What was weighed: importing the helpers from a module of the plugin's; Vitest tu
 
 **Revisit when** esbuild can emit helpers as function declarations or import them, or Vitest stops hoisting mock factories above code that runs at load.
 
+## 110. Under Vitest, lower `async` for a spec tsconfig below ES2017
+
+*17 December 2026*
+
+**Decision.** Under Vitest, when `polyfills` doesn't name zone.js, the plugin still adds `vite-plugin-ngp:zone-async` ([polyfills.ts](../packages/vite-plugin-ngp/src/polyfills.ts)), active only if the spec tsconfig's `target` is below ES2017 (`lowersAsync` in [index.ts](../packages/vite-plugin-ngp/src/index.ts)). The plugin decides in `configResolved`, from the tsconfig specs compile with.
+
+**Why.** A spec tsconfig that targets ES2016 or lower is one whose specs ran with `async` lowered under Jest or Karma, so `fakeAsync` after an `await` stayed in the ProxyZone. Under Vitest without the lowering, those specs fail with "Expected to be running in ProxyZone" until someone adds `zone.js` to `polyfills`, project by project. Reading it from the tsconfig puts the decision with the file that already made it, not in a per-project list.
+
+What was weighed: leaving it to `polyfills`, which already works and costs nothing for a project that doesn't use zone.js; the cost is a migration step per project, found by a failing spec.
+
+**Cost.** A project with a low target and no zone.js lowers `async` it doesn't need to, which costs an esbuild pass per module in specs; nobody has measured it. The trigger is indirect: a project that moves its spec target to ES2017 or above loses the lowering, and has to name zone.js in `polyfills` from then on.
+
+**Revisit when** the specs that still need zone.js are few enough that naming it in `polyfills` is the simpler rule.
+
