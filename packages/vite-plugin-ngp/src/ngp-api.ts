@@ -1,5 +1,5 @@
 // The slice of ngp's API this plugin uses, typed by hand. ngp isn't published, so there's no
-// package to take types from; these match `toolchain/out/preprocessor/api.js` at Angular a16abcc (22.3.2).
+// package to take types from; these match `toolchain/out/preprocessor/api.js` at Angular 7450d55 (22.4.0-next.2).
 
 import {existsSync} from 'node:fs';
 import * as fs from 'node:fs/promises';

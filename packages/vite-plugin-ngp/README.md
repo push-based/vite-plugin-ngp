@@ -6,7 +6,7 @@ Vite plugin that compiles Angular one module at a time with ngp, the Rust-and-Ty
 
 ## Before you install
 
-Angular hasn't published ngp, so this package carries its own build of it, from Angular's source at the commit behind `22.3.2`. It has native engines for macOS (arm64, x64), glibc Linux (x64, arm64) and Windows (x64). On other Linux, Alpine included, set `engine: 'wasm'`. Windows on arm64 needs WSL 2. Your app needs Angular 22.3: `22.3.0-rc.0` or later, below `22.4.0`, because ngp uses internals of `@angular/compiler` that older releases don't have and newer minors may change. The [compatibility page](https://push-based.github.io/vite-plugin-ngp/compatibility/) lists what each version accepts and which releases were run.
+Angular hasn't published ngp, so this package carries its own build of it, from Angular's source at the commit behind `22.4.0-next.2`. It has native engines for macOS (arm64, x64), glibc Linux (x64, arm64) and Windows (x64). On other Linux, Alpine included, set `engine: 'wasm'`. Windows on arm64 needs WSL 2. Your app needs Angular `22.4.0-next.2` exactly. ngp uses internals of `@angular/compiler` that change between Angular's prereleases, so each prerelease of this plugin runs on one of them. For Angular 22.3, install the `latest` release. The [compatibility page](https://push-based.github.io/vite-plugin-ngp/compatibility/) lists what each version accepts and which releases were run.
 
 ```ts
 import {defineConfig} from 'vite';
