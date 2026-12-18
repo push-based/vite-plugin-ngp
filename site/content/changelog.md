@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 18 December 2026
+
+### Docs
+
+- The docs site can now show one version per release line, as angular.dev does: the stable docs at the root, `next` for the prerelease line, and every older minor at its own address. A picker in the header goes to the same page in another version, and a banner on every version but the stable one says which line it describes and links to the stable page. Until the plugin's first minor branch exists there's one version, so the site looks as before. Which Angular release each line runs on is on [Compatibility](compatibility).
+
 ## 14 December 2026
 
 ### Docs

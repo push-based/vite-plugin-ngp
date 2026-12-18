@@ -12,7 +12,8 @@
 //   - every figure a page embeds exists next to it;
 //   - every anchor the plugin's messages link to on content/troubleshooting.md is a heading there;
 //   - content/compatibility.md gives each of the plugin's peer ranges, and its Node range, as
-//     package.json declares it.
+//     package.json declares it;
+//   - versions.json, the docs versions the pages workflow builds, is well formed.
 //
 // Usage: node site/scripts/check-docs.ts
 
@@ -22,6 +23,7 @@ import * as path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import ts from 'typescript';
 import {renderMarkdown} from './markdown.ts';
+import {readVersions} from './versions.mjs';
 
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repo = path.dirname(site);
@@ -188,10 +190,16 @@ for (const [name, range] of [...Object.entries(pkg.peerDependencies), ['node', p
   }
 }
 
+// 7. The docs versions the pages workflow builds, before a broken list reaches a deploy.
+const versions = await readVersions().catch((error: Error) => {
+  problems.push(error.message);
+  return [];
+});
+
 if (problems.length > 0) {
   console.error(`The docs site is out of step with the code (${problems.length}):\n`);
   for (const problem of problems) console.error(`  - ${problem}`);
   console.error('\nCLAUDE.md says which page covers what. Fix the docs in the same commit as the change.');
   process.exit(1);
 }
-console.log(`docs check: ${options.length} options, ${entries.length} pages, ${links.length} links, ${troubleshootingLinks} messages linking Troubleshooting, all in step`);
+console.log(`docs check: ${options.length} options, ${entries.length} pages, ${links.length} links, ${troubleshootingLinks} messages linking Troubleshooting, ${versions.length} docs versions, all in step`);

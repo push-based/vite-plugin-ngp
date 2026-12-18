@@ -3,6 +3,7 @@ import {DOCUMENT, ViewportScroller} from '@angular/common';
 import {RouterLink, RouterLinkActive, RouterOutlet} from '@angular/router';
 import {Logo} from './layout/logo';
 import {PushbasedLogo} from './layout/pushbased-logo';
+import {VersionBanner, VersionPicker} from './layout/versions';
 import type {SearchDialog} from './search/search-dialog';
 
 type Theme = 'light' | 'dark';
@@ -52,7 +53,7 @@ const FOOTER_COLUMNS: {title: string; links: FooterLink[]}[] = [
 
 @Component({
   selector: 'app-root',
-  imports: [Logo, PushbasedLogo, RouterLink, RouterLinkActive, RouterOutlet],
+  imports: [Logo, PushbasedLogo, RouterLink, RouterLinkActive, RouterOutlet, VersionBanner, VersionPicker],
   templateUrl: './app.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {'(document:keydown)': 'onKeydown($event)'},

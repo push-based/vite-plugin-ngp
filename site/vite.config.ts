@@ -7,14 +7,30 @@ import {markdown} from './scripts/markdown';
 
 // GitHub Pages serves the site from /vite-plugin-ngp/. SITE_BASE overrides it, for example '/'.
 const base = process.env.SITE_BASE ?? '/vite-plugin-ngp/';
+const origin = process.env.SITE_ORIGIN ?? 'https://push-based.github.io';
 // Absolute URLs, for canonical links, social cards and the sitemap.
-const siteUrl = (process.env.SITE_ORIGIN ?? 'https://push-based.github.io') + base;
+const siteUrl = origin + base;
+
+// Which docs version this build is. The pages workflow builds one per entry in versions.json and
+// sets these; unset, the build is the stable docs at the root, as a local build always is.
+// site/README.md explains the versions.
+const root = process.env.SITE_ROOT ?? base;
+const version = {
+  id: process.env.SITE_VERSION ?? '',
+  label: process.env.SITE_VERSION_LABEL ?? '',
+  branch: process.env.SITE_BRANCH ?? 'main',
+  root,
+  rootUrl: origin + root,
+  // Only the root version is indexed. The others point their canonical links at it.
+  indexed: base === root,
+};
 
 // What the footer says the site was built from.
 const pins = readFileSync(resolve(import.meta.dirname, '../toolchain/versions.env'), 'utf8');
 const pin = (name: string) => new RegExp(`^${name}=(\\S+)`, 'm').exec(pins)?.[1] ?? '';
 const build = {
-  commit: (process.env.GITHUB_SHA ?? gitHead()).slice(0, 7),
+  // The checkout's own commit: in the pages workflow, GITHUB_SHA is main's even for another branch.
+  commit: (gitHead() || process.env.GITHUB_SHA || '').slice(0, 7),
   angular: pin('ANGULAR_NPM_VERSION'),
   ngpCommit: pin('ANGULAR_SHA'),
 };
@@ -33,6 +49,7 @@ export default defineConfig({
     SITE_BASE: JSON.stringify(base),
     SITE_URL: JSON.stringify(siteUrl),
     SITE_BUILD: JSON.stringify(build),
+    SITE_VERSION: JSON.stringify(version),
   },
   plugins: [
     markdown(),

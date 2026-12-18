@@ -54,17 +54,19 @@ export class Seo {
     } else {
       this.meta.removeTag('property="article:modified_time"');
     }
-    if (page.noindex) {
+    // Only the stable docs at the root are indexed. Every page of `next` and of an older release
+    // line stays out of search, and names the same page of the stable docs as the one to prefer.
+    if (page.noindex || !SITE_VERSION.indexed) {
       this.meta.updateTag({name: 'robots', content: 'noindex'});
     } else {
       this.meta.removeTag('name="robots"');
     }
-    // A page kept out of search has no address to prefer: the 404 page's would be /404/, which
-    // doesn't exist.
-    this.setLink('canonical', page.noindex ? null : url);
+    // A page kept out of search for its own sake has no address to prefer: the 404 page's would be
+    // /404/, which doesn't exist.
+    this.setLink('canonical', page.noindex ? null : SITE_VERSION.rootUrl + (page.path ? `${page.path}/` : ''));
     // Each docs page's markdown copy, which prerender.mjs writes next to it, for AI crawlers and tools.
     this.setLink('alternate', page.path && !page.noindex ? `${SITE_URL}${page.path}.md` : null, 'text/markdown');
-    this.setStructuredData(page.noindex ? null : structuredData(page, url, image));
+    this.setStructuredData(page.noindex || !SITE_VERSION.indexed ? null : structuredData(page, url, image));
   }
 
   /** The head's `<link rel="...">` (of one type, if given), pointed at `href`, or removed for null. */

@@ -189,6 +189,115 @@ a {
   text-align: left;
 }
 
+/* The version picker (src/app/layout/versions.ts): a button that opens the list of docs
+   versions, each a link to the same page in that version. Shown only when versions.json lists two
+   or more. */
+.version-picker {
+  position: relative;
+}
+
+.version-picker__button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--space-9);
+  padding: 0 var(--space-2) 0 var(--space-2-5);
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.version-picker__button:hover {
+  color: var(--color-neutral-900);
+  border-color: var(--color-neutral-300);
+}
+
+.version-picker__button:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.version-picker__button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.version-picker__menu {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: 6;
+  min-width: var(--space-44);
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.version-picker__menu[hidden] {
+  display: none;
+}
+
+.version-picker__menu a {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1-5) var(--space-2-5);
+  border-radius: var(--radius-base);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.version-picker__menu a:hover {
+  background: var(--color-neutral-50);
+}
+
+.version-picker__menu a:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.version-picker__menu a[aria-current] {
+  color: var(--color-brand-hover);
+  font-weight: 600;
+}
+
+.version-picker__note {
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+/* The note above every page of `next` and of an older release line. The violet scale is mirrored
+   in the dark theme, so the tint stays dark there. */
+.version-banner {
+  border-bottom: 1px solid var(--color-primary-200);
+  background: var(--color-primary-50);
+  color: var(--color-text);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.version-banner p {
+  margin-block: 0;
+  padding-block: var(--space-2-5);
+}
+
+.version-banner a {
+  font-weight: 600;
+}
+
 kbd {
   font-family: var(--font-mono);
   font-size: 0.75rem;

@@ -42,7 +42,8 @@ export class DocPage {
   });
 
   /**
-   * "Edit this page" opens the page's markdown in GitHub's editor. "Report a problem" opens a new
+   * "Edit this page" opens the page's markdown in GitHub's editor, on the branch this docs version
+   * builds from. "Report a problem" opens a new
    * issue with the page's title and address filled in, labelled `documentation`. Each route is a
    * file at the same path under content/, so the path gives both.
    */
@@ -59,7 +60,7 @@ export class DocPage {
     ].join('\n');
     const query = `title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}&labels=documentation`;
     return {
-      edit: `${REPOSITORY}/edit/main/site/content/${path}.md`,
+      edit: `${REPOSITORY}/edit/${SITE_VERSION.branch}/site/content/${path}.md`,
       report: `${REPOSITORY}/issues/new?${query}`,
     };
   });

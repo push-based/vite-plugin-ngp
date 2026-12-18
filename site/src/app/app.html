@@ -11,6 +11,7 @@
       <a routerLink="/status" routerLinkActive="is-active">Status</a>
     </nav>
     <div class="header-actions">
+      <app-version-picker />
       <button
         type="button"
         class="search-button"
@@ -62,6 +63,7 @@
 </header>
 
 <main id="main">
+  <app-version-banner />
   <router-outlet />
 </main>
 

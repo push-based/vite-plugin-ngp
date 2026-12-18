@@ -14,6 +14,9 @@ const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const client = path.join(site, 'dist/client');
 const base = process.env.SITE_BASE ?? '/vite-plugin-ngp/';
 const siteUrl = (process.env.SITE_ORIGIN ?? 'https://push-based.github.io') + base;
+// Only the docs version at the site's root is indexed (versions.json, site/README.md). The others
+// get no sitemap or robots.txt: their pages are noindex, and a crawler reads only the root's.
+const indexed = base === (process.env.SITE_ROOT ?? base);
 
 // The browser's index.html plus Angular's event dispatch contract, which event replay needs.
 const template = await readFile(path.join(site, 'dist/server/index.server.html'), 'utf8');
@@ -51,7 +54,7 @@ for (const d of docs) {
 }
 await cp(path.join(site, 'content/charts'), path.join(client, 'charts'), {recursive: true});
 
-// 3. sitemap.xml and robots.txt.
+// 3. sitemap.xml and robots.txt, for the indexed version only.
 const today = new Date().toISOString().slice(0, 10);
 // The home page's date is the last commit to its files, not the build's: Google stops trusting
 // lastmod when it changes on every deploy without the page changing.
@@ -60,13 +63,15 @@ const urls = [
   {loc: siteUrl, lastmod: homeUpdated || today},
   ...docs.map((d) => ({loc: `${siteUrl}${d.path}/`, lastmod: d.doc.updated || today})),
 ];
-await writeFile(
-  path.join(client, 'sitemap.xml'),
-  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-    urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${u.lastmod}</lastmod></url>`).join('\n') +
-    `\n</urlset>\n`,
-);
-await writeFile(path.join(client, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}sitemap.xml\n`);
+if (indexed) {
+  await writeFile(
+    path.join(client, 'sitemap.xml'),
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+      urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${u.lastmod}</lastmod></url>`).join('\n') +
+      `\n</urlset>\n`,
+  );
+  await writeFile(path.join(client, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}sitemap.xml\n`);
+}
 
 // 4. llms.txt (https://llmstxt.org): an index an AI assistant can read, and llms-full.txt with every
 // page in one file. The plugin isn't in any model's training data.
@@ -91,7 +96,7 @@ const llms = [
 await writeFile(path.join(client, 'llms.txt'), llms);
 const full = await Promise.all(docs.map((d) => readFile(path.join(site, 'content', `${d.path}.md`), 'utf8')));
 await writeFile(path.join(client, 'llms-full.txt'), full.join('\n\n---\n\n'));
-console.log(`wrote sitemap.xml (${urls.length} URLs), robots.txt, llms.txt, llms-full.txt and ${docs.length} markdown pages`);
+console.log(`wrote ${indexed ? `sitemap.xml (${urls.length} URLs), robots.txt, ` : 'no sitemap.xml or robots.txt (not the indexed version), '}llms.txt, llms-full.txt and ${docs.length} markdown pages`);
 
 // 5. changelog.xml: the Changelog page as an Atom feed, one entry per date section, newest first.
 const changelog = await readFile(path.join(site, 'content/changelog.md'), 'utf8');
