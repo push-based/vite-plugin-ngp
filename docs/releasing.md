@@ -82,11 +82,13 @@ When Angular publishes a minor's first RC, `22.4.0-rc.0`:
 2. Create the branch from that commit and push it: `git push origin <commit>:refs/heads/22.4.x`.
 3. Run Release on `22.4.x` with **Version** `22.4.0-rc.0`.
 
+The branch's docs aren't on the site yet: they replace the root at the minor's first release, below. Until then, `/next/` shows `main`, which describes the same RC.
+
 Each later RC goes into `22.4.x` the same way, and is released from it. `main` waits for Angular's next minor to publish its first prerelease, then moves to it and releases it.
 
 ### A minor's first release
 
-When Angular publishes `22.4.0`, move `22.4.x` to it (exact pins and `toolchain/versions.env`, and the peer range widened to `>=22.4.0-rc.0 <22.5.0`), then run Release on `22.4.x` with **Version** `22.4.0`. It takes `latest`. In the docs' versions file on `main`, make `22.4.x` the root and move the previous minor to `/v22.3/`, so the site's root follows `latest`.
+When Angular publishes `22.4.0`, move `22.4.x` to it (exact pins and `toolchain/versions.env`, and the peer range widened to `>=22.4.0-rc.0 <22.5.0`), then run Release on `22.4.x` with **Version** `22.4.0`. It takes `latest`. Then, in a pull request on `main`, change [site/versions.json](../site/versions.json) so the site's root follows `latest`: the root entry's branch becomes `22.4.x`, and the previous minor gets an entry of its own at `v22.3/` ([site/README.md](../site/README.md) has the format). The next push deploys every version.
 
 ### A patch on a minor's branch
 
