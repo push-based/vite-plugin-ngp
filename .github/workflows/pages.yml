@@ -1,6 +1,14 @@
 # Builds the docs site in site/ (an Angular app compiled by vite-plugin-ngp and prerendered with
 # Angular SSR) and publishes it to GitHub Pages at https://push-based.github.io/vite-plugin-ngp/.
-# Every push to main redeploys, so docs changes go live when they're pushed.
+#
+# The site has one version per release line, each built from its own branch: the stable docs at the
+# root, `next` (main) at /next/, and older minors at /v<major>.<minor>/. site/versions.json on main
+# lists them, and site/README.md says how to add one. Every run builds all of them and deploys them
+# together, so docs changes go live when they're pushed.
+#
+# It runs on pushes to main. A push to a minor branch (*.x) starts it through pages-dispatch.yml:
+# a workflow runs from the branch that was pushed, and an old branch's copy of this file would be
+# out of date.
 name: pages
 
 on:
@@ -15,20 +23,44 @@ permissions:
 
 # One deploy at a time. A running deploy always finishes: many sessions push to main, and
 # cancelling on each push could keep the site from ever deploying. GitHub keeps only the newest
-# queued run, so the site still ends up at the latest commit.
+# queued run, so the site still ends up at the latest commit of every branch.
 concurrency:
   group: pages
   cancel-in-progress: false
 
+env:
+  # Where GitHub Pages serves the site, and the stable docs.
+  SITE_ROOT: /vite-plugin-ngp/
+
 jobs:
-  build:
+  versions:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
     outputs:
-      changed: ${{ steps.changed.outputs.urls }}
+      matrix: ${{ steps.read.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
         with:
+          sparse-checkout: |
+            site/scripts
+            site/versions.json
+          sparse-checkout-cone-mode: false
+
+      - id: read
+        run: node site/scripts/versions.mjs matrix >> "$GITHUB_OUTPUT"
+
+  build:
+    name: build (${{ matrix.version.label }})
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        version: ${{ fromJSON(needs.versions.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # This run's own commit for the branch it runs on, so every job sees the same main.
+          ref: ${{ matrix.version.branch == github.ref_name && github.sha || matrix.version.branch }}
           # Full history: each page shows the date of the last commit that changed it.
           fetch-depth: 0
 
@@ -41,7 +73,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Same cache as ci.yml: Rust, wasm-bindgen and Cargo's build cache, keyed on the pins.
+      # Same cache as ci.yml: Rust, wasm-bindgen and Cargo's build cache, keyed on the branch's own
+      # pins. A minor branch whose pins don't move builds ngp from the cache.
       - uses: actions/cache@v4
         with:
           path: |
@@ -53,23 +86,66 @@ jobs:
 
       - run: pnpm site:build
         env:
+          SITE_BASE: ${{ matrix.version.base }}
+          SITE_VERSION: ${{ matrix.version.id }}
+          SITE_VERSION_LABEL: ${{ matrix.version.label }}
+          SITE_BRANCH: ${{ matrix.version.branch }}
           # The tokens that verify the site in Search Console and Bing Webmaster Tools, as repo
           # variables (Settings → Secrets and variables → Actions → Variables). Unset, no tag.
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
           BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
 
-      # The pages this commit's date changed, for the indexnow job.
-      - id: changed
-        run: node site/scripts/indexnow.mjs list site/dist/client/sitemap.xml "$(git log -1 --format=%cs)" >> "$GITHUB_OUTPUT"
+      # The stable docs' pages this commit's date changed, for the indexnow job. Only the root
+      # version has a sitemap: the others aren't indexed.
+      - if: matrix.version.path == ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/indexnow"
+          node site/scripts/indexnow.mjs list site/dist/client/sitemap.xml "$(git log -1 --format=%cs)" > "$RUNNER_TEMP/indexnow/urls.txt"
+
+      - if: matrix.version.path == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: indexnow
+          path: ${{ runner.temp }}/indexnow
+          retention-days: 1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-${{ matrix.version.id }}
+          path: site/dist/client
+          # .nojekyll keeps GitHub Pages from running Jekyll, which hides files that start with "_".
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Puts every version's build in its place, the root version at the top, and writes the
+  # versions.json every version's picker reads.
+  assemble:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            site/scripts
+            site/versions.json
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: site-*
+          path: ${{ runner.temp }}/parts
+
+      - run: node site/scripts/versions.mjs assemble "$RUNNER_TEMP/parts" "$RUNNER_TEMP/site"
 
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site/dist/client
+          path: ${{ runner.temp }}/site
 
   deploy:
-    needs: build
+    needs: assemble
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -78,20 +154,29 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v4
 
-  # Tells Bing, Yandex and the other IndexNow engines which pages changed, once they're live.
-  # A failed submission shows on the run but never fails the deploy.
+  # Tells Bing, Yandex and the other IndexNow engines which stable pages changed, once they're
+  # live. A failed submission shows on the run but never fails the deploy.
   indexnow:
-    needs: [build, deploy]
-    if: needs.build.outputs.changed != '[]'
+    needs: deploy
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: indexnow
+          path: ${{ runner.temp }}/indexnow
+
+      - id: changed
+        run: cat "$RUNNER_TEMP/indexnow/urls.txt" >> "$GITHUB_OUTPUT"
+
+      - if: steps.changed.outputs.urls != '[]'
+        uses: actions/checkout@v4
         with:
           sparse-checkout: |
             site/scripts
             site/public
 
-      - run: node site/scripts/indexnow.mjs submit
+      - if: steps.changed.outputs.urls != '[]'
+        run: node site/scripts/indexnow.mjs submit
         env:
-          URLS: ${{ needs.build.outputs.changed }}
+          URLS: ${{ steps.changed.outputs.urls }}

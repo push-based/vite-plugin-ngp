@@ -1,0 +1,20 @@
+# Redeploys the docs site when a minor branch (22.3.x, 22.4.x, …) changes. The pages workflow
+# builds every docs version, but a workflow runs from the branch that was pushed, so a minor
+# branch's own copy of pages.yml would be out of date. This starts the one on main instead.
+# GITHUB_TOKEN may start a workflow_dispatch run, unlike most events.
+name: pages-dispatch
+
+on:
+  push:
+    branches: ['*.x']
+
+permissions:
+  actions: write
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
