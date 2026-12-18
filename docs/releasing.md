@@ -139,7 +139,7 @@ The second column happens when an older minor releases a patch after a newer min
 | Install the [PushBased Bot](https://github.com/apps/pushbased-bot) GitHub App (`pushbased-bot`) on the repo | Org settings → GitHub Apps → PushBased Bot → Configure → Repository access | Org owner |
 | Create the `release` environment with variable `GH_APP_ID` = `2781189` and secret `GH_APP_PRIVATE_KEY` | Repo settings → Environments | Repo admin; the key comes from an EM |
 | Protect `main`: require a pull request, and let `pushbased-bot` bypass it so Release can push | Repo settings → Branches | Repo admin |
-| Protect `*.x` with the `Minor branches` ruleset: a pull request with one approval, no deletion, no force-push, and `pushbased-bot` and admins may bypass it | Repo settings → Rules → Rulesets | Repo admin |
+| Protect `*.x` with two rulesets: `Minor branches: keep` (no deletion, no force-push, nobody bypasses it) and `Minor branches: pull requests` (a pull request with one approval; `pushbased-bot` and admins may bypass it, so Release can push) | Repo settings → Rules → Rulesets | Repo admin |
 | Publish the first version by hand (below) | A maintainer's machine | Someone in the push-based npm org |
 | Add the trusted publisher: GitHub Actions, `push-based` / `vite-plugin-ngp`, workflow `publish.yml`, environment `release` | npmjs.com → `@push-based/vite-plugin-ngp` → Settings | Same person |
 | Publish `@push-based/create-ngp`'s first version by hand, and add the same trusted publisher to it | A maintainer's machine, then npmjs.com → `@push-based/create-ngp` → Settings | Same person |
