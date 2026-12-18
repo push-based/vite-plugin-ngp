@@ -84,9 +84,9 @@ Each entry records one choice: what we decided, why, what it costs, and when to 
 
 ## 8. Pin Angular to one exact prerelease
 
-*16 October 2026, moved to 22.3.0-next.4 on 6 November 2026, to 22.3.0-rc.0 on 17 November 2026 and to 22.3.2 on 2 December 2026*
+*16 October 2026, moved to 22.3.0-next.4 on 6 November 2026, to 22.3.0-rc.0 on 17 November 2026, to 22.3.2 on 2 December 2026 and, on `main`, to 22.4.0-next.2 on 18 December 2026*
 
-**Decision.** Every `@angular/*` dependency is pinned to the exact release built from the Angular commit ngp is built from. Today that's `22.3.2`, commit `a16abcc`; [toolchain/versions.env](../toolchain/versions.env) holds both, and nothing that describes the current setup may name a different Angular version. A measured number keeps the version it was measured on, and says so, until it's measured again.
+**Decision.** Every `@angular/*` dependency is pinned to the exact release built from the Angular commit ngp is built from. On `main` today that's `22.4.0-next.2`, commit `7450d55`; [toolchain/versions.env](../toolchain/versions.env) holds both, and nothing that describes the current setup may name a different Angular version. A measured number keeps the version it was measured on, and says so, until it's measured again.
 
 **Why.** ngp's backend imports compiler-cli's private `hybrid_analysis` API, which has to come from the same commit.
 
@@ -95,6 +95,8 @@ Each entry records one choice: what we decided, why, what it costs, and when to 
 **Update, 25 November 2026.** This now holds for the repo only: its own `@angular/*` versions, create-ngp's templates and `toolchain/versions.env`. The package's peers are a range ([decision 72](#72-accept-a-range-of-angular-in-the-package-and-keep-the-repos-own-versions-exact)). The reason above is also out of date. At `9f2e1aa`, `hybrid_analysis` is imported only by ngp's `language-service/` folder, which [tsconfig.backend.json](../toolchain/tsconfig.backend.json) doesn't compile. The backend the package ships imports `@angular/compiler` and `typescript`. The repo stays exact because the backend is compiled against the installed `@angular/compiler` and needs the names that commit exports.
 
 **Update, 2 December 2026.** The pin is a stable release now, `22.3.2`, and one package is off it: `@angular/ssr`, which the Angular CLI releases, stays on `22.3.0` ([decision 81](#81-pin-the-latest-stable-angular-patch-and-give-angularssr-its-own-version)).
+
+**Update, 18 December 2026.** `main` builds ngp from Angular's newest prerelease, `22.4.0-next.2`, commit `7450d55`, and the package's peers on `main` are that one release ([issue #221](https://github.com/push-based/vite-plugin-ngp/issues/221)). `@angular/ssr` is on the CLI's newest 22.4 prerelease, `22.4.0-next.1`. The plugin's source didn't change for the move: 268 plugin tests, 38 scaffolder tests and 33 playground specs pass, and the playground and the docs site build.
 
 ## 9. JIT fallback in the playground until there's a linker
 

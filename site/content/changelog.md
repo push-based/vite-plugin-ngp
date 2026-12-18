@@ -17,6 +17,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - The docs site can now show one version per release line, as angular.dev does: the stable docs at the root, `next` for the prerelease line, and every older minor at its own address. A picker in the header goes to the same page in another version, and a banner on every version but the stable one says which line it describes and links to the stable page. Until the plugin's first minor branch exists there's one version, so the site looks as before. [Versions and releases](versions) says which line to read.
 
+### Angular
+
+- `main`, the plugin's next line, is built on Angular `22.4.0-next.2` now. The ngp build it carries comes from that prerelease, and it accepts exactly that release; Angular 22.3 stays with the `latest` release. Nothing in the plugin had to change: its 268 tests, create-ngp's 38 and the playground's 33 specs pass, and the playground and this site build. [Compatibility](compatibility#how-22-4-0-next-2-was-checked)
+
 ## 14 December 2026
 
 ### Docs
@@ -180,7 +184,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Angular
 
 - The ngp build the plugin carries is now made from Angular `22.3.2`, the latest stable release, in place of `22.3.0-rc.0`. The package brings its own ngp, so an app on `22.3.2` was still compiled by the release candidate's. The rebuild brings what Angular changed in ngp since then. It's a short list: ngp resolves `typeof import('…').Name` in a library's `.d.ts`, which TypeScript writes for a re-exported `as const` array; `@defer` no longer gets a warning for `prefetch when` with another expression than its main `when`; and the analyzer caches module resolutions. Diagnostics read as before, with their code once. Fixes in `@angular/compiler` itself were never held back: ngp loads the one your app installs. The Angular releases the plugin accepts haven't changed. [Compatibility](compatibility#angular-by-plugin-version)
-- The range was measured again with the new build, and it stays `22.3.0-rc.0` up to, not including, `22.4.0`: nobody has to move Angular to take the next plugin release. On `22.3.0-rc.0`, `22.3.0` and `22.3.2`, all 177 of the plugin's tests and the playground's 33 specs pass and the playground builds, and Ghostfolio and Super Productivity build on `22.3.2`. `22.2.7` still fails when ngp loads. The page no longer says Angular keeps patches to fixes: that isn't true of ngp, and it says what the upper end rests on instead. [Compatibility](compatibility#how-the-angular-range-was-checked)
+- The range was measured again with the new build, and it stays `22.3.0-rc.0` up to, not including, `22.4.0`: nobody has to move Angular to take the next plugin release. On `22.3.0-rc.0`, `22.3.0` and `22.3.2`, all 177 of the plugin's tests and the playground's 33 specs pass and the playground builds, and Ghostfolio and Super Productivity build on `22.3.2`. `22.2.7` still fails when ngp loads. The page no longer says Angular keeps patches to fixes: that isn't true of ngp, and it says what the upper end rests on instead. [Compatibility](compatibility#how-the-22-3-range-was-checked)
 
 ### Benchmarks
 

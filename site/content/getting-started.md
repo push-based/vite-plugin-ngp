@@ -5,10 +5,10 @@ description: Install @push-based/vite-plugin-ngp from npm and serve your Angular
 
 # Getting started
 
-This page takes you from an Angular app to the same app served by Vite through vite-plugin-ngp. Plan on about five minutes. Your app needs to be on Angular 22.3.
+This page takes you from an Angular app to the same app served by Vite through vite-plugin-ngp. Plan on about five minutes. Your app needs to be on Angular `22.4.0-next.2`: this page is for the plugin's next line, which runs on Angular's newest prerelease. For Angular 22.3, install the plugin's `latest` release and follow its docs.
 
 > [!TIP]
-> Starting a new app? [Creating an app](creating-an-app) has `npm create @push-based/ngp@latest` write the app this page describes, with a spec and an optional server-rendering setup. pnpm, Yarn, bun and [Vite+](vite-plus) work too.
+> Starting a new app? [Creating an app](creating-an-app) has `npm create @push-based/ngp@next` write the app this page describes, with a spec and an optional server-rendering setup. pnpm, Yarn, bun and [Vite+](vite-plus) work too.
 
 ## What you need
 
@@ -17,31 +17,31 @@ This page takes you from an Angular app to the same app served by Vite through v
 | Operating system | macOS (arm64 or x64), Linux with glibc (x64 or arm64), WSL 2 included, or Windows on x64. Other Linux, Alpine included, needs `engine: 'wasm'` ([Configuration](configuration)). Windows on arm64 doesn't work, not even with `engine: 'wasm'`: use WSL 2 ([Status](status)) |
 | Node | 26 |
 | Package manager | npm, pnpm, bun, or Yarn with `nodeLinker: node-modules`. Yarn's default, Plug'n'Play, [isn't supported](status#what-doesnt-work-yet) |
-| Angular | 22.3: `22.3.0-rc.0` or later, below `22.4.0`. [Compatibility](compatibility) has the range for each plugin version and how it was checked |
+| Angular | exactly `22.4.0-next.2`. [Compatibility](compatibility) has the range for each plugin version and how it was checked |
 
-You don't need Rust or a clone of the repo. Angular hasn't published ngp, so the package carries its own build of it, made from Angular's source at the commit behind `22.3.2`, with a native engine for each platform above.
+You don't need Rust or a clone of the repo. Angular hasn't published ngp, so the package carries its own build of it, made from Angular's source at the commit behind `22.4.0-next.2`, with a native engine for each platform above.
 
 ## 1. Install the plugin
 
 ```bash
-npm install -D @push-based/vite-plugin-ngp vite@8.3.4
+npm install -D -E @push-based/vite-plugin-ngp@next vite@8.3.4
 ```
 
 With pnpm, `pnpm add -D` takes the same two packages.
 
-Keep every `@angular/*` package on the same 22.3 release. An older Angular fails when ngp loads, because ngp imports names `@angular/compiler` first exported in `22.3.0-rc.0`.
+Pin every `@angular/*` package to `22.4.0-next.2` exactly. A range such as `~22.4.0-next.2` also takes Angular's later prereleases, and each of those needs a plugin release of its own.
 
 ```json title="package.json"
 {
   "dependencies": {
-    "@angular/common": "~22.3.0",
-    "@angular/compiler": "~22.3.0",
-    "@angular/core": "~22.3.0",
-    "@angular/platform-browser": "~22.3.0",
-    "@angular/router": "~22.3.0"
+    "@angular/common": "22.4.0-next.2",
+    "@angular/compiler": "22.4.0-next.2",
+    "@angular/core": "22.4.0-next.2",
+    "@angular/platform-browser": "22.4.0-next.2",
+    "@angular/router": "22.4.0-next.2"
   },
   "devDependencies": {
-    "@angular/compiler-cli": "~22.3.0",
+    "@angular/compiler-cli": "22.4.0-next.2",
     "typescript": "6.0.3"
   }
 }
