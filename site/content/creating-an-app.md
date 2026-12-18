@@ -21,7 +21,7 @@ Use the package manager you want the app to use. The scaffolder reads which one 
 | bun | `bun create @push-based/ngp` | `bun install`, `bun dev` |
 | [Vite+](vite-plus#create-a-new-app) | `vp create @push-based/ngp` | `vp dev`: vp installs for you |
 
-Each command expands `@push-based/ngp` to `@push-based/create-ngp` and runs it from npm. You need Node 26 or later, for the scaffolder and the plugin alike. The app then runs where the plugin does: macOS, or Linux with glibc, natively, and anywhere else with [`engine: 'wasm'`](configuration#engine).
+Each command expands `@push-based/ngp` to `@push-based/create-ngp` and runs it from npm. Without a tag, that's the `latest` release, whose app is on Angular 22.3. For the next line, on Angular `22.4.0-next.2`, ask for `@next`: `npm create @push-based/ngp@next`, or `pnpm create @push-based/ngp@next`. You need Node 26 or later, for the scaffolder and the plugin alike. The app then runs where the plugin does: macOS, or Linux with glibc, natively, and anywhere else with [`engine: 'wasm'`](configuration#engine).
 
 It asks three questions, the directory, the template and the layout, writes the app, and prints the commands in the last column: `cd` into the app, install, start the dev server.
 
@@ -60,7 +60,7 @@ The package name comes from the directory's last segment. It's lowercased, space
 
 It copies the template and changes four things in it: the `name` in `package.json`, the plugin's version in `package.json`, the `<title>` in `index.html`, and the heading of `README.md`. Two files are stored under other names and renamed on the way: `_gitignore` becomes `.gitignore`, because npm drops a published `.gitignore`, and `_yarnrc.yml` becomes `.yarnrc.yml` the same way, so no package manager's packer can leave it out. Nothing else in the template is generated, so what you read in the [templates' folder](https://github.com/push-based/vite-plugin-ngp/tree/main/packages/create-ngp/templates) is what you get.
 
-The plugin's version is the scaffolder's own. The two packages are released together, at the same version, so `create-ngp` 0.4.3 writes `@push-based/vite-plugin-ngp` 0.4.3. Every `@angular/*` package of the framework is pinned to the release the plugin's ngp build was made from, `22.3.2` today. `app-ssr` pins `@angular/ssr` to `22.3.0`, and that isn't a mistake: the Angular CLI releases `@angular/ssr`, it doesn't publish every framework patch, and `22.3.0` is its newest 22.3 release. Every version is exact: nothing moves until you move it.
+The plugin's version is the scaffolder's own. The two packages are released together, at the same version, so `create-ngp` 0.4.3 writes `@push-based/vite-plugin-ngp` 0.4.3. Every `@angular/*` package of the framework is pinned to the release the plugin's ngp build was made from, `22.4.0-next.2` in the next line's templates. `app-ssr` pins `@angular/ssr` to `22.4.0-next.1`, and that isn't a mistake: the Angular CLI releases `@angular/ssr`, it doesn't publish every framework release, and `22.4.0-next.1` is its newest 22.4 prerelease. Every version is exact: nothing moves until you move it.
 
 ## The templates
 
@@ -204,7 +204,7 @@ With pnpm, `pnpm add -D -E` takes the same package. Before you do, look the new 
 
 ### Move Angular
 
-Change every `@angular/*` version in `package.json` to one release the plugin accepts, then install. Keep them all on the same release: `@angular/compiler` writes code for the `@angular/core` of its own release. `@angular/ssr` in `app-ssr` is the one exception. It takes the Angular CLI's newest release of the same minor, which can be behind the framework's: `22.3.0` next to `22.3.2` today.
+Change every `@angular/*` version in `package.json` to one release the plugin accepts, then install. Keep them all on the same release: `@angular/compiler` writes code for the `@angular/core` of its own release. `@angular/ssr` in `app-ssr` is the one exception. It takes the Angular CLI's newest release of the same minor, which can be behind the framework's: `22.4.0-next.1` next to `22.4.0-next.2` today.
 
 ### Add what the templates don't set
 

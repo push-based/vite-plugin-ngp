@@ -36,11 +36,11 @@ A first version on top of a prototype compiler. Each line links to the page that
 
 **Not yet:** `@angular/ssr` with i18n, the service worker, library builds, and Windows on arm64 outside WSL 2.
 
-**The catch.** It's on npm as [`@push-based/vite-plugin-ngp`](https://www.npmjs.com/package/@push-based/vite-plugin-ngp), but ngp isn't published, so the package carries its own build of it, made from Angular's source at `22.3.2`, and it runs on Angular 22.3 only, from `22.3.0-rc.0` on. The plugin also uses ngp below its intended surface, so any Angular commit can break it. The [status page](https://push-based.github.io/vite-plugin-ngp/status/) lists every limit.
+**The catch.** It's on npm as [`@push-based/vite-plugin-ngp`](https://www.npmjs.com/package/@push-based/vite-plugin-ngp), but ngp isn't published, so the package carries its own build of it, made from Angular's source, and it runs only on the Angular that build came from. The `latest` release runs on Angular 22.3, from `22.3.0-rc.0` on. `main` is the next line: it's built from `22.4.0-next.2` and runs on exactly that prerelease. The plugin also uses ngp below its intended surface, so any Angular commit can break it. The [status page](https://push-based.github.io/vite-plugin-ngp/status/) lists every limit.
 
 ## Try it
 
-You need Node 26 and Angular 22.3 ([which releases](https://push-based.github.io/vite-plugin-ngp/compatibility/)), on macOS, Linux, or Windows on x64. To start a new app, let the scaffolder write it:
+You need Node 26 and Angular 22.3, or `22.4.0-next.2` for the next line ([which releases](https://push-based.github.io/vite-plugin-ngp/compatibility/)), on macOS, Linux, or Windows on x64. To start a new app, let the scaffolder write it:
 
 ```bash
 npm create @push-based/ngp@latest
