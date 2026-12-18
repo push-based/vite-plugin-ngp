@@ -1,8 +1,16 @@
-# Versions vite-plugin-ngp from the conventional commits since the last tag, writes CHANGELOG.md,
-# commits `release: <version>`, tags it v<version>, pushes, and creates the GitHub release.
-# Run it by hand from the Actions tab. The tag it pushes starts publish.yml.
+# Releases the branch it runs on: `main` (next, Angular prereleases) or a minor's `<major>.<minor>.x`
+# branch. Each of those is its own release train (docs/releasing.md, decision 106). It works out the
+# version, refuses one that doesn't match the Angular version the branch builds ngp from
+# (scripts/release.mjs), writes CHANGELOG.md, commits `release: <version>` to the branch, tags it
+# v<version>, pushes, and creates the GitHub release. Run it by hand from the Actions tab, picking
+# the branch there. The tag it pushes starts publish.yml.
 #
-# It acts as the PushBased Bot GitHub App, so the push can bypass main's branch protection and the
+# The version comes from the "Version" input when given. Leave it empty on a minor's branch, and
+# Nx bumps the patch from the conventional commits since the branch's last tag. main always needs
+# it, because Nx can't name a release after an Angular prerelease (22.4.0-next.2), and so does the
+# first release or an RC of a minor.
+#
+# It acts as the PushBased Bot GitHub App, so the push can bypass the branch's protection and the
 # tag push can start another workflow (pushes made with GITHUB_TOKEN don't).
 #
 # With "Dry run" ticked it changes nothing: it prints the version and changelog it would make, and
@@ -12,13 +20,18 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: Version, e.g. 22.4.0-next.2 (empty on a minor's branch to bump the patch)
+        type: string
+        default: ''
       dry-run:
         description: Dry run (print the release, push nothing)
         type: boolean
         default: false
 
+# One release at a time per branch. Two branches can release at once: their tags never collide.
 concurrency:
-  group: release
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -56,11 +69,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Version, release and generate changelog
-        run: pnpm nx release --skip-publish ${{ inputs.dry-run && '--dry-run' || '' }}
+        run: node scripts/release.mjs version ${VERSION:+--version "$VERSION"} ${{ inputs.dry-run && '--dry-run' || '' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION: ${{ inputs.version }}
       # A dry run doesn't push, so connect to the remote the way a push would: GitHub refuses the
       # bot's token here if the app can't write to the repo.
       - name: Check the bot can push
         if: inputs.dry-run
-        run: git push --dry-run origin HEAD:refs/heads/main
+        run: git push --dry-run origin "HEAD:refs/heads/$GITHUB_REF_NAME"

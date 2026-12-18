@@ -35,10 +35,14 @@
       }
     },
     "releaseTag": {
-      "pattern": "v{version}"
+      "pattern": "v{version}",
+      "checkAllBranchesWhen": false
     },
     "conventionalCommits": {
       "types": {
+        "feat": {
+          "semverBump": "patch"
+        },
         "build": {
           "semverBump": "none",
           "changelog": {

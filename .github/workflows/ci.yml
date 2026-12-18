@@ -8,7 +8,8 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    # main and every minor's branch (22.3.x, ...), which release on their own (decision 106).
+    branches: [main, '*.x']
   pull_request:
   workflow_dispatch:
 

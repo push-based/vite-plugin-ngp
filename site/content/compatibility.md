@@ -25,7 +25,7 @@ Keep every `@angular/*` package in your app on one version. That's Angular's rul
 
 ## Angular, by plugin version
 
-Each plugin release carries one ngp build, made from one Angular commit. The middle column is what that release installs with.
+Each plugin release carries one ngp build, made from one Angular commit. The middle column is what that release installs with. From 22.3.0 on, a release's first two numbers are the Angular minor it accepts: [Versions and releases](versions) explains the numbering.
 
 | Plugin | Angular it accepts | ngp built from |
 |---|---|---|

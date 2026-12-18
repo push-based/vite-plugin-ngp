@@ -3,8 +3,8 @@
 # Each template runs twice: as a single app, and with `--monorepo` in apps/web next to libs/ui.
 #
 # publish.yml calls it with the version it just published. It also runs weekly against `latest`,
-# because a Vite+ release can change the rewrite `vp create` makes after the template exits, and by
-# hand from the Actions tab. It installs Vite+'s latest release each time, for the same reason.
+# and against `next` while npm has one, because a Vite+ release can change the rewrite `vp create`
+# makes after the template exits, and by hand from the Actions tab. It installs Vite+'s latest release each time, for the same reason.
 name: create-ngp e2e
 
 on:
@@ -27,13 +27,34 @@ permissions:
   contents: read
 
 jobs:
+  # What to scaffold from: the version given, or on the weekly run each dist-tag npm has of `latest`
+  # and `next` (decision 106: `next` is main's newest prerelease, or a minor's RC).
+  versions:
+    name: Pick the versions
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.pick.outputs.list }}
+    steps:
+      - id: pick
+        run: |
+          if [ "$EVENT" != schedule ]; then
+            jq -cn --arg v "$INPUT_VERSION" '[$v]'
+          else
+            npm view @push-based/create-ngp dist-tags --json | jq -c '[keys[] | select(. == "latest" or . == "next")]'
+          fi | sed 's/^/list=/' >> "$GITHUB_OUTPUT"
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+
   scaffold:
-    name: vp create (${{ matrix.template }}, ${{ matrix.layout }})
+    name: vp create (${{ matrix.version || 'latest' }}, ${{ matrix.template }}, ${{ matrix.layout }})
+    needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        version: ${{ fromJSON(needs.versions.outputs.list) }}
         template: [app, app-ssr]
         layout: [single, monorepo]
     env:
@@ -56,7 +77,7 @@ jobs:
           echo "spec=@push-based/ngp${version:+@$version}" >> "$GITHUB_OUTPUT"
           echo "version=${version:-latest}" >> "$GITHUB_OUTPUT"
         env:
-          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_VERSION: ${{ matrix.version }}
 
       # Right after a publish, the registry can take a minute to serve the new version, and it
       # doesn't serve both packages at once. For 0.4.4 npm's timestamps put create-ngp 88 seconds

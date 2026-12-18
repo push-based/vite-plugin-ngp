@@ -7,6 +7,7 @@ This guide is for anyone who wants to fix a bug, add a feature or improve the do
 - [Missing a feature?](#missing-a-feature)
 - [Docs](#docs)
 - [Commit message format](#commit-message-format)
+- [Branches and versions](#branches-and-versions)
 - [Pull requests](#pull-requests)
 - [Releasing](#releasing-maintainers)
 
@@ -74,7 +75,7 @@ A feature that costs dev-server or build time needs numbers. Measure before and 
 
 ## Docs
 
-The [docs site](https://push-based.github.io/vite-plugin-ngp/) is built from [site/content](../site/content) and redeploys on every push to `main`. When you change something a user of the plugin would notice, update the matching page **in the same commit**:
+The [docs site](https://push-based.github.io/vite-plugin-ngp/) is built from [site/content](../site/content), once per branch: the root from the newest released minor's branch, `/next/` from `main`, and each older minor at `/v<major>.<minor>/`. It redeploys on every push to `main` or a `*.x` branch. So a page on `main` describes next, and a page on `22.3.x` describes 22.3. When you change something a user of the plugin would notice, update the matching page **in the same commit**, and the page goes wherever the change is cherry-picked:
 
 | You changed | Update |
 |---|---|
@@ -97,6 +98,7 @@ The [docs site](https://push-based.github.io/vite-plugin-ngp/) is built from [si
 | How the repo builds ngp, `toolchain/`, what goes in the package | `docs/building.md` |
 | A number on the home page, or the home page's claims | `site/src/app/pages/home.ts` and `home.html` |
 | Anything above that a user would notice | also a line in `site/content/changelog.md`, under today's date, linking to the page that documents it |
+| Versions, branches, dist-tags, or how a release is made | `docs/releasing.md`, and `site/content/versions.md` if a user would notice |
 | A design choice | an entry in `docs/decisions.md`, and `docs/design.md` |
 
 Then check the docs and build the site:
@@ -152,12 +154,12 @@ fix(vite-plugin-ngp): keep component state when a stylesheet is edited
 
 ### Type
 
-- **feat**: a user can do something new. Cuts a version.
-- **fix**: a bug fix. Cuts a version.
-- **perf**: the same behavior, faster. Cuts a version.
+- **feat**: a user can do something new. Bumps the patch.
+- **fix**: a bug fix. Bumps the patch.
+- **perf**: the same behavior, faster. Bumps the patch.
 - **docs**, **refactor**, **test**, **build**, **ci**, **chore**: no version.
 
-A docs-only or bench change is never `feat`, even when it adds a whole page. Mark a breaking change with `!` after the type (`feat(vite-plugin-ngp)!: ...`) or a `BREAKING CHANGE:` footer. While the version is 0.x, a breaking change bumps the minor version and a `feat` bumps the patch. [docs/releasing.md](../docs/releasing.md#commit-messages) has the full rules.
+The minor is Angular's, so even `feat` bumps only our patch ([Branches and versions](#branches-and-versions)). A docs-only or bench change is never `feat`, even when it adds a whole page. Mark a breaking change with `!` after the type (`feat(vite-plugin-ngp)!: ...`) or a `BREAKING CHANGE:` footer. It can only land on `main` and ships with the next Angular minor: Release refuses the major bump Nx would make. [docs/releasing.md](../docs/releasing.md#commit-messages) has the full rules.
 
 ### Scope
 
@@ -175,14 +177,24 @@ Leave the scope out when a change spans several parts.
 - **Lowercase** after the colon, and **no period** at the end.
 - **At most 100 characters** for the header, and for every line of the body.
 
+## Branches and versions
+
+The plugin follows Angular's versions and branches. [docs/releasing.md](../docs/releasing.md#branches-one-release-train-per-minor) has the whole picture. What a contributor needs:
+
+- **A version is `<Angular major>.<Angular minor>.<our patch>`.** Plugin `22.3.x` builds ngp from an Angular 22.3 release. Plugin `22.4.0-next.2` builds it from Angular `22.4.0-next.2`, and runs on that one only.
+- **`main` is next.** It's built on Angular's newest prerelease. Every change starts there.
+- **Each Angular minor has a branch, `22.3.x`, `22.4.x` and so on,** kept for good, that releases that minor on its own.
+- **A fix for a released minor goes to `main` first, then gets cherry-picked** to that minor's branch: `git switch -c fix/<what>-22.3 origin/22.3.x`, `git cherry-pick -x <commit on main>`, and a pull request against `22.3.x` with the same title. Say in the first pull request which minors need it; a maintainer does the cherry-pick if you don't. A fix that only a minor's branch needs, because `main` no longer has that code, goes straight to the branch, and its pull request says why.
+- **Docs follow the code.** A page changed with a fix travels with it in the cherry-pick.
+
 ## Pull requests
 
-1. Fork the repo, or create a branch if you have write access, and branch from `main`.
+1. Fork the repo, or create a branch if you have write access, and branch from `main`. A cherry-pick branches from the minor's branch instead ([Branches and versions](#branches-and-versions)).
 2. Make one coherent change per pull request, with its tests and its docs.
 3. Run `pnpm test`. If you touched the playground or the site, also run `pnpm playground:build` or `pnpm site:build`.
-4. Open the pull request against `main`. Link the issue it closes, and fill in the template's checklist.
+4. Open the pull request against `main`, or against the minor's branch for a cherry-pick. Link the issue it closes, and fill in the template's checklist.
 
-**Write the title as a conventional commit.** We squash-merge, so the title becomes the commit on `main`, and the PR Commitlint workflow checks it.
+**Write the title as a conventional commit.** We squash-merge, so the title becomes the commit on the branch, and the PR Commitlint workflow checks it.
 
 A pull request needs one approving review, and we merge only when CI is green. A reviewer may push small fixes to your branch, so leave "Allow edits by maintainers" on.
 

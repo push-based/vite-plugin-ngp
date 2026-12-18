@@ -9,9 +9,13 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 18 December 2026
 
+### Releases
+
+- Releases are now numbered after the Angular minor they're built for. The next release is 22.3.0, for Angular 22.3, and comes after 0.4.7. Angular's prereleases get plugin prereleases with the same name, such as `22.4.0-next.2`, under the `next` tag, and each Angular minor gets fixes in a line of its own. [Versions and releases](versions)
+
 ### Docs
 
-- The docs site can now show one version per release line, as angular.dev does: the stable docs at the root, `next` for the prerelease line, and every older minor at its own address. A picker in the header goes to the same page in another version, and a banner on every version but the stable one says which line it describes and links to the stable page. Until the plugin's first minor branch exists there's one version, so the site looks as before. Which Angular release each line runs on is on [Compatibility](compatibility).
+- The docs site can now show one version per release line, as angular.dev does: the stable docs at the root, `next` for the prerelease line, and every older minor at its own address. A picker in the header goes to the same page in another version, and a banner on every version but the stable one says which line it describes and links to the stable page. Until the plugin's first minor branch exists there's one version, so the site looks as before. [Versions and releases](versions) says which line to read.
 
 ## 14 December 2026
 

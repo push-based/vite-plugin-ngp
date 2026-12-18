@@ -66,6 +66,7 @@ export const DOCS: DocEntry[] = [
   {path: 'benchmarks-ever-gauzy', label: 'Ever Gauzy', section: 'Benchmarks', sub: true, load: () => import('../../content/benchmarks-ever-gauzy.md').then((m) => m.default)},
   {path: 'benchmarks-bitwarden', label: 'Bitwarden', section: 'Benchmarks', sub: true, load: () => import('../../content/benchmarks-bitwarden.md').then((m) => m.default)},
   {path: 'status', label: 'Status and limits', section: 'Project', load: () => import('../../content/status.md').then((m) => m.default)},
+  {path: 'versions', label: 'Versions and releases', section: 'Project', load: () => import('../../content/versions.md').then((m) => m.default)},
   {path: 'compatibility', label: 'Compatibility', section: 'Project', load: () => import('../../content/compatibility.md').then((m) => m.default)},
   {path: 'changelog', label: 'Changelog', section: 'Project', load: () => import('../../content/changelog.md').then((m) => m.default)},
 ];

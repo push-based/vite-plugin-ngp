@@ -138,8 +138,15 @@ jobs:
           name: create-ngp-package
           path: ${{ runner.temp }}/create-ngp/*.tgz
           if-no-files-found: error
+      # One dist-tag, set at publish time, because trusted publishing gives no token for
+      # `npm dist-tag`: `latest` for a release and `next` for a prerelease, unless that tag already
+      # points higher, as after a patch on an older minor. Then it's the line's own tag,
+      # v22.3-latest or v22.4-next, so no tag ever moves backwards (scripts/release-version.mjs).
+      - name: Pick the dist-tag
+        id: dist-tag
+        run: echo "tag=$(node scripts/release.mjs dist-tag "$(node -p "require('./packages/vite-plugin-ngp/package.json').version")")" >> "$GITHUB_OUTPUT"
       - name: Publish packages to npm
-        run: pnpm nx release publish ${{ inputs.dry-run && '--dry-run' || '' }}
+        run: pnpm nx release publish --tag "${{ steps.dist-tag.outputs.tag }}" ${{ inputs.dry-run && '--dry-run' || '' }}
 
   # Scaffolds an app from each template through `vp create`, from npm, at the version just
   # published, so a template that pins a plugin version npm doesn't have fails here.
