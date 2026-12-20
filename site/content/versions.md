@@ -23,7 +23,7 @@ npm install -D @push-based/vite-plugin-ngp@~22.3.0
 
 A range like `~22.3.0` keeps you on your Angular's minor and still gets the plugin's fixes for it. When you move Angular to the next minor, move the plugin with it. The [Compatibility](compatibility) page lists the exact Angular, Vite, TypeScript and Node versions each release accepts, and how that was checked.
 
-Releases up to 0.4.7 were numbered on their own, with no link to Angular's. The next release is 22.3.0, for the same Angular 22.3 that 0.4.7 runs on. Anything pinned to `^0.4` stays on 0.4.7 until you move it to `~22.3.0`.
+Releases up to 0.4.7 were numbered on their own, with no link to Angular's. The first release numbered after Angular is 22.3.0, for the same Angular 22.3 that 0.4.7 runs on. Anything pinned to `^0.4` stays on 0.4.7 until you move it to `~22.3.0`.
 
 ## Trying an Angular prerelease
 

@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 20 December 2026
 
+### Releases
+
+- Plugin 22.3.0 is out, the first release numbered after the Angular minor it's built for. It runs on the same Angular 22.3 as 0.4.7, and `latest` now points at it. Move `^0.4` to `~22.3.0` to get it. [Versions and releases](versions)
+
 ### Docs
 
 - The docs site now has two versions. The root describes the 22.3 line, built from its branch, and [`/next/`](https://push-based.github.io/vite-plugin-ngp/next/) describes the next release, built from `main`. Pick one in the header. [Versions and releases](versions)
