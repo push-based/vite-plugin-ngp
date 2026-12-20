@@ -4,7 +4,9 @@
 #   wasm     wasm-bindgen build for Node, single-threaded. Runs anywhere, up to 2x slower.
 #   fullsend-wasm  bench/full-send only: ng-transform, the pure-Rust compiler, as Alan's wasm binding.
 #            The crate declares no cdylib, so `cargo rustc --crate-type cdylib` makes one.
-# Usage: build-engines.sh [native|wasm ...]   (default: both)
+#   fullsend-native  bench/full-send only: ng-transform as an N-API addon (toolchain/fullsend-napi),
+#            which compiles one file at a time, as the plugin calls hybrid's processFile.
+# Usage: build-engines.sh [native|wasm|fullsend-wasm|fullsend-native ...]   (default: all)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/versions.env"
@@ -16,15 +18,19 @@ manifest="$here/.cache/angular/Cargo.toml"
 out="$here/out/engines"
 
 engines=("$@")
-[[ ${#engines[@]} -eq 0 ]] && engines=(native wasm fullsend-wasm)
+[[ ${#engines[@]} -eq 0 ]] && engines=(native wasm fullsend-wasm fullsend-native)
 
-case "$(uname -s)" in
-  Darwin) dylib=libng_analyze.dylib ;;
-  Linux) dylib=libng_analyze.so ;;
-  # Git Bash on Windows. The MSVC toolchain names the library without the lib prefix.
-  MINGW* | MSYS*) dylib=ng_analyze.dll ;;
-  *) echo "unsupported OS $(uname -s)" >&2; exit 1 ;;
-esac
+# The file name the platform gives library `$1`.
+dylib_name() {
+  case "$(uname -s)" in
+    Darwin) echo "lib$1.dylib" ;;
+    Linux) echo "lib$1.so" ;;
+    # Git Bash on Windows. The MSVC toolchain names the library without the lib prefix.
+    MINGW* | MSYS*) echo "$1.dll" ;;
+    *) echo "unsupported OS $(uname -s)" >&2; exit 1 ;;
+  esac
+}
+dylib="$(dylib_name ng_analyze)"
 
 # The wasm build's JS glue is CommonJS; the native addon is loaded with require().
 write_cjs_marker() { printf '{"type": "commonjs"}\n' > "$1/package.json"; }
@@ -53,7 +59,15 @@ for engine in "${engines[@]}"; do
         "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/ng_transform.wasm"
       write_cjs_marker "$out/fullsend-wasm"
       ;;
-    *) echo "unknown engine $engine (expected native, wasm or fullsend-wasm)" >&2; exit 1 ;;
+    fullsend-native)
+      # A package of its own beside Angular's workspace, so it gets Angular's lock to start
+      # from: Cargo adds the crate and napi, and keeps every version Angular pins.
+      cp "$here/.cache/angular/Cargo.lock" "$here/fullsend-napi/Cargo.lock"
+      cargo build --manifest-path "$here/fullsend-napi/Cargo.toml" --release --lib
+      cp "$CARGO_TARGET_DIR/release/$(dylib_name ng_fullsend)" "$out/fullsend-native/ng_fullsend.node"
+      write_cjs_marker "$out/fullsend-native"
+      ;;
+    *) echo "unknown engine $engine (expected native, wasm, fullsend-wasm or fullsend-native)" >&2; exit 1 ;;
   esac
 done
 ls -la "$out"/*

@@ -1,0 +1,27 @@
+# bench/full-send only: a Node (N-API) binding for full-send's per-file compile, so the plugin can
+# call ng-transform's `Project::compile_file` the way it calls hybrid ngp's `processFile`.
+# Depends on Angular's crates by path; Angular's source is never patched. build-engines.sh copies
+# Angular's Cargo.lock beside this file before building, so every shared dependency keeps
+# Angular's exact version.
+[package]
+name = "ng-fullsend"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Not part of Angular's workspace, nor of any other.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ng-analyze = { path = "../.cache/angular/packages/compiler-cli/preprocessor/ng-analyze" }
+ng-transform = { path = "../.cache/angular/packages/compiler-cli/preprocessor/crates/ng-transform" }
+napi = { version = "3", default-features = false, features = ["napi4"] }
+napi-derive = "3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[build-dependencies]
+napi-build = "2"
