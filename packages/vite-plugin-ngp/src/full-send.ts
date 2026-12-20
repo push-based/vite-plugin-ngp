@@ -1,7 +1,7 @@
 // Experimental, bench/full-send only: compiles with full-send, the pure-Rust Angular compiler
 // from alxhub/angular's full-send branch, instead of ngp's HybridCompiler. It builds the
-// `analyzer`, `hybrid` and `typeCheckHybrid` NgpCompiler expects out of two FullSendCompiler
-// instances from the `fullsend-native` engine, so NgpCompiler's own code paths stay the same.
+// `analyzer`, `hybrid` and `typeCheckHybrid` NgpCompiler expects out of one FullSendCompiler from
+// the `fullsend-native` engine, so NgpCompiler's own code paths stay the same.
 
 import {createHash} from 'node:crypto';
 import * as fs from 'node:fs/promises';
@@ -17,6 +17,8 @@ interface FullSendCompiler {
   invalidateFiles(updatesJson: string): string;
   getTsFileForTemplate(templatePath: string): string | null;
   processFile(filePath: string, code: string): string;
+  /** The type-check block alone, reused until the file or a component it uses is edited. */
+  getTcbForFile(filePath: string, code?: string): string | null;
   emitHmrUpdateModule(filePath: string, className: string): string | null;
   close(): void;
 }
@@ -42,9 +44,8 @@ export async function fullSendId(toolchainDir: string): Promise<string> {
 }
 
 /**
- * Loads the binding and builds two compilers over the same program: one for output, and one that
- * only generates type-check blocks, with whitespace preserved and no HMR, as `typeCheckHybrid` is
- * for ngp. Every edit the analyzer is sent reaches both.
+ * Loads the binding and builds one compiler. Its `getTcbForFile` generates type-check blocks with
+ * whitespace preserved and no HMR, as `typeCheckHybrid` does for ngp, from the same analyzer.
  *
  * Not supported: NgModule remote scoping (the caller turns it off) and preprocessed inline styles.
  */
@@ -72,11 +73,6 @@ export async function createFullSend(
     i18nUseExternalIds: options.i18nUseExternalIds,
   };
   const main = new FullSendCompiler(JSON.stringify({...request, emitTcb: false}));
-  const tcb = new FullSendCompiler(JSON.stringify({...request, enableHmr: false, preserveWhitespaces: true, emitTcb: true}));
-
-  /** The content each file was last sent with, for the type-check compiler's processFile. */
-  const contents = new Map<string, string>();
-  const union = (a: string, b: string) => [...new Set([...(JSON.parse(a) as string[]), ...(JSON.parse(b) as string[])])];
 
   const analyzer: Analyzer = {
     async getMetadataForFile(filePath) {
@@ -84,25 +80,16 @@ export async function createFullSend(
       return json ? (JSON.parse(json) as AnalysisResult) : null;
     },
     async updateFileContent(updates) {
-      for (const {filePath, content} of updates) {
-        contents.set(filePath, content);
-      }
-      const json = JSON.stringify(updates);
-      return union(main.updateFileContent(json), tcb.updateFileContent(json));
+      return JSON.parse(main.updateFileContent(JSON.stringify(updates))) as string[];
     },
     async invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]) {
-      for (const {filePath} of updates) {
-        contents.delete(filePath);
-      }
-      const json = JSON.stringify(updates);
-      return union(main.invalidateFiles(json), tcb.invalidateFiles(json));
+      return JSON.parse(main.invalidateFiles(JSON.stringify(updates))) as string[];
     },
     async getTsFileForTemplate(templatePath) {
       return tsFilesFor(main.getTsFileForTemplate(templatePath));
     },
     close() {
       main.close();
-      tcb.close();
     },
   };
 
@@ -133,12 +120,9 @@ export async function createFullSend(
     async emitHmrUpdateModule() {
       return null;
     },
+    // The text the analyzer has: the last content it was sent, else the file on disk.
     async getTcbForFile(filePath: string) {
-      const content = contents.get(filePath) ?? (await fs.readFile(filePath, 'utf8').catch(() => undefined));
-      if (content === undefined) {
-        return null;
-      }
-      return (JSON.parse(tcb.processFile(filePath, content)) as FullSendResult).tcbCode;
+      return main.getTcbForFile(filePath);
     },
   } satisfies HybridCompiler;
 

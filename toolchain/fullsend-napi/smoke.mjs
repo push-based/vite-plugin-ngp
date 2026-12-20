@@ -1,6 +1,9 @@
-// Smoke test for the fullsend-native engine: compiles every playground module with full-send's
-// FullSendCompiler and with hybrid ngp (as the plugin drives it), and compares the output.
-// Then edits one component through updateFileContent and compiles it again.
+// Smoke test for the fullsend-native engine, against hybrid ngp driven as the plugin drives it:
+// - compiles every playground module with both, and compares the output;
+// - generates every module's type-check block with both (getTcbForFile), and compares them;
+// - edits a component and the component it uses, and compares both again;
+// - with HMR on, compares every component's update module.
+// Prints rough timings for each, from this one run: indicative only.
 //
 //   node toolchain/fullsend-napi/smoke.mjs [--prepare-chunk] [--show-diffs]
 //
@@ -45,6 +48,12 @@ const analyzer = await api.createAnalyzer(tsconfig, {
 const hybrid = new api.HybridCompiler(analyzer, {
   ...options,
   optimize: true,
+  tcbConfig: api.buildTypeCheckingConfig(ngOptions, false),
+});
+const typeCheckHybrid = new api.HybridCompiler(analyzer, {
+  ...options,
+  optimize: true,
+  preserveWhitespaces: true,
   tcbConfig: api.buildTypeCheckingConfig(ngOptions, false),
 });
 const fullSend = new FullSendCompiler(JSON.stringify({...options, tsconfigPath: tsconfig, emitTcb: true, prepareChunk}));
@@ -126,25 +135,98 @@ async function compareFile(file, code) {
 
 let failures = 0;
 const files = sourceFiles(path.join(playground, 'src'));
-for (const file of files) {
-  if (!(await compareFile(file, readFileSync(file, 'utf8')))) failures++;
+
+/** Runs `fn` and resolves to its result and how long it took, in ms. */
+async function timed(fn) {
+  const start = performance.now();
+  const result = await fn();
+  return [result, performance.now() - start];
 }
 
-// An edit: a new property and template text in one component, sent to both analyzers.
+/** Compares every file's type-check block, as hybrid's typeCheckHybrid and full-send make it. */
+async function compareTcbs(label, contents = new Map()) {
+  let same = 0;
+  let identical = 0;
+  let hybridMs = 0;
+  let fullSendMs = 0;
+  for (const file of files) {
+    const [expected, h] = await timed(() => typeCheckHybrid.getTcbForFile(file));
+    const [actual, f] = await timed(() => fullSend.getTcbForFile(file, contents.get(file) ?? readFileSync(file, 'utf8')));
+    hybridMs += h;
+    fullSendMs += f;
+    if (expected === actual) identical++;
+    if (expected === actual || (expected !== null && actual !== null && normalized(expected) === normalized(actual))) {
+      same++;
+    } else {
+      failures++;
+      console.log(`DIFF tcb ${path.relative(repo, file)}`);
+      if (showDiffs && expected !== null && actual !== null) console.log(firstNormalizedDifference(expected, actual));
+      if (expected === null || actual === null) console.log(`  hybrid ${expected === null ? 'null' : 'a block'}, full-send ${actual === null ? 'null' : 'a block'}`);
+    }
+  }
+  console.log(`tcb ${label}: ${same}/${files.length} match (${identical} byte for byte); hybrid ${hybridMs.toFixed(1)} ms, full-send ${fullSendMs.toFixed(1)} ms`);
+}
+
+let compileMs = 0;
+for (const file of files) {
+  const [ok, ms] = await timed(() => compareFile(file, readFileSync(file, 'utf8')));
+  compileMs += ms;
+  if (!ok) failures++;
+}
+console.log(`processFile, both compilers: ${compileMs.toFixed(1)} ms`);
+
+await compareTcbs('(cold)');
+await compareTcbs('(again, full-send from its cache)');
+
+// What the adapter used to do for a block: a whole compile on a second compiler.
+const wholeCompile = new FullSendCompiler(JSON.stringify({...options, tsconfigPath: tsconfig, preserveWhitespaces: true, emitTcb: true}));
+let tcbViaCompile = 0;
+let tcbMismatch = 0;
+const [, wholeMs] = await timed(() => {
+  for (const file of files) {
+    const viaCompile = JSON.parse(wholeCompile.processFile(file, readFileSync(file, 'utf8'))).tcbCode;
+    if (viaCompile !== null) tcbViaCompile++;
+    if (viaCompile !== fullSend.getTcbForFile(file, readFileSync(file, 'utf8'))) tcbMismatch++;
+  }
+});
+wholeCompile.close();
+console.log(`tcb from a whole processFile: ${tcbViaCompile} blocks in ${wholeMs.toFixed(1)} ms; ${tcbMismatch} differ from getTcbForFile's byte for byte`);
+if (tcbMismatch > 0) failures++;
+
+// An edit: a new property, used in the template, in one component, sent to both analyzers.
+const contents = new Map();
+async function edit(file, change) {
+  const original = readFileSync(file, 'utf8');
+  const content = change(original);
+  if (content === original) throw new Error(`The edit changed nothing in ${file}`);
+  contents.set(file, content);
+  const staleHybrid = await analyzer.updateFileContent([{filePath: file, content}]);
+  hybrid.applyInvalidations([{filePath: file, updateType: 2}], staleHybrid);
+  typeCheckHybrid.applyInvalidations([{filePath: file, updateType: 2}], staleHybrid);
+  const staleFullSend = JSON.parse(fullSend.updateFileContent(JSON.stringify([{filePath: file, content}])));
+  console.log(`edit ${path.relative(repo, file)}: hybrid marks ${staleHybrid.length} stale, full-send ${staleFullSend.length}`);
+  return content;
+}
 const edited = path.join(playground, 'src/app/pages/components/rating.ts');
-const original = readFileSync(edited, 'utf8');
-const content = original.replace(/export class (\w+) \{/, 'export class $1 {\n  readonly smokeEdit = 42;');
-if (content === original) throw new Error(`No class to edit in ${edited}`);
-const staleHybrid = await analyzer.updateFileContent([{filePath: edited, content}]);
-hybrid.applyInvalidations([{filePath: edited, updateType: api.FileUpdateType?.Changed ?? 2}], staleHybrid);
-const staleFullSend = JSON.parse(fullSend.updateFileContent(JSON.stringify([{filePath: edited, content}])));
-console.log(`edit: hybrid marks ${staleHybrid.length} stale, full-send ${staleFullSend.length}`);
+const content = await edit(edited, (code) =>
+  code
+    .replace(/export class (\w+) \{/, 'export class $1 {\n  readonly smokeEdit = 42;')
+    .replace('(click)="value.set(star)"', '(click)="value.set(star + smokeEdit)"'),
+);
 if (!(await compareFile(edited, content))) failures++;
-const recompiled = JSON.parse(fullSend.processFile(edited, content));
-if (!recompiled.code?.includes('smokeEdit')) {
+if (!JSON.parse(fullSend.processFile(edited, content)).code?.includes('smokeEdit')) {
   console.log('FAIL the edited file compiled without the edit');
   failures++;
 }
+if (!fullSend.getTcbForFile(edited, content)?.includes('smokeEdit')) {
+  console.log('FAIL the type-check block kept the old template');
+  failures++;
+}
+// A dependency's edit: Rating uses Icon, so Rating's block has to follow Icon's new input.
+await edit(path.join(playground, 'src/app/ui/icon.ts'), (code) =>
+  code.replace(/export class (\w+) \{/, 'export class $1 {\n  readonly smokeInput = input(0);'),
+);
+await compareTcbs('(after the edits)', contents);
 
 // The other calls, once each.
 console.log(`optionDiagnostics: ${fullSend.optionDiagnostics()}`);
@@ -163,8 +245,53 @@ console.log(`emitHmrUpdateModule (HMR off): ${fullSend.emitHmrUpdateModule(edite
 fullSend.close();
 analyzer.close();
 
+// HMR: every component's update module, from both, on fresh compilers with HMR on.
+const hmrAnalyzer = await api.createAnalyzer(tsconfig, {
+  optimize: true,
+  enableHmr: true,
+  backend: 'native',
+  nativeBinding: path.join(out, 'engines/native/ng_analyze.node'),
+});
+const hmrHybrid = new api.HybridCompiler(hmrAnalyzer, {
+  ...options,
+  enableHmr: true,
+  optimize: true,
+  tcbConfig: api.buildTypeCheckingConfig(ngOptions, false),
+});
+const hmrFullSend = new FullSendCompiler(JSON.stringify({...options, enableHmr: true, tsconfigPath: tsconfig}));
+let hmrSame = 0;
+let hmrTotal = 0;
+let hmrHybridMs = 0;
+let hmrFullSendMs = 0;
+for (const file of files) {
+  const metadata = await hmrAnalyzer.getMetadataForFile(file);
+  for (const cls of metadata?.classes ?? []) {
+    if (!cls.component || !cls.className) continue;
+    hmrTotal++;
+    const [expected, h] = await timed(() => hmrHybrid.emitHmrUpdateModule(file, cls.className));
+    const [actual, f] = await timed(() => hmrFullSend.emitHmrUpdateModule(file, cls.className));
+    hmrHybridMs += h;
+    hmrFullSendMs += f;
+    if (expected === actual || (expected && actual && normalized(expected) === normalized(actual))) {
+      hmrSame++;
+    } else {
+      failures++;
+      console.log(`DIFF hmr ${path.relative(repo, file)}#${cls.className}${expected && actual ? '' : `: hybrid ${expected === null ? 'null' : 'a module'}, full-send ${actual === null ? 'null' : 'a module'}`}`);
+      if (showDiffs && expected && actual) console.log(firstNormalizedDifference(expected, actual));
+    }
+  }
+}
+// The same component again: the HMR project already points at it.
+const [, againMs] = await timed(() => hmrFullSend.emitHmrUpdateModule(edited, 'Rating'));
 console.log(
-  `\n${files.length + 1} compiles: ${failures} differ, ${printingOnly} the same but for how they're ` +
-    `printed (whitespace, parentheses, quotes, trailing commas, type-literal separators)${prepareChunk ? ' (one-file chunks prepared)' : ''}`,
+  `hmr: ${hmrSame}/${hmrTotal} update modules match; hybrid ${hmrHybridMs.toFixed(1)} ms, full-send ` +
+    `${hmrFullSendMs.toFixed(1)} ms (each file once), full-send ${againMs.toFixed(1)} ms for Rating again`,
+);
+hmrFullSend.close();
+hmrAnalyzer.close();
+
+console.log(
+  `\n${failures} failures. ${printingOnly} compiles the same but for how they're printed (whitespace, ` +
+    `parentheses, quotes, trailing commas, type-literal separators)${prepareChunk ? ' (one-file chunks prepared)' : ''}`,
 );
 process.exit(failures === 0 ? 0 : 1);
