@@ -83,7 +83,7 @@ function loadRealApp(id, benchFile) {
     unsupported,
     // Where each tool serves the app, in dev and from its build: Ghostfolio's Nx dev server
     // serves /en/, and both tools' localized builds sit under /en/.
-    paths: {[b.cli.id]: {dev: b.cli.devPath ?? '/', build: b.cli.buildBase ?? '/'}, ngp: {dev: b.ngp.devPath ?? '/', build: b.ngp.buildBase ?? '/'}},
+    paths: {[b.cli.id]: {dev: b.cli.devPath ?? '/', build: b.cli.buildBase ?? '/'}, ngp: {dev: b.ngp.devPath ?? '/', build: b.ngp.buildBase ?? '/'}, 'ngp-fullsend': {dev: b.ngp.devPath ?? '/', build: b.ngp.buildBase ?? '/'}},
     ignoreHttp: b.ignoreHttp ?? [],
   };
 }
