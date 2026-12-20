@@ -573,7 +573,7 @@ try {
         // comparison that has nothing to compare with once one side can't run.
         // `typecheck` runs in a dev server, so what keeps a tool's dev server off CI keeps it off too.
         const skipIn = (reasons) => reasons?.[metric] ?? (metric === 'typecheck' ? reasons?.['dev-cold'] : undefined);
-        const ciSkip = (tool) => (process.env['GITHUB_ACTIONS'] ? (skipIn(app.pin?.ciSkip) ?? (tool.id !== 'ngp' ? skipIn(app.pin?.cli?.ciSkip) : null)) : null);
+        const ciSkip = (tool) => (process.env['GITHUB_ACTIONS'] ? (skipIn(app.pin?.ciSkip) ?? (tool.id !== 'ngp' && tool.id !== 'ngp-fullsend' ? skipIn(app.pin?.cli?.ciSkip) : null)) : null);
         const runnable = active.filter((tool) => {
           const why = ciSkip(tool);
           if (!why) return true;
