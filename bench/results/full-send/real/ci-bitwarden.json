@@ -1,0 +1,2336 @@
+{
+  "environment": {
+    "date": "2026-12-20T08:58:14.617Z",
+    "commit": "9f47017",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) 6975P-C",
+      "cores": 4,
+      "memoryGB": 15,
+      "os": "Linux 7.0.0-1021-aws x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/159.0.8154.58",
+    "versions": {
+      "@angular/core": "22.4.0-next.1",
+      "@angular/compiler-cli": "22.4.0-next.1",
+      "@angular/build": "22.4.0-next.1",
+      "@angular/cli": "22.4.0-next.1",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.4.0",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/50604311222",
+      "runner": "GitHub Actions 1000014662",
+      "image": "ubuntu26 20261214.36.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from: the 22.4.0-next.1 release plus ten commits and full-send.\n# bench/full-send: alxhub/angular branch full-send (the pure-Rust compiler beside hybrid ngp),\n# shared for benchmarking. Never merge this branch.\nANGULAR_REPO=https://github.com/alxhub/angular.git\nANGULAR_SHA=f24bff646667ffe420d7dbbf855bc02763930714\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.4.0-next.2, so it's on the\n# CLI's newest 22.4 prerelease (packages/vite-plugin-ngp/package.json holds that version). On a\n# prerelease the plugin's peer range accepts exactly this version; on a stable minor it's wider.\n# site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.4.0-next.1\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "9f47017"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null,
+    "nodeOptions": null
+  },
+  "apps": [
+    {
+      "id": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "repo": "https://github.com/bitwarden/clients.git",
+      "sha": "9693c4bff544b0d732514ecf453194668513965b",
+      "angularVersion": "22.4.0-next.1",
+      "angularCliVersion": "22.4.0-next.1",
+      "cli": "webpack",
+      "patch": "real/bitwarden.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "vite.config.ngp-fullsend.mjs",
+        "api-stub.mjs",
+        "apps",
+        "bench-bitwarden-jest-globals.cjs",
+        "bench-bitwarden-jest-setup.mjs",
+        "bench-jest.mjs",
+        "bench-specs.txt",
+        "bench-webpack.mjs",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "npm pkg set overrides.vite=8.3.4",
+        "npm install --legacy-peer-deps --ignore-scripts --no-audit --no-fund"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 7973.199951171875,
+          "firstPaint": 7973.199951171875,
+          "rendered": 19756,
+          "answered": 396,
+          "documents": 1,
+          "memory": {
+            "peak": 2893369344,
+            "peakProcesses": 2,
+            "settled": 2893369344,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.57,
+            2.59,
+            1.26
+          ]
+        },
+        {
+          "fcp": 7763,
+          "firstPaint": 7763,
+          "rendered": 20498,
+          "answered": 395,
+          "documents": 1,
+          "memory": {
+            "peak": 2982731776,
+            "peakProcesses": 2,
+            "settled": 2982731776,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.57,
+            2.78,
+            1.48
+          ]
+        },
+        {
+          "fcp": 8392.699951171875,
+          "firstPaint": 8392.699951171875,
+          "rendered": 20171,
+          "answered": 493,
+          "documents": 1,
+          "memory": {
+            "peak": 2905903104,
+            "peakProcesses": 2,
+            "settled": 2905903104,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.52,
+            3.01,
+            1.73
+          ]
+        },
+        {
+          "fcp": 7794,
+          "firstPaint": 7794,
+          "rendered": 20187,
+          "answered": 411,
+          "documents": 1,
+          "memory": {
+            "peak": 2943152128,
+            "peakProcesses": 2,
+            "settled": 2943152128,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.61,
+            3.22,
+            1.97
+          ]
+        },
+        {
+          "fcp": 7759.300048828125,
+          "firstPaint": 7759.300048828125,
+          "rendered": 19745,
+          "answered": 395,
+          "documents": 1,
+          "memory": {
+            "peak": 2934304768,
+            "peakProcesses": 2,
+            "settled": 2934304768,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.99,
+            3.46,
+            2.22
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 7794,
+        "min": 7759.300048828125,
+        "max": 8392.699951171875,
+        "madPct": 0.4452136409016551
+      },
+      "rendered": {
+        "n": 5,
+        "median": 20171,
+        "min": 19745,
+        "max": 20498,
+        "madPct": 1.6211392593327054
+      },
+      "answered": {
+        "n": 5,
+        "median": 396,
+        "min": 395,
+        "max": 493,
+        "madPct": 0.25252525252525254
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2934304768,
+        "min": 2893369344,
+        "max": 2982731776,
+        "madPct": 0.9679179991708345
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2934304768,
+        "min": 2893369344,
+        "max": 2982731776,
+        "madPct": 0.9679179991708345
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 7991.10009765625,
+          "firstPaint": 7991.10009765625,
+          "rendered": 17323,
+          "answered": 391,
+          "documents": 1,
+          "memory": {
+            "peak": 2937528320,
+            "peakProcesses": 3,
+            "settled": 2937528320,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.17,
+            2.57,
+            1.29
+          ]
+        },
+        {
+          "fcp": 8453.60009765625,
+          "firstPaint": 8453.60009765625,
+          "rendered": 17723,
+          "answered": 500,
+          "documents": 1,
+          "memory": {
+            "peak": 2818772992,
+            "peakProcesses": 3,
+            "settled": 2818772992,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.46,
+            2.82,
+            1.53
+          ]
+        },
+        {
+          "fcp": 7968.699951171875,
+          "firstPaint": 7968.699951171875,
+          "rendered": 17388,
+          "answered": 380,
+          "documents": 1,
+          "memory": {
+            "peak": 2985496576,
+            "peakProcesses": 3,
+            "settled": 2985496576,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.51,
+            3.04,
+            1.78
+          ]
+        },
+        {
+          "fcp": 7875.199951171875,
+          "firstPaint": 7875.199951171875,
+          "rendered": 17393,
+          "answered": 399,
+          "documents": 1,
+          "memory": {
+            "peak": 3013787648,
+            "peakProcesses": 3,
+            "settled": 3013787648,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.76,
+            3.29,
+            2.03
+          ]
+        },
+        {
+          "fcp": 7871.39990234375,
+          "firstPaint": 7871.39990234375,
+          "rendered": 17127,
+          "answered": 384,
+          "documents": 1,
+          "memory": {
+            "peak": 2886508544,
+            "peakProcesses": 3,
+            "settled": 2886508544,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.47,
+            3.37,
+            2.22
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 7968.699951171875,
+        "min": 7871.39990234375,
+        "max": 8453.60009765625,
+        "madPct": 1.1733407026606633
+      },
+      "rendered": {
+        "n": 5,
+        "median": 17388,
+        "min": 17127,
+        "max": 17723,
+        "madPct": 0.37382102599493905
+      },
+      "answered": {
+        "n": 5,
+        "median": 391,
+        "min": 380,
+        "max": 500,
+        "madPct": 2.0460358056265986
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2937528320,
+        "min": 2818772992,
+        "max": 3013787648,
+        "madPct": 1.7368266938103936
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2937528320,
+        "min": 2818772992,
+        "max": 3013787648,
+        "madPct": 1.7368266938103936
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "cli",
+      "toolLabel": "webpack",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 58917.5,
+          "firstPaint": 58917.5,
+          "rendered": 72960,
+          "answered": 58761,
+          "documents": 1,
+          "memory": {
+            "peak": 6507687936,
+            "peakProcesses": 1,
+            "settled": 5052960768,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.43,
+            2.45,
+            1.28
+          ]
+        },
+        {
+          "fcp": 59571.89990234375,
+          "firstPaint": 59571.89990234375,
+          "rendered": 74281,
+          "answered": 59395,
+          "documents": 1,
+          "memory": {
+            "peak": 6432391168,
+            "peakProcesses": 1,
+            "settled": 5229588480,
+            "settledProcesses": 1
+          },
+          "load": [
+            4.01,
+            3.01,
+            1.63
+          ]
+        },
+        {
+          "fcp": 59827.60009765625,
+          "firstPaint": 59827.60009765625,
+          "rendered": 73730,
+          "answered": 59665,
+          "documents": 1,
+          "memory": {
+            "peak": 6542864384,
+            "peakProcesses": 1,
+            "settled": 5208645632,
+            "settledProcesses": 1
+          },
+          "load": [
+            4.24,
+            3.25,
+            1.88
+          ]
+        },
+        {
+          "fcp": 59533.39990234375,
+          "firstPaint": 59533.39990234375,
+          "rendered": 74305,
+          "answered": 59364,
+          "documents": 1,
+          "memory": {
+            "peak": 6471872512,
+            "peakProcesses": 1,
+            "settled": 5195145216,
+            "settledProcesses": 1
+          },
+          "load": [
+            4.25,
+            3.43,
+            2.11
+          ]
+        },
+        {
+          "fcp": 57952.39990234375,
+          "firstPaint": 57952.39990234375,
+          "rendered": 72525,
+          "answered": 57773,
+          "documents": 1,
+          "memory": {
+            "peak": 5607137280,
+            "peakProcesses": 1,
+            "settled": 5178552320,
+            "settledProcesses": 1
+          },
+          "load": [
+            4.27,
+            3.56,
+            2.31
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 59533.39990234375,
+        "min": 57952.39990234375,
+        "max": 59827.60009765625,
+        "madPct": 0.4941767071846971
+      },
+      "rendered": {
+        "n": 5,
+        "median": 73730,
+        "min": 72525,
+        "max": 74305,
+        "madPct": 0.7798725077987251
+      },
+      "answered": {
+        "n": 5,
+        "median": 59364,
+        "min": 57773,
+        "max": 59665,
+        "madPct": 0.5070413044943063
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 6471872512,
+        "min": 5607137280,
+        "max": 6542864384,
+        "madPct": 0.6100451442267224
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 5195145216,
+        "min": 5052960768,
+        "max": 5229588480,
+        "madPct": 0.3193923424680647
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 6455.699951171875,
+          "firstPaint": 6455.699951171875,
+          "rendered": 18056,
+          "answered": 349,
+          "documents": 1,
+          "memory": {
+            "peak": 2405036032,
+            "peakProcesses": 2,
+            "settled": 2405036032,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.47,
+            3.25,
+            2.45
+          ]
+        },
+        {
+          "fcp": 6459.60009765625,
+          "firstPaint": 6459.60009765625,
+          "rendered": 18077,
+          "answered": 350,
+          "documents": 1,
+          "memory": {
+            "peak": 2472312832,
+            "peakProcesses": 2,
+            "settled": 2472312832,
+            "settledProcesses": 2
+          },
+          "load": [
+            4.09,
+            3.46,
+            2.59
+          ]
+        },
+        {
+          "fcp": 7003.89990234375,
+          "firstPaint": 7003.89990234375,
+          "rendered": 18104,
+          "answered": 456,
+          "documents": 1,
+          "memory": {
+            "peak": 2300002304,
+            "peakProcesses": 2,
+            "settled": 2300002304,
+            "settledProcesses": 2
+          },
+          "load": [
+            4.11,
+            3.58,
+            2.71
+          ]
+        },
+        {
+          "fcp": 6914.39990234375,
+          "firstPaint": 6914.39990234375,
+          "rendered": 18213,
+          "answered": 469,
+          "documents": 1,
+          "memory": {
+            "peak": 2242064384,
+            "peakProcesses": 2,
+            "settled": 2242064384,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.31,
+            3.51,
+            2.77
+          ]
+        },
+        {
+          "fcp": 6574.89990234375,
+          "firstPaint": 6574.89990234375,
+          "rendered": 18067,
+          "answered": 356,
+          "documents": 1,
+          "memory": {
+            "peak": 2205360128,
+            "peakProcesses": 2,
+            "settled": 2205360128,
+            "settledProcesses": 2
+          },
+          "load": [
+            2.74,
+            3.31,
+            2.77
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 6574.89990234375,
+        "min": 6455.699951171875,
+        "max": 7003.89990234375,
+        "madPct": 1.8129546144023254
+      },
+      "rendered": {
+        "n": 5,
+        "median": 18077,
+        "min": 18056,
+        "max": 18213,
+        "madPct": 0.1161697184267301
+      },
+      "answered": {
+        "n": 5,
+        "median": 356,
+        "min": 349,
+        "max": 469,
+        "madPct": 1.9662921348314606
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2300002304,
+        "min": 2205360128,
+        "max": 2472312832,
+        "madPct": 4.114873095361908
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2300002304,
+        "min": 2205360128,
+        "max": 2472312832,
+        "madPct": 4.114873095361908
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 6803.300048828125,
+          "firstPaint": 6803.300048828125,
+          "rendered": 15277,
+          "answered": 459,
+          "documents": 1,
+          "memory": {
+            "peak": 1935667200,
+            "peakProcesses": 3,
+            "settled": 1935667200,
+            "settledProcesses": 3
+          },
+          "load": [
+            4.07,
+            3.39,
+            2.51
+          ]
+        },
+        {
+          "fcp": 6309.300048828125,
+          "firstPaint": 6309.300048828125,
+          "rendered": 15286,
+          "answered": 352,
+          "documents": 1,
+          "memory": {
+            "peak": 2211450880,
+            "peakProcesses": 3,
+            "settled": 2211450880,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.63,
+            3.39,
+            2.59
+          ]
+        },
+        {
+          "fcp": 6320.10009765625,
+          "firstPaint": 6320.10009765625,
+          "rendered": 15455,
+          "answered": 359,
+          "documents": 1,
+          "memory": {
+            "peak": 2012475392,
+            "peakProcesses": 3,
+            "settled": 2012475392,
+            "settledProcesses": 3
+          },
+          "load": [
+            4.47,
+            3.71,
+            2.77
+          ]
+        },
+        {
+          "fcp": 6356.39990234375,
+          "firstPaint": 6356.39990234375,
+          "rendered": 15151,
+          "answered": 357,
+          "documents": 1,
+          "memory": {
+            "peak": 2086682624,
+            "peakProcesses": 3,
+            "settled": 2086682624,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.43,
+            3.52,
+            2.79
+          ]
+        },
+        {
+          "fcp": 6325.5,
+          "firstPaint": 6325.5,
+          "rendered": 15396,
+          "answered": 357,
+          "documents": 1,
+          "memory": {
+            "peak": 2100285440,
+            "peakProcesses": 3,
+            "settled": 2100285440,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.95,
+            3.32,
+            2.78
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 6325.5,
+        "min": 6309.300048828125,
+        "max": 6803.300048828125,
+        "madPct": 0.2561054647359893
+      },
+      "rendered": {
+        "n": 5,
+        "median": 15286,
+        "min": 15151,
+        "max": 15455,
+        "madPct": 0.7196127175192987
+      },
+      "answered": {
+        "n": 5,
+        "median": 357,
+        "min": 352,
+        "max": 459,
+        "madPct": 0.5602240896358543
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2086682624,
+        "min": 1935667200,
+        "max": 2211450880,
+        "madPct": 3.5562299290991746
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2086682624,
+        "min": 1935667200,
+        "max": 2211450880,
+        "madPct": 3.5562299290991746
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "cli",
+      "toolLabel": "webpack",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 37747.699951171875,
+          "firstPaint": 37747.699951171875,
+          "rendered": 43445,
+          "answered": 37592,
+          "documents": 1,
+          "memory": {
+            "peak": 4723544064,
+            "peakProcesses": 1,
+            "settled": 4060360704,
+            "settledProcesses": 1
+          },
+          "load": [
+            3.85,
+            3.38,
+            2.53
+          ]
+        },
+        {
+          "fcp": 36567.89990234375,
+          "firstPaint": 36567.89990234375,
+          "rendered": 42228,
+          "answered": 36385,
+          "documents": 1,
+          "memory": {
+            "peak": 4661833728,
+            "peakProcesses": 1,
+            "settled": 4141690880,
+            "settledProcesses": 1
+          },
+          "load": [
+            4.48,
+            3.59,
+            2.67
+          ]
+        },
+        {
+          "fcp": 36894.60009765625,
+          "firstPaint": 36894.60009765625,
+          "rendered": 42594,
+          "answered": 36699,
+          "documents": 1,
+          "memory": {
+            "peak": 5144084480,
+            "peakProcesses": 1,
+            "settled": 4175261696,
+            "settledProcesses": 1
+          },
+          "load": [
+            4.28,
+            3.71,
+            2.79
+          ]
+        },
+        {
+          "fcp": 37663.60009765625,
+          "firstPaint": 37663.60009765625,
+          "rendered": 43316,
+          "answered": 37515,
+          "documents": 1,
+          "memory": {
+            "peak": 4739649536,
+            "peakProcesses": 1,
+            "settled": 4498485248,
+            "settledProcesses": 1
+          },
+          "load": [
+            3.33,
+            3.49,
+            2.79
+          ]
+        },
+        {
+          "fcp": 38147.89990234375,
+          "firstPaint": 38147.89990234375,
+          "rendered": 43088,
+          "answered": 37981,
+          "documents": 1,
+          "memory": {
+            "peak": 4567285760,
+            "peakProcesses": 1,
+            "settled": 4366802944,
+            "settledProcesses": 1
+          },
+          "load": [
+            2.39,
+            3.17,
+            2.74
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 37663.60009765625,
+        "min": 36567.89990234375,
+        "max": 38147.89990234375,
+        "madPct": 1.285856379718829
+      },
+      "rendered": {
+        "n": 5,
+        "median": 43088,
+        "min": 42228,
+        "max": 43445,
+        "madPct": 0.8285369476420349
+      },
+      "answered": {
+        "n": 5,
+        "median": 37515,
+        "min": 36385,
+        "max": 37981,
+        "madPct": 1.2421697987471678
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4723544064,
+        "min": 4567285760,
+        "max": 5144084480,
+        "madPct": 1.3064414169504401
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 4175261696,
+        "min": 4060360704,
+        "max": 4498485248,
+        "madPct": 2.7519470722057466
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "No .ts edit: every string the log-in page renders comes from apps/web/src/locales/en/messages.json, from a template, or from process.env (the version in the footer), so there is no literal in a class the harness could see change.",
+      "memory": {
+        "peak": 3931869184,
+        "afterEdits": 3323695104,
+        "processes": 2
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 3227,
+          "mode": "reload",
+          "load": [
+            2.73,
+            3.09,
+            2.74
+          ]
+        },
+        {
+          "ms": 2782,
+          "mode": "reload",
+          "load": [
+            3.07,
+            3.16,
+            2.77
+          ]
+        },
+        {
+          "ms": 3195,
+          "mode": "reload",
+          "load": [
+            2.91,
+            3.12,
+            2.76
+          ]
+        },
+        {
+          "ms": 3146,
+          "mode": "reload",
+          "load": [
+            2.91,
+            3.12,
+            2.76
+          ]
+        },
+        {
+          "ms": 3215,
+          "mode": "reload",
+          "load": [
+            2.75,
+            3.08,
+            2.75
+          ]
+        },
+        {
+          "ms": 3010,
+          "mode": "reload",
+          "load": [
+            3.33,
+            3.2,
+            2.79
+          ]
+        },
+        {
+          "ms": 3182,
+          "mode": "reload",
+          "load": [
+            3.39,
+            3.21,
+            2.79
+          ]
+        },
+        {
+          "ms": 3058,
+          "mode": "reload",
+          "load": [
+            3.12,
+            3.16,
+            2.78
+          ]
+        },
+        {
+          "ms": 3283,
+          "mode": "reload",
+          "load": [
+            3.12,
+            3.16,
+            2.78
+          ]
+        },
+        {
+          "ms": 2926,
+          "mode": "reload",
+          "load": [
+            3.51,
+            3.24,
+            2.81
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 3164,
+        "min": 2782,
+        "max": 3283,
+        "madPct": 2.670670037926675
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 3931869184,
+        "afterEdits": 3323695104,
+        "processes": 2
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "No .ts edit: every string the log-in page renders comes from apps/web/src/locales/en/messages.json, from a template, or from process.env (the version in the footer), so there is no literal in a class the harness could see change.",
+      "memory": {
+        "peak": 2399412224,
+        "afterEdits": 1761628160,
+        "processes": 2
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 3167,
+          "mode": "reload",
+          "load": [
+            5.33,
+            3.69,
+            2.97
+          ]
+        },
+        {
+          "ms": 3275,
+          "mode": "reload",
+          "load": [
+            4.98,
+            3.65,
+            2.96
+          ]
+        },
+        {
+          "ms": 3158,
+          "mode": "reload",
+          "load": [
+            4.59,
+            3.59,
+            2.95
+          ]
+        },
+        {
+          "ms": 3252,
+          "mode": "reload",
+          "load": [
+            4.59,
+            3.59,
+            2.95
+          ]
+        },
+        {
+          "ms": 3197,
+          "mode": "reload",
+          "load": [
+            4.94,
+            3.68,
+            2.98
+          ]
+        },
+        {
+          "ms": 3392,
+          "mode": "reload",
+          "load": [
+            5.02,
+            3.72,
+            3
+          ]
+        },
+        {
+          "ms": 3116,
+          "mode": "reload",
+          "load": [
+            5.42,
+            3.82,
+            3.03
+          ]
+        },
+        {
+          "ms": 3250,
+          "mode": "reload",
+          "load": [
+            4.99,
+            3.76,
+            3.02
+          ]
+        },
+        {
+          "ms": 3214,
+          "mode": "reload",
+          "load": [
+            4.99,
+            3.76,
+            3.02
+          ]
+        },
+        {
+          "ms": 3283,
+          "mode": "reload",
+          "load": [
+            5.39,
+            3.86,
+            3.06
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 3232,
+        "min": 3116,
+        "max": 3392,
+        "madPct": 1.4542079207920793
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 2399412224,
+        "afterEdits": 1761628160,
+        "processes": 2
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "cli",
+      "toolLabel": "webpack",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "No .ts edit: every string the log-in page renders comes from apps/web/src/locales/en/messages.json, from a template, or from process.env (the version in the footer), so there is no literal in a class the harness could see change.",
+      "memory": {
+        "peak": 6078218240,
+        "afterEdits": 5616304128,
+        "processes": 1
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "cli",
+      "toolLabel": "webpack",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 6771,
+          "mode": "reload",
+          "load": [
+            3.66,
+            3.74,
+            3.09
+          ]
+        },
+        {
+          "ms": 5972,
+          "mode": "reload",
+          "load": [
+            3.73,
+            3.75,
+            3.1
+          ]
+        },
+        {
+          "ms": 6763,
+          "mode": "reload",
+          "load": [
+            4.07,
+            3.82,
+            3.12
+          ]
+        },
+        {
+          "ms": 6953,
+          "mode": "reload",
+          "load": [
+            3.89,
+            3.79,
+            3.12
+          ]
+        },
+        {
+          "ms": 6966,
+          "mode": "reload",
+          "load": [
+            3.74,
+            3.76,
+            3.12
+          ]
+        },
+        {
+          "ms": 6899,
+          "mode": "reload",
+          "load": [
+            3.4,
+            3.69,
+            3.1
+          ]
+        },
+        {
+          "ms": 7007,
+          "mode": "reload",
+          "load": [
+            3.69,
+            3.74,
+            3.12
+          ]
+        },
+        {
+          "ms": 6088,
+          "mode": "reload",
+          "load": [
+            3.84,
+            3.77,
+            3.13
+          ]
+        },
+        {
+          "ms": 6297,
+          "mode": "reload",
+          "load": [
+            4.09,
+            3.82,
+            3.16
+          ]
+        },
+        {
+          "ms": 6411,
+          "mode": "reload",
+          "load": [
+            4.06,
+            3.83,
+            3.16
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 6767,
+        "min": 5972,
+        "max": 7007,
+        "madPct": 3.243682577212945
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 6078218240,
+        "afterEdits": 5616304128,
+        "processes": 1
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 26167.836807999993,
+          "load": [
+            1.68,
+            2.94,
+            2.97
+          ],
+          "memory": {
+            "peak": 7157952512,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 5709676544,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1174781952,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 273494016,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 26002.807318999898,
+          "load": [
+            1.42,
+            2.36,
+            2.74
+          ],
+          "memory": {
+            "peak": 7333232640,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 5707464704,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1298456576,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 327311360,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 25547.584656999912,
+          "load": [
+            2.01,
+            2.45,
+            2.71
+          ],
+          "memory": {
+            "peak": 7391481856,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 5801312256,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1274675200,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 315494400,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 25992.657562999986,
+          "load": [
+            1.88,
+            2.41,
+            2.66
+          ],
+          "memory": {
+            "peak": 7363690496,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 5751525376,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1272811520,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 339353600,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 26218.26225099992,
+          "load": [
+            1.75,
+            2.23,
+            2.54
+          ],
+          "memory": {
+            "peak": 7415177216,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 5729128448,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1346478080,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 339570688,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 26002.807318999898,
+        "min": 25547.584656999912,
+        "max": 26218.26225099992,
+        "madPct": 0.6346602771598059
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 7363690496,
+        "min": 7157952512,
+        "max": 7415177216,
+        "madPct": 0.4136221642740809
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "accept-emergency"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 93,
+            "raw": 30187120,
+            "gzip": 8274593
+          },
+          "css": {
+            "files": 1,
+            "raw": 308099,
+            "gzip": 56960
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 62,
+            "raw": 8456714,
+            "gzip": 2601886
+          },
+          "css": {
+            "files": 1,
+            "raw": 308099,
+            "gzip": 56960
+          }
+        }
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 22840.739558000118,
+          "load": [
+            2.34,
+            2.98,
+            2.98
+          ],
+          "memory": {
+            "peak": 6253203456,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4564369408,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1354223616,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 334610432,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 22902.90856300015,
+          "load": [
+            1.89,
+            2.39,
+            2.74
+          ],
+          "memory": {
+            "peak": 6038306816,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4308373504,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1447923712,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 282009600,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 22712.566000999883,
+          "load": [
+            2.07,
+            2.43,
+            2.7
+          ],
+          "memory": {
+            "peak": 6083964928,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4351950848,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1447923712,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 284090368,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 22874.423412999604,
+          "load": [
+            2.03,
+            2.4,
+            2.64
+          ],
+          "memory": {
+            "peak": 5990359040,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4260995072,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1410539520,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 318824448,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 23245.51359099988,
+          "load": [
+            2.03,
+            2.25,
+            2.53
+          ],
+          "memory": {
+            "peak": 6477467648,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4824850432,
+                "processes": 1
+              },
+              {
+                "name": "tsc",
+                "rss": 1321840640,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 330776576,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 22874.423412999604,
+        "min": 22712.566000999883,
+        "max": 23245.51359099988,
+        "madPct": 0.14725553685582177
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 6083964928,
+        "min": 5990359040,
+        "max": 6477467648,
+        "madPct": 1.5385671861650811
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "accept-emergency"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 93,
+            "raw": 30187120,
+            "gzip": 8274593
+          },
+          "css": {
+            "files": 1,
+            "raw": 308099,
+            "gzip": 56960
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 62,
+            "raw": 8456714,
+            "gzip": 2601886
+          },
+          "css": {
+            "files": 1,
+            "raw": 308099,
+            "gzip": 56960
+          }
+        }
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "cli",
+      "toolLabel": "webpack",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 187662.52683999995,
+          "load": [
+            2.1,
+            2.87,
+            2.95
+          ],
+          "memory": {
+            "peak": 10988851200,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "webpack",
+                "rss": 10988851200,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 186895.57202600036,
+          "load": [
+            2.55,
+            2.49,
+            2.77
+          ],
+          "memory": {
+            "peak": 12019838976,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "webpack",
+                "rss": 12019838976,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 183294.2657280001,
+          "load": [
+            2.4,
+            2.47,
+            2.71
+          ],
+          "memory": {
+            "peak": 11707961344,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "webpack",
+                "rss": 11707961344,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 196075.90110500017,
+          "load": [
+            2.19,
+            2.4,
+            2.64
+          ],
+          "memory": {
+            "peak": 10447187968,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "webpack",
+                "rss": 10447187968,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 195515.12974400027,
+          "load": [
+            2.03,
+            2.22,
+            2.52
+          ],
+          "memory": {
+            "peak": 10467278848,
+            "peakProcesses": 1,
+            "peakByName": [
+              {
+                "name": "webpack",
+                "rss": 10467278848,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 187662.52683999995,
+        "min": 183294.2657280001,
+        "max": 196075.90110500017,
+        "madPct": 2.3277215678355527
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 10988851200,
+        "min": 10447187968,
+        "max": 12019838976,
+        "madPct": 4.929207085814394
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "accept-emergency"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 35,
+            "raw": 29528182,
+            "gzip": 8092023
+          },
+          "css": {
+            "files": 1,
+            "raw": 286318,
+            "gzip": 42527
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 5,
+            "raw": 9297103,
+            "gzip": 2703811
+          },
+          "css": {
+            "files": 1,
+            "raw": 286318,
+            "gzip": 42527
+          }
+        }
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 2644,
+          "clean": 2726
+        },
+        {
+          "error": 2521,
+          "clean": 2633
+        },
+        {
+          "error": 2629,
+          "clean": 2330
+        },
+        {
+          "error": 2531,
+          "clean": 2471
+        },
+        {
+          "error": 2463,
+          "clean": 2347
+        },
+        {
+          "error": 2562,
+          "clean": 2503
+        },
+        {
+          "error": 2679,
+          "clean": 2418
+        },
+        {
+          "error": 2520,
+          "clean": 2616
+        },
+        {
+          "error": 2515,
+          "clean": 2708
+        },
+        {
+          "error": 2884,
+          "clean": 2610
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 2546.5,
+        "min": 2463,
+        "max": 2884,
+        "madPct": 2.238366385234636
+      },
+      "clean": {
+        "n": 10,
+        "median": 2556.5,
+        "min": 2330,
+        "max": 2726,
+        "madPct": 4.380989634265598
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 2688,
+          "clean": 2538
+        },
+        {
+          "error": 2465,
+          "clean": 2272
+        },
+        {
+          "error": 2715,
+          "clean": 2518
+        },
+        {
+          "error": 2255,
+          "clean": 2316
+        },
+        {
+          "error": 2554,
+          "clean": 2741
+        },
+        {
+          "error": 2623,
+          "clean": 2507
+        },
+        {
+          "error": 2670,
+          "clean": 2635
+        },
+        {
+          "error": 2728,
+          "clean": 2554
+        },
+        {
+          "error": 2475,
+          "clean": 2655
+        },
+        {
+          "error": 2340,
+          "clean": 2542
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 2588.5,
+        "min": 2255,
+        "max": 2728,
+        "madPct": 4.577940892408731
+      },
+      "clean": {
+        "n": 10,
+        "median": 2540,
+        "min": 2272,
+        "max": 2741,
+        "madPct": 2.5196850393700787
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "cli",
+      "toolLabel": "webpack",
+      "metric": "typecheck",
+      "ok": false,
+      "errors": [
+        "no output matching /Application bundle generation complete/ in 300000 ms\ntead.\n(Use `node --trace-deprecation ...` to show where the warning was created)\n<i> [webpack-dev-middleware] wait until bundle finished: /\nassets by status 118 MiB [cached] 238 assets\nassets by path . 24.3 MiB\n  assets by info 24.1 MiB [immutable] 11 assets\n  assets by path images/ 104 KiB\n    assets by path images/*.png 16.5 KiB\n      asset images/logo-primary@2x.png 8.75 KiB [emitted] [from: src/images/logo-primary@2x.png] [copied]\n      + 4 assets\n    + 4 assets\n  assets by path *.html 67.9 KiB\n    asset index.html 25.9 KiB [emitted]\n    asset 404.html 25.2 KiB [emitted]\n    asset webauthn-fallback-connector.html 9.48 KiB [emitted]\n    + 6 assets\n  asset version.json 27 bytes [emitted] [from: src/version.json] [copied]\ncached modules 51.8 MiB (javascript) 16.8 MiB (webassembly) 838 KiB (asset) 1.06 KiB (runtime) [cached] 4640 modules\nruntime modules 20.3 KiB 62 modules\norphan modules 454 KiB [orphan] 1 module\ncacheable modules 54.3 KiB (javascript) 281 KiB (css/mini-extract)\n  ./src/css/tailwind.css 50 bytes [built]\n  css ../../node_modules/css-loader/dist/cjs.js!../../node_modules/resolve-url-loader/index.js!../../node_modules/postcss-loader/dist/cjs.js??ruleSet[1].rules[3].use[3]!./src/css/tailwind.css 281 KiB [built] [code generated]\n  ../../libs/auth/src/angular/login/login.component.ts 54.2 KiB [built] [code generated]\nERROR in \u001b[96m../../libs/auth/src/angular/login/login.component.html\u001b[0m:\u001b[93m153\u001b[0m:\u001b[93m7\u001b[0m - \u001b[91merror\u001b[0m\u001b[90m TS2339: \u001b[0mProperty 'benchMissing0' does not exist on type 'LoginComponent'.\n\u001b[7m153\u001b[0m <p>{{ benchMissing0 }}</p>\n\u001b[7m   \u001b[0m \u001b[91m      ~~~~~~~~~~~~~\u001b[0m\n  \u001b[96m../../libs/auth/src/angular/login/login.component.ts\u001b[0m:\u001b[93m75\u001b[0m:\u001b[93m16\u001b[0m\n    \u001b[7m75\u001b[0m   templateUrl: \"./login.component.html\",\n    \u001b[7m  \u001b[0m \u001b[96m               ~~~~~~~~~~~~~~~~~~~~~~~~\u001b[0m\n    Error occurs in the template of component LoginComponent.\nwebpack 5.106.2 compiled with 1 error in 17673 ms\n<i> [webpack-dev-middleware] wait until bundle finished: /\nassets by status 118 MiB [cached] 248 assets\nassets by path . 23.9 MiB\n  assets by info 23.8 MiB [immutable]\n    assets by path connectors/ 891 KiB 6 assets\n    assets by path *.js 276 KiB 2 assets\n    assets by path app/*.js 22.7 MiB 2 assets\n  assets by path *.html 67.9 KiB\n    asset index.html 25.9 KiB [emitted]\n    asset 404.html 25.2 KiB [emitted]\n    asset webauthn-fallback-connector.html 9.48 KiB [emitted]\n    asset webauthn-mobile-connector.html 1.57 KiB [emitted]\n    + 5 assets\n  asset version.json 27 bytes [emitted] [from: src/version.json] [copied]\ncached modules 51.8 MiB (javascript) 281 KiB (css/mini-extract) 16.8 MiB (webassembly) 838 KiB (asset) 1.06 KiB (runtime) [cached] 4641 modules\nruntime modules 20.3 KiB 62 modules\norphan modules 454 KiB [orphan] 1 module\njavascript modules 54.1 KiB\n  ./src/css/tailwind.css 50 bytes [built]\n  ../../libs/auth/src/angular/login/login.component.ts 54.1 KiB [built] [code generated]\nwebpack 5.106.2 compiled successfully in 4543 ms"
+      ],
+      "samples": [],
+      "error": null,
+      "clean": null
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 636013.2509889994,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            16.9,
+            16.04,
+            11.19
+          ],
+          "memory": {
+            "peak": 3817144320,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 640106.006302,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            15.58,
+            15.54,
+            12
+          ],
+          "memory": {
+            "peak": 3772170240,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 635057.422735,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            16.05,
+            15.83,
+            12.33
+          ],
+          "memory": {
+            "peak": 3844554752,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 638059.5226760004,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            16.52,
+            16.83,
+            14.87
+          ],
+          "memory": {
+            "peak": 3832594432,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 641301.3925420009,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            15.87,
+            15.99,
+            12.7
+          ],
+          "memory": {
+            "peak": 3835686912,
+            "peakProcesses": 5
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 638059.5226760004,
+        "min": 635057.422735,
+        "max": 641301.3925420009,
+        "madPct": 0.3207355353645954
+      },
+      "passed": 15953,
+      "files": 964,
+      "memoryPeak": {
+        "n": 5,
+        "median": 3832594432,
+        "min": 3772170240,
+        "max": 3844554752,
+        "madPct": 0.3120685011734631
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 629245.7644680003,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            4.9,
+            6.41,
+            8.11
+          ],
+          "memory": {
+            "peak": 3601240064,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 629417.2781500006,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            5.64,
+            6.63,
+            8.64
+          ],
+          "memory": {
+            "peak": 3521175552,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 626911.1369950008,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            5.27,
+            6.51,
+            8.71
+          ],
+          "memory": {
+            "peak": 3580198912,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 632500.0983659998,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            5.39,
+            6.72,
+            10.07
+          ],
+          "memory": {
+            "peak": 3587883008,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 638991.1189080011,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            5.29,
+            6.49,
+            8.91
+          ],
+          "memory": {
+            "peak": 3563442176,
+            "peakProcesses": 5
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 629417.2781500006,
+        "min": 626911.1369950008,
+        "max": 638991.1189080011,
+        "madPct": 0.3981684713781546
+      },
+      "passed": 15953,
+      "files": 964,
+      "memoryPeak": {
+        "n": 5,
+        "median": 3580198912,
+        "min": 3521175552,
+        "max": 3601240064,
+        "madPct": 0.46803924619482146
+      }
+    },
+    {
+      "app": "bitwarden",
+      "label": "Bitwarden web vault",
+      "kind": "real",
+      "components": 720,
+      "tool": "cli",
+      "toolLabel": "webpack",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [
+        "tests exited 1, 15952 passed, 1 failed\nlt/src/components/vault-organization-user-notifications/vault-organization-user-notifications.component.spec.ts\", \"libs/vault/src/components/vault-pinned-nav/pinned-shared-folder-nodes.spec.ts\", \"libs/vault/src/components/vault-pinned-nav/vault-pinned-nav.component.spec.ts\", \"libs/vault/src/directives/readonly-textarea.directive.spec.ts\", \"libs/vault/src/directives/remount-on.directive.spec.ts\", \"libs/vault/src/directives/table-row-name.directive.spec.ts\", \"libs/vault/src/models/filter-function.spec.ts\", \"libs/vault/src/models/folder-table-row.spec.ts\", \"libs/vault/src/models/routed-vault-filter-bridge.model.spec.ts\", \"libs/vault/src/models/vault-filter.model.spec.ts\", \"libs/vault/src/models/vault-icon-tile.spec.ts\", \"libs/vault/src/models/vault-scope.spec.ts\", \"libs/vault/src/pipes/credit-card-number.pipe.spec.ts\", \"libs/vault/src/pipes/vfo1-i18n.pipe.spec.ts\", \"libs/vault/src/pipes/vfo1-icon.pipe.spec.ts\", \"libs/vault/src/routing/import-return.spec.ts\", \"libs/vault/src/routing/vault-filter-legacy-redirect.guard.spec.ts\", \"libs/vault/src/routing/vault-filter-memory.router.spec.ts\", \"libs/vault/src/routing/vault-filter-memory.service.spec.ts\", \"libs/vault/src/routing/vault-filter-restore.guard.spec.ts\", \"libs/vault/src/routing/vault-filter-scope.spec.ts\", \"libs/vault/src/routing/vault-scope.guard.spec.ts\", \"libs/vault/src/services/archive-cipher-utilities.service.spec.ts\", \"libs/vault/src/services/at-risk-password-callout.service.spec.ts\", \"libs/vault/src/services/bulk-delete.service.spec.ts\", \"libs/vault/src/services/cipher-action.service.spec.ts\", \"libs/vault/src/services/cipher-row-menu.service.spec.ts\", \"libs/vault/src/services/copy-cipher-field.service.spec.ts\", \"libs/vault/src/services/default-vault-items-transfer.service.spec.ts\", \"libs/vault/src/services/default-vault-nav.service.spec.ts\", \"libs/vault/src/services/my-folder-actions.service.spec.ts\", \"libs/vault/src/services/new-experience-dialog.service.spec.ts\", \"libs/vault/src/services/password-reprompt.service.spec.ts\", \"libs/vault/src/services/pinned-shared-folders.service.spec.ts\", \"libs/vault/src/services/routed-vault-filter-bridge.service.spec.ts\", \"libs/vault/src/services/routed-vault-filter.service.spec.ts\", \"libs/vault/src/services/ssh-import-prompt.service.spec.ts\", \"libs/vault/src/services/vault-batch-bar.service.spec.ts\", \"libs/vault/src/services/vault-filter.service.spec.ts\", \"libs/vault/src/services/vault-organization-user-notifications.service.spec.ts\", \"libs/vault/src/services/vfo1-terminology.service.spec.ts\", \"libs/vault/src/services/vfo1-tour-callout.service.spec.ts\", \"libs/vault/src/services/view-password-history.service.spec.ts\", \"libs/vault/src/utils/delete-failure-message.spec.ts\", \"libs/vault/src/utils/my-folder-trail.spec.ts\", \"libs/vault/src/utils/row-activation.spec.ts\", \"libs/vault/src/utils/shared-folder-name.spec.ts\", \"libs/vault/src/utils/vault-filter-predicates.spec.ts\", \"libs/vault/src/vault-item-dialog/vault-item-di"
+      ],
+      "samples": [
+        {
+          "ms": 725776.9135429999,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            5.43,
+            5.33,
+            6.57
+          ],
+          "memory": {
+            "peak": 13991165952,
+            "peakProcesses": 16
+          }
+        },
+        {
+          "ms": 732665.4360060003,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            4.76,
+            5.27,
+            6.82
+          ],
+          "memory": {
+            "peak": 15001104384,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 752156.4015999995,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            17.88,
+            16.71,
+            12.61
+          ],
+          "memory": {
+            "peak": 14668701696,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 751135.4781189989,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            5.31,
+            5.4,
+            7.59
+          ],
+          "memory": {
+            "peak": 14260809728,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 735638.3289240003,
+          "passed": 15953,
+          "files": 964,
+          "load": [
+            5.45,
+            5.54,
+            7.06
+          ],
+          "memory": {
+            "peak": 14176563200,
+            "peakProcesses": 17
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 735638.3289240003,
+        "min": 725776.9135429999,
+        "max": 752156.4015999995,
+        "madPct": 1.3405249554389618
+      },
+      "passed": 15953,
+      "files": 964,
+      "memoryPeak": {
+        "n": 5,
+        "median": 14260809728,
+        "min": 13991165952,
+        "max": 15001104384,
+        "madPct": 1.8908027043553863
+      }
+    }
+  ]
+}

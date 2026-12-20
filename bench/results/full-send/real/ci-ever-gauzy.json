@@ -1,0 +1,1374 @@
+{
+  "environment": {
+    "date": "2026-12-20T09:08:30.829Z",
+    "commit": "9f47017",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1024-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/159.0.8154.58",
+    "versions": {
+      "@angular/core": "22.4.0-next.1",
+      "@angular/compiler-cli": "22.4.0-next.1",
+      "@angular/build": "22.4.0-next.1",
+      "@angular/cli": "22.4.0-next.1",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.4.0",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/50604311222",
+      "runner": "GitHub Actions 1000014661",
+      "image": "ubuntu26 20261214.36.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from: the 22.4.0-next.1 release plus ten commits and full-send.\n# bench/full-send: alxhub/angular branch full-send (the pure-Rust compiler beside hybrid ngp),\n# shared for benchmarking. Never merge this branch.\nANGULAR_REPO=https://github.com/alxhub/angular.git\nANGULAR_SHA=f24bff646667ffe420d7dbbf855bc02763930714\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.4.0-next.2, so it's on the\n# CLI's newest 22.4 prerelease (packages/vite-plugin-ngp/package.json holds that version). On a\n# prerelease the plugin's peer range accepts exactly this version; on a stable minor it's wider.\n# site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.4.0-next.1\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "9f47017"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null,
+    "nodeOptions": null
+  },
+  "apps": [
+    {
+      "id": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "repo": "https://github.com/ever-co/ever-gauzy.git",
+      "sha": "e261a553759e19bf4534b82edc08c5489130fc88",
+      "angularVersion": "22.4.0-next.1",
+      "angularCliVersion": "22.4.0-next.1",
+      "nxVersion": "23.3.3",
+      "cli": "Nx",
+      "patch": "real/ever-gauzy.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "vite.config.ngp-fullsend.mjs",
+        "api-stub.mjs",
+        "bench-dedupe-angular.mjs",
+        "bench-specs.txt",
+        "tsconfig.ngp.json",
+        "tsconfig.ngp.spec.json",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "npx --yes yarn@1.22.22 install --network-timeout 1000000 --ignore-scripts --non-interactive",
+        "API_BASE_URL=http://127.0.0.1:3410 npx --yes yarn@1.22.22 config:dev"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "dev-cold",
+      "ok": false,
+      "unsupported": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "nx",
+      "toolLabel": "Nx",
+      "metric": "dev-cold",
+      "ok": false,
+      "unsupported": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 28020.5,
+          "firstPaint": 28020.5,
+          "rendered": 27620,
+          "answered": 394,
+          "documents": 1,
+          "memory": {
+            "peak": 4278194176,
+            "peakProcesses": 4,
+            "settled": 4278194176,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.75,
+            2.01,
+            1.4
+          ]
+        },
+        {
+          "fcp": 25927.39990234375,
+          "firstPaint": 25927.39990234375,
+          "rendered": 25517,
+          "answered": 424,
+          "documents": 1,
+          "memory": {
+            "peak": 3842174976,
+            "peakProcesses": 3,
+            "settled": 3842174976,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.75,
+            2.08,
+            1.45
+          ]
+        },
+        {
+          "fcp": 24960.39990234375,
+          "firstPaint": 24960.39990234375,
+          "rendered": 24544,
+          "answered": 402,
+          "documents": 1,
+          "memory": {
+            "peak": 3826171904,
+            "peakProcesses": 3,
+            "settled": 3826171904,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.77,
+            2.16,
+            1.49
+          ]
+        },
+        {
+          "fcp": 25386.5,
+          "firstPaint": 25386.5,
+          "rendered": 24951,
+          "answered": 400,
+          "documents": 1,
+          "memory": {
+            "peak": 3820937216,
+            "peakProcesses": 3,
+            "settled": 3820937216,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.35,
+            2.37,
+            1.59
+          ]
+        },
+        {
+          "fcp": 24784.5,
+          "firstPaint": 24784.5,
+          "rendered": 24383,
+          "answered": 404,
+          "documents": 1,
+          "memory": {
+            "peak": 3934175232,
+            "peakProcesses": 3,
+            "settled": 3934175232,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.98,
+            2.37,
+            1.61
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 25386.5,
+        "min": 24784.5,
+        "max": 28020.5,
+        "madPct": 2.1306596117769288
+      },
+      "rendered": {
+        "n": 5,
+        "median": 24951,
+        "min": 24383,
+        "max": 27620,
+        "madPct": 2.268446154462747
+      },
+      "answered": {
+        "n": 5,
+        "median": 402,
+        "min": 394,
+        "max": 424,
+        "madPct": 0.4975124378109453
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3842174976,
+        "min": 3820937216,
+        "max": 4278194176,
+        "madPct": 0.55275358703497
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 3842174976,
+        "min": 3820937216,
+        "max": 4278194176,
+        "madPct": 0.55275358703497
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "dev-warm",
+      "ok": false,
+      "unsupported": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "nx",
+      "toolLabel": "Nx",
+      "metric": "dev-warm",
+      "ok": false,
+      "unsupported": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 22925.60009765625,
+          "firstPaint": 22925.60009765625,
+          "rendered": 22474,
+          "answered": 368,
+          "documents": 1,
+          "memory": {
+            "peak": 4020297728,
+            "peakProcesses": 4,
+            "settled": 3580559360,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.88,
+            2.8,
+            1.83
+          ]
+        },
+        {
+          "fcp": 22672.800048828125,
+          "firstPaint": 22672.800048828125,
+          "rendered": 22252,
+          "answered": 372,
+          "documents": 1,
+          "memory": {
+            "peak": 3389739008,
+            "peakProcesses": 3,
+            "settled": 3389739008,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.93,
+            2.68,
+            1.82
+          ]
+        },
+        {
+          "fcp": 23494,
+          "firstPaint": 23494,
+          "rendered": 23109,
+          "answered": 370,
+          "documents": 1,
+          "memory": {
+            "peak": 3281645568,
+            "peakProcesses": 3,
+            "settled": 3281645568,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.18,
+            2.75,
+            1.86
+          ]
+        },
+        {
+          "fcp": 24441.800048828125,
+          "firstPaint": 24441.800048828125,
+          "rendered": 23996,
+          "answered": 373,
+          "documents": 1,
+          "memory": {
+            "peak": 3670851584,
+            "peakProcesses": 4,
+            "settled": 3670851584,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.08,
+            2.76,
+            1.89
+          ]
+        },
+        {
+          "fcp": 24118,
+          "firstPaint": 24118,
+          "rendered": 23686,
+          "answered": 365,
+          "documents": 1,
+          "memory": {
+            "peak": 3957571584,
+            "peakProcesses": 4,
+            "settled": 3957301248,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.63,
+            2.92,
+            1.97
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 23494,
+        "min": 22672.800048828125,
+        "max": 24441.800048828125,
+        "madPct": 2.65599727590023
+      },
+      "rendered": {
+        "n": 5,
+        "median": 23109,
+        "min": 22252,
+        "max": 23996,
+        "madPct": 2.747847159115496
+      },
+      "answered": {
+        "n": 5,
+        "median": 370,
+        "min": 365,
+        "max": 373,
+        "madPct": 0.5405405405405406
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3670851584,
+        "min": 3281645568,
+        "max": 4020297728,
+        "madPct": 7.810721666049248
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 3580559360,
+        "min": 3281645568,
+        "max": 3957301248,
+        "madPct": 5.329344742381258
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "edit-template",
+      "ok": false,
+      "unsupported": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "nx",
+      "toolLabel": "Nx",
+      "metric": "edit-template",
+      "ok": false,
+      "unsupported": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "nx",
+      "toolLabel": "Nx",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "No .ts edit: every string the sign-in page renders comes from the translation files in packages/ui-core/i18n or from a template, so there is nothing a class edit could change that the harness can see.",
+      "memory": {
+        "peak": 4205064192,
+        "afterEdits": 3630313472,
+        "processes": 3
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 2676,
+          "mode": "reload",
+          "load": [
+            4.72,
+            3.31,
+            2.17
+          ]
+        },
+        {
+          "ms": 3311,
+          "mode": "reload",
+          "load": [
+            5.38,
+            3.47,
+            2.22
+          ]
+        },
+        {
+          "ms": 2998,
+          "mode": "reload",
+          "load": [
+            5.75,
+            3.58,
+            2.27
+          ]
+        },
+        {
+          "ms": 2068,
+          "mode": "reload",
+          "load": [
+            5.61,
+            3.59,
+            2.28
+          ]
+        },
+        {
+          "ms": 2233,
+          "mode": "reload",
+          "load": [
+            5.61,
+            3.59,
+            2.28
+          ]
+        },
+        {
+          "ms": 2305,
+          "mode": "reload",
+          "load": [
+            5.88,
+            3.68,
+            2.31
+          ]
+        },
+        {
+          "ms": 3222,
+          "mode": "reload",
+          "load": [
+            5.88,
+            3.68,
+            2.31
+          ]
+        },
+        {
+          "ms": 2696,
+          "mode": "reload",
+          "load": [
+            5.81,
+            3.7,
+            2.33
+          ]
+        },
+        {
+          "ms": 2144,
+          "mode": "reload",
+          "load": [
+            6.23,
+            3.82,
+            2.37
+          ]
+        },
+        {
+          "ms": 2015,
+          "mode": "reload",
+          "load": [
+            5.73,
+            3.76,
+            2.36
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 2490.5,
+        "min": 2015,
+        "max": 3311,
+        "madPct": 15.438666934350533
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 4205064192,
+        "afterEdits": 3630313472,
+        "processes": 3
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 63000.89102500002,
+          "load": [
+            5.44,
+            4.26,
+            2.99
+          ],
+          "memory": {
+            "peak": 9034989568,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 7889883136,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 768655360,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 376451072,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 65794.00263600005,
+          "load": [
+            4.41,
+            4.17,
+            3.32
+          ],
+          "memory": {
+            "peak": 8866607104,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 7701651456,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 779210752,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 385744896,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 70610.32721300004,
+          "load": [
+            6.05,
+            4.81,
+            3.81
+          ],
+          "memory": {
+            "peak": 8933040128,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 7736655872,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 780247040,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 416137216,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 63452.99775800016,
+          "load": [
+            5.6,
+            4.62,
+            3.96
+          ],
+          "memory": {
+            "peak": 8757288960,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 7606185984,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 776486912,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 374616064,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 66041.72391599999,
+          "load": [
+            5.77,
+            4.85,
+            4.23
+          ],
+          "memory": {
+            "peak": 9065455616,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 7829008384,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 781545472,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 454901760,
+                "processes": 2
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 65794.00263600005,
+        "min": 63000.89102500002,
+        "max": 70610.32721300004,
+        "madPct": 3.5580824759230856
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 8933040128,
+        "min": 8757288960,
+        "max": 9065455616,
+        "madPct": 1.1412625325665615
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "auth/register"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 752,
+            "raw": 29388047,
+            "gzip": 7245389
+          },
+          "css": {
+            "files": 1,
+            "raw": 2928846,
+            "gzip": 313845
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 113,
+            "raw": 4003109,
+            "gzip": 995705
+          },
+          "css": {
+            "files": 1,
+            "raw": 2928846,
+            "gzip": 313845
+          }
+        }
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 50582.57020299998,
+          "load": [
+            5.41,
+            4.49,
+            3.16
+          ],
+          "memory": {
+            "peak": 6615273472,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 5458223104,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 780619776,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 376430592,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 49209.8454969998,
+          "load": [
+            4.17,
+            4.11,
+            3.36
+          ],
+          "memory": {
+            "peak": 6516314112,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 5389008896,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 775065600,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 352239616,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 54106.1074969999,
+          "load": [
+            4.41,
+            4.55,
+            3.79
+          ],
+          "memory": {
+            "peak": 6330535936,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 5159743488,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 782983168,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 387809280,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 53772.800076999934,
+          "load": [
+            4.86,
+            4.57,
+            3.99
+          ],
+          "memory": {
+            "peak": 6254878720,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 5080285184,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 777670656,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 396922880,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 53762.0193070001,
+          "load": [
+            5.14,
+            4.75,
+            4.23
+          ],
+          "memory": {
+            "peak": 6309789696,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 5109071872,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 781234176,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 419483648,
+                "processes": 2
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 53762.0193070001,
+        "min": 49209.8454969998,
+        "max": 54106.1074969999,
+        "madPct": 0.6400209561232081
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 6330535936,
+        "min": 6254878720,
+        "max": 6615273472,
+        "madPct": 1.1951154967742688
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "auth/register"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 752,
+            "raw": 29388047,
+            "gzip": 7245389
+          },
+          "css": {
+            "files": 1,
+            "raw": 2928846,
+            "gzip": 313845
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 113,
+            "raw": 4003109,
+            "gzip": 995705
+          },
+          "css": {
+            "files": 1,
+            "raw": 2928846,
+            "gzip": 313845
+          }
+        }
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "nx",
+      "toolLabel": "Nx",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 198294.79230700003,
+          "load": [
+            4.29,
+            4.34,
+            3.18
+          ],
+          "memory": {
+            "peak": 9879085056,
+            "peakProcesses": 8,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 9279238144,
+                "processes": 3
+              },
+              {
+                "name": "esbuild",
+                "rss": 384753664,
+                "processes": 4
+              },
+              {
+                "name": "dart",
+                "rss": 215093248,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 204592.32996900007,
+          "load": [
+            4.6,
+            4.22,
+            3.44
+          ],
+          "memory": {
+            "peak": 9047121920,
+            "peakProcesses": 8,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 8581955584,
+                "processes": 3
+              },
+              {
+                "name": "esbuild",
+                "rss": 375701504,
+                "processes": 4
+              },
+              {
+                "name": "dart",
+                "rss": 89464832,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 200975.497217,
+          "load": [
+            4.02,
+            4.37,
+            3.77
+          ],
+          "memory": {
+            "peak": 8552828928,
+            "peakProcesses": 8,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 8078823424,
+                "processes": 3
+              },
+              {
+                "name": "esbuild",
+                "rss": 386535424,
+                "processes": 4
+              },
+              {
+                "name": "dart",
+                "rss": 87470080,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 216221.51567599992,
+          "load": [
+            4.94,
+            4.61,
+            4.03
+          ],
+          "memory": {
+            "peak": 7984791552,
+            "peakProcesses": 8,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 7503253504,
+                "processes": 3
+              },
+              {
+                "name": "esbuild",
+                "rss": 384241664,
+                "processes": 4
+              },
+              {
+                "name": "dart",
+                "rss": 97296384,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 223419.85742700007,
+          "load": [
+            4.9,
+            4.72,
+            4.25
+          ],
+          "memory": {
+            "peak": 8443191296,
+            "peakProcesses": 8,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 8052039680,
+                "processes": 3
+              },
+              {
+                "name": "esbuild",
+                "rss": 271740928,
+                "processes": 4
+              },
+              {
+                "name": "dart",
+                "rss": 119410688,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 204592.32996900007,
+        "min": 198294.79230700003,
+        "max": 223419.85742700007,
+        "madPct": 3.078090788131819
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 8552828928,
+        "min": 7984791552,
+        "max": 9879085056,
+        "madPct": 5.779292397417165
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "auth/register"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 299,
+            "raw": 30933673,
+            "gzip": 7227682
+          },
+          "css": {
+            "files": 1,
+            "raw": 2900308,
+            "gzip": 304814
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 5,
+            "raw": 4901393,
+            "gzip": 1181255
+          },
+          "css": {
+            "files": 1,
+            "raw": 2900308,
+            "gzip": 304814
+          }
+        }
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "typecheck",
+      "ok": false,
+      "unsupported": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "nx",
+      "toolLabel": "Nx",
+      "metric": "typecheck",
+      "ok": false,
+      "unsupported": "Nx's dev server needs more memory than a GitHub runner's 16 GB: on a laptop it peaks at 21 to 25 GB, with the 24 GB heap the bench gives it (at the repo's own 12 GB it runs out of heap after compiling), and on a runner it took the machine down five minutes into its first start.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 2249,
+          "clean": 1761
+        },
+        {
+          "error": 2022,
+          "clean": 1968
+        },
+        {
+          "error": 2340,
+          "clean": 1728
+        },
+        {
+          "error": 1625,
+          "clean": 1835
+        },
+        {
+          "error": 1918,
+          "clean": 2157
+        },
+        {
+          "error": 1701,
+          "clean": 1879
+        },
+        {
+          "error": 2545,
+          "clean": 1891
+        },
+        {
+          "error": 1794,
+          "clean": 2174
+        },
+        {
+          "error": 1690,
+          "clean": 1907
+        },
+        {
+          "error": 2005,
+          "clean": 1723
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 1961.5,
+        "min": 1625,
+        "max": 2545,
+        "madPct": 13.561050216670916
+      },
+      "clean": {
+        "n": 10,
+        "median": 1885,
+        "min": 1723,
+        "max": 2174,
+        "madPct": 5.4907161803713525
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-cold",
+      "ok": false,
+      "unsupported": "Nx's Jest run over the 580 spec files needs more memory than a GitHub runner's 16 GB: on a laptop it peaks near 30 GB over 116 processes, and on a runner it took the machine down during its first cold run. With no Nx number to compare, the plugin's side isn't run either; on the runner its cold run took 533 s.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "test-cold",
+      "ok": false,
+      "unsupported": "Nx's Jest run over the 580 spec files needs more memory than a GitHub runner's 16 GB: on a laptop it peaks near 30 GB over 116 processes, and on a runner it took the machine down during its first cold run. With no Nx number to compare, the plugin's side isn't run either; on the runner its cold run took 533 s.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "nx",
+      "toolLabel": "Nx",
+      "metric": "test-cold",
+      "ok": false,
+      "unsupported": "Nx's Jest run over the 580 spec files needs more memory than a GitHub runner's 16 GB: on a laptop it peaks near 30 GB over 116 processes, and on a runner it took the machine down during its first cold run. With no Nx number to compare, the plugin's side isn't run either; on the runner its cold run took 533 s.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-warm",
+      "ok": false,
+      "unsupported": "Nx's Jest run over the 580 spec files needs more memory than a GitHub runner's 16 GB: on a laptop it peaks near 30 GB over 116 processes, and on a runner it took the machine down during its first cold run. With no Nx number to compare, the plugin's side isn't run either; on the runner its cold run took 533 s.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "test-warm",
+      "ok": false,
+      "unsupported": "Nx's Jest run over the 580 spec files needs more memory than a GitHub runner's 16 GB: on a laptop it peaks near 30 GB over 116 processes, and on a runner it took the machine down during its first cold run. With no Nx number to compare, the plugin's side isn't run either; on the runner its cold run took 533 s.",
+      "ciSkip": true
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "nx",
+      "toolLabel": "Nx",
+      "metric": "test-warm",
+      "ok": false,
+      "unsupported": "Nx's Jest run over the 580 spec files needs more memory than a GitHub runner's 16 GB: on a laptop it peaks near 30 GB over 116 processes, and on a runner it took the machine down during its first cold run. With no Nx number to compare, the plugin's side isn't run either; on the runner its cold run took 533 s.",
+      "ciSkip": true
+    }
+  ]
+}

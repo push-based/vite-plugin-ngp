@@ -1,0 +1,2195 @@
+{
+  "environment": {
+    "date": "2026-12-20T08:58:37.930Z",
+    "commit": "9f47017",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1024-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/159.0.8154.58",
+    "versions": {
+      "@angular/core": "22.4.0-next.1",
+      "@angular/compiler-cli": "22.4.0-next.1",
+      "@angular/build": "22.4.0-next.1",
+      "@angular/cli": "22.4.0-next.1",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.4.0",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/50604311222",
+      "runner": "GitHub Actions 1000014666",
+      "image": "ubuntu26 20261214.36.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from: the 22.4.0-next.1 release plus ten commits and full-send.\n# bench/full-send: alxhub/angular branch full-send (the pure-Rust compiler beside hybrid ngp),\n# shared for benchmarking. Never merge this branch.\nANGULAR_REPO=https://github.com/alxhub/angular.git\nANGULAR_SHA=f24bff646667ffe420d7dbbf855bc02763930714\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.4.0-next.2, so it's on the\n# CLI's newest 22.4 prerelease (packages/vite-plugin-ngp/package.json holds that version). On a\n# prerelease the plugin's peer range accepts exactly this version; on a stable minor it's wider.\n# site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.4.0-next.1\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "9f47017"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null,
+    "nodeOptions": null
+  },
+  "apps": [
+    {
+      "id": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "repo": "https://github.com/Kareadita/Kavita.git",
+      "sha": "1f54e77c40517dc4d4b189ea45eac96833d2fc7b",
+      "angularVersion": "22.4.0-next.1",
+      "angularCliVersion": "22.4.0-next.1",
+      "cli": "Angular CLI",
+      "patch": "real/kavita.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "vite.config.ngp-fullsend.mjs",
+        "api-stub.mjs",
+        "bench-proxy.conf.json",
+        "vite.config.ngp.mjs"
+      ],
+      "install": [
+        "npm install --legacy-peer-deps --no-audit --no-fund",
+        "node hash-localization.js"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 9268.5,
+          "firstPaint": 9268.5,
+          "rendered": 11490,
+          "answered": 526,
+          "documents": 1,
+          "memory": {
+            "peak": 1775374336,
+            "peakProcesses": 2,
+            "settled": 1524047872,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.92,
+            2.87,
+            1.32
+          ]
+        },
+        {
+          "fcp": 9060.5,
+          "firstPaint": 9060.5,
+          "rendered": 11377,
+          "answered": 584,
+          "documents": 1,
+          "memory": {
+            "peak": 1794523136,
+            "peakProcesses": 2,
+            "settled": 1538404352,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.68,
+            2.96,
+            1.45
+          ]
+        },
+        {
+          "fcp": 9137.60009765625,
+          "firstPaint": 9137.60009765625,
+          "rendered": 11454,
+          "answered": 530,
+          "documents": 1,
+          "memory": {
+            "peak": 1765154816,
+            "peakProcesses": 2,
+            "settled": 1528954880,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.23,
+            2.98,
+            1.55
+          ]
+        },
+        {
+          "fcp": 9013.300048828125,
+          "firstPaint": 9013.300048828125,
+          "rendered": 11094,
+          "answered": 520,
+          "documents": 1,
+          "memory": {
+            "peak": 1877880832,
+            "peakProcesses": 2,
+            "settled": 1615876096,
+            "settledProcesses": 2
+          },
+          "load": [
+            2.51,
+            2.83,
+            1.58
+          ]
+        },
+        {
+          "fcp": 8959.199951171875,
+          "firstPaint": 8959.199951171875,
+          "rendered": 11152,
+          "answered": 516,
+          "documents": 1,
+          "memory": {
+            "peak": 1785917440,
+            "peakProcesses": 2,
+            "settled": 1539424256,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.37,
+            2.96,
+            1.71
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 9060.5,
+        "min": 8959.199951171875,
+        "max": 9268.5,
+        "madPct": 0.8509474935847912
+      },
+      "rendered": {
+        "n": 5,
+        "median": 11377,
+        "min": 11094,
+        "max": 11490,
+        "madPct": 0.9932319592159621
+      },
+      "answered": {
+        "n": 5,
+        "median": 526,
+        "min": 516,
+        "max": 584,
+        "madPct": 1.1406844106463878
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1785917440,
+        "min": 1765154816,
+        "max": 1877880832,
+        "madPct": 0.5903466623854684
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1538404352,
+        "min": 1524047872,
+        "max": 1615876096,
+        "madPct": 0.6142385119825766
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 8354.800048828125,
+          "firstPaint": 8354.800048828125,
+          "rendered": 9842,
+          "answered": 511,
+          "documents": 1,
+          "memory": {
+            "peak": 1668734976,
+            "peakProcesses": 2,
+            "settled": 1668734976,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.34,
+            2.79,
+            1.32
+          ]
+        },
+        {
+          "fcp": 8319.800048828125,
+          "firstPaint": 8319.800048828125,
+          "rendered": 9727,
+          "answered": 527,
+          "documents": 1,
+          "memory": {
+            "peak": 1660891136,
+            "peakProcesses": 2,
+            "settled": 1660891136,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.45,
+            2.95,
+            1.47
+          ]
+        },
+        {
+          "fcp": 7942.800048828125,
+          "firstPaint": 7942.800048828125,
+          "rendered": 10084,
+          "answered": 527,
+          "documents": 1,
+          "memory": {
+            "peak": 1655701504,
+            "peakProcesses": 2,
+            "settled": 1645449216,
+            "settledProcesses": 2
+          },
+          "load": [
+            2.9,
+            2.91,
+            1.55
+          ]
+        },
+        {
+          "fcp": 8138.39990234375,
+          "firstPaint": 8138.39990234375,
+          "rendered": 9561,
+          "answered": 516,
+          "documents": 1,
+          "memory": {
+            "peak": 1628229632,
+            "peakProcesses": 2,
+            "settled": 1628229632,
+            "settledProcesses": 2
+          },
+          "load": [
+            2.33,
+            2.77,
+            1.59
+          ]
+        },
+        {
+          "fcp": 8156.699951171875,
+          "firstPaint": 8156.699951171875,
+          "rendered": 9559,
+          "answered": 539,
+          "documents": 1,
+          "memory": {
+            "peak": 1682501632,
+            "peakProcesses": 2,
+            "settled": 1682501632,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.25,
+            2.95,
+            1.72
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 8156.699951171875,
+        "min": 7942.800048828125,
+        "max": 8354.800048828125,
+        "madPct": 1.9995843739822423
+      },
+      "rendered": {
+        "n": 5,
+        "median": 9727,
+        "min": 9559,
+        "max": 10084,
+        "madPct": 1.7065899043898427
+      },
+      "answered": {
+        "n": 5,
+        "median": 527,
+        "min": 511,
+        "max": 539,
+        "madPct": 2.0872865275142316
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1660891136,
+        "min": 1628229632,
+        "max": 1682501632,
+        "madPct": 0.47226695537015617
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1660891136,
+        "min": 1628229632,
+        "max": 1682501632,
+        "madPct": 0.9297370348540411
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 28253.60009765625,
+          "firstPaint": 28253.60009765625,
+          "rendered": 28414,
+          "answered": 25182,
+          "documents": 1,
+          "memory": {
+            "peak": 3167645696,
+            "peakProcesses": 4,
+            "settled": 2860716032,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.8,
+            2.92,
+            1.39
+          ]
+        },
+        {
+          "fcp": 28342.699951171875,
+          "firstPaint": 28342.699951171875,
+          "rendered": 28505,
+          "answered": 25322,
+          "documents": 1,
+          "memory": {
+            "peak": 3091361792,
+            "peakProcesses": 4,
+            "settled": 2938871808,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.59,
+            3,
+            1.5
+          ]
+        },
+        {
+          "fcp": 28482.39990234375,
+          "firstPaint": 28482.39990234375,
+          "rendered": 28657,
+          "answered": 25380,
+          "documents": 1,
+          "memory": {
+            "peak": 3137314816,
+            "peakProcesses": 4,
+            "settled": 2828787712,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.06,
+            2.95,
+            1.58
+          ]
+        },
+        {
+          "fcp": 28450.699951171875,
+          "firstPaint": 28450.699951171875,
+          "rendered": 28617,
+          "answered": 25377,
+          "documents": 1,
+          "memory": {
+            "peak": 3155431424,
+            "peakProcesses": 4,
+            "settled": 2855870464,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.66,
+            2.83,
+            1.62
+          ]
+        },
+        {
+          "fcp": 28343,
+          "firstPaint": 28343,
+          "rendered": 28510,
+          "answered": 25258,
+          "documents": 1,
+          "memory": {
+            "peak": 3185311744,
+            "peakProcesses": 4,
+            "settled": 2878357504,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.07,
+            2.92,
+            1.73
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 28343,
+        "min": 28253.60009765625,
+        "max": 28482.39990234375,
+        "madPct": 0.31542145271760225
+      },
+      "rendered": {
+        "n": 5,
+        "median": 28510,
+        "min": 28414,
+        "max": 28657,
+        "madPct": 0.33672395650648895
+      },
+      "answered": {
+        "n": 5,
+        "median": 25322,
+        "min": 25182,
+        "max": 25380,
+        "madPct": 0.22904983808545928
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3155431424,
+        "min": 3091361792,
+        "max": 3185311744,
+        "madPct": 0.5741404443844443
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2860716032,
+        "min": 2828787712,
+        "max": 2938871808,
+        "madPct": 0.6166802927191062
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 5552.199951171875,
+          "firstPaint": 5552.199951171875,
+          "rendered": 7861,
+          "answered": 510,
+          "documents": 1,
+          "memory": {
+            "peak": 995672064,
+            "peakProcesses": 2,
+            "settled": 995672064,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.28,
+            2.96,
+            1.89
+          ]
+        },
+        {
+          "fcp": 5454.5,
+          "firstPaint": 5454.5,
+          "rendered": 7710,
+          "answered": 509,
+          "documents": 1,
+          "memory": {
+            "peak": 1004281856,
+            "peakProcesses": 2,
+            "settled": 1004281856,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.02,
+            2.96,
+            1.95
+          ]
+        },
+        {
+          "fcp": 5416.60009765625,
+          "firstPaint": 5416.60009765625,
+          "rendered": 7831,
+          "answered": 510,
+          "documents": 1,
+          "memory": {
+            "peak": 985829376,
+            "peakProcesses": 2,
+            "settled": 985829376,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.45,
+            3.07,
+            2.03
+          ]
+        },
+        {
+          "fcp": 5462,
+          "firstPaint": 5462,
+          "rendered": 7769,
+          "answered": 511,
+          "documents": 1,
+          "memory": {
+            "peak": 986329088,
+            "peakProcesses": 2,
+            "settled": 986329088,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.24,
+            3.09,
+            2.09
+          ]
+        },
+        {
+          "fcp": 5449.800048828125,
+          "firstPaint": 5449.800048828125,
+          "rendered": 7804,
+          "answered": 511,
+          "documents": 1,
+          "memory": {
+            "peak": 1001537536,
+            "peakProcesses": 2,
+            "settled": 1001537536,
+            "settledProcesses": 2
+          },
+          "load": [
+            2.91,
+            3.03,
+            2.12
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 5454.5,
+        "min": 5416.60009765625,
+        "max": 5552.199951171875,
+        "madPct": 0.13750114584288203
+      },
+      "rendered": {
+        "n": 5,
+        "median": 7804,
+        "min": 7710,
+        "max": 7861,
+        "madPct": 0.44848795489492566
+      },
+      "answered": {
+        "n": 5,
+        "median": 510,
+        "min": 509,
+        "max": 511,
+        "madPct": 0.19607843137254902
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 995672064,
+        "min": 985829376,
+        "max": 1004281856,
+        "madPct": 0.8647216600023038
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 995672064,
+        "min": 985829376,
+        "max": 1004281856,
+        "madPct": 0.8647216600023038
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 4383.89990234375,
+          "firstPaint": 4383.89990234375,
+          "rendered": 5834,
+          "answered": 528,
+          "documents": 1,
+          "memory": {
+            "peak": 920113152,
+            "peakProcesses": 2,
+            "settled": 920113152,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.24,
+            2.96,
+            1.9
+          ]
+        },
+        {
+          "fcp": 4479.300048828125,
+          "firstPaint": 4479.300048828125,
+          "rendered": 5921,
+          "answered": 594,
+          "documents": 1,
+          "memory": {
+            "peak": 967151616,
+            "peakProcesses": 2,
+            "settled": 967151616,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.16,
+            2.99,
+            1.97
+          ]
+        },
+        {
+          "fcp": 4406.89990234375,
+          "firstPaint": 4406.89990234375,
+          "rendered": 5866,
+          "answered": 535,
+          "documents": 1,
+          "memory": {
+            "peak": 930832384,
+            "peakProcesses": 2,
+            "settled": 930832384,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.37,
+            3.07,
+            2.04
+          ]
+        },
+        {
+          "fcp": 4302.10009765625,
+          "firstPaint": 4302.10009765625,
+          "rendered": 5779,
+          "answered": 517,
+          "documents": 1,
+          "memory": {
+            "peak": 922533888,
+            "peakProcesses": 2,
+            "settled": 922533888,
+            "settledProcesses": 2
+          },
+          "load": [
+            3.05,
+            3.05,
+            2.09
+          ]
+        },
+        {
+          "fcp": 4317,
+          "firstPaint": 4317,
+          "rendered": 5729,
+          "answered": 518,
+          "documents": 1,
+          "memory": {
+            "peak": 922853376,
+            "peakProcesses": 2,
+            "settled": 922853376,
+            "settledProcesses": 2
+          },
+          "load": [
+            2.62,
+            2.96,
+            2.11
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 4383.89990234375,
+        "min": 4302.10009765625,
+        "max": 4479.300048828125,
+        "madPct": 1.5260362652893495
+      },
+      "rendered": {
+        "n": 5,
+        "median": 5834,
+        "min": 5729,
+        "max": 5921,
+        "madPct": 0.9427494000685636
+      },
+      "answered": {
+        "n": 5,
+        "median": 528,
+        "min": 517,
+        "max": 594,
+        "madPct": 1.893939393939394
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 922853376,
+        "min": 920113152,
+        "max": 967151616,
+        "madPct": 0.29692950920082023
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 922853376,
+        "min": 920113152,
+        "max": 967151616,
+        "madPct": 0.29692950920082023
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 26019.800048828125,
+          "firstPaint": 26019.800048828125,
+          "rendered": 26168,
+          "answered": 25115,
+          "documents": 1,
+          "memory": {
+            "peak": 2638127104,
+            "peakProcesses": 4,
+            "settled": 2638127104,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.63,
+            3.06,
+            1.94
+          ]
+        },
+        {
+          "fcp": 25886.199951171875,
+          "firstPaint": 25886.199951171875,
+          "rendered": 26045,
+          "answered": 25016,
+          "documents": 1,
+          "memory": {
+            "peak": 2661855232,
+            "peakProcesses": 4,
+            "settled": 2661855232,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.47,
+            3.06,
+            2
+          ]
+        },
+        {
+          "fcp": 26550.89990234375,
+          "firstPaint": 26550.89990234375,
+          "rendered": 26703,
+          "answered": 25650,
+          "documents": 1,
+          "memory": {
+            "peak": 2636722176,
+            "peakProcesses": 4,
+            "settled": 2631413760,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.72,
+            3.15,
+            2.08
+          ]
+        },
+        {
+          "fcp": 26400.60009765625,
+          "firstPaint": 26400.60009765625,
+          "rendered": 26548,
+          "answered": 25521,
+          "documents": 1,
+          "memory": {
+            "peak": 2639650816,
+            "peakProcesses": 4,
+            "settled": 2639650816,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.82,
+            3,
+            2.08
+          ]
+        },
+        {
+          "fcp": 25482.300048828125,
+          "firstPaint": 25482.300048828125,
+          "rendered": 25619,
+          "answered": 24625,
+          "documents": 1,
+          "memory": {
+            "peak": 2685673472,
+            "peakProcesses": 4,
+            "settled": 2685673472,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.49,
+            2.93,
+            2.11
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 26019.800048828125,
+        "min": 25482.300048828125,
+        "max": 26550.89990234375,
+        "madPct": 1.463501057323749
+      },
+      "rendered": {
+        "n": 5,
+        "median": 26168,
+        "min": 25619,
+        "max": 26703,
+        "madPct": 1.4521553041883215
+      },
+      "answered": {
+        "n": 5,
+        "median": 25115,
+        "min": 24625,
+        "max": 25650,
+        "madPct": 1.6165638064901453
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2639650816,
+        "min": 2636722176,
+        "max": 2685673472,
+        "madPct": 0.11094800805653228
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2639650816,
+        "min": 2631413760,
+        "max": 2685673472,
+        "madPct": 0.3120509709114495
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "No .ts edit: every string the login page renders comes from Transloco's translation files or from a template, so there is nothing a class edit could change that the harness can see. The one string a .ts file puts on the page is the auth guard's toast, and the guard runs only on the redirect to /login, not when the page reloads at /login after the edit.",
+      "memory": {
+        "peak": 1490640896,
+        "afterEdits": 1248935936,
+        "processes": 2
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 103,
+          "mode": "in-place",
+          "load": [
+            2.93,
+            3,
+            2.16
+          ]
+        },
+        {
+          "ms": 101,
+          "mode": "in-place",
+          "load": [
+            2.69,
+            2.95,
+            2.15
+          ]
+        },
+        {
+          "ms": 69,
+          "mode": "in-place",
+          "load": [
+            2.69,
+            2.95,
+            2.15
+          ]
+        },
+        {
+          "ms": 70,
+          "mode": "in-place",
+          "load": [
+            2.69,
+            2.95,
+            2.15
+          ]
+        },
+        {
+          "ms": 66,
+          "mode": "in-place",
+          "load": [
+            2.69,
+            2.95,
+            2.15
+          ]
+        },
+        {
+          "ms": 69,
+          "mode": "in-place",
+          "load": [
+            2.69,
+            2.95,
+            2.15
+          ]
+        },
+        {
+          "ms": 66,
+          "mode": "in-place",
+          "load": [
+            2.69,
+            2.95,
+            2.15
+          ]
+        },
+        {
+          "ms": 67,
+          "mode": "in-place",
+          "load": [
+            3.12,
+            3.03,
+            2.18
+          ]
+        },
+        {
+          "ms": 66,
+          "mode": "in-place",
+          "load": [
+            3.12,
+            3.03,
+            2.18
+          ]
+        },
+        {
+          "ms": 66,
+          "mode": "in-place",
+          "load": [
+            3.12,
+            3.03,
+            2.18
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 68,
+        "min": 66,
+        "max": 103,
+        "madPct": 2.9411764705882355
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 1490640896,
+        "afterEdits": 1248935936,
+        "processes": 2
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "No .ts edit: every string the login page renders comes from Transloco's translation files or from a template, so there is nothing a class edit could change that the harness can see. The one string a .ts file puts on the page is the auth guard's toast, and the guard runs only on the redirect to /login, not when the page reloads at /login after the edit.",
+      "memory": {
+        "peak": 1189408768,
+        "afterEdits": 955572224,
+        "processes": 2
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 126,
+          "mode": "in-place",
+          "load": [
+            2.72,
+            2.95,
+            2.17
+          ]
+        },
+        {
+          "ms": 73,
+          "mode": "in-place",
+          "load": [
+            2.58,
+            2.91,
+            2.16
+          ]
+        },
+        {
+          "ms": 74,
+          "mode": "in-place",
+          "load": [
+            2.58,
+            2.91,
+            2.16
+          ]
+        },
+        {
+          "ms": 75,
+          "mode": "in-place",
+          "load": [
+            2.58,
+            2.91,
+            2.16
+          ]
+        },
+        {
+          "ms": 74,
+          "mode": "in-place",
+          "load": [
+            2.58,
+            2.91,
+            2.16
+          ]
+        },
+        {
+          "ms": 74,
+          "mode": "in-place",
+          "load": [
+            2.58,
+            2.91,
+            2.16
+          ]
+        },
+        {
+          "ms": 74,
+          "mode": "in-place",
+          "load": [
+            2.58,
+            2.91,
+            2.16
+          ]
+        },
+        {
+          "ms": 79,
+          "mode": "in-place",
+          "load": [
+            2.45,
+            2.88,
+            2.15
+          ]
+        },
+        {
+          "ms": 73,
+          "mode": "in-place",
+          "load": [
+            2.45,
+            2.88,
+            2.15
+          ]
+        },
+        {
+          "ms": 72,
+          "mode": "in-place",
+          "load": [
+            2.45,
+            2.88,
+            2.15
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 74,
+        "min": 72,
+        "max": 126,
+        "madPct": 1.3513513513513513
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 1189408768,
+        "afterEdits": 955572224,
+        "processes": 2
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "No .ts edit: every string the login page renders comes from Transloco's translation files or from a template, so there is nothing a class edit could change that the harness can see. The one string a .ts file puts on the page is the auth guard's toast, and the guard runs only on the redirect to /login, not when the page reloads at /login after the edit.",
+      "memory": {
+        "peak": 3118682112,
+        "afterEdits": 2924130304,
+        "processes": 4
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 3137,
+          "mode": "reload",
+          "load": [
+            2.62,
+            2.88,
+            2.18
+          ]
+        },
+        {
+          "ms": 3234,
+          "mode": "reload",
+          "load": [
+            2.49,
+            2.85,
+            2.17
+          ]
+        },
+        {
+          "ms": 3591,
+          "mode": "reload",
+          "load": [
+            2.37,
+            2.82,
+            2.17
+          ]
+        },
+        {
+          "ms": 3238,
+          "mode": "reload",
+          "load": [
+            2.26,
+            2.79,
+            2.16
+          ]
+        },
+        {
+          "ms": 3049,
+          "mode": "reload",
+          "load": [
+            2.56,
+            2.84,
+            2.18
+          ]
+        },
+        {
+          "ms": 3147,
+          "mode": "reload",
+          "load": [
+            2.56,
+            2.84,
+            2.18
+          ]
+        },
+        {
+          "ms": 3076,
+          "mode": "reload",
+          "load": [
+            2.36,
+            2.79,
+            2.17
+          ]
+        },
+        {
+          "ms": 3052,
+          "mode": "reload",
+          "load": [
+            2.65,
+            2.85,
+            2.19
+          ]
+        },
+        {
+          "ms": 3109,
+          "mode": "reload",
+          "load": [
+            2.52,
+            2.82,
+            2.18
+          ]
+        },
+        {
+          "ms": 3029,
+          "mode": "reload",
+          "load": [
+            2.48,
+            2.8,
+            2.18
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 3123,
+        "min": 3029,
+        "max": 3591,
+        "madPct": 2.3214857508805635
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 3118682112,
+        "afterEdits": 2924130304,
+        "processes": 4
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 14836.180179000017,
+          "load": [
+            3.43,
+            2.95,
+            2.27
+          ],
+          "memory": {
+            "peak": 2564128768,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2283630592,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 226639872,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 53858304,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 14848.632942999946,
+          "load": [
+            3.29,
+            3,
+            2.33
+          ],
+          "memory": {
+            "peak": 2596765696,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2309283840,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 235307008,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 52174848,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 14774.60628399998,
+          "load": [
+            3.22,
+            3.04,
+            2.38
+          ],
+          "memory": {
+            "peak": 2571411456,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2289680384,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 230244352,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 51486720,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 14876.153738999972,
+          "load": [
+            3.71,
+            3.28,
+            2.51
+          ],
+          "memory": {
+            "peak": 2533879808,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2247307264,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 233947136,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 52625408,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 14903.816249000141,
+          "load": [
+            3.77,
+            3.35,
+            2.58
+          ],
+          "memory": {
+            "peak": 2545496064,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2263719936,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 230387712,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 51388416,
+                "processes": 2
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 14848.632942999946,
+        "min": 14774.60628399998,
+        "max": 14903.816249000141,
+        "madPct": 0.18534228777606243
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2564128768,
+        "min": 2533879808,
+        "max": 2596765696,
+        "madPct": 0.7266680298015361
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "registration/reset-password"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 253,
+            "raw": 19920816,
+            "gzip": 4640336
+          },
+          "css": {
+            "files": 1,
+            "raw": 503825,
+            "gzip": 86292
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 99,
+            "raw": 1922223,
+            "gzip": 534928
+          },
+          "css": {
+            "files": 1,
+            "raw": 503825,
+            "gzip": 86292
+          }
+        }
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 11717.233280999935,
+          "load": [
+            3.6,
+            3,
+            2.29
+          ],
+          "memory": {
+            "peak": 2223538176,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1943670784,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 228995072,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 50872320,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 11719.395368000027,
+          "load": [
+            3.49,
+            3.05,
+            2.35
+          ],
+          "memory": {
+            "peak": 2181550080,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1900040192,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 228511744,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 52998144,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 11749.361588999978,
+          "load": [
+            4.06,
+            3.24,
+            2.46
+          ],
+          "memory": {
+            "peak": 2262888448,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1983430656,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 225824768,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 53633024,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 12028.916671999963,
+          "load": [
+            3.52,
+            3.26,
+            2.52
+          ],
+          "memory": {
+            "peak": 2216660992,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1934364672,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 230739968,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 51556352,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 12093.953171000117,
+          "load": [
+            3.36,
+            3.29,
+            2.57
+          ],
+          "memory": {
+            "peak": 2214576128,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1929973760,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 230633472,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 53968896,
+                "processes": 2
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 11749.361588999978,
+        "min": 11717.233280999935,
+        "max": 12093.953171000117,
+        "madPct": 0.2734472656805651
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2216660992,
+        "min": 2181550080,
+        "max": 2262888448,
+        "madPct": 0.3102496964948621
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "registration/reset-password"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 253,
+            "raw": 19920816,
+            "gzip": 4640336
+          },
+          "css": {
+            "files": 1,
+            "raw": 503825,
+            "gzip": 86292
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 99,
+            "raw": 1922223,
+            "gzip": 534928
+          },
+          "css": {
+            "files": 1,
+            "raw": 503825,
+            "gzip": 86292
+          }
+        }
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 31295.62191300001,
+          "load": [
+            3.39,
+            2.98,
+            2.3
+          ],
+          "memory": {
+            "peak": 3125059584,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2221645824,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 846229504,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 57184256,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 31715.173144,
+          "load": [
+            3.49,
+            3.07,
+            2.37
+          ],
+          "memory": {
+            "peak": 3054829568,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2208931840,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 789475328,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 56422400,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 32117.269436999923,
+          "load": [
+            4.36,
+            3.33,
+            2.5
+          ],
+          "memory": {
+            "peak": 3162578944,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2285727744,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 787181568,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 89669632,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 32282.806373000145,
+          "load": [
+            3.29,
+            3.22,
+            2.51
+          ],
+          "memory": {
+            "peak": 3110174720,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2252967936,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 799739904,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 57466880,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 32023.496188000077,
+          "load": [
+            3.08,
+            3.23,
+            2.56
+          ],
+          "memory": {
+            "peak": 3156037632,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2274209792,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 809791488,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 72036352,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 32023.496188000077,
+        "min": 31295.62191300001,
+        "max": 32282.806373000145,
+        "madPct": 0.8097497646032694
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3125059584,
+        "min": 3054829568,
+        "max": 3162578944,
+        "madPct": 0.9912786354092121
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "registration/reset-password"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 165,
+            "raw": 19917017,
+            "gzip": 4620722
+          },
+          "css": {
+            "files": 1,
+            "raw": 495775,
+            "gzip": 80064
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 2,
+            "raw": 1952737,
+            "gzip": 515344
+          },
+          "css": {
+            "files": 1,
+            "raw": 495775,
+            "gzip": 80064
+          }
+        }
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 802,
+          "clean": 797
+        },
+        {
+          "error": 795,
+          "clean": 796
+        },
+        {
+          "error": 793,
+          "clean": 789
+        },
+        {
+          "error": 797,
+          "clean": 789
+        },
+        {
+          "error": 786,
+          "clean": 797
+        },
+        {
+          "error": 795,
+          "clean": 789
+        },
+        {
+          "error": 793,
+          "clean": 784
+        },
+        {
+          "error": 793,
+          "clean": 799
+        },
+        {
+          "error": 797,
+          "clean": 788
+        },
+        {
+          "error": 793,
+          "clean": 788
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 794,
+        "min": 786,
+        "max": 802,
+        "madPct": 0.12594458438287154
+      },
+      "clean": {
+        "n": 10,
+        "median": 789,
+        "min": 784,
+        "max": 799,
+        "madPct": 0.38022813688212925
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 802,
+          "clean": 789
+        },
+        {
+          "error": 799,
+          "clean": 783
+        },
+        {
+          "error": 804,
+          "clean": 791
+        },
+        {
+          "error": 803,
+          "clean": 787
+        },
+        {
+          "error": 799,
+          "clean": 794
+        },
+        {
+          "error": 804,
+          "clean": 766
+        },
+        {
+          "error": 793,
+          "clean": 786
+        },
+        {
+          "error": 793,
+          "clean": 783
+        },
+        {
+          "error": 800,
+          "clean": 787
+        },
+        {
+          "error": 793,
+          "clean": 790
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 799.5,
+        "min": 793,
+        "max": 804,
+        "madPct": 0.5003126954346466
+      },
+      "clean": {
+        "n": 10,
+        "median": 787,
+        "min": 766,
+        "max": 794,
+        "madPct": 0.44472681067344344
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 2668,
+          "clean": 2766
+        },
+        {
+          "error": 2679,
+          "clean": 2796
+        },
+        {
+          "error": 2951,
+          "clean": 2816
+        },
+        {
+          "error": 2586,
+          "clean": 2723
+        },
+        {
+          "error": 2564,
+          "clean": 2667
+        },
+        {
+          "error": 2537,
+          "clean": 2640
+        },
+        {
+          "error": 2609,
+          "clean": 2689
+        },
+        {
+          "error": 2610,
+          "clean": 2682
+        },
+        {
+          "error": 2596,
+          "clean": 2673
+        },
+        {
+          "error": 2634,
+          "clean": 2727
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 2609.5,
+        "min": 2537,
+        "max": 2951,
+        "madPct": 1.3412531136232995
+      },
+      "clean": {
+        "n": 10,
+        "median": 2706,
+        "min": 2640,
+        "max": 2816,
+        "madPct": 1.3303769401330376
+      }
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-cold",
+      "ok": false,
+      "unsupported": "No specs to run: the web UI in UI/Web has no spec files at this commit, and Kavita's tests are the .NET projects (Kavita.*.Tests) for its API."
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "test-cold",
+      "ok": false,
+      "unsupported": "No specs to run: the web UI in UI/Web has no spec files at this commit, and Kavita's tests are the .NET projects (Kavita.*.Tests) for its API."
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-cold",
+      "ok": false,
+      "unsupported": "No specs to run: the web UI in UI/Web has no spec files at this commit, and Kavita's tests are the .NET projects (Kavita.*.Tests) for its API."
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-warm",
+      "ok": false,
+      "unsupported": "No specs to run: the web UI in UI/Web has no spec files at this commit, and Kavita's tests are the .NET projects (Kavita.*.Tests) for its API."
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "test-warm",
+      "ok": false,
+      "unsupported": "No specs to run: the web UI in UI/Web has no spec files at this commit, and Kavita's tests are the .NET projects (Kavita.*.Tests) for its API."
+    },
+    {
+      "app": "kavita",
+      "label": "Kavita",
+      "kind": "real",
+      "components": 312,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-warm",
+      "ok": false,
+      "unsupported": "No specs to run: the web UI in UI/Web has no spec files at this commit, and Kavita's tests are the .NET projects (Kavita.*.Tests) for its API."
+    }
+  ]
+}

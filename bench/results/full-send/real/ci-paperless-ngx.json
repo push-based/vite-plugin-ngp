@@ -1,0 +1,2909 @@
+{
+  "environment": {
+    "date": "2026-12-20T08:59:06.148Z",
+    "commit": "9f47017",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1024-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/159.0.8154.58",
+    "versions": {
+      "@angular/core": "22.4.0-next.1",
+      "@angular/compiler-cli": "22.4.0-next.1",
+      "@angular/build": "22.4.0-next.1",
+      "@angular/cli": "22.4.0-next.1",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.4.0",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/50604311222",
+      "runner": "GitHub Actions 1000014667",
+      "image": "ubuntu26 20261214.36.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from: the 22.4.0-next.1 release plus ten commits and full-send.\n# bench/full-send: alxhub/angular branch full-send (the pure-Rust compiler beside hybrid ngp),\n# shared for benchmarking. Never merge this branch.\nANGULAR_REPO=https://github.com/alxhub/angular.git\nANGULAR_SHA=f24bff646667ffe420d7dbbf855bc02763930714\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.4.0-next.2, so it's on the\n# CLI's newest 22.4 prerelease (packages/vite-plugin-ngp/package.json holds that version). On a\n# prerelease the plugin's peer range accepts exactly this version; on a stable minor it's wider.\n# site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.4.0-next.1\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "9f47017"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null,
+    "nodeOptions": null
+  },
+  "apps": [
+    {
+      "id": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "repo": "https://github.com/paperless-ngx/paperless-ngx.git",
+      "sha": "1d0211b162172fa991bd8f9f8d64c138c4dc1d03",
+      "angularVersion": "22.4.0-next.1",
+      "angularCliVersion": "22.4.0-next.1",
+      "cli": "Angular CLI",
+      "patch": "real/paperless-ngx.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "vite.config.ngp-fullsend.mjs",
+        "api-stub.mjs",
+        "bench-proxy.conf.json",
+        "bench-specs.txt",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "npx --yes pnpm@11.15.1 install --no-frozen-lockfile --config.minimum-release-age=0"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 8972,
+          "firstPaint": 8972,
+          "rendered": 8981,
+          "answered": 488,
+          "documents": 1,
+          "memory": {
+            "peak": 1765830656,
+            "peakProcesses": 4,
+            "settled": 1643978752,
+            "settledProcesses": 3
+          },
+          "load": [
+            5.02,
+            3.21,
+            1.45
+          ]
+        },
+        {
+          "fcp": 9009,
+          "firstPaint": 9009,
+          "rendered": 9019,
+          "answered": 491,
+          "documents": 1,
+          "memory": {
+            "peak": 1759817728,
+            "peakProcesses": 4,
+            "settled": 1640636416,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.88,
+            3.14,
+            1.5
+          ]
+        },
+        {
+          "fcp": 18457.10009765625,
+          "firstPaint": 18457.10009765625,
+          "rendered": 18460,
+          "answered": 515,
+          "documents": 1,
+          "memory": {
+            "peak": 2340147200,
+            "peakProcesses": 3,
+            "settled": 2107613184,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.48,
+            2.88,
+            1.49
+          ]
+        },
+        {
+          "fcp": 9082.5,
+          "firstPaint": 9082.5,
+          "rendered": 9091,
+          "answered": 508,
+          "documents": 1,
+          "memory": {
+            "peak": 1695297536,
+            "peakProcesses": 4,
+            "settled": 1576050688,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.19,
+            2.69,
+            1.51
+          ]
+        },
+        {
+          "fcp": 8967.39990234375,
+          "firstPaint": 8967.39990234375,
+          "rendered": 8975,
+          "answered": 493,
+          "documents": 1,
+          "memory": {
+            "peak": 1726353408,
+            "peakProcesses": 4,
+            "settled": 1610383360,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.44,
+            2.68,
+            1.57
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 9009,
+        "min": 8967.39990234375,
+        "max": 18457.10009765625,
+        "madPct": 0.46176154574592077
+      },
+      "rendered": {
+        "n": 5,
+        "median": 9019,
+        "min": 8975,
+        "max": 18460,
+        "madPct": 0.487858964408471
+      },
+      "answered": {
+        "n": 5,
+        "median": 493,
+        "min": 488,
+        "max": 515,
+        "madPct": 1.0141987829614605
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1759817728,
+        "min": 1695297536,
+        "max": 2340147200,
+        "madPct": 1.9015787525922685
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1640636416,
+        "min": 1576050688,
+        "max": 2107613184,
+        "madPct": 1.8439829632551568
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 7782.199951171875,
+          "firstPaint": 7782.199951171875,
+          "rendered": 7788,
+          "answered": 492,
+          "documents": 1,
+          "memory": {
+            "peak": 1504440320,
+            "peakProcesses": 4,
+            "settled": 1391374336,
+            "settledProcesses": 3
+          },
+          "load": [
+            4.41,
+            3.16,
+            1.47
+          ]
+        },
+        {
+          "fcp": 7805.5,
+          "firstPaint": 7805.5,
+          "rendered": 7813,
+          "answered": 493,
+          "documents": 1,
+          "memory": {
+            "peak": 1512353792,
+            "peakProcesses": 4,
+            "settled": 1390784512,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.48,
+            3.08,
+            1.51
+          ]
+        },
+        {
+          "fcp": 16336.5,
+          "firstPaint": 16336.5,
+          "rendered": 16361,
+          "answered": 507,
+          "documents": 1,
+          "memory": {
+            "peak": 1863708672,
+            "peakProcesses": 4,
+            "settled": 1751355392,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.06,
+            2.76,
+            1.48
+          ]
+        },
+        {
+          "fcp": 14946.300048828125,
+          "firstPaint": 14946.300048828125,
+          "rendered": 14946,
+          "answered": 507,
+          "documents": 1,
+          "memory": {
+            "peak": 1888944128,
+            "peakProcesses": 4,
+            "settled": 1774862336,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.06,
+            2.64,
+            1.51
+          ]
+        },
+        {
+          "fcp": 7585,
+          "firstPaint": 7585,
+          "rendered": 7591,
+          "answered": 489,
+          "documents": 1,
+          "memory": {
+            "peak": 1570209792,
+            "peakProcesses": 4,
+            "settled": 1448652800,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.78,
+            2.74,
+            1.6
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 7805.5,
+        "min": 7585,
+        "max": 16336.5,
+        "madPct": 2.8249311382999167
+      },
+      "rendered": {
+        "n": 5,
+        "median": 7813,
+        "min": 7591,
+        "max": 16361,
+        "madPct": 2.8414181492384487
+      },
+      "answered": {
+        "n": 5,
+        "median": 493,
+        "min": 489,
+        "max": 507,
+        "madPct": 0.8113590263691683
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1570209792,
+        "min": 1504440320,
+        "max": 1888944128,
+        "madPct": 4.188578643126943
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1448652800,
+        "min": 1390784512,
+        "max": 1774862336,
+        "madPct": 3.9946278362903795
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 16436.10009765625,
+          "firstPaint": 16436.10009765625,
+          "rendered": 16440,
+          "answered": 14178,
+          "documents": 1,
+          "memory": {
+            "peak": 2369712128,
+            "peakProcesses": 4,
+            "settled": 2225520640,
+            "settledProcesses": 4
+          },
+          "load": [
+            4.04,
+            3.13,
+            1.47
+          ]
+        },
+        {
+          "fcp": 16318.39990234375,
+          "firstPaint": 16318.39990234375,
+          "rendered": 16323,
+          "answered": 14084,
+          "documents": 1,
+          "memory": {
+            "peak": 2417188864,
+            "peakProcesses": 4,
+            "settled": 2284085248,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.09,
+            3.01,
+            1.51
+          ]
+        },
+        {
+          "fcp": 16296.89990234375,
+          "firstPaint": 16296.89990234375,
+          "rendered": 16298,
+          "answered": 14024,
+          "documents": 1,
+          "memory": {
+            "peak": 2401153024,
+            "peakProcesses": 4,
+            "settled": 2260901888,
+            "settledProcesses": 4
+          },
+          "load": [
+            1.75,
+            2.64,
+            1.47
+          ]
+        },
+        {
+          "fcp": 16435,
+          "firstPaint": 16435,
+          "rendered": 16441,
+          "answered": 14159,
+          "documents": 1,
+          "memory": {
+            "peak": 2413068288,
+            "peakProcesses": 4,
+            "settled": 2271178752,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.31,
+            2.67,
+            1.54
+          ]
+        },
+        {
+          "fcp": 16318,
+          "firstPaint": 16318,
+          "rendered": 16322,
+          "answered": 14043,
+          "documents": 1,
+          "memory": {
+            "peak": 2398932992,
+            "peakProcesses": 4,
+            "settled": 2263683072,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.14,
+            2.82,
+            1.63
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 16318.39990234375,
+        "min": 16296.89990234375,
+        "max": 16436.10009765625,
+        "madPct": 0.13175311383876576
+      },
+      "rendered": {
+        "n": 5,
+        "median": 16323,
+        "min": 16298,
+        "max": 16441,
+        "madPct": 0.1531581204435459
+      },
+      "answered": {
+        "n": 5,
+        "median": 14084,
+        "min": 14024,
+        "max": 14178,
+        "madPct": 0.4260153365521159
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2401153024,
+        "min": 2369712128,
+        "max": 2417188864,
+        "madPct": 0.49623093076137076
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2263683072,
+        "min": 2225520640,
+        "max": 2284085248,
+        "madPct": 0.3311276252720946
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 6860,
+          "firstPaint": 6860,
+          "rendered": 6869,
+          "answered": 486,
+          "documents": 1,
+          "memory": {
+            "peak": 1015652352,
+            "peakProcesses": 4,
+            "settled": 958595072,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.1,
+            2.88,
+            1.76
+          ]
+        },
+        {
+          "fcp": 6615.10009765625,
+          "firstPaint": 6615.10009765625,
+          "rendered": 6623,
+          "answered": 478,
+          "documents": 1,
+          "memory": {
+            "peak": 1023967232,
+            "peakProcesses": 4,
+            "settled": 950194176,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.98,
+            2.9,
+            1.81
+          ]
+        },
+        {
+          "fcp": 6562.5,
+          "firstPaint": 6562.5,
+          "rendered": 6572,
+          "answered": 467,
+          "documents": 1,
+          "memory": {
+            "peak": 1007362048,
+            "peakProcesses": 4,
+            "settled": 939495424,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.64,
+            2.82,
+            1.82
+          ]
+        },
+        {
+          "fcp": 6606.39990234375,
+          "firstPaint": 6606.39990234375,
+          "rendered": 6614,
+          "answered": 474,
+          "documents": 1,
+          "memory": {
+            "peak": 966475776,
+            "peakProcesses": 4,
+            "settled": 966131712,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.52,
+            2.78,
+            1.84
+          ]
+        },
+        {
+          "fcp": 6609.5,
+          "firstPaint": 6609.5,
+          "rendered": 6620,
+          "answered": 483,
+          "documents": 1,
+          "memory": {
+            "peak": 999264256,
+            "peakProcesses": 4,
+            "settled": 964882432,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.62,
+            2.8,
+            1.89
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 6609.5,
+        "min": 6562.5,
+        "max": 6860,
+        "madPct": 0.08472800750813224
+      },
+      "rendered": {
+        "n": 5,
+        "median": 6620,
+        "min": 6572,
+        "max": 6869,
+        "madPct": 0.09063444108761329
+      },
+      "answered": {
+        "n": 5,
+        "median": 478,
+        "min": 467,
+        "max": 486,
+        "madPct": 1.0460251046025104
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1007362048,
+        "min": 966475776,
+        "max": 1023967232,
+        "madPct": 0.8229716432596833
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 958595072,
+        "min": 939495424,
+        "max": 966131712,
+        "madPct": 0.7862172694332399
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 5310.5,
+          "firstPaint": 5310.5,
+          "rendered": 5313,
+          "answered": 508,
+          "documents": 1,
+          "memory": {
+            "peak": 887402496,
+            "peakProcesses": 4,
+            "settled": 841101312,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.73,
+            3.02,
+            1.81
+          ]
+        },
+        {
+          "fcp": 5039.800048828125,
+          "firstPaint": 5039.800048828125,
+          "rendered": 5043,
+          "answered": 481,
+          "documents": 1,
+          "memory": {
+            "peak": 893145088,
+            "peakProcesses": 4,
+            "settled": 854319104,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.83,
+            2.87,
+            1.81
+          ]
+        },
+        {
+          "fcp": 4974.60009765625,
+          "firstPaint": 4974.60009765625,
+          "rendered": 4974,
+          "answered": 462,
+          "documents": 1,
+          "memory": {
+            "peak": 882470912,
+            "peakProcesses": 4,
+            "settled": 815800320,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.75,
+            2.84,
+            1.84
+          ]
+        },
+        {
+          "fcp": 5034.699951171875,
+          "firstPaint": 5034.699951171875,
+          "rendered": 5049,
+          "answered": 479,
+          "documents": 1,
+          "memory": {
+            "peak": 936976384,
+            "peakProcesses": 4,
+            "settled": 861741056,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.97,
+            2.87,
+            1.88
+          ]
+        },
+        {
+          "fcp": 4990.60009765625,
+          "firstPaint": 4990.60009765625,
+          "rendered": 4993,
+          "answered": 483,
+          "documents": 1,
+          "memory": {
+            "peak": 892686336,
+            "peakProcesses": 4,
+            "settled": 827211776,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.44,
+            2.97,
+            1.95
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 5034.699951171875,
+        "min": 4974.60009765625,
+        "max": 5310.5,
+        "madPct": 0.8759182065131872
+      },
+      "rendered": {
+        "n": 5,
+        "median": 5043,
+        "min": 4974,
+        "max": 5313,
+        "madPct": 0.99147332936744
+      },
+      "answered": {
+        "n": 5,
+        "median": 481,
+        "min": 462,
+        "max": 508,
+        "madPct": 0.4158004158004158
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 892686336,
+        "min": 882470912,
+        "max": 936976384,
+        "madPct": 0.591903313282035
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 841101312,
+        "min": 815800320,
+        "max": 861741056,
+        "madPct": 1.65135112760352
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 14328.89990234375,
+          "firstPaint": 14328.89990234375,
+          "rendered": 14331,
+          "answered": 13186,
+          "documents": 1,
+          "memory": {
+            "peak": 1635561472,
+            "peakProcesses": 4,
+            "settled": 1635561472,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.45,
+            2.98,
+            1.82
+          ]
+        },
+        {
+          "fcp": 13749.89990234375,
+          "firstPaint": 13749.89990234375,
+          "rendered": 13746,
+          "answered": 12648,
+          "documents": 1,
+          "memory": {
+            "peak": 1752043520,
+            "peakProcesses": 4,
+            "settled": 1746239488,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.54,
+            2.81,
+            1.8
+          ]
+        },
+        {
+          "fcp": 13275.89990234375,
+          "firstPaint": 13275.89990234375,
+          "rendered": 13277,
+          "answered": 12198,
+          "documents": 1,
+          "memory": {
+            "peak": 1729331200,
+            "peakProcesses": 4,
+            "settled": 1729331200,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.77,
+            2.84,
+            1.85
+          ]
+        },
+        {
+          "fcp": 13524.89990234375,
+          "firstPaint": 13524.89990234375,
+          "rendered": 13520,
+          "answered": 12441,
+          "documents": 1,
+          "memory": {
+            "peak": 1720283136,
+            "peakProcesses": 4,
+            "settled": 1704206336,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.73,
+            2.83,
+            1.88
+          ]
+        },
+        {
+          "fcp": 13376.10009765625,
+          "firstPaint": 13376.10009765625,
+          "rendered": 13377,
+          "answered": 12269,
+          "documents": 1,
+          "memory": {
+            "peak": 1752039424,
+            "peakProcesses": 4,
+            "settled": 1752039424,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.64,
+            3.02,
+            1.97
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 13524.89990234375,
+        "min": 13275.89990234375,
+        "max": 14328.89990234375,
+        "madPct": 1.6635982641247453
+      },
+      "rendered": {
+        "n": 5,
+        "median": 13520,
+        "min": 13277,
+        "max": 14331,
+        "madPct": 1.6715976331360947
+      },
+      "answered": {
+        "n": 5,
+        "median": 12441,
+        "min": 12198,
+        "max": 13186,
+        "madPct": 1.663853387991319
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 1729331200,
+        "min": 1635561472,
+        "max": 1752043520,
+        "madPct": 1.3131217432496447
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 1729331200,
+        "min": 1635561472,
+        "max": 1752039424,
+        "madPct": 1.3131217432496447
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 75,
+          "mode": "in-place",
+          "load": [
+            3.27,
+            2.99,
+            1.99
+          ]
+        },
+        {
+          "ms": 73,
+          "mode": "in-place",
+          "load": [
+            3.17,
+            2.97,
+            1.99
+          ]
+        },
+        {
+          "ms": 75,
+          "mode": "in-place",
+          "load": [
+            3.17,
+            2.97,
+            1.99
+          ]
+        },
+        {
+          "ms": 74,
+          "mode": "in-place",
+          "load": [
+            3.17,
+            2.97,
+            1.99
+          ]
+        },
+        {
+          "ms": 75,
+          "mode": "in-place",
+          "load": [
+            3.17,
+            2.97,
+            1.99
+          ]
+        },
+        {
+          "ms": 76,
+          "mode": "in-place",
+          "load": [
+            3.17,
+            2.97,
+            1.99
+          ]
+        },
+        {
+          "ms": 79,
+          "mode": "in-place",
+          "load": [
+            3.17,
+            2.97,
+            1.99
+          ]
+        },
+        {
+          "ms": 75,
+          "mode": "in-place",
+          "load": [
+            2.92,
+            2.92,
+            1.98
+          ]
+        },
+        {
+          "ms": 77,
+          "mode": "in-place",
+          "load": [
+            2.92,
+            2.92,
+            1.98
+          ]
+        },
+        {
+          "ms": 71,
+          "mode": "in-place",
+          "load": [
+            2.92,
+            2.92,
+            1.98
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 75,
+        "min": 71,
+        "max": 79,
+        "madPct": 1.3333333333333333
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 1104384000,
+        "afterEdits": 943431680,
+        "processes": 3
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 836,
+          "mode": "reload",
+          "load": [
+            3.89,
+            3.12,
+            2.05
+          ]
+        },
+        {
+          "ms": 718,
+          "mode": "reload",
+          "load": [
+            3.89,
+            3.12,
+            2.05
+          ]
+        },
+        {
+          "ms": 712,
+          "mode": "reload",
+          "load": [
+            4.38,
+            3.24,
+            2.1
+          ]
+        },
+        {
+          "ms": 819,
+          "mode": "reload",
+          "load": [
+            4.38,
+            3.24,
+            2.1
+          ]
+        },
+        {
+          "ms": 792,
+          "mode": "reload",
+          "load": [
+            4.38,
+            3.24,
+            2.1
+          ]
+        },
+        {
+          "ms": 705,
+          "mode": "reload",
+          "load": [
+            4.99,
+            3.38,
+            2.15
+          ]
+        },
+        {
+          "ms": 686,
+          "mode": "reload",
+          "load": [
+            4.99,
+            3.38,
+            2.15
+          ]
+        },
+        {
+          "ms": 857,
+          "mode": "reload",
+          "load": [
+            4.99,
+            3.38,
+            2.15
+          ]
+        },
+        {
+          "ms": 786,
+          "mode": "reload",
+          "load": [
+            4.59,
+            3.33,
+            2.14
+          ]
+        },
+        {
+          "ms": 695,
+          "mode": "reload",
+          "load": [
+            4.59,
+            3.33,
+            2.14
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 752,
+        "min": 686,
+        "max": 857,
+        "madPct": 6.914893617021277
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 1104384000,
+        "afterEdits": 943431680,
+        "processes": 3
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 78,
+          "mode": "in-place",
+          "load": [
+            4.52,
+            3.35,
+            2.16
+          ]
+        },
+        {
+          "ms": 78,
+          "mode": "in-place",
+          "load": [
+            4.52,
+            3.35,
+            2.16
+          ]
+        },
+        {
+          "ms": 78,
+          "mode": "in-place",
+          "load": [
+            4.16,
+            3.29,
+            2.14
+          ]
+        },
+        {
+          "ms": 76,
+          "mode": "in-place",
+          "load": [
+            4.16,
+            3.29,
+            2.14
+          ]
+        },
+        {
+          "ms": 76,
+          "mode": "in-place",
+          "load": [
+            4.16,
+            3.29,
+            2.14
+          ]
+        },
+        {
+          "ms": 80,
+          "mode": "in-place",
+          "load": [
+            4.16,
+            3.29,
+            2.14
+          ]
+        },
+        {
+          "ms": 77,
+          "mode": "in-place",
+          "load": [
+            4.16,
+            3.29,
+            2.14
+          ]
+        },
+        {
+          "ms": 77,
+          "mode": "in-place",
+          "load": [
+            4.16,
+            3.29,
+            2.14
+          ]
+        },
+        {
+          "ms": 77,
+          "mode": "in-place",
+          "load": [
+            4.15,
+            3.31,
+            2.16
+          ]
+        },
+        {
+          "ms": 79,
+          "mode": "in-place",
+          "load": [
+            4.15,
+            3.31,
+            2.16
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 77.5,
+        "min": 76,
+        "max": 80,
+        "madPct": 0.6451612903225806
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 911007744,
+        "afterEdits": 635965440,
+        "processes": 3
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 817,
+          "mode": "reload",
+          "load": [
+            3.81,
+            3.25,
+            2.14
+          ]
+        },
+        {
+          "ms": 702,
+          "mode": "reload",
+          "load": [
+            3.81,
+            3.25,
+            2.14
+          ]
+        },
+        {
+          "ms": 900,
+          "mode": "reload",
+          "load": [
+            3.59,
+            3.21,
+            2.14
+          ]
+        },
+        {
+          "ms": 797,
+          "mode": "reload",
+          "load": [
+            3.59,
+            3.21,
+            2.14
+          ]
+        },
+        {
+          "ms": 691,
+          "mode": "reload",
+          "load": [
+            3.59,
+            3.21,
+            2.14
+          ]
+        },
+        {
+          "ms": 865,
+          "mode": "reload",
+          "load": [
+            3.3,
+            3.16,
+            2.13
+          ]
+        },
+        {
+          "ms": 794,
+          "mode": "reload",
+          "load": [
+            3.3,
+            3.16,
+            2.13
+          ]
+        },
+        {
+          "ms": 745,
+          "mode": "reload",
+          "load": [
+            3.3,
+            3.16,
+            2.13
+          ]
+        },
+        {
+          "ms": 748,
+          "mode": "reload",
+          "load": [
+            3.12,
+            3.12,
+            2.12
+          ]
+        },
+        {
+          "ms": 673,
+          "mode": "reload",
+          "load": [
+            3.12,
+            3.12,
+            2.12
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 771,
+        "min": 673,
+        "max": 900,
+        "madPct": 7.457846952010376
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 911007744,
+        "afterEdits": 635965440,
+        "processes": 3
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 3042,
+          "mode": "in-place",
+          "load": [
+            3.54,
+            3.21,
+            2.17
+          ]
+        },
+        {
+          "ms": 2785,
+          "mode": "in-place",
+          "load": [
+            3.41,
+            3.19,
+            2.17
+          ]
+        },
+        {
+          "ms": 2775,
+          "mode": "in-place",
+          "load": [
+            3.41,
+            3.19,
+            2.17
+          ]
+        },
+        {
+          "ms": 2889,
+          "mode": "in-place",
+          "load": [
+            3.94,
+            3.3,
+            2.22
+          ]
+        },
+        {
+          "ms": 2982,
+          "mode": "in-place",
+          "load": [
+            4.11,
+            3.35,
+            2.24
+          ]
+        },
+        {
+          "ms": 2783,
+          "mode": "in-place",
+          "load": [
+            3.78,
+            3.29,
+            2.22
+          ]
+        },
+        {
+          "ms": 2923,
+          "mode": "in-place",
+          "load": [
+            3.78,
+            3.29,
+            2.22
+          ]
+        },
+        {
+          "ms": 3008,
+          "mode": "in-place",
+          "load": [
+            3.87,
+            3.32,
+            2.24
+          ]
+        },
+        {
+          "ms": 2882,
+          "mode": "in-place",
+          "load": [
+            3.8,
+            3.32,
+            2.24
+          ]
+        },
+        {
+          "ms": 2884,
+          "mode": "in-place",
+          "load": [
+            3.66,
+            3.3,
+            2.24
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 2886.5,
+        "min": 2775,
+        "max": 3042,
+        "madPct": 3.4124372076909752
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 2464329728,
+        "afterEdits": 1721815040,
+        "processes": 4
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 3521,
+          "mode": "reload",
+          "load": [
+            3.06,
+            3.18,
+            2.22
+          ]
+        },
+        {
+          "ms": 3646,
+          "mode": "reload",
+          "load": [
+            3.06,
+            3.18,
+            2.22
+          ]
+        },
+        {
+          "ms": 3645,
+          "mode": "reload",
+          "load": [
+            3.45,
+            3.26,
+            2.25
+          ]
+        },
+        {
+          "ms": 3461,
+          "mode": "reload",
+          "load": [
+            3.26,
+            3.22,
+            2.25
+          ]
+        },
+        {
+          "ms": 3680,
+          "mode": "reload",
+          "load": [
+            3.08,
+            3.19,
+            2.24
+          ]
+        },
+        {
+          "ms": 3580,
+          "mode": "reload",
+          "load": [
+            2.91,
+            3.15,
+            2.23
+          ]
+        },
+        {
+          "ms": 3464,
+          "mode": "reload",
+          "load": [
+            2.76,
+            3.11,
+            2.23
+          ]
+        },
+        {
+          "ms": 3649,
+          "mode": "reload",
+          "load": [
+            2.78,
+            3.11,
+            2.23
+          ]
+        },
+        {
+          "ms": 3577,
+          "mode": "reload",
+          "load": [
+            2.55,
+            3.06,
+            2.22
+          ]
+        },
+        {
+          "ms": 3521,
+          "mode": "reload",
+          "load": [
+            2.55,
+            3.06,
+            2.22
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 3578.5,
+        "min": 3461,
+        "max": 3680,
+        "madPct": 1.8722928601369289
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 2464329728,
+        "afterEdits": 1721815040,
+        "processes": 4
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 25309.373794000014,
+          "load": [
+            2.53,
+            2.98,
+            2.27
+          ],
+          "memory": {
+            "peak": 2688589824,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2514714624,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 173875200,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 25853.637451000046,
+          "load": [
+            2.9,
+            3,
+            2.34
+          ],
+          "memory": {
+            "peak": 2695458816,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2510168064,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 185290752,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 25523.76240700006,
+          "load": [
+            3.2,
+            3.02,
+            2.4
+          ],
+          "memory": {
+            "peak": 2679652352,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2494586880,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 185065472,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 25746.051057999954,
+          "load": [
+            3.38,
+            3.11,
+            2.48
+          ],
+          "memory": {
+            "peak": 2601590784,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2421452800,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 180137984,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 26357.534510999918,
+          "load": [
+            2.98,
+            3.03,
+            2.5
+          ],
+          "memory": {
+            "peak": 2766929920,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2585313280,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 181616640,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 25746.051057999954,
+        "min": 25309.373794000014,
+        "max": 26357.534510999918,
+        "madPct": 0.8633893038552904
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2688589824,
+        "min": 2601590784,
+        "max": 2766929920,
+        "madPct": 0.3324222951459032
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "tags"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 7,
+            "raw": 5546005,
+            "gzip": 1541915
+          },
+          "css": {
+            "files": 1,
+            "raw": 276785,
+            "gzip": 38049
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 1,
+            "raw": 3203473,
+            "gzip": 854898
+          },
+          "css": {
+            "files": 1,
+            "raw": 276785,
+            "gzip": 38049
+          }
+        }
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 23445.285864999983,
+          "load": [
+            2.34,
+            2.9,
+            2.26
+          ],
+          "memory": {
+            "peak": 2152275968,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1976270848,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 176005120,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 23228.90422399994,
+          "load": [
+            3.18,
+            3.06,
+            2.38
+          ],
+          "memory": {
+            "peak": 2006962176,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1829134336,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 177827840,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 23250.629719999968,
+          "load": [
+            3.27,
+            3.04,
+            2.42
+          ],
+          "memory": {
+            "peak": 2089820160,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1910378496,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 179441664,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 23932.144436999923,
+          "load": [
+            2.57,
+            2.94,
+            2.44
+          ],
+          "memory": {
+            "peak": 2020794368,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1846935552,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 173858816,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 24010.267305999994,
+          "load": [
+            3.56,
+            3.16,
+            2.56
+          ],
+          "memory": {
+            "peak": 2128646144,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 1950330880,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 178315264,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 23445.285864999983,
+        "min": 23228.90422399994,
+        "max": 24010.267305999994,
+        "madPct": 0.9229217431853385
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2089820160,
+        "min": 2006962176,
+        "max": 2152275968,
+        "madPct": 2.9885733325493424
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "tags"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 7,
+            "raw": 5546005,
+            "gzip": 1541915
+          },
+          "css": {
+            "files": 1,
+            "raw": 276785,
+            "gzip": 38049
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 1,
+            "raw": 3203473,
+            "gzip": 854898
+          },
+          "css": {
+            "files": 1,
+            "raw": 276785,
+            "gzip": 38049
+          }
+        }
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 31916.277133000083,
+          "load": [
+            3.04,
+            3.02,
+            2.32
+          ],
+          "memory": {
+            "peak": 3156983808,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2859261952,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 247558144,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 50163712,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 31855.86100500007,
+          "load": [
+            2.43,
+            2.9,
+            2.34
+          ],
+          "memory": {
+            "peak": 3203203072,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2897448960,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 254144512,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 51609600,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 30785.50853500003,
+          "load": [
+            3.25,
+            3.05,
+            2.44
+          ],
+          "memory": {
+            "peak": 3249557504,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2955878400,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 243339264,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 50339840,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 32052.340756999794,
+          "load": [
+            3.04,
+            3.05,
+            2.49
+          ],
+          "memory": {
+            "peak": 3232505856,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 2933661696,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 246829056,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 52015104,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 32064.91388899996,
+          "load": [
+            3.09,
+            3.06,
+            2.54
+          ],
+          "memory": {
+            "peak": 3466637312,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3164708864,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 250511360,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 51417088,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 31916.277133000083,
+        "min": 30785.50853500003,
+        "max": 32064.91388899996,
+        "madPct": 0.42631420774018497
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3232505856,
+        "min": 3156983808,
+        "max": 3466637312,
+        "madPct": 0.9065036632682283
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "tags"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 7,
+            "raw": 5588153,
+            "gzip": 1554490
+          },
+          "css": {
+            "files": 1,
+            "raw": 280845,
+            "gzip": 38452
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 2,
+            "raw": 3245664,
+            "gzip": 867536
+          },
+          "css": {
+            "files": 1,
+            "raw": 280845,
+            "gzip": 38452
+          }
+        }
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 572,
+          "clean": 574
+        },
+        {
+          "error": 578,
+          "clean": 572
+        },
+        {
+          "error": 578,
+          "clean": 581
+        },
+        {
+          "error": 580,
+          "clean": 569
+        },
+        {
+          "error": 576,
+          "clean": 561
+        },
+        {
+          "error": 567,
+          "clean": 566
+        },
+        {
+          "error": 572,
+          "clean": 559
+        },
+        {
+          "error": 566,
+          "clean": 587
+        },
+        {
+          "error": 567,
+          "clean": 560
+        },
+        {
+          "error": 573,
+          "clean": 570
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 572.5,
+        "min": 566,
+        "max": 580,
+        "madPct": 0.9606986899563319
+      },
+      "clean": {
+        "n": 10,
+        "median": 569.5,
+        "min": 559,
+        "max": 587,
+        "madPct": 1.1413520632133451
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 563,
+          "clean": 572
+        },
+        {
+          "error": 565,
+          "clean": 575
+        },
+        {
+          "error": 579,
+          "clean": 567
+        },
+        {
+          "error": 570,
+          "clean": 568
+        },
+        {
+          "error": 569,
+          "clean": 563
+        },
+        {
+          "error": 570,
+          "clean": 566
+        },
+        {
+          "error": 571,
+          "clean": 571
+        },
+        {
+          "error": 573,
+          "clean": 592
+        },
+        {
+          "error": 577,
+          "clean": 565
+        },
+        {
+          "error": 562,
+          "clean": 566
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 570,
+        "min": 562,
+        "max": 579,
+        "madPct": 0.7017543859649122
+      },
+      "clean": {
+        "n": 10,
+        "median": 567.5,
+        "min": 563,
+        "max": 592,
+        "madPct": 0.5286343612334802
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 2020,
+          "clean": 1919
+        },
+        {
+          "error": 1796,
+          "clean": 1931
+        },
+        {
+          "error": 1905,
+          "clean": 1873
+        },
+        {
+          "error": 1775,
+          "clean": 2044
+        },
+        {
+          "error": 1770,
+          "clean": 1874
+        },
+        {
+          "error": 1873,
+          "clean": 1849
+        },
+        {
+          "error": 1825,
+          "clean": 1897
+        },
+        {
+          "error": 1843,
+          "clean": 1900
+        },
+        {
+          "error": 1756,
+          "clean": 1983
+        },
+        {
+          "error": 1758,
+          "clean": 1887
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 1810.5,
+        "min": 1756,
+        "max": 2020,
+        "madPct": 2.568351284175642
+      },
+      "clean": {
+        "n": 10,
+        "median": 1898.5,
+        "min": 1849,
+        "max": 2044,
+        "madPct": 1.3168290755859888
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [
+        "tests exited 0, 0 passed, 0 failed\n.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:113:33\n ❯ Subscriber._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:80:26\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/observable/zip.js:50:36\n ❯ OperatorSubscriber._this._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/operators/OperatorSubscriber.js:33:21\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:69:34\n ❯ Object.errorContext node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/util/errorContext.js:22:9\n ❯ Subject.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:59:24\nThis error originated in \"src/app/guards/dirty-form.guard.spec.ts\" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.\n⎯⎯⎯⎯⎯ Uncaught Exception ⎯⎯⎯⎯⎯\nTypeError: Cannot read properties of null (reading 'removeChild')\n ❯ Object.next node_modules/.pnpm/@ng-bootstrap+ng-bootstrap@21.0.0_@angular+common@22.4.0-next.1_@angular+core@22.4.0-ne_2c03bedc8ec22eb97d97771cb25141c6/node_modules/src/modal/modal-ref.ts:208:30\n ❯ ConsumerObserver.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:113:33\n ❯ Subscriber._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:80:26\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:69:34\n ❯ Object.errorContext node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/util/errorContext.js:22:9\n ❯ Subject.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:59:24\n ❯ node_modules/.pnpm/@ng-bootstrap+ng-bootstrap@21.0.0_@angular+common@22.4.0-next.1_@angular+core@22.4.0-ne_2c03bedc8ec22eb97d97771cb25141c6/node_modules/@ng-bootstrap/ng-bootstrap/fesm2022/_ngb-ngbootstrap-utilities.mjs:354:29\n    352|             zone.run(() => {\n    353|                 endFn();\n    354|                 transition$.next();\n       |                             ^\n    355|                 transition$.complete();\n    356|             });\n ❯ NoopNgZone.run node_modules/.pnpm/k8-fastbuild-ST-fdfa778d11ba/bin/packages/core/src/zone/ng_zone.ts:559:15\n ❯ Object.next node_modules/.pnpm/@ng-bootstrap+ng-bootstrap@21.0.0_@angular+common@22.4.0-next.1_@angular+core@22.4.0-ne_2c03bedc8ec22eb97d97771cb25141c6/node_modules/@ng-bootstrap/ng-bootstrap/fesm2022/_ngb-ngbootstrap-utilities.mjs:352:18\nThis error originated in \"src/app/guards/dirty-form.guard.spec.ts\" test file. It doesn't mean the error was thrown inside the file itself, but while it was runn"
+      ],
+      "samples": [
+        {
+          "ms": 164892.89871300012,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.55,
+            5.29,
+            4.01
+          ],
+          "memory": {
+            "peak": 2690207744,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 164198.5999040003,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.52,
+            6.25,
+            5.05
+          ],
+          "memory": {
+            "peak": 2598129664,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 163977.4601370003,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            6.91,
+            6.1,
+            5.37
+          ],
+          "memory": {
+            "peak": 2694959104,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 163872.72458799975,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.28,
+            6,
+            5.5
+          ],
+          "memory": {
+            "peak": 2672111616,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 163345.63867900008,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            6.37,
+            5.84,
+            5.58
+          ],
+          "memory": {
+            "peak": 2618851328,
+            "peakProcesses": 5
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 163977.4601370003,
+        "min": 163345.63867900008,
+        "max": 164892.89871300012,
+        "madPct": 0.1348598562358678
+      },
+      "passed": 1944,
+      "files": 200,
+      "memoryPeak": {
+        "n": 5,
+        "median": 2672111616,
+        "min": 2598129664,
+        "max": 2694959104,
+        "madPct": 0.8550349417739292
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [
+        "tests exited 0, 0 passed, 0 failed\n.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:113:33\n ❯ Subscriber._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:80:26\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/observable/zip.js:50:36\n ❯ OperatorSubscriber._this._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/operators/OperatorSubscriber.js:33:21\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:69:34\n ❯ Object.errorContext node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/util/errorContext.js:22:9\n ❯ Subject.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:59:24\nThis error originated in \"src/app/guards/dirty-form.guard.spec.ts\" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.\n⎯⎯⎯⎯⎯ Uncaught Exception ⎯⎯⎯⎯⎯\nTypeError: Cannot read properties of null (reading 'removeChild')\n ❯ Object.next node_modules/.pnpm/@ng-bootstrap+ng-bootstrap@21.0.0_@angular+common@22.4.0-next.1_@angular+core@22.4.0-ne_2c03bedc8ec22eb97d97771cb25141c6/node_modules/src/modal/modal-ref.ts:208:30\n ❯ ConsumerObserver.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:113:33\n ❯ Subscriber._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:80:26\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:69:34\n ❯ Object.errorContext node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/util/errorContext.js:22:9\n ❯ Subject.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:59:24\n ❯ node_modules/.pnpm/@ng-bootstrap+ng-bootstrap@21.0.0_@angular+common@22.4.0-next.1_@angular+core@22.4.0-ne_2c03bedc8ec22eb97d97771cb25141c6/node_modules/@ng-bootstrap/ng-bootstrap/fesm2022/_ngb-ngbootstrap-utilities.mjs:354:29\n    352|             zone.run(() => {\n    353|                 endFn();\n    354|                 transition$.next();\n       |                             ^\n    355|                 transition$.complete();\n    356|             });\n ❯ NoopNgZone.run node_modules/.pnpm/k8-fastbuild-ST-fdfa778d11ba/bin/packages/core/src/zone/ng_zone.ts:559:15\n ❯ Object.next node_modules/.pnpm/@ng-bootstrap+ng-bootstrap@21.0.0_@angular+common@22.4.0-next.1_@angular+core@22.4.0-ne_2c03bedc8ec22eb97d97771cb25141c6/node_modules/@ng-bootstrap/ng-bootstrap/fesm2022/_ngb-ngbootstrap-utilities.mjs:352:18\nThis error originated in \"src/app/guards/dirty-form.guard.spec.ts\" test file. It doesn't mean the error was thrown inside the file itself, but while it was runn",
+        "tests exited 0, 0 passed, 0 failed\n.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:113:33\n ❯ Subscriber._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:80:26\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/observable/zip.js:50:36\n ❯ OperatorSubscriber._this._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/operators/OperatorSubscriber.js:33:21\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:69:34\n ❯ Object.errorContext node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/util/errorContext.js:22:9\n ❯ Subject.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:59:24\nThis error originated in \"src/app/guards/dirty-form.guard.spec.ts\" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.\n⎯⎯⎯⎯⎯ Uncaught Exception ⎯⎯⎯⎯⎯\nTypeError: Cannot read properties of null (reading 'removeChild')\n ❯ Object.next node_modules/.pnpm/@ng-bootstrap+ng-bootstrap@21.0.0_@angular+common@22.4.0-next.1_@angular+core@22.4.0-ne_2c03bedc8ec22eb97d97771cb25141c6/node_modules/src/modal/modal-ref.ts:208:30\n ❯ ConsumerObserver.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:113:33\n ❯ Subscriber._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:80:26\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:69:34\n ❯ Object.errorContext node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/util/errorContext.js:22:9\n ❯ Subject.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:59:24\n ❯ node_modules/.pnpm/@ng-bootstrap+ng-bootstrap@21.0.0_@angular+common@22.4.0-next.1_@angular+core@22.4.0-ne_2c03bedc8ec22eb97d97771cb25141c6/node_modules/@ng-bootstrap/ng-bootstrap/fesm2022/_ngb-ngbootstrap-utilities.mjs:354:29\n    352|             zone.run(() => {\n    353|                 endFn();\n    354|                 transition$.next();\n       |                             ^\n    355|                 transition$.complete();\n    356|             });\n ❯ NoopNgZone.run node_modules/.pnpm/k8-fastbuild-ST-fdfa778d11ba/bin/packages/core/src/zone/ng_zone.ts:559:15\n ❯ Object.next node_modules/.pnpm/@ng-bootstrap+ng-bootstrap@21.0.0_@angular+common@22.4.0-next.1_@angular+core@22.4.0-ne_2c03bedc8ec22eb97d97771cb25141c6/node_modules/@ng-bootstrap/ng-bootstrap/fesm2022/_ngb-ngbootstrap-utilities.mjs:352:18\nThis error originated in \"src/app/guards/dirty-form.guard.spec.ts\" test file. It doesn't mean the error was thrown inside the file itself, but while it was runn"
+      ],
+      "samples": [
+        {
+          "ms": 163216.1409450001,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.15,
+            5.58,
+            4.54
+          ],
+          "memory": {
+            "peak": 2414583808,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 162878.8066250002,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.8,
+            5.97,
+            5.13
+          ],
+          "memory": {
+            "peak": 2477887488,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 162917.7753349999,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.24,
+            5.73,
+            5.35
+          ],
+          "memory": {
+            "peak": 2446594048,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 162567.60535700014,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.11,
+            5.55,
+            5.46
+          ],
+          "memory": {
+            "peak": 2464628736,
+            "peakProcesses": 5
+          }
+        },
+        {
+          "ms": 162557.03541100025,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.53,
+            5.62,
+            5.54
+          ],
+          "memory": {
+            "peak": 2514698240,
+            "peakProcesses": 5
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 162878.8066250002,
+        "min": 162557.03541100025,
+        "max": 163216.1409450001,
+        "madPct": 0.19106308208442901
+      },
+      "passed": 1944,
+      "files": 200,
+      "memoryPeak": {
+        "n": 5,
+        "median": 2464628736,
+        "min": 2414583808,
+        "max": 2514698240,
+        "madPct": 0.7317405553450465
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 105368.76805600012,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.72,
+            5.7,
+            4.75
+          ],
+          "memory": {
+            "peak": 2650509312,
+            "peakProcesses": 7
+          }
+        },
+        {
+          "ms": 106176.440802,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            4.96,
+            5.66,
+            5.16
+          ],
+          "memory": {
+            "peak": 2663841792,
+            "peakProcesses": 7
+          }
+        },
+        {
+          "ms": 103968.97059499985,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.27,
+            5.48,
+            5.31
+          ],
+          "memory": {
+            "peak": 2785558528,
+            "peakProcesses": 7
+          }
+        },
+        {
+          "ms": 105134.99992299965,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.39,
+            5.54,
+            5.47
+          ],
+          "memory": {
+            "peak": 2876157952,
+            "peakProcesses": 7
+          }
+        },
+        {
+          "ms": 104201.67367199995,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.59,
+            5.59,
+            5.54
+          ],
+          "memory": {
+            "peak": 2712334336,
+            "peakProcesses": 7
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 105134.99992299965,
+        "min": 103968.97059499985,
+        "max": 106176.440802,
+        "madPct": 0.8877407634786358
+      },
+      "passed": 1944,
+      "files": 200,
+      "memoryPeak": {
+        "n": 5,
+        "median": 2712334336,
+        "min": 2650509312,
+        "max": 2876157952,
+        "madPct": 2.27940277049975
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-warm",
+      "ok": false,
+      "errors": [
+        "tests exited 0, 0 passed, 0 failed\ned: false, timeStamp: 1797761699882, NONE: 0, CAPTURING_PHASE: 1, AT_TARGET: 2, BUBBLING_PHASE: 3 } }\nThis error originated in \"src/app/services/rest/saved-view.service.spec.ts\" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.\n⎯⎯⎯⎯⎯ Uncaught Exception ⎯⎯⎯⎯⎯\nAssertionError: expected null not to be null\n ❯ Object.next src/app/services/toast.service.spec.ts:167:25\n    165|   it('suppresses popup toasts if suppressPopupToasts is true', (finish…\n    166|     toastService.showToast.subscribe((toast) => {\n    167|       expect(toast).not.toBeNull()\n       |                         ^\n    168|     })\n    169|     toastService.showInfo('Info toast')\n ❯ ConsumerObserver.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:113:33\n ❯ Subscriber._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:80:26\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:69:34\n ❯ Object.errorContext node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/util/errorContext.js:22:9\n ❯ Subject.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:59:24\n ❯ ToastService.set suppressPopupToasts [as suppressPopupToasts] src/app/services/toast.service.ts:55:20\n ❯ src/app/services/toast.service.spec.ts:176:18\n ❯ bench-jest-setup.mjs:75:22\nThis error originated in \"src/app/services/toast.service.spec.ts\" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.\n⎯⎯⎯⎯⎯ Uncaught Exception ⎯⎯⎯⎯⎯\nAssertionError: expected { content: 'Info toast', …(4) } to be null\n ❯ Object.next src/app/services/toast.service.spec.ts:172:21\n    170|\n    171|     toastService.showToast.subscribe((toast) => {\n    172|       expect(toast).toBeNull()\n       |                     ^\n    173|       finish()\n    174|     })\n ❯ ConsumerObserver.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:113:33\n ❯ Subscriber._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:80:26\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:69:34\n ❯ Object.errorContext node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/util/errorContext.js:22:9\n ❯ Subject.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:59:24\n ❯ ToastService.show src/app/services/toast.service.ts:90:22\n ❯ ToastService.showInfo src/app/services/toast.service.ts:104:10\n ❯ src/app/services/toast.service.spec.ts:177:18\nThis error originated in \"src/app/services/toast.service.spec.ts\" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"
+      ],
+      "retried": [],
+      "samples": [],
+      "time": null,
+      "passed": null,
+      "files": null,
+      "memoryPeak": null
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "retried": [
+        "tests exited 0, 0 passed, 0 failed\nposed: false, timeStamp: 1797762118594, NONE: 0, CAPTURING_PHASE: 1, AT_TARGET: 2, BUBBLING_PHASE: 3 } }\nThis error originated in \"src/app/services/rest/saved-view.service.spec.ts\" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.\n⎯⎯⎯⎯⎯ Uncaught Exception ⎯⎯⎯⎯⎯\nAssertionError: expected null not to be null\n ❯ Object.next src/app/services/toast.service.spec.ts:167:25\n    165|   it('suppresses popup toasts if suppressPopupToasts is true', (finish…\n    166|     toastService.showToast.subscribe((toast) => {\n    167|       expect(toast).not.toBeNull()\n       |                         ^\n    168|     })\n    169|     toastService.showInfo('Info toast')\n ❯ ConsumerObserver.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:113:33\n ❯ Subscriber._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:80:26\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:69:34\n ❯ Object.errorContext node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/util/errorContext.js:22:9\n ❯ Subject.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:59:24\n ❯ ToastService.set suppressPopupToasts [as suppressPopupToasts] src/app/services/toast.service.ts:55:1\n ❯ src/app/services/toast.service.spec.ts:176:18\n ❯ bench-jest-setup.mjs:75:22\nThis error originated in \"src/app/services/toast.service.spec.ts\" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.\n⎯⎯⎯⎯⎯ Uncaught Exception ⎯⎯⎯⎯⎯\nAssertionError: expected { content: 'Info toast', …(4) } to be null\n ❯ Object.next src/app/services/toast.service.spec.ts:172:21\n    170|\n    171|     toastService.showToast.subscribe((toast) => {\n    172|       expect(toast).toBeNull()\n       |                     ^\n    173|       finish()\n    174|     })\n ❯ ConsumerObserver.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:113:33\n ❯ Subscriber._next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:80:26\n ❯ Subscriber.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subscriber.js:51:18\n ❯ node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:69:34\n ❯ Object.errorContext node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/util/errorContext.js:22:9\n ❯ Subject.next node_modules/.pnpm/rxjs@7.8.2/node_modules/rxjs/dist/cjs/internal/Subject.js:59:24\n ❯ ToastService.show src/app/services/toast.service.ts:90:1\n ❯ ToastService.showInfo src/app/services/toast.service.ts:104:1\n ❯ src/app/services/toast.service.spec.ts:177:18\nThis error originated in \"src/app/services/toast.service.spec.ts\" test file. It doesn't mean the error was thrown inside the file itself, but while it was runn"
+      ],
+      "samples": [
+        {
+          "ms": 160295.07120400015,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            7.69,
+            6.09,
+            5.84
+          ],
+          "memory": {
+            "peak": 2549633024,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 161230.23482599948,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            6.5,
+            6.23,
+            5.95
+          ],
+          "memory": {
+            "peak": 2597638144,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 160845.8817490004,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            6.88,
+            5.96,
+            5.85
+          ],
+          "memory": {
+            "peak": 2578333696,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 159438.2014220003,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            6.68,
+            6.16,
+            5.95
+          ],
+          "memory": {
+            "peak": 2611687424,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 161470.38457900006,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            6.72,
+            5.96,
+            5.87
+          ],
+          "memory": {
+            "peak": 2558681088,
+            "peakProcesses": 4
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 160845.8817490004,
+        "min": 159438.2014220003,
+        "max": 161470.38457900006,
+        "madPct": 0.3424461596472741
+      },
+      "passed": 1944,
+      "files": 200,
+      "memoryPeak": {
+        "n": 5,
+        "median": 2578333696,
+        "min": 2549633024,
+        "max": 2611687424,
+        "madPct": 0.7622212761090177
+      }
+    },
+    {
+      "app": "paperless-ngx",
+      "label": "Paperless-ngx",
+      "kind": "real",
+      "components": 119,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 95693.12393799983,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.76,
+            5.99,
+            5.85
+          ],
+          "memory": {
+            "peak": 2682884096,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 95889.00430000015,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            4.62,
+            5.56,
+            5.74
+          ],
+          "memory": {
+            "peak": 2478497792,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 96850.786235,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.26,
+            5.74,
+            5.79
+          ],
+          "memory": {
+            "peak": 2697478144,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 98102.20042700041,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.22,
+            5.65,
+            5.78
+          ],
+          "memory": {
+            "peak": 2629787648,
+            "peakProcesses": 4
+          }
+        },
+        {
+          "ms": 94909.72189399973,
+          "passed": 1944,
+          "files": 200,
+          "load": [
+            5.16,
+            5.71,
+            5.8
+          ],
+          "memory": {
+            "peak": 2824544256,
+            "peakProcesses": 4
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 95889.00430000015,
+        "min": 94909.72189399973,
+        "max": 98102.20042700041,
+        "madPct": 1.003015874469623
+      },
+      "passed": 1944,
+      "files": 200,
+      "memoryPeak": {
+        "n": 5,
+        "median": 2682884096,
+        "min": 2478497792,
+        "max": 2824544256,
+        "madPct": 1.9790809479680185
+      }
+    }
+  ]
+}

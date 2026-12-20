@@ -1,0 +1,1052 @@
+{
+  "environment": {
+    "date": "2026-12-20T13:19:49.258Z",
+    "commit": "fbe0e43",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1024-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/159.0.8154.58",
+    "versions": {
+      "@angular/core": "22.4.0-next.1",
+      "@angular/compiler-cli": "22.4.0-next.1",
+      "@angular/build": "22.4.0-next.1",
+      "@angular/cli": "22.4.0-next.1",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.4.0",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/50627971970",
+      "runner": "GitHub Actions 1000014783",
+      "image": "ubuntu26 20261214.36.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from: the 22.4.0-next.1 release plus ten commits and full-send.\n# bench/full-send: alxhub/angular branch full-send (the pure-Rust compiler beside hybrid ngp),\n# shared for benchmarking. Never merge this branch.\nANGULAR_REPO=https://github.com/alxhub/angular.git\nANGULAR_SHA=f24bff646667ffe420d7dbbf855bc02763930714\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.4.0-next.2, so it's on the\n# CLI's newest 22.4 prerelease (packages/vite-plugin-ngp/package.json holds that version). On a\n# prerelease the plugin's peer range accepts exactly this version; on a stable minor it's wider.\n# site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.4.0-next.1\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "fbe0e43"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null,
+    "nodeOptions": null
+  },
+  "apps": [
+    {
+      "id": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "repo": "https://github.com/ever-co/ever-gauzy.git",
+      "sha": "e261a553759e19bf4534b82edc08c5489130fc88",
+      "angularVersion": "22.4.0-next.1",
+      "angularCliVersion": "22.4.0-next.1",
+      "nxVersion": "23.3.3",
+      "cli": "Nx",
+      "patch": "real/ever-gauzy.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "vite.config.ngp-fullsend.mjs",
+        "api-stub.mjs",
+        "bench-dedupe-angular.mjs",
+        "bench-specs.txt",
+        "tsconfig.ngp.json",
+        "tsconfig.ngp.spec.json",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "npx --yes yarn@1.22.22 install --network-timeout 1000000 --ignore-scripts --non-interactive",
+        "API_BASE_URL=http://127.0.0.1:3410 npx --yes yarn@1.22.22 config:dev"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 32658.800048828125,
+          "firstPaint": 32658.800048828125,
+          "rendered": 32225,
+          "answered": 564,
+          "documents": 1,
+          "memory": {
+            "peak": 4340035584,
+            "peakProcesses": 4,
+            "settled": 4340035584,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.71,
+            2.25,
+            1.67
+          ]
+        },
+        {
+          "fcp": 31364,
+          "firstPaint": 31364,
+          "rendered": 30982,
+          "answered": 540,
+          "documents": 1,
+          "memory": {
+            "peak": 3830943744,
+            "peakProcesses": 3,
+            "settled": 3830943744,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.01,
+            2.34,
+            1.74
+          ]
+        },
+        {
+          "fcp": 30545.89990234375,
+          "firstPaint": 30545.89990234375,
+          "rendered": 30144,
+          "answered": 537,
+          "documents": 1,
+          "memory": {
+            "peak": 3686141952,
+            "peakProcesses": 3,
+            "settled": 3686141952,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.68,
+            2.69,
+            1.91
+          ]
+        },
+        {
+          "fcp": 30889.89990234375,
+          "firstPaint": 30889.89990234375,
+          "rendered": 30476,
+          "answered": 541,
+          "documents": 1,
+          "memory": {
+            "peak": 3800641536,
+            "peakProcesses": 3,
+            "settled": 3800641536,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.98,
+            2.93,
+            2.04
+          ]
+        },
+        {
+          "fcp": 31060,
+          "firstPaint": 31060,
+          "rendered": 30670,
+          "answered": 535,
+          "documents": 1,
+          "memory": {
+            "peak": 3677433856,
+            "peakProcesses": 3,
+            "settled": 3677433856,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.37,
+            2.65,
+            2
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 31060,
+        "min": 30545.89990234375,
+        "max": 32658.800048828125,
+        "madPct": 0.978750804893754
+      },
+      "rendered": {
+        "n": 5,
+        "median": 30670,
+        "min": 30144,
+        "max": 32225,
+        "madPct": 1.0172807303553961
+      },
+      "answered": {
+        "n": 5,
+        "median": 540,
+        "min": 535,
+        "max": 564,
+        "madPct": 0.5555555555555556
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3800641536,
+        "min": 3677433856,
+        "max": 4340035584,
+        "madPct": 3.012638337908224
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 3800641536,
+        "min": 3677433856,
+        "max": 4340035584,
+        "madPct": 3.012638337908224
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 26838.10009765625,
+          "firstPaint": 26838.10009765625,
+          "rendered": 26418,
+          "answered": 531,
+          "documents": 1,
+          "memory": {
+            "peak": 3338985472,
+            "peakProcesses": 4,
+            "settled": 2846191616,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.04,
+            2.25,
+            1.69
+          ]
+        },
+        {
+          "fcp": 26044.39990234375,
+          "firstPaint": 26044.39990234375,
+          "rendered": 25620,
+          "answered": 561,
+          "documents": 1,
+          "memory": {
+            "peak": 3463798784,
+            "peakProcesses": 4,
+            "settled": 2974081024,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.6,
+            2.55,
+            1.84
+          ]
+        },
+        {
+          "fcp": 25880.800048828125,
+          "firstPaint": 25880.800048828125,
+          "rendered": 25440,
+          "answered": 538,
+          "documents": 1,
+          "memory": {
+            "peak": 3438792704,
+            "peakProcesses": 4,
+            "settled": 2942689280,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.31,
+            2.69,
+            1.94
+          ]
+        },
+        {
+          "fcp": 25721.199951171875,
+          "firstPaint": 25721.199951171875,
+          "rendered": 25314,
+          "answered": 541,
+          "documents": 1,
+          "memory": {
+            "peak": 2983849984,
+            "peakProcesses": 4,
+            "settled": 2983849984,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.86,
+            2.76,
+            2.01
+          ]
+        },
+        {
+          "fcp": 25909.699951171875,
+          "firstPaint": 25909.699951171875,
+          "rendered": 25517,
+          "answered": 516,
+          "documents": 1,
+          "memory": {
+            "peak": 3201204224,
+            "peakProcesses": 4,
+            "settled": 3201204224,
+            "settledProcesses": 4
+          },
+          "load": [
+            2.11,
+            2.55,
+            1.99
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 25909.699951171875,
+        "min": 25721.199951171875,
+        "max": 26838.10009765625,
+        "madPct": 0.5198823275673736
+      },
+      "rendered": {
+        "n": 5,
+        "median": 25517,
+        "min": 25314,
+        "max": 26418,
+        "madPct": 0.4036524669827958
+      },
+      "answered": {
+        "n": 5,
+        "median": 538,
+        "min": 516,
+        "max": 561,
+        "madPct": 1.3011152416356877
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3338985472,
+        "min": 2983849984,
+        "max": 3463798784,
+        "madPct": 3.7380609483526377
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2974081024,
+        "min": 2846191616,
+        "max": 3201204224,
+        "madPct": 1.0555107189978157
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 27831,
+          "firstPaint": 27831,
+          "rendered": 27411,
+          "answered": 458,
+          "documents": 1,
+          "memory": {
+            "peak": 3659104256,
+            "peakProcesses": 3,
+            "settled": 3549958144,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.64,
+            2.95,
+            2.21
+          ]
+        },
+        {
+          "fcp": 28134.60009765625,
+          "firstPaint": 28134.60009765625,
+          "rendered": 27698,
+          "answered": 474,
+          "documents": 1,
+          "memory": {
+            "peak": 3509108736,
+            "peakProcesses": 4,
+            "settled": 3509108736,
+            "settledProcesses": 4
+          },
+          "load": [
+            4.24,
+            3.26,
+            2.36
+          ]
+        },
+        {
+          "fcp": 27063.39990234375,
+          "firstPaint": 27063.39990234375,
+          "rendered": 26636,
+          "answered": 441,
+          "documents": 1,
+          "memory": {
+            "peak": 3427545088,
+            "peakProcesses": 3,
+            "settled": 3319451648,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.28,
+            3.18,
+            2.39
+          ]
+        },
+        {
+          "fcp": 27221.39990234375,
+          "firstPaint": 27221.39990234375,
+          "rendered": 26799,
+          "answered": 450,
+          "documents": 1,
+          "memory": {
+            "peak": 3542630400,
+            "peakProcesses": 3,
+            "settled": 3457167360,
+            "settledProcesses": 3
+          },
+          "load": [
+            4.36,
+            3.42,
+            2.51
+          ]
+        },
+        {
+          "fcp": 27397.10009765625,
+          "firstPaint": 27397.10009765625,
+          "rendered": 26965,
+          "answered": 445,
+          "documents": 1,
+          "memory": {
+            "peak": 3870453760,
+            "peakProcesses": 4,
+            "settled": 3870453760,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.7,
+            3.39,
+            2.55
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 27397.10009765625,
+        "min": 27063.39990234375,
+        "max": 28134.60009765625,
+        "madPct": 1.2180128339241538
+      },
+      "rendered": {
+        "n": 5,
+        "median": 26965,
+        "min": 26636,
+        "max": 27698,
+        "madPct": 1.2201001297978862
+      },
+      "answered": {
+        "n": 5,
+        "median": 450,
+        "min": 441,
+        "max": 474,
+        "madPct": 1.7777777777777777
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3542630400,
+        "min": 3427545088,
+        "max": 3870453760,
+        "madPct": 3.2485836512891666
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 3509108736,
+        "min": 3319451648,
+        "max": 3870453760,
+        "madPct": 1.4801871331923298
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 22402.60009765625,
+          "firstPaint": 22402.60009765625,
+          "rendered": 22011,
+          "answered": 479,
+          "documents": 1,
+          "memory": {
+            "peak": 2252681216,
+            "peakProcesses": 4,
+            "settled": 2252681216,
+            "settledProcesses": 4
+          },
+          "load": [
+            4.55,
+            3.21,
+            2.32
+          ]
+        },
+        {
+          "fcp": 21445,
+          "firstPaint": 21445,
+          "rendered": 21020,
+          "answered": 445,
+          "documents": 1,
+          "memory": {
+            "peak": 2415353856,
+            "peakProcesses": 4,
+            "settled": 2415353856,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.87,
+            3.26,
+            2.39
+          ]
+        },
+        {
+          "fcp": 21314.300048828125,
+          "firstPaint": 21314.300048828125,
+          "rendered": 20881,
+          "answered": 464,
+          "documents": 1,
+          "memory": {
+            "peak": 2420592640,
+            "peakProcesses": 4,
+            "settled": 2420592640,
+            "settledProcesses": 4
+          },
+          "load": [
+            3.13,
+            3.16,
+            2.41
+          ]
+        },
+        {
+          "fcp": 21410.800048828125,
+          "firstPaint": 21410.800048828125,
+          "rendered": 21003,
+          "answered": 444,
+          "documents": 1,
+          "memory": {
+            "peak": 2347520000,
+            "peakProcesses": 4,
+            "settled": 2347520000,
+            "settledProcesses": 4
+          },
+          "load": [
+            4.08,
+            3.42,
+            2.54
+          ]
+        },
+        {
+          "fcp": 21634.199951171875,
+          "firstPaint": 21634.199951171875,
+          "rendered": 21214,
+          "answered": 454,
+          "documents": 1,
+          "memory": {
+            "peak": 2452058112,
+            "peakProcesses": 4,
+            "settled": 2452058112,
+            "settledProcesses": 4
+          },
+          "load": [
+            4,
+            3.48,
+            2.61
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 21445,
+        "min": 21314.300048828125,
+        "max": 22402.60009765625,
+        "madPct": 0.6094658483183726
+      },
+      "rendered": {
+        "n": 5,
+        "median": 21020,
+        "min": 20881,
+        "max": 22011,
+        "madPct": 0.6612749762131304
+      },
+      "answered": {
+        "n": 5,
+        "median": 454,
+        "min": 444,
+        "max": 479,
+        "madPct": 2.202643171806167
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2415353856,
+        "min": 2252681216,
+        "max": 2452058112,
+        "madPct": 1.519622307465329
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2415353856,
+        "min": 2252681216,
+        "max": 2452058112,
+        "madPct": 1.519622307465329
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "No .ts edit: every string the sign-in page renders comes from the translation files in packages/ui-core/i18n or from a template, so there is nothing a class edit could change that the harness can see.",
+      "memory": {
+        "peak": 3857252352,
+        "afterEdits": 3436593152,
+        "processes": 3
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 2967,
+          "mode": "reload",
+          "load": [
+            3.75,
+            3.5,
+            2.67
+          ]
+        },
+        {
+          "ms": 3736,
+          "mode": "reload",
+          "load": [
+            4.17,
+            3.59,
+            2.7
+          ]
+        },
+        {
+          "ms": 3217,
+          "mode": "reload",
+          "load": [
+            5.2,
+            3.81,
+            2.78
+          ]
+        },
+        {
+          "ms": 2792,
+          "mode": "reload",
+          "load": [
+            5.02,
+            3.8,
+            2.78
+          ]
+        },
+        {
+          "ms": 2399,
+          "mode": "reload",
+          "load": [
+            4.62,
+            3.73,
+            2.77
+          ]
+        },
+        {
+          "ms": 2671,
+          "mode": "reload",
+          "load": [
+            4.62,
+            3.73,
+            2.77
+          ]
+        },
+        {
+          "ms": 3262,
+          "mode": "reload",
+          "load": [
+            5.45,
+            3.92,
+            2.83
+          ]
+        },
+        {
+          "ms": 2899,
+          "mode": "reload",
+          "load": [
+            5.5,
+            3.96,
+            2.85
+          ]
+        },
+        {
+          "ms": 2432,
+          "mode": "reload",
+          "load": [
+            5.5,
+            3.96,
+            2.85
+          ]
+        },
+        {
+          "ms": 2389,
+          "mode": "reload",
+          "load": [
+            5.7,
+            4.02,
+            2.88
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 2845.5,
+        "min": 2389,
+        "max": 3736,
+        "madPct": 13.793709365665086
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 3857252352,
+        "afterEdits": 3436593152,
+        "processes": 3
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "edit-ts",
+      "ok": false,
+      "unsupported": "No .ts edit: every string the sign-in page renders comes from the translation files in packages/ui-core/i18n or from a template, so there is nothing a class edit could change that the harness can see.",
+      "memory": {
+        "peak": 2591236096,
+        "afterEdits": 1986355200,
+        "processes": 3
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 3107,
+          "mode": "reload",
+          "load": [
+            6.3,
+            4.33,
+            3.03
+          ]
+        },
+        {
+          "ms": 3558,
+          "mode": "reload",
+          "load": [
+            6.52,
+            4.41,
+            3.06
+          ]
+        },
+        {
+          "ms": 3864,
+          "mode": "reload",
+          "load": [
+            6,
+            4.34,
+            3.04
+          ]
+        },
+        {
+          "ms": 3419,
+          "mode": "reload",
+          "load": [
+            6.08,
+            4.38,
+            3.07
+          ]
+        },
+        {
+          "ms": 3128,
+          "mode": "reload",
+          "load": [
+            6.08,
+            4.38,
+            3.07
+          ]
+        },
+        {
+          "ms": 2932,
+          "mode": "reload",
+          "load": [
+            5.67,
+            4.32,
+            3.05
+          ]
+        },
+        {
+          "ms": 3616,
+          "mode": "reload",
+          "load": [
+            5.3,
+            4.27,
+            3.04
+          ]
+        },
+        {
+          "ms": 3178,
+          "mode": "reload",
+          "load": [
+            5.51,
+            4.33,
+            3.07
+          ]
+        },
+        {
+          "ms": 3135,
+          "mode": "reload",
+          "load": [
+            5.15,
+            4.28,
+            3.06
+          ]
+        },
+        {
+          "ms": 3082,
+          "mode": "reload",
+          "load": [
+            5.15,
+            4.28,
+            3.06
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 3156.5,
+        "min": 2932,
+        "max": 3864,
+        "madPct": 4.736258514177095
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 2591236096,
+        "afterEdits": 1986355200,
+        "processes": 3
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 2620,
+          "clean": 2323
+        },
+        {
+          "error": 2155,
+          "clean": 2288
+        },
+        {
+          "error": 2489,
+          "clean": 2224
+        },
+        {
+          "error": 2312,
+          "clean": 2303
+        },
+        {
+          "error": 2090,
+          "clean": 2876
+        },
+        {
+          "error": 2298,
+          "clean": 2253
+        },
+        {
+          "error": 2209,
+          "clean": 2187
+        },
+        {
+          "error": 2149,
+          "clean": 3161
+        },
+        {
+          "error": 2242,
+          "clean": 2293
+        },
+        {
+          "error": 2643,
+          "clean": 2278
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 2270,
+        "min": 2090,
+        "max": 2643,
+        "madPct": 5.1982378854625555
+      },
+      "clean": {
+        "n": 10,
+        "median": 2290.5,
+        "min": 2187,
+        "max": 3161,
+        "madPct": 1.5280506439641999
+      }
+    },
+    {
+      "app": "ever-gauzy",
+      "label": "Ever Gauzy",
+      "kind": "real",
+      "components": 1162,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 2923,
+          "clean": 2949
+        },
+        {
+          "error": 2992,
+          "clean": 2911
+        },
+        {
+          "error": 3189,
+          "clean": 2980
+        },
+        {
+          "error": 2847,
+          "clean": 3009
+        },
+        {
+          "error": 2894,
+          "clean": 3047
+        },
+        {
+          "error": 3223,
+          "clean": 2922
+        },
+        {
+          "error": 3066,
+          "clean": 2954
+        },
+        {
+          "error": 3505,
+          "clean": 3017
+        },
+        {
+          "error": 3120,
+          "clean": 3024
+        },
+        {
+          "error": 3172,
+          "clean": 3100
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 3093,
+        "min": 2847,
+        "max": 3505,
+        "madPct": 3.734238603297769
+      },
+      "clean": {
+        "n": 10,
+        "median": 2994.5,
+        "min": 2911,
+        "max": 3100,
+        "madPct": 1.435965937552179
+      }
+    }
+  ]
+}

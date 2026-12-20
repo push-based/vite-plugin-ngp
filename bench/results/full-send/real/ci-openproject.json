@@ -1,0 +1,2992 @@
+{
+  "environment": {
+    "date": "2026-12-20T08:59:07.601Z",
+    "commit": "9f47017",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1024-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/159.0.8154.58",
+    "versions": {
+      "@angular/core": "22.4.0-next.1",
+      "@angular/compiler-cli": "22.4.0-next.1",
+      "@angular/build": "22.4.0-next.1",
+      "@angular/cli": "22.4.0-next.1",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.4.0",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/50604311222",
+      "runner": "GitHub Actions 1000014659",
+      "image": "ubuntu26 20261214.36.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from: the 22.4.0-next.1 release plus ten commits and full-send.\n# bench/full-send: alxhub/angular branch full-send (the pure-Rust compiler beside hybrid ngp),\n# shared for benchmarking. Never merge this branch.\nANGULAR_REPO=https://github.com/alxhub/angular.git\nANGULAR_SHA=f24bff646667ffe420d7dbbf855bc02763930714\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.4.0-next.2, so it's on the\n# CLI's newest 22.4 prerelease (packages/vite-plugin-ngp/package.json holds that version). On a\n# prerelease the plugin's peer range accepts exactly this version; on a stable minor it's wider.\n# site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.4.0-next.1\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "9f47017"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null,
+    "nodeOptions": null
+  },
+  "apps": [
+    {
+      "id": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "repo": "https://github.com/opf/openproject.git",
+      "sha": "3026e8dfdfc0f12acb75308ddd0831979f197110",
+      "angularVersion": "22.4.0-next.1",
+      "angularCliVersion": "22.4.0-next.1",
+      "cli": "Angular CLI",
+      "patch": "real/openproject.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "vite.config.ngp-fullsend.mjs",
+        "api-stub.mjs",
+        "bench",
+        "bench-locales.mjs",
+        "bench-ng-test.mjs",
+        "bench-openproject-plugins.mjs",
+        "bench-proxy.conf.mjs",
+        "bench-specs.txt",
+        "bench-test-init.ngp.ts",
+        "ng-dynamic-component.ngp.d.ts",
+        "tsconfig.ngp.json",
+        "tsconfig.spec.ngp.json",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "npm install --engine-strict=false --no-audit --no-fund",
+        "npm run ci:plugins:register_frontend"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 27811.10009765625,
+          "firstPaint": 27811.10009765625,
+          "rendered": 28603,
+          "answered": 549,
+          "documents": 1,
+          "memory": {
+            "peak": 5177745408,
+            "peakProcesses": 3,
+            "settled": 5177745408,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.64,
+            3.02,
+            1.52
+          ]
+        },
+        {
+          "fcp": 27358.60009765625,
+          "firstPaint": 27358.60009765625,
+          "rendered": 28100,
+          "answered": 500,
+          "documents": 1,
+          "memory": {
+            "peak": 4907053056,
+            "peakProcesses": 3,
+            "settled": 4907053056,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.72,
+            2.97,
+            1.68
+          ]
+        },
+        {
+          "fcp": 27971.39990234375,
+          "firstPaint": 27971.39990234375,
+          "rendered": 28768,
+          "answered": 551,
+          "documents": 1,
+          "memory": {
+            "peak": 4962734080,
+            "peakProcesses": 3,
+            "settled": 4962734080,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.64,
+            3.19,
+            1.9
+          ]
+        },
+        {
+          "fcp": 27788.10009765625,
+          "firstPaint": 27788.10009765625,
+          "rendered": 28534,
+          "answered": 639,
+          "documents": 1,
+          "memory": {
+            "peak": 4873740288,
+            "peakProcesses": 3,
+            "settled": 4873740288,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.09,
+            3.23,
+            2.08
+          ]
+        },
+        {
+          "fcp": 28217.39990234375,
+          "firstPaint": 28217.39990234375,
+          "rendered": 29020,
+          "answered": 632,
+          "documents": 1,
+          "memory": {
+            "peak": 5151473664,
+            "peakProcesses": 3,
+            "settled": 4983422976,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.92,
+            3.12,
+            2.16
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 27811.10009765625,
+        "min": 27358.60009765625,
+        "max": 28217.39990234375,
+        "madPct": 0.5763878599718142
+      },
+      "rendered": {
+        "n": 5,
+        "median": 28603,
+        "min": 28100,
+        "max": 29020,
+        "madPct": 0.5768625668636157
+      },
+      "answered": {
+        "n": 5,
+        "median": 551,
+        "min": 500,
+        "max": 639,
+        "madPct": 9.255898366606171
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4962734080,
+        "min": 4873740288,
+        "max": 5177745408,
+        "madPct": 1.7932411965945998
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 4962734080,
+        "min": 4873740288,
+        "max": 5177745408,
+        "madPct": 1.1219828244353565
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 27602.699951171875,
+          "firstPaint": 27602.699951171875,
+          "rendered": 28602,
+          "answered": 559,
+          "documents": 1,
+          "memory": {
+            "peak": 3048280064,
+            "peakProcesses": 3,
+            "settled": 3048280064,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.93,
+            3.19,
+            1.63
+          ]
+        },
+        {
+          "fcp": 27726.699951171875,
+          "firstPaint": 27726.699951171875,
+          "rendered": 28808,
+          "answered": 547,
+          "documents": 1,
+          "memory": {
+            "peak": 3268636672,
+            "peakProcesses": 3,
+            "settled": 3120787456,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.32,
+            3.1,
+            1.77
+          ]
+        },
+        {
+          "fcp": 27953.39990234375,
+          "firstPaint": 27953.39990234375,
+          "rendered": 28952,
+          "answered": 528,
+          "documents": 1,
+          "memory": {
+            "peak": 3105165312,
+            "peakProcesses": 3,
+            "settled": 3105165312,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.99,
+            3.35,
+            2.01
+          ]
+        },
+        {
+          "fcp": 27556.39990234375,
+          "firstPaint": 27556.39990234375,
+          "rendered": 28609,
+          "answered": 561,
+          "documents": 1,
+          "memory": {
+            "peak": 3111706624,
+            "peakProcesses": 3,
+            "settled": 3087929344,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.03,
+            3.22,
+            2.12
+          ]
+        },
+        {
+          "fcp": 27522.800048828125,
+          "firstPaint": 27522.800048828125,
+          "rendered": 28589,
+          "answered": 652,
+          "documents": 1,
+          "memory": {
+            "peak": 3099193344,
+            "peakProcesses": 3,
+            "settled": 3099193344,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.75,
+            3.08,
+            2.19
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 27602.699951171875,
+        "min": 27522.800048828125,
+        "max": 27953.39990234375,
+        "madPct": 0.2894640831697257
+      },
+      "rendered": {
+        "n": 5,
+        "median": 28609,
+        "min": 28589,
+        "max": 28952,
+        "madPct": 0.06990807088678389
+      },
+      "answered": {
+        "n": 5,
+        "median": 559,
+        "min": 528,
+        "max": 652,
+        "madPct": 2.146690518783542
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3105165312,
+        "min": 3048280064,
+        "max": 3268636672,
+        "madPct": 0.21065905814163624
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 3099193344,
+        "min": 3048280064,
+        "max": 3120787456,
+        "madPct": 0.36344941246750434
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "dev-cold",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 31093.60009765625,
+          "firstPaint": 31093.60009765625,
+          "rendered": 36771,
+          "answered": 30876,
+          "documents": 1,
+          "memory": {
+            "peak": 5010505728,
+            "peakProcesses": 3,
+            "settled": 4262023168,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.1,
+            3.06,
+            1.64
+          ]
+        },
+        {
+          "fcp": 31852.89990234375,
+          "firstPaint": 31852.89990234375,
+          "rendered": 37672,
+          "answered": 31656,
+          "documents": 1,
+          "memory": {
+            "peak": 4679577600,
+            "peakProcesses": 3,
+            "settled": 3830984704,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.3,
+            3.1,
+            1.82
+          ]
+        },
+        {
+          "fcp": 31840.39990234375,
+          "firstPaint": 31840.39990234375,
+          "rendered": 37649,
+          "answered": 31643,
+          "documents": 1,
+          "memory": {
+            "peak": 4976488448,
+            "peakProcesses": 3,
+            "settled": 4183461888,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.41,
+            3.3,
+            2.04
+          ]
+        },
+        {
+          "fcp": 31083.39990234375,
+          "firstPaint": 31083.39990234375,
+          "rendered": 36742,
+          "answered": 30887,
+          "documents": 1,
+          "memory": {
+            "peak": 4842098688,
+            "peakProcesses": 3,
+            "settled": 4020629504,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.91,
+            3.16,
+            2.14
+          ]
+        },
+        {
+          "fcp": 31645.699951171875,
+          "firstPaint": 31645.699951171875,
+          "rendered": 37441,
+          "answered": 31434,
+          "documents": 1,
+          "memory": {
+            "peak": 4702928896,
+            "peakProcesses": 3,
+            "settled": 3946442752,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.48,
+            3.23,
+            2.27
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 31645.699951171875,
+        "min": 31083.39990234375,
+        "max": 31852.89990234375,
+        "madPct": 0.654749149146888
+      },
+      "rendered": {
+        "n": 5,
+        "median": 37441,
+        "min": 36742,
+        "max": 37672,
+        "madPct": 0.616970700568895
+      },
+      "answered": {
+        "n": 5,
+        "median": 31434,
+        "min": 30876,
+        "max": 31656,
+        "madPct": 0.7062416491696889
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4842098688,
+        "min": 4679577600,
+        "max": 5010505728,
+        "madPct": 2.874162650689039
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 4020629504,
+        "min": 3830984704,
+        "max": 4262023168,
+        "madPct": 4.049922626245544
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 24667.800048828125,
+          "firstPaint": 24667.800048828125,
+          "rendered": 25438,
+          "answered": 494,
+          "documents": 1,
+          "memory": {
+            "peak": 4551786496,
+            "peakProcesses": 3,
+            "settled": 4551786496,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.13,
+            2.73,
+            2.29
+          ]
+        },
+        {
+          "fcp": 25176.60009765625,
+          "firstPaint": 25176.60009765625,
+          "rendered": 25980,
+          "answered": 495,
+          "documents": 1,
+          "memory": {
+            "peak": 4518903808,
+            "peakProcesses": 3,
+            "settled": 4518903808,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.57,
+            2.75,
+            2.34
+          ]
+        },
+        {
+          "fcp": 24878.5,
+          "firstPaint": 24878.5,
+          "rendered": 25656,
+          "answered": 496,
+          "documents": 1,
+          "memory": {
+            "peak": 4510896128,
+            "peakProcesses": 3,
+            "settled": 4403060736,
+            "settledProcesses": 3
+          },
+          "load": [
+            1.99,
+            2.49,
+            2.28
+          ]
+        },
+        {
+          "fcp": 24483.300048828125,
+          "firstPaint": 24483.300048828125,
+          "rendered": 25245,
+          "answered": 522,
+          "documents": 1,
+          "memory": {
+            "peak": 4449742848,
+            "peakProcesses": 3,
+            "settled": 4449742848,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.03,
+            2.64,
+            2.35
+          ]
+        },
+        {
+          "fcp": 25252,
+          "firstPaint": 25252,
+          "rendered": 26107,
+          "answered": 548,
+          "documents": 1,
+          "memory": {
+            "peak": 4502269952,
+            "peakProcesses": 3,
+            "settled": 4405538816,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.61,
+            2.89,
+            2.46
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 24878.5,
+        "min": 24483.300048828125,
+        "max": 25252,
+        "madPct": 1.198223758089314
+      },
+      "rendered": {
+        "n": 5,
+        "median": 25656,
+        "min": 25245,
+        "max": 26107,
+        "madPct": 1.262862488306829
+      },
+      "answered": {
+        "n": 5,
+        "median": 496,
+        "min": 494,
+        "max": 548,
+        "madPct": 0.4032258064516129
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4510896128,
+        "min": 4449742848,
+        "max": 4551786496,
+        "madPct": 0.19122976355974294
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 4449742848,
+        "min": 4403060736,
+        "max": 4551786496,
+        "madPct": 1.0490968488433423
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 24188.300048828125,
+          "firstPaint": 24188.300048828125,
+          "rendered": 25262,
+          "answered": 529,
+          "documents": 1,
+          "memory": {
+            "peak": 2671976448,
+            "peakProcesses": 3,
+            "settled": 2671976448,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.5,
+            2.77,
+            2.31
+          ]
+        },
+        {
+          "fcp": 24086.10009765625,
+          "firstPaint": 24086.10009765625,
+          "rendered": 25102,
+          "answered": 516,
+          "documents": 1,
+          "memory": {
+            "peak": 2701279232,
+            "peakProcesses": 3,
+            "settled": 2701279232,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.23,
+            2.66,
+            2.32
+          ]
+        },
+        {
+          "fcp": 24349.39990234375,
+          "firstPaint": 24349.39990234375,
+          "rendered": 25356,
+          "answered": 524,
+          "documents": 1,
+          "memory": {
+            "peak": 2622713856,
+            "peakProcesses": 3,
+            "settled": 2622713856,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.25,
+            2.49,
+            2.29
+          ]
+        },
+        {
+          "fcp": 24376.5,
+          "firstPaint": 24376.5,
+          "rendered": 25382,
+          "answered": 530,
+          "documents": 1,
+          "memory": {
+            "peak": 2604888064,
+            "peakProcesses": 3,
+            "settled": 2604888064,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.03,
+            2.69,
+            2.38
+          ]
+        },
+        {
+          "fcp": 24165.699951171875,
+          "firstPaint": 24165.699951171875,
+          "rendered": 25177,
+          "answered": 518,
+          "documents": 1,
+          "memory": {
+            "peak": 2699960320,
+            "peakProcesses": 3,
+            "settled": 2676170752,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.31,
+            2.9,
+            2.48
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 24188.300048828125,
+        "min": 24086.10009765625,
+        "max": 24376.5,
+        "madPct": 0.42251812225566626
+      },
+      "rendered": {
+        "n": 5,
+        "median": 25262,
+        "min": 25102,
+        "max": 25382,
+        "madPct": 0.372100387934447
+      },
+      "answered": {
+        "n": 5,
+        "median": 524,
+        "min": 516,
+        "max": 530,
+        "madPct": 1.1450381679389312
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2671976448,
+        "min": 2604888064,
+        "max": 2701279232,
+        "madPct": 1.0966707443073989
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 2671976448,
+        "min": 2604888064,
+        "max": 2701279232,
+        "madPct": 1.0966707443073989
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "dev-warm",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "fcp": 30720.39990234375,
+          "firstPaint": 30720.39990234375,
+          "rendered": 32971,
+          "answered": 30577,
+          "documents": 1,
+          "memory": {
+            "peak": 4077965312,
+            "peakProcesses": 3,
+            "settled": 4016893952,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.61,
+            2.79,
+            2.33
+          ]
+        },
+        {
+          "fcp": 30671.800048828125,
+          "firstPaint": 30671.800048828125,
+          "rendered": 32955,
+          "answered": 30537,
+          "documents": 1,
+          "memory": {
+            "peak": 4150456320,
+            "peakProcesses": 3,
+            "settled": 4066107392,
+            "settledProcesses": 3
+          },
+          "load": [
+            1.8,
+            2.52,
+            2.29
+          ]
+        },
+        {
+          "fcp": 31165.39990234375,
+          "firstPaint": 31165.39990234375,
+          "rendered": 33436,
+          "answered": 31036,
+          "documents": 1,
+          "memory": {
+            "peak": 4102041600,
+            "peakProcesses": 3,
+            "settled": 3998859264,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.48,
+            2.52,
+            2.3
+          ]
+        },
+        {
+          "fcp": 30520.5,
+          "firstPaint": 30520.5,
+          "rendered": 32839,
+          "answered": 30379,
+          "documents": 1,
+          "memory": {
+            "peak": 4093919232,
+            "peakProcesses": 3,
+            "settled": 4036722688,
+            "settledProcesses": 3
+          },
+          "load": [
+            2.59,
+            2.62,
+            2.37
+          ]
+        },
+        {
+          "fcp": 31211.10009765625,
+          "firstPaint": 31211.10009765625,
+          "rendered": 33329,
+          "answered": 31069,
+          "documents": 1,
+          "memory": {
+            "peak": 4032593920,
+            "peakProcesses": 3,
+            "settled": 3951804416,
+            "settledProcesses": 3
+          },
+          "load": [
+            3.62,
+            3,
+            2.53
+          ]
+        }
+      ],
+      "fcp": {
+        "n": 5,
+        "median": 30720.39990234375,
+        "min": 30520.5,
+        "max": 31211.10009765625,
+        "madPct": 0.6507073572583899
+      },
+      "rendered": {
+        "n": 5,
+        "median": 32971,
+        "min": 32839,
+        "max": 33436,
+        "madPct": 0.40035182433047223
+      },
+      "answered": {
+        "n": 5,
+        "median": 30577,
+        "min": 30379,
+        "max": 31069,
+        "madPct": 0.6475455407659352
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4093919232,
+        "min": 4032593920,
+        "max": 4150456320,
+        "madPct": 0.38969796656701605
+      },
+      "memorySettled": {
+        "n": 5,
+        "median": 4016893952,
+        "min": 3951804416,
+        "max": 4066107392,
+        "madPct": 0.49363354464778264
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 1108,
+          "mode": "in-place",
+          "load": [
+            3.49,
+            3.04,
+            2.57
+          ]
+        },
+        {
+          "ms": 182,
+          "mode": "in-place",
+          "load": [
+            3.49,
+            3.04,
+            2.57
+          ]
+        },
+        {
+          "ms": 115,
+          "mode": "in-place",
+          "load": [
+            3.85,
+            3.12,
+            2.6
+          ]
+        },
+        {
+          "ms": 114,
+          "mode": "in-place",
+          "load": [
+            3.85,
+            3.12,
+            2.6
+          ]
+        },
+        {
+          "ms": 546,
+          "mode": "in-place",
+          "load": [
+            3.85,
+            3.12,
+            2.6
+          ]
+        },
+        {
+          "ms": 110,
+          "mode": "in-place",
+          "load": [
+            3.85,
+            3.12,
+            2.6
+          ]
+        },
+        {
+          "ms": 124,
+          "mode": "in-place",
+          "load": [
+            3.85,
+            3.12,
+            2.6
+          ]
+        },
+        {
+          "ms": 105,
+          "mode": "in-place",
+          "load": [
+            3.62,
+            3.09,
+            2.59
+          ]
+        },
+        {
+          "ms": 111,
+          "mode": "in-place",
+          "load": [
+            3.62,
+            3.09,
+            2.59
+          ]
+        },
+        {
+          "ms": 104,
+          "mode": "in-place",
+          "load": [
+            3.62,
+            3.09,
+            2.59
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 114.5,
+        "min": 104,
+        "max": 1108,
+        "madPct": 8.296943231441048
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 5840932864,
+        "afterEdits": 5481193472,
+        "processes": 3
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 2888,
+          "mode": "reload",
+          "load": [
+            4.25,
+            3.24,
+            2.65
+          ]
+        },
+        {
+          "ms": 2907,
+          "mode": "reload",
+          "load": [
+            4.31,
+            3.26,
+            2.66
+          ]
+        },
+        {
+          "ms": 3622,
+          "mode": "reload",
+          "load": [
+            4.05,
+            3.23,
+            2.65
+          ]
+        },
+        {
+          "ms": 2561,
+          "mode": "reload",
+          "load": [
+            4.05,
+            3.23,
+            2.65
+          ]
+        },
+        {
+          "ms": 2882,
+          "mode": "reload",
+          "load": [
+            3.8,
+            3.19,
+            2.64
+          ]
+        },
+        {
+          "ms": 2844,
+          "mode": "reload",
+          "load": [
+            4.54,
+            3.35,
+            2.7
+          ]
+        },
+        {
+          "ms": 2581,
+          "mode": "reload",
+          "load": [
+            4.18,
+            3.3,
+            2.68
+          ]
+        },
+        {
+          "ms": 3372,
+          "mode": "reload",
+          "load": [
+            4.18,
+            3.3,
+            2.68
+          ]
+        },
+        {
+          "ms": 3004,
+          "mode": "reload",
+          "load": [
+            4.24,
+            3.33,
+            2.69
+          ]
+        },
+        {
+          "ms": 2904,
+          "mode": "reload",
+          "load": [
+            4.7,
+            3.44,
+            2.73
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 2896,
+        "min": 2561,
+        "max": 3622,
+        "madPct": 2.7624309392265194
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 5840932864,
+        "afterEdits": 5481193472,
+        "processes": 3
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 96,
+          "mode": "in-place",
+          "load": [
+            3.5,
+            3.26,
+            2.7
+          ]
+        },
+        {
+          "ms": 124,
+          "mode": "in-place",
+          "load": [
+            3.5,
+            3.26,
+            2.7
+          ]
+        },
+        {
+          "ms": 124,
+          "mode": "in-place",
+          "load": [
+            3.5,
+            3.26,
+            2.7
+          ]
+        },
+        {
+          "ms": 124,
+          "mode": "in-place",
+          "load": [
+            3.54,
+            3.28,
+            2.71
+          ]
+        },
+        {
+          "ms": 124,
+          "mode": "in-place",
+          "load": [
+            3.54,
+            3.28,
+            2.71
+          ]
+        },
+        {
+          "ms": 124,
+          "mode": "in-place",
+          "load": [
+            3.54,
+            3.28,
+            2.71
+          ]
+        },
+        {
+          "ms": 145,
+          "mode": "in-place",
+          "load": [
+            3.54,
+            3.28,
+            2.71
+          ]
+        },
+        {
+          "ms": 122,
+          "mode": "in-place",
+          "load": [
+            3.54,
+            3.28,
+            2.71
+          ]
+        },
+        {
+          "ms": 126,
+          "mode": "in-place",
+          "load": [
+            3.54,
+            3.28,
+            2.71
+          ]
+        },
+        {
+          "ms": 124,
+          "mode": "in-place",
+          "load": [
+            3.26,
+            3.22,
+            2.69
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 124,
+        "min": 96,
+        "max": 145,
+        "madPct": 0
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 2823786496,
+        "afterEdits": 2468073472,
+        "processes": 3
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 2835,
+          "mode": "reload",
+          "load": [
+            3.57,
+            3.3,
+            2.72
+          ]
+        },
+        {
+          "ms": 2404,
+          "mode": "reload",
+          "load": [
+            3.57,
+            3.3,
+            2.72
+          ]
+        },
+        {
+          "ms": 2371,
+          "mode": "reload",
+          "load": [
+            3.37,
+            3.26,
+            2.71
+          ]
+        },
+        {
+          "ms": 3343,
+          "mode": "reload",
+          "load": [
+            3.82,
+            3.35,
+            2.75
+          ]
+        },
+        {
+          "ms": 2818,
+          "mode": "reload",
+          "load": [
+            3.67,
+            3.33,
+            2.74
+          ]
+        },
+        {
+          "ms": 2376,
+          "mode": "reload",
+          "load": [
+            3.67,
+            3.33,
+            2.74
+          ]
+        },
+        {
+          "ms": 2446,
+          "mode": "reload",
+          "load": [
+            4.34,
+            3.47,
+            2.79
+          ]
+        },
+        {
+          "ms": 2987,
+          "mode": "reload",
+          "load": [
+            3.99,
+            3.42,
+            2.78
+          ]
+        },
+        {
+          "ms": 2776,
+          "mode": "reload",
+          "load": [
+            3.99,
+            3.42,
+            2.78
+          ]
+        },
+        {
+          "ms": 2288,
+          "mode": "reload",
+          "load": [
+            4.47,
+            3.53,
+            2.82
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 2611,
+        "min": 2288,
+        "max": 3343,
+        "madPct": 8.789735733435466
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 2823786496,
+        "afterEdits": 2468073472,
+        "processes": 3
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "edit-template",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 3748,
+          "mode": "in-place",
+          "load": [
+            3.06,
+            3.32,
+            2.79
+          ]
+        },
+        {
+          "ms": 3646,
+          "mode": "in-place",
+          "load": [
+            2.81,
+            3.27,
+            2.77
+          ]
+        },
+        {
+          "ms": 3671,
+          "mode": "in-place",
+          "load": [
+            2.59,
+            3.21,
+            2.76
+          ]
+        },
+        {
+          "ms": 3687,
+          "mode": "in-place",
+          "load": [
+            2.59,
+            3.21,
+            2.76
+          ]
+        },
+        {
+          "ms": 3593,
+          "mode": "in-place",
+          "load": [
+            2.46,
+            3.17,
+            2.75
+          ]
+        },
+        {
+          "ms": 3676,
+          "mode": "in-place",
+          "load": [
+            2.42,
+            3.15,
+            2.75
+          ]
+        },
+        {
+          "ms": 4274,
+          "mode": "in-place",
+          "load": [
+            2.79,
+            3.22,
+            2.77
+          ]
+        },
+        {
+          "ms": 3645,
+          "mode": "in-place",
+          "load": [
+            3.37,
+            3.33,
+            2.81
+          ]
+        },
+        {
+          "ms": 3649,
+          "mode": "in-place",
+          "load": [
+            3.74,
+            3.41,
+            2.84
+          ]
+        },
+        {
+          "ms": 3574,
+          "mode": "in-place",
+          "load": [
+            4,
+            3.47,
+            2.86
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 3660,
+        "min": 3574,
+        "max": 4274,
+        "madPct": 0.587431693989071
+      },
+      "mode": "in-place",
+      "typeChecks": [],
+      "memory": {
+        "peak": 5855383552,
+        "afterEdits": 5778419712,
+        "processes": 3
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "edit-ts",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 5340,
+          "mode": "reload",
+          "load": [
+            3.87,
+            3.47,
+            2.87
+          ]
+        },
+        {
+          "ms": 5273,
+          "mode": "reload",
+          "load": [
+            4.04,
+            3.51,
+            2.89
+          ]
+        },
+        {
+          "ms": 5274,
+          "mode": "reload",
+          "load": [
+            3.8,
+            3.47,
+            2.88
+          ]
+        },
+        {
+          "ms": 5403,
+          "mode": "reload",
+          "load": [
+            3.68,
+            3.45,
+            2.88
+          ]
+        },
+        {
+          "ms": 5324,
+          "mode": "reload",
+          "load": [
+            3.95,
+            3.51,
+            2.9
+          ]
+        },
+        {
+          "ms": 5371,
+          "mode": "reload",
+          "load": [
+            4.43,
+            3.62,
+            2.94
+          ]
+        },
+        {
+          "ms": 5098,
+          "mode": "reload",
+          "load": [
+            4.72,
+            3.69,
+            2.97
+          ]
+        },
+        {
+          "ms": 5587,
+          "mode": "reload",
+          "load": [
+            4.07,
+            3.59,
+            2.94
+          ]
+        },
+        {
+          "ms": 5287,
+          "mode": "reload",
+          "load": [
+            4.06,
+            3.6,
+            2.95
+          ]
+        },
+        {
+          "ms": 5171,
+          "mode": "reload",
+          "load": [
+            3.81,
+            3.55,
+            2.94
+          ]
+        }
+      ],
+      "latency": {
+        "n": 10,
+        "median": 5305.5,
+        "min": 5098,
+        "max": 5587,
+        "madPct": 0.9424182452172274
+      },
+      "mode": "reload",
+      "typeChecks": [],
+      "memory": {
+        "peak": 5855383552,
+        "afterEdits": 5778419712,
+        "processes": 3
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 43849.74676500005,
+          "load": [
+            3.9,
+            3.62,
+            3.04
+          ],
+          "memory": {
+            "peak": 7012126720,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 6559682560,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 452444160,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 43304.32432299992,
+          "load": [
+            3.15,
+            3.34,
+            3.01
+          ],
+          "memory": {
+            "peak": 7109001216,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 6566842368,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 542158848,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 43530.34643699974,
+          "load": [
+            3.33,
+            3.22,
+            3
+          ],
+          "memory": {
+            "peak": 7013003264,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 6569648128,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 443355136,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 44086.914448000025,
+          "load": [
+            3.67,
+            3.32,
+            3.06
+          ],
+          "memory": {
+            "peak": 7121145856,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 6600622080,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 520523776,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 42658.51289100014,
+          "load": [
+            3.46,
+            3.2,
+            3.04
+          ],
+          "memory": {
+            "peak": 7156457472,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 6644985856,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 511471616,
+                "processes": 2
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 43530.34643699974,
+        "min": 42658.51289100014,
+        "max": 44086.914448000025,
+        "madPct": 0.7337417552202764
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 7109001216,
+        "min": 7012126720,
+        "max": 7156457472,
+        "madPct": 0.6675516652492861
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "menus--main-toggle"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 380,
+            "raw": 17946001,
+            "gzip": 4912676
+          },
+          "css": {
+            "files": 1,
+            "raw": 2172951,
+            "gzip": 325484
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 36,
+            "raw": 7125440,
+            "gzip": 1647074
+          },
+          "css": {
+            "files": 1,
+            "raw": 2172951,
+            "gzip": 325484
+          }
+        }
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 32541.201773000183,
+          "load": [
+            2.97,
+            3.42,
+            3
+          ],
+          "memory": {
+            "peak": 4963672064,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4503384064,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 460288000,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 32096.191097999923,
+          "load": [
+            2.72,
+            3.2,
+            2.98
+          ],
+          "memory": {
+            "peak": 5030268928,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4552187904,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 478081024,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 33483.355759999715,
+          "load": [
+            3.38,
+            3.24,
+            3.02
+          ],
+          "memory": {
+            "peak": 4984643584,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4513099776,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 471543808,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 32421.886928999797,
+          "load": [
+            2.66,
+            3.11,
+            3
+          ],
+          "memory": {
+            "peak": 5010743296,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4520837120,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 489906176,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 31816.317528999876,
+          "load": [
+            2.9,
+            3.08,
+            3
+          ],
+          "memory": {
+            "peak": 4836687872,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 4290351104,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 546336768,
+                "processes": 2
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 32421.886928999797,
+        "min": 31816.317528999876,
+        "max": 33483.355759999715,
+        "madPct": 1.0045554464893114
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4984643584,
+        "min": 4836687872,
+        "max": 5030268928,
+        "madPct": 0.5236023711660425
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "menus--main-toggle"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 380,
+            "raw": 17946001,
+            "gzip": 4912676
+          },
+          "css": {
+            "files": 1,
+            "raw": 2172951,
+            "gzip": 325484
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 36,
+            "raw": 7125440,
+            "gzip": 1647074
+          },
+          "css": {
+            "files": 1,
+            "raw": 2172951,
+            "gzip": 325484
+          }
+        }
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 52593.168470999924,
+          "load": [
+            2.61,
+            3.29,
+            2.97
+          ],
+          "memory": {
+            "peak": 5489143808,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3441823744,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1971896320,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 75423744,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 53014.39195299987,
+          "load": [
+            2.86,
+            3.18,
+            2.98
+          ],
+          "memory": {
+            "peak": 5539790848,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3494014976,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1970716672,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 75059200,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 52415.46374899987,
+          "load": [
+            3.21,
+            3.22,
+            3.01
+          ],
+          "memory": {
+            "peak": 5565263872,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3416719360,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 2081378304,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 67166208,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 52461.83924899995,
+          "load": [
+            2.59,
+            3.05,
+            2.98
+          ],
+          "memory": {
+            "peak": 5606518784,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3563675648,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1970122752,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 72720384,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 52616.21332899993,
+          "load": [
+            3.35,
+            3.18,
+            3.04
+          ],
+          "memory": {
+            "peak": 5487120384,
+            "peakProcesses": 3,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3443982336,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1967456256,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 75681792,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 52593.168470999924,
+        "min": 52415.46374899987,
+        "max": 53014.39195299987,
+        "madPct": 0.24970775828496933
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 5539790848,
+        "min": 5487120384,
+        "max": 5606518784,
+        "madPct": 0.914241013598642
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "menus--main-toggle"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 388,
+            "raw": 18919920,
+            "gzip": 5387164
+          },
+          "css": {
+            "files": 3,
+            "raw": 2225756,
+            "gzip": 334171
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 2,
+            "raw": 6947871,
+            "gzip": 1665364
+          },
+          "css": {
+            "files": 3,
+            "raw": 2225756,
+            "gzip": 334171
+          }
+        }
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 1022,
+          "clean": 1005
+        },
+        {
+          "error": 1021,
+          "clean": 1012
+        },
+        {
+          "error": 1013,
+          "clean": 1060
+        },
+        {
+          "error": 1017,
+          "clean": 1038
+        },
+        {
+          "error": 1051,
+          "clean": 1041
+        },
+        {
+          "error": 1072,
+          "clean": 1021
+        },
+        {
+          "error": 1021,
+          "clean": 1041
+        },
+        {
+          "error": 1010,
+          "clean": 1657
+        },
+        {
+          "error": 1040,
+          "clean": 1016
+        },
+        {
+          "error": 1014,
+          "clean": 1052
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 1021,
+        "min": 1010,
+        "max": 1072,
+        "madPct": 0.7345739471106758
+      },
+      "clean": {
+        "n": 10,
+        "median": 1039.5,
+        "min": 1005,
+        "max": 1657,
+        "madPct": 1.875901875901876
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 1015,
+          "clean": 1014
+        },
+        {
+          "error": 1015,
+          "clean": 991
+        },
+        {
+          "error": 1015,
+          "clean": 1010
+        },
+        {
+          "error": 1008,
+          "clean": 995
+        },
+        {
+          "error": 1020,
+          "clean": 1000
+        },
+        {
+          "error": 998,
+          "clean": 1011
+        },
+        {
+          "error": 1032,
+          "clean": 1025
+        },
+        {
+          "error": 1005,
+          "clean": 1003
+        },
+        {
+          "error": 985,
+          "clean": 991
+        },
+        {
+          "error": 1033,
+          "clean": 1002
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 1015,
+        "min": 985,
+        "max": 1033,
+        "madPct": 0.8374384236453202
+      },
+      "clean": {
+        "n": 10,
+        "median": 1002.5,
+        "min": 991,
+        "max": 1025,
+        "madPct": 0.7980049875311721
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "typecheck",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "error": 3594,
+          "clean": 3626
+        },
+        {
+          "error": 3946,
+          "clean": 3626
+        },
+        {
+          "error": 3537,
+          "clean": 3636
+        },
+        {
+          "error": 3631,
+          "clean": 3489
+        },
+        {
+          "error": 4307,
+          "clean": 3664
+        },
+        {
+          "error": 3568,
+          "clean": 3662
+        },
+        {
+          "error": 3585,
+          "clean": 3614
+        },
+        {
+          "error": 3985,
+          "clean": 3953
+        },
+        {
+          "error": 3686,
+          "clean": 3685
+        },
+        {
+          "error": 3461,
+          "clean": 3533
+        }
+      ],
+      "error": {
+        "n": 10,
+        "median": 3612.5,
+        "min": 3461,
+        "max": 4307,
+        "madPct": 2.0622837370242215
+      },
+      "clean": {
+        "n": 10,
+        "median": 3631,
+        "min": 3489,
+        "max": 3953,
+        "madPct": 0.8812999173781327
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 134308.91946899984,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            7.91,
+            6.4,
+            4.71
+          ],
+          "memory": {
+            "peak": 6380003328,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 133107.84108699998,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.49,
+            7.3,
+            5.76
+          ],
+          "memory": {
+            "peak": 5980160000,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 132124.9095669994,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8,
+            7.06,
+            6.23
+          ],
+          "memory": {
+            "peak": 5554696192,
+            "peakProcesses": 18
+          }
+        },
+        {
+          "ms": 134676.38317500055,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            7.13,
+            7.25,
+            6.71
+          ],
+          "memory": {
+            "peak": 5844504576,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 133461.70386799984,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.42,
+            7.2,
+            6.87
+          ],
+          "memory": {
+            "peak": 5841170432,
+            "peakProcesses": 17
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 133461.70386799984,
+        "min": 132124.9095669994,
+        "max": 134676.38317500055,
+        "madPct": 0.6348005281259868
+      },
+      "passed": 5754,
+      "files": 440,
+      "memoryPeak": {
+        "n": 5,
+        "median": 5844504576,
+        "min": 5554696192,
+        "max": 6380003328,
+        "madPct": 2.321076529857781
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 131282.88593999995,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            7.36,
+            6.55,
+            4.99
+          ],
+          "memory": {
+            "peak": 5578444800,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 133320.5748089999,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.77,
+            7.66,
+            6.08
+          ],
+          "memory": {
+            "peak": 6211497984,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 133871.29470600002,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            9.18,
+            7.57,
+            6.51
+          ],
+          "memory": {
+            "peak": 5891837952,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 133860.97830300033,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            9.2,
+            7.77,
+            6.95
+          ],
+          "memory": {
+            "peak": 5551538176,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 132976.85043300036,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.91,
+            7.37,
+            6.95
+          ],
+          "memory": {
+            "peak": 5631414272,
+            "peakProcesses": 17
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 133320.5748089999,
+        "min": 131282.88593999995,
+        "max": 133871.29470600002,
+        "madPct": 0.4053414071868782
+      },
+      "passed": 5754,
+      "files": 440,
+      "memoryPeak": {
+        "n": 5,
+        "median": 5631414272,
+        "min": 5551538176,
+        "max": 6211497984,
+        "madPct": 1.4184020592687094
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 232118.75331800012,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            7.78,
+            6.81,
+            5.27
+          ],
+          "memory": {
+            "peak": 6218518528,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 235756.6836860003,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            7.81,
+            7.28,
+            6.12
+          ],
+          "memory": {
+            "peak": 5771882496,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 232978.27575699985,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            9.4,
+            8,
+            6.79
+          ],
+          "memory": {
+            "peak": 6128205824,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 232893.19845100027,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            7.76,
+            7.54,
+            6.97
+          ],
+          "memory": {
+            "peak": 6262865920,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 233013.11067499965,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            9.49,
+            7.86,
+            7.17
+          ],
+          "memory": {
+            "peak": 6224166912,
+            "peakProcesses": 17
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 232978.27575699985,
+        "min": 232118.75331800012,
+        "max": 235756.6836860003,
+        "madPct": 0.03651727000002417
+      },
+      "passed": 5754,
+      "files": 440,
+      "memoryPeak": {
+        "n": 5,
+        "median": 6218518528,
+        "min": 5771882496,
+        "max": 6262865920,
+        "madPct": 0.7131504360776265
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 129563.90812600031,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.63,
+            7.75,
+            7.38
+          ],
+          "memory": {
+            "peak": 5423779840,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 128352.8471619999,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            9.47,
+            8.21,
+            7.68
+          ],
+          "memory": {
+            "peak": 5473226752,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 132164.41755300015,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            7.97,
+            7.6,
+            7.6
+          ],
+          "memory": {
+            "peak": 5521678336,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 128419.04044899996,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.14,
+            7.28,
+            7.37
+          ],
+          "memory": {
+            "peak": 5508644864,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 127338.21620799974,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            9.28,
+            7.66,
+            7.41
+          ],
+          "memory": {
+            "peak": 5627236352,
+            "peakProcesses": 17
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 128419.04044899996,
+        "min": 127338.21620799974,
+        "max": 132164.41755300015,
+        "madPct": 0.841638620893966
+      },
+      "passed": 5754,
+      "files": 440,
+      "memoryPeak": {
+        "n": 5,
+        "median": 5508644864,
+        "min": 5423779840,
+        "max": 5627236352,
+        "madPct": 0.6429550801407408
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "ngp-fullsend",
+      "toolLabel": "vite-plugin-ngp, full-send compiler",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 127162.19012300018,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.78,
+            7.88,
+            7.45
+          ],
+          "memory": {
+            "peak": 5474914304,
+            "peakProcesses": 18
+          }
+        },
+        {
+          "ms": 128496.2532200003,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            10.48,
+            8.78,
+            7.93
+          ],
+          "memory": {
+            "peak": 5678952448,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 129756.86273299996,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.63,
+            7.65,
+            7.6
+          ],
+          "memory": {
+            "peak": 5510324224,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 127869.69014099985,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.64,
+            7.43,
+            7.39
+          ],
+          "memory": {
+            "peak": 5321154560,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 126139.265389001,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.85,
+            7.67,
+            7.42
+          ],
+          "memory": {
+            "peak": 5432061952,
+            "peakProcesses": 17
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 127869.69014099985,
+        "min": 126139.265389001,
+        "max": 129756.86273299996,
+        "madPct": 0.553297671418084
+      },
+      "passed": 5754,
+      "files": 440,
+      "memoryPeak": {
+        "n": 5,
+        "median": 5474914304,
+        "min": 5321154560,
+        "max": 5678952448,
+        "madPct": 0.7827036117933728
+      }
+    },
+    {
+      "app": "openproject",
+      "label": "OpenProject",
+      "kind": "real",
+      "components": 340,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 238774.66766699962,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            9.03,
+            8.18,
+            7.6
+          ],
+          "memory": {
+            "peak": 6281883648,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 238984.31919900049,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.18,
+            8.27,
+            7.84
+          ],
+          "memory": {
+            "peak": 5916123136,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 235351.3984800009,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            7.96,
+            7.54,
+            7.55
+          ],
+          "memory": {
+            "peak": 6250270720,
+            "peakProcesses": 17
+          }
+        },
+        {
+          "ms": 234974.96082100086,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.38,
+            7.42,
+            7.37
+          ],
+          "memory": {
+            "peak": 6440312832,
+            "peakProcesses": 18
+          }
+        },
+        {
+          "ms": 233844.81857799925,
+          "passed": 5754,
+          "files": 440,
+          "load": [
+            8.53,
+            7.73,
+            7.46
+          ],
+          "memory": {
+            "peak": 6302502912,
+            "peakProcesses": 17
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 235351.3984800009,
+        "min": 233844.81857799925,
+        "max": 238984.31919900049,
+        "madPct": 0.6401406202520097
+      },
+      "passed": 5754,
+      "files": 440,
+      "memoryPeak": {
+        "n": 5,
+        "median": 6281883648,
+        "min": 5916123136,
+        "max": 6440312832,
+        "madPct": 0.5032396295665997
+      }
+    }
+  ]
+}
