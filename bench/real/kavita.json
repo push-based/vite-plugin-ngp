@@ -5,8 +5,8 @@
   "homepage": "https://github.com/Kareadita/Kavita",
   "sha": "1f54e77c40517dc4d4b189ea45eac96833d2fc7b",
   "root": "UI/Web",
-  "angularVersion": "22.3.2",
-  "angularCliVersion": "22.3.0",
+  "angularVersion": "22.4.0-next.1",
+  "angularCliVersion": "22.4.0-next.1",
   "install": [
     "npm install --legacy-peer-deps --no-audit --no-fund",
     "node hash-localization.js"

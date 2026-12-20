@@ -5,8 +5,8 @@
   "homepage": "https://github.com/paperless-ngx/paperless-ngx",
   "sha": "1d0211b162172fa991bd8f9f8d64c138c4dc1d03",
   "root": "src-ui",
-  "angularVersion": "22.3.2",
-  "angularCliVersion": "22.3.0",
+  "angularVersion": "22.4.0-next.1",
+  "angularCliVersion": "22.4.0-next.1",
   "install": [
     "npx --yes pnpm@11.15.1 install --no-frozen-lockfile --config.minimum-release-age=0"
   ],
