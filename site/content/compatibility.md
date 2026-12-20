@@ -29,7 +29,8 @@ Each plugin release carries one ngp build, made from one Angular commit. The mid
 
 | Plugin | Angular it accepts | ngp built from |
 |---|---|---|
-| Later than 0.4.3 | `22.3.0-rc.0` up to, not including, `22.4.0` | `22.3.2` |
+| 22.3.0 | `22.3.0-rc.0` up to, not including, `22.4.0` | `22.3.2` |
+| 0.4.4 to 0.4.7 | `22.3.0-rc.0` up to, not including, `22.4.0` | `22.3.2` |
 | 0.4.2, 0.4.3 | `22.3.0-rc.0` up to, not including, `22.4.0` | `22.3.0-rc.0` |
 | 0.4.0, 0.4.1 | exactly `22.3.0-rc.0` | `22.3.0-rc.0` |
 | 0.3.0 | exactly `22.3.0-next.4` | `22.3.0-next.4` |
