@@ -12,6 +12,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Releases
 
 - Plugin 22.3.0 is out, the first release numbered after the Angular minor it's built for. It runs on the same Angular 22.3 as 0.4.7, and `latest` now points at it. Move `^0.4` to `~22.3.0` to get it. [Versions and releases](versions)
+- Plugin 22.4.0-next.2 is out under the `next` tag, for Angular `22.4.0-next.2`. Its ngp build comes from that prerelease, and it accepts exactly that release; Angular 22.3 stays with 22.3.0 under `latest`. Nothing in the plugin had to change: its 268 tests, create-ngp's 38 and the playground's 33 specs pass, and the playground and this site build. [Compatibility](compatibility#how-22-4-0-next-2-was-checked)
 
 ### Docs
 
@@ -26,10 +27,6 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Docs
 
 - The docs site can now show one version per release line, as angular.dev does: the stable docs at the root, `next` for the prerelease line, and every older minor at its own address. A picker in the header goes to the same page in another version, and a banner on every version but the stable one says which line it describes and links to the stable page. Until the plugin's first minor branch exists there's one version, so the site looks as before. [Versions and releases](versions) says which line to read.
-
-### Angular
-
-- `main`, the plugin's next line, is built on Angular `22.4.0-next.2` now. The ngp build it carries comes from that prerelease, and it accepts exactly that release; Angular 22.3 stays with the `latest` release. Nothing in the plugin had to change: its 268 tests, create-ngp's 38 and the playground's 33 specs pass, and the playground and this site build. [Compatibility](compatibility#how-22-4-0-next-2-was-checked)
 
 ## 14 December 2026
 
