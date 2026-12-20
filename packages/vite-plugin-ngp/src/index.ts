@@ -69,6 +69,17 @@ export interface NgpPluginOptions {
   /** Analyzer engine. Defaults to `native`, with no fallback to wasm. */
   engine?: Engine;
   /**
+   * Experimental, bench/full-send only. Which Angular compiler turns each module into JavaScript:
+   * `'hybrid'`, ngp's HybridCompiler, or `'full-send'`, the pure-Rust compiler from
+   * alxhub/angular's full-send branch. `'full-send'` needs a toolchain built with the
+   * `fullsend-native` engine (`engines/fullsend-native/ng_fullsend.node`), and doesn't support
+   * NgModule remote scoping in HMR (NgModule-declared components keep their own dependencies) or
+   * preprocessed inline styles: `inlineStyleLanguage` other than `'css'`, or
+   * `processInlineCss: true`, is an error, and unset `processInlineCss` means false. Defaults to
+   * `'hybrid'`.
+   */
+  compiler?: 'hybrid' | 'full-send';
+  /**
    * The app's tsconfig, relative to Vite's root. Defaults to tsconfig.app.json, else tsconfig.json.
    * Under Vitest, tsconfig.spec.json comes first.
    */
@@ -398,6 +409,10 @@ function compilerPlugin(
   if (engine !== 'native' && engine !== 'wasm') {
     throw new Error(`[vite-plugin-ngp] engine must be 'native' or 'wasm', not ${JSON.stringify(engine)}` + seeTroubleshooting('invalid-option'));
   }
+  const compilerName = options.compiler ?? 'hybrid';
+  if (compilerName !== 'hybrid' && compilerName !== 'full-send') {
+    throw new Error(`[vite-plugin-ngp] compiler must be 'hybrid' or 'full-send', not ${JSON.stringify(compilerName)}` + seeTroubleshooting('invalid-option'));
+  }
   const inlineStyleLanguage = options.inlineStyleLanguage ?? 'css';
   if (!INLINE_STYLE_LANGUAGES.includes(inlineStyleLanguage)) {
     throw new Error(`[vite-plugin-ngp] inlineStyleLanguage must be 'css', 'scss', 'sass' or 'less', not ${JSON.stringify(inlineStyleLanguage)}` + seeTroubleshooting('invalid-option'));
@@ -557,6 +572,7 @@ function compilerPlugin(
         runtimeScopes: testing && options.test?.runtimeScopes === true,
         staticDefer: jitCompat,
         preprocessInlineStyle: preprocessInlineStyle ?? undefined,
+        ...(compilerName === 'full-send' ? {compiler: compilerName} : {}),
       });
     })();
     compilers.set(consumer, compiler);
@@ -819,8 +835,10 @@ function compilerPlugin(
 
     configResolved(resolved) {
       config = resolved;
-      preprocessInlineStyle =
-        inlineStyleLanguage === 'css' && options.processInlineCss === false ? null : inlineStylePreprocessor(config, inlineStyleLanguage);
+      // full-send can't take preprocessed inline styles, so plain CSS ships as written unless
+      // `processInlineCss: true` asks otherwise, which NgpCompiler.create then rejects.
+      const plainCss = compilerName === 'full-send' ? options.processInlineCss !== true : options.processInlineCss === false;
+      preprocessInlineStyle = inlineStyleLanguage === 'css' && plainCss ? null : inlineStylePreprocessor(config, inlineStyleLanguage);
       // Builds and test runs reuse output from the last run. The dev server compiles what the
       // page asks for, and a restart is already fast, so it stays out (decision 66).
       if (options.cache !== false && (config.command === 'build' || testing)) {

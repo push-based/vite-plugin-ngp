@@ -14,6 +14,7 @@ import {
   type NgpDiagnostic,
   type ScopeDeclaration,
 } from './ngp-api.js';
+import {createFullSend, fullSendId} from './full-send.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
 import {blankHmrInitializers} from './static-defer.js';
@@ -83,6 +84,12 @@ export interface CompilerOptions {
    * with `processInlineCss: false`.
    */
   preprocessInlineStyle?: InlineStylePreprocessor;
+  /**
+   * Experimental, bench/full-send only. `'full-send'` compiles with the pure-Rust compiler from the
+   * toolchain's `fullsend-native` engine instead of ngp's HybridCompiler: see full-send.ts.
+   * Default `'hybrid'`.
+   */
+  compiler?: 'hybrid' | 'full-send';
 }
 
 /** One entry of a component's `styles`, as written. */
@@ -187,18 +194,17 @@ export class NgpCompiler {
   ) {}
 
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
+    const fullSend = options.compiler === 'full-send';
+    if (fullSend && options.preprocessInlineStyle) {
+      throw new Error(
+        "vite-plugin-ngp: `compiler: 'full-send'` can't preprocess inline styles yet. Use " +
+          "`inlineStyleLanguage: 'css'` and leave `processInlineCss` unset or false.",
+      );
+    }
     const {api, binding} = await loadNgp(options.toolchainDir, options.engine);
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
     const ngOptions = readConfiguration(options.tsconfig).options;
-    const engineAnalyzer = await api.createAnalyzer(options.analyzerTsconfig, {
-      optimize: true,
-      enableHmr,
-      backend: options.engine,
-      ...binding,
-    });
-    // On Windows the engine and Vite spell a file's path differently: see windows-paths.ts.
-    const analyzer = process.platform === 'win32' ? withWindowsPaths(engineAnalyzer) : engineAnalyzer;
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
     const hybridOptions = {
@@ -215,50 +221,75 @@ export class NgpCompiler {
       i18nNormalizeLineEndingsInICUs: ngOptions['i18nNormalizeLineEndingsInICUs'] as boolean | undefined,
       i18nUseExternalIds: ngOptions['i18nUseExternalIds'] as boolean | undefined,
     };
-    // ngp asks the analyzer for a file's metadata and compiles the `styles` it finds there, in a
-    // module and in an HMR update alike. So the analyzer it's given answers with each inline style
-    // already compiled to CSS. `compiler` exists by the time ngp asks.
     let compiler: NgpCompiler | undefined;
-    const styledAnalyzer: Analyzer = options.preprocessInlineStyle
-      ? new Proxy(analyzer, {
-          get(target, key) {
-            if (key === 'getMetadataForFile') {
-              return (file: string) => compiler!.metadata(file);
-            }
-            const member = Reflect.get(target, key, target) as unknown;
-            return typeof member === 'function' ? member.bind(target) : member;
-          },
-        })
-      : analyzer;
-    // ngp keeps, for a session of rebuilds, a fingerprint of every file's inputs and every file's
-    // processed output, to reuse what an edit didn't touch. A build compiles each module once and
-    // exits, so there it's a hash over every file and its dependencies, and the whole app's output
-    // held until the end, for nothing. Not part of `hybridOptions`: the output is the same either
-    // way, so the output cache's key shouldn't change with it.
-    const session = options.oneShot ? {incremental: false} : {};
-    const hybrid = new api.HybridCompiler(styledAnalyzer, {...hybridOptions, ...session});
-    // A mistyped `extendedDiagnostics` check or category, or `extendedDiagnostics` next to
-    // `strictTemplates: false`. ngc reports these and compiles nothing; ngp compiles on but turns
-    // every extended diagnostic off, which would hide the lot without a word. Fail as ngc does.
-    if (hybrid.optionDiagnostics.length > 0) {
-      analyzer.close();
-      throw new Error(hybrid.optionDiagnostics.map((d) => `NG${d.code}: ${d.messageText}`).join('\n\n') + seeTroubleshooting('angular-compiler-options'));
-    }
-    // On the analyzer as it is: a type-check block has no styles in it, and the check covers every
-    // file of the program, most of which the page never asks for.
-    const typeCheckHybrid = new api.HybridCompiler(analyzer, {...hybridOptions, ...session, enableHmr: false, preserveWhitespaces: true});
-    // Not under `staticDefer`, which compiles in HMR mode for another reason and runs no HMR.
-    const remoteScoped = options.enableHmr ? new Set<string>() : null;
-    if (remoteScoped) {
-      hybrid.remoteScopedClasses = remoteScoped;
+    let analyzer: Analyzer;
+    let hybrid: HybridCompiler;
+    let typeCheckHybrid: HybridCompiler;
+    let remoteScoped: Set<string> | null;
+    if (fullSend) {
+      // Experimental: full-send stands in for the analyzer and both HybridCompilers. It has no
+      // remote scoping, so NgModule-declared components keep their own dependencies.
+      ({analyzer, hybrid, typeCheckHybrid} = await createFullSend(options.toolchainDir, options.analyzerTsconfig, hybridOptions));
+      if (hybrid.optionDiagnostics.length > 0) {
+        analyzer.close();
+        throw new Error(hybrid.optionDiagnostics.map((d) => `NG${d.code}: ${d.messageText}`).join('\n\n') + seeTroubleshooting('angular-compiler-options'));
+      }
+      remoteScoped = null;
+    } else {
+      const engineAnalyzer = await api.createAnalyzer(options.analyzerTsconfig, {
+        optimize: true,
+        enableHmr,
+        backend: options.engine,
+        ...binding,
+      });
+      // On Windows the engine and Vite spell a file's path differently: see windows-paths.ts.
+      analyzer = process.platform === 'win32' ? withWindowsPaths(engineAnalyzer) : engineAnalyzer;
+      // ngp asks the analyzer for a file's metadata and compiles the `styles` it finds there, in a
+      // module and in an HMR update alike. So the analyzer it's given answers with each inline style
+      // already compiled to CSS. `compiler` exists by the time ngp asks.
+      const styledAnalyzer: Analyzer = options.preprocessInlineStyle
+        ? new Proxy(analyzer, {
+            get(target, key) {
+              if (key === 'getMetadataForFile') {
+                return (file: string) => compiler!.metadata(file);
+              }
+              const member = Reflect.get(target, key, target) as unknown;
+              return typeof member === 'function' ? member.bind(target) : member;
+            },
+          })
+        : analyzer;
+      // ngp keeps, for a session of rebuilds, a fingerprint of every file's inputs and every file's
+      // processed output, to reuse what an edit didn't touch. A build compiles each module once and
+      // exits, so there it's a hash over every file and its dependencies, and the whole app's output
+      // held until the end, for nothing. Not part of `hybridOptions`: the output is the same either
+      // way, so the output cache's key shouldn't change with it.
+      const session = options.oneShot ? {incremental: false} : {};
+      hybrid = new api.HybridCompiler(styledAnalyzer, {...hybridOptions, ...session});
+      // A mistyped `extendedDiagnostics` check or category, or `extendedDiagnostics` next to
+      // `strictTemplates: false`. ngc reports these and compiles nothing; ngp compiles on but turns
+      // every extended diagnostic off, which would hide the lot without a word. Fail as ngc does.
+      if (hybrid.optionDiagnostics.length > 0) {
+        analyzer.close();
+        throw new Error(hybrid.optionDiagnostics.map((d) => `NG${d.code}: ${d.messageText}`).join('\n\n') + seeTroubleshooting('angular-compiler-options'));
+      }
+      // On the analyzer as it is: a type-check block has no styles in it, and the check covers every
+      // file of the program, most of which the page never asks for.
+      typeCheckHybrid = new api.HybridCompiler(analyzer, {...hybridOptions, ...session, enableHmr: false, preserveWhitespaces: true});
+      // Not under `staticDefer`, which compiles in HMR mode for another reason and runs no HMR.
+      remoteScoped = options.enableHmr ? new Set<string>() : null;
+      if (remoteScoped) {
+        hybrid.remoteScopedClasses = remoteScoped;
+      }
     }
     const replacements = options.fileReplacements ?? new Map<string, string>();
     // The ngp build, the engine, and every option that reaches ngp. `tcbConfig` is left out of
     // `hybrid` because it follows from the compiler options below. The root stays in: ngp writes
-    // paths relative to it into the code.
+    // paths relative to it into the code. full-send adds its binding, so the two compilers never
+    // share an entry; the hybrid key stays as it was.
     const cacheIdentity = options.cache
       ? JSON.stringify({
           toolchain: await toolchainId(options.toolchainDir),
+          ...(fullSend ? {compiler: 'full-send', fullSend: await fullSendId(options.toolchainDir)} : {}),
           engine: options.engine,
           staticDefer: options.staticDefer === true,
           hybrid: {...hybridOptions, tcbConfig: undefined},

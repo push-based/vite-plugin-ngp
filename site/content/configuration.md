@@ -13,6 +13,7 @@ description: Every option vite-plugin-ngp accepts, its default, and when to chan
 |---|---|---|
 | [`toolchain`](configuration#toolchain) | `string`<br>Default: the `NGP_TOOLCHAIN` variable, then the ngp build inside the package | Compiles with another ngp build, one you made yourself |
 | [`engine`](configuration#engine) | `'native' \| 'wasm'`<br>Default `'native'` | Picks the build of ngp's analyzer: the Node addon, or WebAssembly |
+| [`compiler`](configuration#compiler) | `'hybrid' \| 'full-send'`<br>Default `'hybrid'` | Experimental, on the bench/full-send branch only: compiles with full-send, the pure-Rust compiler |
 | [`tsconfig`](configuration#tsconfig) | `string`<br>Default `tsconfig.app.json`, else `tsconfig.json` | Names the tsconfig your Angular compiler options come from |
 | [`entries`](configuration#entries) | `string[]`<br>Default `src/main.ts` and the server entries that exist | Lists the modules the analyzer starts from |
 | [`entryOnlyTsconfig`](configuration#entryonlytsconfig) | `boolean`<br>Default `true` | Gives the analyzer a tsconfig that lists only `entries`, so edits stay fast |
@@ -81,6 +82,13 @@ You need it only to run a build of ngp you made yourself, from a different Angul
 Which build of ngp's analyzer to load: the native Node addon, or `'wasm'`. There's no automatic fallback: on a platform the package has no native engine for, the plugin stops and says to set `'wasm'`. Any other value, such as a misspelled `'natve'`, is an error at startup.
 
 **`engine: 'wasm'`** is for platforms without a native build: Alpine and other musl-based Linux, and Linux on a CPU other than x64 or arm64. It works everywhere but Windows, where it reads paths by Unix rules and can't find the app's tsconfig ([#148](https://github.com/push-based/vite-plugin-ngp/issues/148)). The analyzer runs single-threaded. On a real app it took up to twice as long as native, which is why the plugin never switches to it on its own.
+
+### `compiler`
+
+- Type: `'hybrid' | 'full-send'`
+- Default: `'hybrid'`
+
+Experimental, and only on the unreleased `bench/full-send` branch, for benchmarking. `'full-send'` compiles each module with full-send, the pure-Rust Angular compiler from alxhub/angular's full-send branch, instead of ngp's hybrid compiler. It needs a toolchain built with the `fullsend-native` engine. It doesn't scope NgModule-declared components in HMR, and it can't take preprocessed inline styles, so plain-CSS inline styles ship as written.
 
 ### `tsconfig`
 
