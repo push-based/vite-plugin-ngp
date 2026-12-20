@@ -1,3 +1,26 @@
+## 22.3.0 (2026-12-20)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** add inlineStyleLanguage for sass and less in inline styles ([#194](https://github.com/push-based/vite-plugin-ngp/issues/194))
+- **vite-plugin-ngp:** add processInlineCss for PostCSS on plain-CSS inline styles ([e5a703a](https://github.com/push-based/vite-plugin-ngp/commit/e5a703a))
+- **vite-plugin-ngp:** process plain-CSS inline styles by default, like the CLI ([fa74335](https://github.com/push-based/vite-plugin-ngp/commit/fa74335))
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** keep the optional peer @angular/localize out of the type declarations ([#193](https://github.com/push-based/vite-plugin-ngp/pull/193), [#176](https://github.com/push-based/vite-plugin-ngp/issues/176))
+- **vite-plugin-ngp:** give ngp's engine one path per file on Windows ([#196](https://github.com/push-based/vite-plugin-ngp/pull/196), [#181](https://github.com/push-based/vite-plugin-ngp/issues/181), [#182](https://github.com/push-based/vite-plugin-ngp/issues/182), [#185](https://github.com/push-based/vite-plugin-ngp/issues/185))
+- **vite-plugin-ngp:** set an NgModule component's scope from the NgModule's file in the dev server ([#199](https://github.com/push-based/vite-plugin-ngp/pull/199), [#198](https://github.com/push-based/vite-plugin-ngp/issues/198))
+
+### 🔥 Performance
+
+- **vite-plugin-ngp:** skip ngp's rebuild bookkeeping in a one-shot build ([#209](https://github.com/push-based/vite-plugin-ngp/pull/209))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+- ChristopherPHolder
+
 ## 0.4.7 (2026-12-08)
 
 ### 🩹 Fixes
