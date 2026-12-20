@@ -409,7 +409,9 @@ function compilerPlugin(
   if (engine !== 'native' && engine !== 'wasm') {
     throw new Error(`[vite-plugin-ngp] engine must be 'native' or 'wasm', not ${JSON.stringify(engine)}` + seeTroubleshooting('invalid-option'));
   }
-  const compilerName = options.compiler ?? 'hybrid';
+  // bench/full-send only: NGP_COMPILER sets the default, so a real app's own vite.config.ngp.mjs
+  // can run under full-send unchanged (bench/real/shared/vite.config.ngp-fullsend.mjs).
+  const compilerName = options.compiler ?? (process.env['NGP_COMPILER'] as 'hybrid' | 'full-send' | undefined) ?? 'hybrid';
   if (compilerName !== 'hybrid' && compilerName !== 'full-send') {
     throw new Error(`[vite-plugin-ngp] compiler must be 'hybrid' or 'full-send', not ${JSON.stringify(compilerName)}` + seeTroubleshooting('invalid-option'));
   }

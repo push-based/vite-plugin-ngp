@@ -28,6 +28,9 @@ on:
       edits:
         description: Measured edits per kind
         default: '10'
+      tools:
+        description: Tools, comma-separated (ngp, cli, nx, and on bench/full-send ngp-fullsend)
+        default: ngp,cli,nx
       vitest_pool:
         description: >-
           Vitest pool for the plugin side of the Jest apps (empty: Vitest's default); name the result
@@ -104,7 +107,7 @@ jobs:
         env:
           BENCH_VITEST_POOL: ${{ inputs.vitest_pool }}
         run: |
-          node run.mjs --apps ${{ matrix.app }} --tools ngp,cli,nx \
+          node run.mjs --apps ${{ matrix.app }} --tools "${{ inputs.tools }}" \
             --metrics "${{ inputs.metrics }}" --runs "${{ inputs.runs }}" --warmup "${{ inputs.warmup }}" \
             --edits "${{ inputs.edits }}" --out "$RUNNER_TEMP/bench-real/ci-${{ matrix.app }}.json"
         working-directory: bench

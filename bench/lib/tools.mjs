@@ -125,6 +125,9 @@ export default defineConfig({
 `,
 };
 
+// The tools that run a real app's own vite.config.ngp.mjs, so its outDir and caches.
+const REAL_NGP = new Set(['ngp', 'ngp-fullsend']);
+
 function viteTool(id, label, pkg) {
   return {
     id,
@@ -135,8 +138,8 @@ function viteTool(id, label, pkg) {
       args: [VITE, '--config', `vite.config.${id}.mjs`, '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
     }),
     build: () => ({cmd: process.execPath, args: [VITE, 'build', '--config', `vite.config.${id}.mjs`]}),
-    outDir: (app) => path.join(app.dir, app.kind === 'real' && id === 'ngp' ? app.ngp.outDir : `dist-${id}`),
-    caches: (app) => (app.kind === 'real' && id === 'ngp' ? app.ngp.caches : [`node_modules/.vite-${id}`]).map((c) => path.join(app.dir, c)),
+    outDir: (app) => path.join(app.dir, app.kind === 'real' && REAL_NGP.has(id) ? app.ngp.outDir : `dist-${id}`),
+    caches: (app) => (app.kind === 'real' && REAL_NGP.has(id) ? app.ngp.caches : [`node_modules/.vite-${id}`]).map((c) => path.join(app.dir, c)),
   };
 }
 
