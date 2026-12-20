@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 20 December 2026
+
+### Docs
+
+- The docs site now has two versions. The root describes the 22.3 line, built from its branch, and [`/next/`](https://push-based.github.io/vite-plugin-ngp/next/) describes the next release, built from `main`. Pick one in the header. [Versions and releases](versions)
+
 ## 18 December 2026
 
 ### Releases
