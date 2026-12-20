@@ -20,7 +20,8 @@
   },
   "include": [
     ".cache/angular/packages/compiler-cli/preprocessor/*.ts",
-    ".cache/angular/packages/compiler-cli/preprocessor/src/**/*.ts"
+    ".cache/angular/packages/compiler-cli/preprocessor/src/**/*.ts",
+    ".cache/angular/packages/compiler-cli/preprocessor/wasm/*.ts"
   ],
   // serve.ts needs esbuild and the Babel linker; Bazel's ts_project leaves out
   // the same two files.

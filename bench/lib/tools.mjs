@@ -67,6 +67,29 @@ export default defineConfig({
   plugins: [ngp()],
 });
 `,
+  // bench/full-send only: the plugin compiling with full-send, the pure-Rust compiler from
+  // alxhub/angular's full-send branch, through the native binding in toolchain/fullsend-napi.
+  // Compare ngp-fullsend with ngp, and ngp-fullsend-notc with ngp-notc.
+  'ngp-fullsend': `import {defineConfig} from 'vite';
+import {ngp} from '@push-based/vite-plugin-ngp';
+
+// vite-plugin-ngp as the ngp tool sets it up, compiling with full-send.
+export default defineConfig({
+  cacheDir: 'node_modules/.vite-ngp-fullsend',
+  build: {outDir: 'dist-ngp-fullsend'},
+  plugins: [ngp({typeChecker: 'tsrs', compiler: 'full-send'})],
+});
+`,
+  'ngp-fullsend-notc': `import {defineConfig} from 'vite';
+import {ngp} from '@push-based/vite-plugin-ngp';
+
+// vite-plugin-ngp as the ngp-notc tool sets it up, compiling with full-send.
+export default defineConfig({
+  cacheDir: 'node_modules/.vite-ngp-fullsend-notc',
+  build: {outDir: 'dist-ngp-fullsend-notc'},
+  plugins: [ngp({typeCheck: false, compiler: 'full-send'})],
+});
+`,
   analog: `import {defineConfig} from 'vite';
 import angular from '@analogjs/vite-plugin-angular';
 
@@ -146,6 +169,8 @@ export const TOOLS = {
   'ngp-notc': viteTool('ngp-notc', 'vite-plugin-ngp, typeCheck off', '@push-based/vite-plugin-ngp'),
   'ngp-nocache': viteTool('ngp-nocache', 'vite-plugin-ngp, typeCheck and cache off', '@push-based/vite-plugin-ngp'),
   'ngp-tsgo': viteTool('ngp-tsgo', 'vite-plugin-ngp, typeChecker tsgo', '@push-based/vite-plugin-ngp'),
+  'ngp-fullsend': viteTool('ngp-fullsend', 'vite-plugin-ngp, full-send compiler', '@push-based/vite-plugin-ngp'),
+  'ngp-fullsend-notc': viteTool('ngp-fullsend-notc', 'vite-plugin-ngp, full-send compiler, typeCheck off', '@push-based/vite-plugin-ngp'),
   'analog-hmr': viteTool('analog-hmr', 'Analog, liveReload on', '@analogjs/vite-plugin-angular'),
 };
 

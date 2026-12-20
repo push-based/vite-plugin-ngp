@@ -46,9 +46,9 @@
     "prepack": "node ../../toolchain/bundle.mjs --check"
   },
   "peerDependencies": {
-    "@angular/compiler": "22.4.0-next.2",
-    "@angular/compiler-cli": "22.4.0-next.2",
-    "@angular/localize": "22.4.0-next.2",
+    "@angular/compiler": "22.4.0-next.1",
+    "@angular/compiler-cli": "22.4.0-next.1",
+    "@angular/localize": "22.4.0-next.1",
     "tsrs": ">=0.16.0-0",
     "typescript": ">=6.0 <6.1",
     "vite": "^8.3.0"
@@ -62,14 +62,14 @@
     }
   },
   "devDependencies": {
-    "@angular/common": "22.4.0-next.2",
-    "@angular/compiler": "22.4.0-next.2",
-    "@angular/compiler-cli": "22.4.0-next.2",
-    "@angular/core": "22.4.0-next.2",
-    "@angular/localize": "22.4.0-next.2",
-    "@angular/platform-browser": "22.4.0-next.2",
-    "@angular/platform-server": "22.4.0-next.2",
-    "@angular/router": "22.4.0-next.2",
+    "@angular/common": "22.4.0-next.1",
+    "@angular/compiler": "22.4.0-next.1",
+    "@angular/compiler-cli": "22.4.0-next.1",
+    "@angular/core": "22.4.0-next.1",
+    "@angular/localize": "22.4.0-next.1",
+    "@angular/platform-browser": "22.4.0-next.1",
+    "@angular/platform-server": "22.4.0-next.1",
+    "@angular/router": "22.4.0-next.1",
     "@angular/ssr": "22.4.0-next.1",
     "@types/express": "5.0.6",
     "@types/node": "26.6.5",

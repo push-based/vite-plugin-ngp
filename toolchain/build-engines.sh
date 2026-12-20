@@ -2,6 +2,8 @@
 # Build ngp's Rust analyzer, from Angular's Cargo.lock:
 #   native   N-API addon (Cargo feature `napi`), loaded in-process. The plugin's default.
 #   wasm     wasm-bindgen build for Node, single-threaded. Runs anywhere, up to 2x slower.
+#   fullsend-wasm  bench/full-send only: ng-transform, the pure-Rust compiler, as Alan's wasm binding.
+#            The crate declares no cdylib, so `cargo rustc --crate-type cdylib` makes one.
 # Usage: build-engines.sh [native|wasm ...]   (default: both)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -14,7 +16,7 @@ manifest="$here/.cache/angular/Cargo.toml"
 out="$here/out/engines"
 
 engines=("$@")
-[[ ${#engines[@]} -eq 0 ]] && engines=(native wasm)
+[[ ${#engines[@]} -eq 0 ]] && engines=(native wasm fullsend-wasm)
 
 case "$(uname -s)" in
   Darwin) dylib=libng_analyze.dylib ;;
@@ -44,7 +46,14 @@ for engine in "${engines[@]}"; do
         "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/ng_analyze.wasm"
       write_cjs_marker "$out/wasm"
       ;;
-    *) echo "unknown engine $engine (expected native or wasm)" >&2; exit 1 ;;
+    fullsend-wasm)
+      cargo rustc --manifest-path "$manifest" --locked --release -p ng-transform --lib \
+        --target wasm32-unknown-unknown --crate-type cdylib
+      wasm-bindgen --target nodejs --out-dir "$out/fullsend-wasm" --out-name ng_transform_wasm \
+        "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/ng_transform.wasm"
+      write_cjs_marker "$out/fullsend-wasm"
+      ;;
+    *) echo "unknown engine $engine (expected native, wasm or fullsend-wasm)" >&2; exit 1 ;;
   esac
 done
 ls -la "$out"/*

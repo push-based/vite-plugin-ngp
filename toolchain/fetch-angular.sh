@@ -19,7 +19,7 @@ fi
 rm -rf "$dest"
 mkdir -p "$dest"
 git -C "$dest" init -q
-git -C "$dest" remote add origin https://github.com/angular/angular.git
+git -C "$dest" remote add origin "${ANGULAR_REPO:-https://github.com/angular/angular.git}"
 git -C "$dest" sparse-checkout set --no-cone --stdin <<'EOF'
 /Cargo.toml
 /Cargo.lock
