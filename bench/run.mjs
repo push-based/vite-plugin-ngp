@@ -391,11 +391,12 @@ async function typecheckSeries(app, tool) {
  */
 function testCommand(app, tool) {
   const t = app.pin.test;
-  const side = t[tool.id === 'ngp' ? 'ngp' : 'cli'];
+  // bench/full-send: ngp-fullsend runs the plugin's side with the full-send compiler.
+  const side = t[tool.id === 'ngp' || tool.id === 'ngp-fullsend' ? 'ngp' : 'cli'];
   const specs = t.specs ? fs.readFileSync(path.join(app.dir, t.specs), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')) : [];
   const specArgs = specs.flatMap((spec) => (side.spec ?? ['{spec}']).map((a) => a.replace('{spec}', spec)));
   const [script, ...rest] = side.run;
-  return {command: {cmd: process.execPath, args: [path.join(app.dir, script), ...rest, ...specArgs], env: side.env ?? {}}, side, files: specs.length || null};
+  return {command: {cmd: process.execPath, args: [path.join(app.dir, script), ...rest, ...specArgs], env: {...(side.env ?? {}), ...(tool.id === 'ngp-fullsend' ? {NGP_COMPILER: 'full-send'} : {})}}, side, files: specs.length || null};
 }
 
 const count = (re, output) => {

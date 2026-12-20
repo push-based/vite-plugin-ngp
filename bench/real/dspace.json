@@ -4,16 +4,16 @@
   "repo": "https://github.com/DSpace/dspace-angular.git",
   "homepage": "https://github.com/DSpace/dspace-angular",
   "sha": "bc555df39ac93d89927b275436577059981ad7a7",
-  "angularVersion": "22.3.2",
-  "angularCliVersion": "22.3.0",
+  "angularVersion": "22.4.0-next.1",
+  "angularCliVersion": "22.4.0-next.1",
   "extraPins": {
     "@angular-builders/custom-webpack": "22.0.1",
-    "@ngtools/webpack": "22.3.0",
+    "@ngtools/webpack": "22.4.0-next.1",
     "typescript": "~6.0.3"
   },
   "extraPinsNotes": "DSpace builds with @angular-builders/custom-webpack, whose 20.x release is for Angular 20; 22.0.1 is the release for Angular 22. @ngtools/webpack is the Angular CLI's webpack loader, which webpack.common.ts names directly, so it moves with the CLI. Angular 22.3's compiler needs TypeScript 6.",
   "install": [
-    "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));for(const o of Object.values(p.overrides))if(o&&typeof o==='object')for(const k of Object.keys(o))if(k.startsWith('@angular/'))o[k]='22.3.2';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')\"",
+    "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));for(const o of Object.values(p.overrides))if(o&&typeof o==='object')for(const k of Object.keys(o))if(k.startsWith('@angular/'))o[k]='22.4.0-next.1';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')\"",
     "npm install --legacy-peer-deps --no-audit --no-fund @popperjs/core@2.11.8"
   ],
   "installNotes": "npm, which DSpace uses (package-lock.json, packageManager npm@10.9.4, npm clean-install in its CI). The first step moves the nested `overrides` in package.json, which force @angular/* ^20.3.34 under four libraries, to the pinned 22.3.2, as the pin does for the direct dependencies. --legacy-peer-deps because about a dozen libraries name Angular 20 or older as a peer (@ngrx/* 20, @ng-bootstrap/ng-bootstrap 15, ngx-infinite-scroll 20 and others), and with Angular 22 npm refuses to resolve them. That flag also stops npm installing peer dependencies, and @popperjs/core, ng-bootstrap's peer, is the one the app imports, so it's named. npm warns that Node 26 is outside DSpace's engines range (>=20 <25).",

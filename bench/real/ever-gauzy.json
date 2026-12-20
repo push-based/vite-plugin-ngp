@@ -6,13 +6,13 @@
   "notes": "Nx 23 workspace with Yarn workspaces: the Angular web app in apps/gauzy, on @angular-builders/custom-webpack, NgModule-based, with hash routing and Nebular. It compiles its libraries from packages/ from source through tsconfig paths: ui-core, ui-auth, contracts and the UI plugins, two of them written in React. The app needs the NestJS API before it shows anything: it checks GET /api and shows a server-down page without a 200. So the harness runs a stub API, and both tools serve the app the way a developer does with yarn start: the environment files point it at the API, which it calls directly. The page it renders is the sign-in page, where a signed-out visitor lands. The Vite config turns HMR off to work around a plugin bug; vite.config.ngp.mjs says why. The app's own dev server reloads the page on an edit too.",
   "tsconfigApp": "apps/gauzy/tsconfig.app.json",
   "sha": "e261a553759e19bf4534b82edc08c5489130fc88",
-  "angularVersion": "22.3.2",
-  "angularCliVersion": "22.3.0",
+  "angularVersion": "22.4.0-next.1",
+  "angularCliVersion": "22.4.0-next.1",
   "pinWorkspaces": true,
   "extraPins": {
-    "@angular-devkit/architect": "0.2203.0",
-    "@angular-devkit/core": "22.3.0",
-    "@angular-devkit/schematics": "22.3.0"
+    "@angular-devkit/architect": "0.2204.0-next.1",
+    "@angular-devkit/core": "22.4.0-next.1",
+    "@angular-devkit/schematics": "22.4.0-next.1"
   },
   "extraPinsNotes": "Angular CLI 22.3.0's packages name @angular-devkit/architect 0.2203.0 and @angular-devkit/core and schematics 22.3.0, and the lockfile holds the 22.2 releases at the root, where Yarn keeps them. Nx loads the root copies, so they're pinned with the CLI.",
   "nxVersion": "23.3.3",

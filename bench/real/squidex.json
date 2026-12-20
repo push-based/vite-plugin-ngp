@@ -5,10 +5,10 @@
   "homepage": "https://github.com/Squidex/squidex",
   "sha": "7b840ccedcd0b68a0449fede362fe4230622a937",
   "root": "frontend",
-  "angularVersion": "22.3.2",
-  "angularCliVersion": "22.3.0",
+  "angularVersion": "22.4.0-next.1",
+  "angularCliVersion": "22.4.0-next.1",
   "extraPins": {
-    "@angular-devkit/architect": "0.2203.0"
+    "@angular-devkit/architect": "0.2204.0-next.1"
   },
   "extraPinsNotes": "frontend/package.json names @angular-devkit/architect ^0.2202.6 as its own devDependency, which can't reach the 0.2203.0 that Angular CLI 22.3.0 is built with.",
   "install": [

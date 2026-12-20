@@ -4,10 +4,10 @@
   "repo": "https://github.com/bitwarden/clients.git",
   "homepage": "https://github.com/bitwarden/clients",
   "sha": "9693c4bff544b0d732514ecf453194668513965b",
-  "angularVersion": "22.3.2",
-  "angularCliVersion": "22.3.0",
+  "angularVersion": "22.4.0-next.1",
+  "angularCliVersion": "22.4.0-next.1",
   "extraPins": {
-    "@ngtools/webpack": "22.3.0",
+    "@ngtools/webpack": "22.4.0-next.1",
     "typescript": "6.0.3",
     "@babel/core": "8.1.5",
     "@babel/preset-env": "8.1.5",

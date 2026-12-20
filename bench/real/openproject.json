@@ -5,8 +5,8 @@
   "homepage": "https://github.com/opf/openproject",
   "sha": "3026e8dfdfc0f12acb75308ddd0831979f197110",
   "root": "frontend",
-  "angularVersion": "22.3.2",
-  "angularCliVersion": "22.3.0",
+  "angularVersion": "22.4.0-next.1",
+  "angularCliVersion": "22.4.0-next.1",
   "install": [
     "npm install --engine-strict=false --no-audit --no-fund",
     "npm run ci:plugins:register_frontend"
