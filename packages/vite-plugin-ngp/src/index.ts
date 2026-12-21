@@ -32,7 +32,7 @@ import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
 import {link, LINKER_MARKER} from './linker.js';
 import {linkerKey, withoutSourceMapComment} from './linker-filter.js';
 import type {LinkHookOptions} from './link-hook.js';
-import {isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
+import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {resolveToolchain, type Engine, type NgpDiagnostic} from './ngp-api.js';
 import {cacheScope, OutputCache} from './output-cache.js';
 import {polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
@@ -1459,6 +1459,11 @@ function optimizerPlugin(api: CompilerApi): Plugin {
       filter: {id: /\.[cm]?[jt]s$/, code: OPTIMIZER_CANDIDATE},
       handler(code, id) {
         const file = cleanId(id);
+        // Most of an app: a component, directive, pipe or NgModule ngp compiled, with nothing in
+        // it for the pass to mark. Parsing each one was the plugin's largest cost in a build.
+        if (TS_MODULE.test(file) && !COMPILED_MODULE_CANDIDATE.test(code)) {
+          return null;
+        }
         const sideEffectFree = isSideEffectFree(file);
         const run = () => optimize(code, id, {sideEffectFree, sourceMaps});
         const cache = api.cache();
