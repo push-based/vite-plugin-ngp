@@ -5,8 +5,8 @@
       <h1 class="text-display-5xl hero__title">Angular on Vite, one module at a time</h1>
       <p class="text-lead hero__lead">
         With vite-plugin-ngp, the dev server compiles only the Angular files a page asks for, so a
-        <a routerLink="/performance">5,000-component app shows its first page in 1.6 seconds</a>, where ng serve
-        takes 28.4. The code still comes from Angular's own template compiler, and your templates and TypeScript
+        <a routerLink="/performance">5,000-component app shows its first page in 2.5 seconds</a>, where ng serve
+        takes 44.7. The code still comes from Angular's own template compiler, and your templates and TypeScript
         are still type-checked, in a background process. Underneath is ngp, the Rust-and-TypeScript preprocessor
         Angular merged on 8 October 2026.
       </p>
@@ -40,34 +40,34 @@
     <p class="text-subtitle eyebrow">Measured</p>
     <h2 class="text-section-title">What per-module compilation buys you</h2>
     <p class="measured__lead">
-      Two runs of the benchmark in the repo's <code>bench/</code> folder, on different machines and months apart.
-      Compare the plugin with the CLI inside a run, not one run's numbers with the other's.
+      Two sets of runs of the benchmark in the repo's <code>bench/</code> folder, both on GitHub's 4-core runners in
+      December 2026. Compare the plugin with the other tool inside a run, not one run's numbers with another's.
     </p>
 
     <div class="measured__run">
       <div class="measured__head">
         <h3>Generated apps of 100 to 5,000 components</h3>
-        <p class="measured__meta">One laptop · Angular 22.3.0-next.2 · 17 October 2026</p>
+        <p class="measured__meta">GitHub's 4-core runners · Angular 22.3.2 · 21 December 2026</p>
       </div>
       <div class="facts">
         <article class="pb-card fact">
-          <p class="fact__value">1.6 s</p>
-          <p class="pb-card-body">from starting the dev server, every cache deleted, to the first page of a 5,000-component app, where ng serve takes 28.4 s</p>
+          <p class="fact__value">2.5 s</p>
+          <p class="pb-card-body">from starting the dev server, every cache deleted, to the first page of a 5,000-component app, where ng serve takes 44.7 s</p>
           <a class="fact__source" routerLink="/performance" fragment="starting-the-dev-server">Performance: Starting the dev server</a>
         </article>
         <article class="pb-card fact">
-          <p class="fact__value">100–130 ms</p>
-          <p class="pb-card-body">from saving a template to the update in the page, in place, at 100 to 5,000 components, where ng serve takes 1.8 s at 5,000</p>
+          <p class="fact__value">60–73 ms</p>
+          <p class="pb-card-body">from saving a template to the update in the page, in place, at 100 to 5,000 components, where ng serve takes 3.6 s at 5,000</p>
           <a class="fact__source" routerLink="/performance" fragment="template-edits">Performance: Template edits</a>
         </article>
         <article class="pb-card fact">
-          <p class="fact__value">0.9 GB</p>
-          <p class="pb-card-body">held by the dev server once the page has rendered after a restart, at 5,000 components, where ng serve holds 4.7 GB</p>
+          <p class="fact__value">1.0 GB</p>
+          <p class="pb-card-body">held by the dev server once the page has rendered after a restart, at 5,000 components, where ng serve holds 5.4 GB</p>
           <a class="fact__source" routerLink="/performance" fragment="memory">Performance: Memory</a>
         </article>
         <article class="pb-card fact">
           <p class="fact__value">Within 3%</p>
-          <p class="pb-card-body">of ng build's production JavaScript, gzipped, at every size. The initial chunk is 16 kB larger at 5,000 components</p>
+          <p class="pb-card-body">of ng build's production JavaScript, gzipped, at every size. The initial JavaScript is 16 kB larger at 5,000 components</p>
           <a class="fact__source" routerLink="/performance" fragment="bundle-size">Performance: Bundle size</a>
         </article>
       </div>
@@ -76,22 +76,22 @@
           <div class="measured__plot" [innerHTML]="restartChart"></div>
           <figcaption>
             Restart to first paint, with the caches kept: medians of 5 runs per tool and app. The plugin, in
-            violet, stays between 0.4 and 0.6 s at every size, where ng serve grows to 28.1 s.
+            violet, stays between 0.7 and 1.2 s at every size, where ng serve grows to 42.2 s.
           </figcaption>
         </figure>
         <div class="measured__notes">
           <p>
-            Medians, measured end to end in headless Chrome on an Apple M2 Max, on the plugin at commit
-            <code>e401c10</code>, against ng serve, Analog and <code>&#64;oxc-angular/vite</code> on the same Angular.
+            Medians, measured end to end in headless Chrome, one runner per app size, on the plugin at commit
+            <code>3a497f6</code>, against ng serve, Analog and <code>&#64;oxc-angular/vite</code> on the same Angular.
           </p>
           <p>
             <code>&#64;oxc-angular/vite</code> <span class="measured__warn" aria-label="experimental">⚠︎</span> restarts faster still,
-            at about 0.3 s, and uses less memory, but it doesn't type-check and uses its own compiler. It's an experiment
+            in 0.4 to 0.9 s, and uses less memory, but it doesn't type-check and uses its own compiler. It's an experiment
             VoidZero built to show Angular could compile in Rust: it's missing features and is looking for maintainers.
           </p>
           <p>
-            They predate the linker over oxc, on 9 November, and the ngp built from Angular 22.3.2, on 2 December.
-            The generated apps haven't been measured since.
+            Each app size ran on a runner with a different CPU, so compare the tools at one size, not one size with
+            another.
           </p>
           <a class="pb-btn pb-btn-tertiary" routerLink="/performance">How they were measured <span class="pb-arrow" aria-hidden="true">→</span></a>
         </div>
@@ -215,13 +215,13 @@
     </ul>
     <p class="alts__loses">
       <strong>Where this plugin loses.</strong>
-      On generated apps, <code>&#64;oxc-angular/vite</code> beat it on every timing but the typical template edit, where they
-      tied, and held a quarter of its memory. What you give up for that is Angular's own compiler, template type-checking and
+      On generated apps, <code>&#64;oxc-angular/vite</code> beat it on every timing, and its dev server held 0.4 GB after a
+      restart at 5,000 components where this plugin's held 1.0 GB. What you give up for that is Angular's own compiler, template type-checking and
       a chunk of its own for each <code>&#64;defer</code> block. And to ship an app today, use the Angular CLI.
     </p>
     <p class="text-caption muted">
       Analog 3.0.1 was checked in its source and docs on 4 December 2026, and <code>&#64;oxc-angular/vite</code> 0.0.41 on
-      17 October 2026; both change fast. The timings are from one laptop on 17 October, on Analog 2.8.2-beta.1.
+      17 October 2026; both change fast. The timings are from GitHub's runners on 21 December 2026, on Analog 2.8.2-beta.1.
       <a routerLink="/comparison">Compared with alternatives</a> has the sources, and
       <a routerLink="/performance">Performance</a> the numbers.
     </p>

@@ -15,7 +15,7 @@
 
 Every Angular dev server today is built on ngc, which can't compile one file until it has built a TypeScript program for the whole project. That's where slow cold starts and whole-program recompiles on every edit come from. ngp's analyzer answers per file, on demand, with output identical to a full build, which is what a Vite transform needs.
 
-On a generated app of 5,000 components, the plugin shows the first page 1.6 s after you start the dev server, where `ng serve` takes 28.4 s. A template edit reaches the page in 100–130 ms, where `ng serve` takes 1.8 s. [Performance](https://push-based.github.io/vite-plugin-ngp/performance/) has the tables, measured on one laptop, and [Benchmarks on real apps](https://push-based.github.io/vite-plugin-ngp/benchmarks/) measures nine open-source Angular apps on GitHub's runners.
+On a generated app of 5,000 components, the plugin shows the first page 2.5 s after you start the dev server, where `ng serve` takes 44.7 s. A template edit reaches the page in 60–73 ms, where `ng serve` takes 3.6 s. [Performance](https://push-based.github.io/vite-plugin-ngp/performance/) has the tables, and [Benchmarks on real apps](https://push-based.github.io/vite-plugin-ngp/benchmarks/) measures nine open-source Angular apps. Both were measured on GitHub's runners.
 
 ## What works
 
