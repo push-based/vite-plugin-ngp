@@ -10,7 +10,7 @@
     "report": "node report.mjs"
   },
   "dependencies": {
-    "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+    "@analogjs/vite-plugin-angular": "3.2.1-beta.10",
     "@angular/build": "22.3.0",
     "@angular/cli": "22.3.0",
     "@angular/common": "22.3.2",

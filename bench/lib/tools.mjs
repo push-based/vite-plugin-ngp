@@ -115,6 +115,28 @@ export default defineConfig({
   plugins: [angular({liveReload: true})],
 });
 `,
+  'analog-ngp-tsrs': `import {defineConfig} from 'vite';
+import angular from '@analogjs/vite-plugin-angular';
+
+// Analog's experimental ngp mode, type-checking with tsrs as the ngp tool does.
+export default defineConfig({
+  cacheDir: 'node_modules/.vite-analog-ngp-tsrs',
+  build: {outDir: 'dist-analog-ngp-tsrs'},
+  resolve: {mainFields: ['module']},
+  plugins: [angular({compilation: 'ngp', typeChecker: 'tsrs'})],
+});
+`,
+  'analog-ngp-notc': `import {defineConfig} from 'vite';
+import angular from '@analogjs/vite-plugin-angular';
+
+// Analog's ngp mode without its type-check.
+export default defineConfig({
+  cacheDir: 'node_modules/.vite-analog-ngp-notc',
+  build: {outDir: 'dist-analog-ngp-notc'},
+  resolve: {mainFields: ['module']},
+  plugins: [angular({compilation: 'ngp', disableTypeChecking: true})],
+});
+`,
   oxc: `import {defineConfig} from 'vite';
 import {angular} from '@oxc-angular/vite';
 
@@ -138,7 +160,9 @@ function viteTool(id, label, pkg) {
     }),
     build: () => ({cmd: process.execPath, args: [VITE, 'build', '--config', `vite.config.${id}.mjs`]}),
     outDir: (app) => path.join(app.dir, app.kind === 'real' && id === 'ngp' ? app.ngp.outDir : `dist-${id}`),
-    caches: (app) => (app.kind === 'real' && id === 'ngp' ? app.ngp.caches : [`node_modules/.vite-${id}`]).map((c) => path.join(app.dir, c)),
+    // Analog keeps a cache of its own beside Vite's.
+    caches: (app) =>
+      (app.kind === 'real' && id === 'ngp' ? app.ngp.caches : [`node_modules/.vite-${id}`, ...(id.startsWith('analog') ? ['node_modules/.cache/analog'] : [])]).map((c) => path.join(app.dir, c)),
   };
 }
 
@@ -174,6 +198,8 @@ export const TOOLS = {
   'ngp-tsgo': viteTool('ngp-tsgo', 'vite-plugin-ngp, typeChecker tsgo', '@push-based/vite-plugin-ngp'),
   'analog-tc': viteTool('analog-tc', 'Analog, type-check on', '@analogjs/vite-plugin-angular'),
   'analog-hmr': viteTool('analog-hmr', 'Analog, liveReload on', '@analogjs/vite-plugin-angular'),
+  'analog-ngp-tsrs': viteTool('analog-ngp-tsrs', 'Analog ngp mode, tsrs', '@analogjs/vite-plugin-angular'),
+  'analog-ngp-notc': viteTool('analog-ngp-notc', 'Analog ngp mode, type-check off', '@analogjs/vite-plugin-angular'),
 };
 
 // A published release of the plugin, as a tool: `ngp@0.4.0`, or `ngp-notc@0.4.0` with its
