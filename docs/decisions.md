@@ -1497,3 +1497,15 @@ A table at the top answers "what does it change" before any scrolling. A list un
 **Cost.** A block now has two sources, so if the two compilers ever wrote different blocks, a template error would come and go with the output cache. The test is what guards that. The second compiler stays, with its `preserveWhitespaces: true`, which no longer moves a span.
 
 **Revisit when** the dev server's check can take blocks from the main compiler too. There the check covers the whole program and the page asks for a small part of it, so the main compiler would compile every component's inline styles to write blocks for files nobody opened. With one compiler for every block, the dev server on the 5,000-component app held 1.92 GB after a series of edits against 1.94 GB with two, on a laptop: nothing to gain yet.
+
+## 115. Generate no source maps in a build that emits none
+
+*21 December 2026*
+
+**Decision.** In `vite build`, when no environment sets `build.sourcemap` and no Rolldown output sets `sourcemap`, the compiler plugin and the build optimizer return Rollup's empty map, `{mappings: ''}`, instead of generating a map for each module. The dev server, Vitest and `ngp-extract-i18n`, which builds with source maps on, are unchanged, and the linker still writes its maps.
+
+**Why.** No source maps is Vite's default, and then nothing reads a transform's map. The plugin generated one for every module it compiled and another for every module it optimized, at high resolution with the source inlined, handed them to Rolldown, and wrote them into the output cache, where most of the 219 MB at 5,000 components is maps. On a GitHub runner, with the released 22.4.0-next.2 and this change as two tools in one run and `typeCheck: false`, the 5,000-component generated app's build went from 45.0 s and 4.40 GB to 43.2 s and 4.03 GB, every sample faster than every sample before. The 1,000-component app's went from 10.9 s and 1.45 GB to 10.3 s and 1.30 GB, with the two sets of samples overlapping (medians of 5 builds, [run 50799463638](https://github.com/push-based/vite-plugin-ngp/actions/runs/50799463638)). The bundle is byte for byte the same. A build error doesn't move either: Rolldown reports it in the code it was handed, not through the plugins' maps, so a missing export and a syntax error in a component point at the same line and column with and without them.
+
+**Cost.** An output cache entry holds the module's map, so an entry written without one has a key of its own. The first build after `build.sourcemap` is turned on compiles every module again, and a cache that serves both kinds of build holds each module twice. The plugin decides from the resolved config: a plugin that turns source maps on later, in an `outputOptions` hook, gets a bundle map that stops at this plugin's output. The linker is left out, because its entries are shared with the hook that links libraries as Node loads them (decision 76) and it runs on few modules.
+
+**Revisit when** Rolldown tells a transform whether its map is wanted, or the linker's maps show up in a build's profile.

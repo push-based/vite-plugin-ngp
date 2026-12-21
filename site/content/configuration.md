@@ -511,6 +511,7 @@ The plugin takes these from your Vite config. None of them needs a value for the
 | `root` | Resolves every relative path in its options from it, and looks for your tsconfig there |
 | `cacheDir` | Keeps three things below `vite-plugin-ngp/` in it: the output cache, the tsconfig the analyzer reads, and the type-check's tsconfig and build info. TypeScript resolves the check's `types` entries, such as `vite/client`, from there, so a `cacheDir` outside your project breaks the check for an app that lists `types` |
 | `command` | `serve` gets HMR and stylesheets as `<link>`s. `build` gets the output cache, the budgets and the inlined styles. Vitest counts as `serve`, with the cache on, and HMR and `<link>`s off |
+| `build.sourcemap` | When no environment of a `vite build` sets it, or `sourcemap` on a Rolldown output, the plugin generates no source map for the modules it compiles and optimizes. The output cache keeps the two kinds of build apart, so turning it on compiles each module once more |
 | `build.outDir` | With `ssr`, the parent of `client/` and `server/`. With `i18n`, the parent of one folder per locale, below each of those |
 | `environments.client.build.outDir`, `environments.ssr.build.outDir` | Win over the folders the plugin picks, when you set them |
 | `base` | With `@angular/ssr`, the app's base href in the server's manifest. With `i18n`, the plugin sets it to `'./'` for `vite build` and `vite preview` |

@@ -19,7 +19,7 @@ When the browser asks for a `.ts` file, Vite hands its code to the plugin's `tra
 
 1. Tells the analyzer about the code, if it differs from what the analyzer last saw. Another plugin may have changed it on the way. Code Vite read before your latest save is left out, as the next section explains.
 2. Calls ngp's `processFile` for that one file, in optimize mode.
-3. Returns ngp's TypeScript and a source map. Vite's transform then strips the types, as it does for any TypeScript file.
+3. Returns ngp's TypeScript and a source map. Vite's transform then strips the types, as it does for any TypeScript file. A `vite build` with `build.sourcemap` off gets no map: nothing would read it.
 
 Files without Angular decorators come back unchanged. One compiler lives as long as the dev server, so nothing is analyzed twice.
 
