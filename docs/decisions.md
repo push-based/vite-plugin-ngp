@@ -1531,3 +1531,15 @@ A table at the top answers "what does it change" before any scrolling. A list un
 **Cost.** About 0.1 GB of peak memory at 5,000 components. The gain is small, and at 1,000 components it's inside the noise. The pass runs the native engine on its own threads while Node calls into it, which the plugin never did before: a deadlock or an abort in there would take the build with it, and the tests can only show it didn't happen. A pass nobody waits for keeps the process alive until it ends, so a build that fails on its first module exits up to the pass's length later, under a second for 5,000 components on a laptop. A transform whose code differs from the file on disk, because another plugin changed it, cancels the pass for the whole build, and the gain goes with it, silently. The four-core floor is a guess at where the gain stops: nothing was measured between one core and four.
 
 **Revisit when** a build hangs or aborts with the pass on (take it out first, ask second), ngp's `getMetadataForFile` stops blocking Node's thread, or someone measures it on a two-core runner.
+
+## 118. Keep only runner runs in `bench/results/`, and no laptop run's numbers in the docs
+
+*21 December 2026. Supersedes the part of 113 that kept the October files.*
+
+**Decision.** `bench/results/` holds runs from GitHub's runners only. The 25 result files of the laptop runs, 16 to 18 October and 2 December 2026, are deleted, and the docs quote no number from them. A passage that quoted one now gives the runner's figure, or says what happens without a figure. Earlier decisions that cite one of those files by name stay as written; the files are in git history up to commit `d492f8c0`.
+
+**Why.** Since decision 113 no page shows a laptop run, so the files backed nothing a reader could see. The laptops were doing other work during those runs and were two different machines, so their numbers compare with nothing else in the folder. A file that sits beside the published runs invites someone to read it as one of them.
+
+**Cost.** A few things were only ever measured on a laptop and now have no number: how much later Vite's watcher reports some writes on macOS, how much sooner a dev server starts with its first check waiting for an idle server, and how much memory Nx needs to build Ever Gauzy. The before-and-after runs behind decisions 48 and 53 can't be reprinted with `report.mjs` without checking the files out of history.
+
+**Revisit when** one of those gaps matters enough to measure it on a runner; a macOS runner would answer the watcher's.
