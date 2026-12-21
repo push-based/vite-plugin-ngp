@@ -8,7 +8,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {test} from 'node:test';
 import fsPromises from 'node:fs/promises';
-import {createRequire, syncBuiltinESMExports} from 'node:module';
+import {createRequire, SourceMap, syncBuiltinESMExports} from 'node:module';
 import {cacheScope, OutputCache, stableJson} from '../dist/output-cache.js';
 import {ngp} from '../dist/index.js';
 import {build, copyFixture, readOutput, toolchain} from './fixture.mjs';
@@ -84,6 +84,54 @@ test('builds read the cache, and miss when a template, a used input or the code 
   await fs.writeFile(banner, bannerSource.replace("import {Component} from '@angular/core';", "import {Component, Input} from '@angular/core';").replace('export class Banner {}', 'export class Banner {\n  @Input() tone = \'\';\n}'));
   await build(root, {});
   assert.doesNotMatch(await bundle(), /__ngpCacheMarker/, 'App was compiled again');
+});
+
+test('a build that emits no source maps generates none, and one that emits them still maps to the source, from the same cache', async () => {
+  const root = await copyFixture('ng-build-app', 'cache-maps');
+  const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
+  const code = async () =>
+    (await readOutput(path.join(root, 'dist')))
+      .filter((f) => f.name.endsWith('.js'))
+      .map((f) => f.content.replace(/\n\/\/# sourceMappingURL=.*\n?$/, ''))
+      .sort();
+  // A string in App's class body, below the decorator ngp rewrites: a map that skipped ngp's own
+  // would put it on another line, or nowhere.
+  const LITERAL = 'no zone.js';
+  const literalLine = (await fs.readFile(path.join(root, 'src/app.ts'), 'utf8')).split('\n').findIndex((text) => text.includes(LITERAL));
+  /** Where each emitted map says the literal came from, as `source:line`, lines from 0. */
+  const literalOrigins = async () => {
+    const names = (await fs.readdir(path.join(root, 'dist'), {recursive: true})).filter((f) => f.endsWith('.js.map'));
+    const origins = [];
+    for (const name of names) {
+      const map = new SourceMap(JSON.parse(await fs.readFile(path.join(root, 'dist', name), 'utf8')));
+      const lines = (await fs.readFile(path.join(root, 'dist', name.replace(/\.map$/, '')), 'utf8')).split('\n');
+      const line = lines.findIndex((text) => text.includes(LITERAL));
+      if (line >= 0) {
+        const entry = map.findEntry(line, lines[line].indexOf(LITERAL));
+        origins.push(`${path.basename(entry.originalSource ?? '')}:${entry.originalLine}`);
+      }
+    }
+    return origins;
+  };
+
+  // Vite's default: no source maps. ngp's entries carry diagnostics; the optimizer's don't.
+  await build(root, {});
+  const withoutMaps = await code();
+  const first = await entries(cacheDir);
+  const compiled = first.filter((e) => Array.isArray(e.value.result?.diagnostics));
+  assert.ok(compiled.length > 0);
+  assert.deepEqual(compiled.map((e) => e.value.result.map), compiled.map(() => ''), 'no compiled module has a map');
+  assert.ok(first.some((e) => e.value.result?.map?.mappings === ''), 'nor has an optimized one');
+  assert.deepEqual(await literalOrigins(), []);
+
+  // With source maps on, the entries written without one are not read: the bundle's map still
+  // leads from App's code back to the line it was written on.
+  for (const run of ['compiled', 'read from the cache']) {
+    await build(root, {}, {config: {build: {sourcemap: true}}});
+    assert.deepEqual(await literalOrigins(), [`app.ts:${literalLine}`], `when App is ${run}`);
+    assert.deepEqual(await code(), withoutMaps, 'and the code is the same either way');
+  }
+  assert.ok((await entries(cacheDir)).length > first.length, 'the build with source maps wrote entries of its own');
 });
 
 test('a cache copied to another path is not read: compiled modules name their stylesheets by absolute path', async () => {

@@ -26,6 +26,8 @@ export interface OptimizeOptions {
    * every top-level call pure in Angular's own packages, and wrapping `__decorate` calls.
    */
   sideEffectFree: boolean;
+  /** Generate a source map, which is the default. Off for a build that won't emit source maps. */
+  sourceMaps?: boolean;
 }
 
 /** Cheap test for whether a module has anything the optimizer could rewrite. */
@@ -555,5 +557,6 @@ export function optimize(code: string, id: string, options: OptimizeOptions): {c
   if (!source.hasChanged()) {
     return null;
   }
-  return {code: source.toString(), map: source.generateMap({hires: 'boundary', source: file, includeContent: true})};
+  // `{mappings: ''}` is Rollup's "no map, and none is missing".
+  return {code: source.toString(), map: options.sourceMaps === false ? {mappings: ''} : source.generateMap({hires: 'boundary', source: file, includeContent: true})};
 }
