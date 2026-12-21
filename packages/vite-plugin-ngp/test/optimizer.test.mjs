@@ -8,7 +8,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
 import {build} from 'vite';
-import {isSideEffectFree, optimize} from '../dist/optimizer.js';
+import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize} from '../dist/optimizer.js';
+import {build as buildApp, copyFixture, readOutput} from './fixture.mjs';
 
 const APP_FILE = '/app/src/app/home.js';
 const ANGULAR_FILE = '/app/node_modules/@angular/core/fesm2022/core.mjs';
@@ -120,4 +121,74 @@ test('lets Rolldown drop a component nothing uses', async () => {
   };
   assert.match(await bundle(false), /class Unused/);
   assert.doesNotMatch(await bundle(true), /Unused/);
+});
+
+test('a compiled module goes to the pass only for what ngp does not mark itself', () => {
+  // What Vite hands the optimizer for a component ngp compiled: nothing here needs the pass.
+  const compiled = `export class Home {
+	static ɵfac = function Home_Factory(t) { return new (t || Home)(); };
+	static ɵcmp = /*@__PURE__*/ i0.ɵɵdefineComponent({ type: Home, selectors: [["app-home"]] });
+	static { (typeof ngDevMode === "undefined" || ngDevMode) && i0.ɵsetClassMetadata(Home, [], null, null); }
+}
+`;
+  assert.doesNotMatch(compiled, COMPILED_MODULE_CANDIDATE);
+  assert.match(`${compiled}export const TOKEN = new InjectionToken("token");\n`, COMPILED_MODULE_CANDIDATE);
+  assert.match(`${compiled}Home = __decorate([Logged()], Home);\n`, COMPILED_MODULE_CANDIDATE);
+});
+
+test('an app\'s unused declarations are dropped without the pass, and an unused InjectionToken with it', async () => {
+  const root = await copyFixture('ng-build-app', 'optimizer-app');
+  await fs.writeFile(
+    path.join(root, 'src/declarations.ts'),
+    `import {Component, Directive, NgModule, Pipe, type PipeTransform} from '@angular/core';
+
+export const KEPT = 'probe-kept-declarations';
+export enum UnusedEnum { A = 'probe-unused-enum' }
+
+@Component({selector: 'probe-unused-cmp', template: '<p>probe-unused-template</p>'})
+export class UnusedCmp {}
+
+@Directive({selector: '[probe-unused-dir]'})
+export class UnusedDir {}
+
+@Pipe({name: 'probe-unused-pipe'})
+export class UnusedPipe implements PipeTransform {
+  transform(value: string) {
+    return value;
+  }
+}
+
+@NgModule({imports: [UnusedCmp, UnusedDir, UnusedPipe], exports: [UnusedCmp, UnusedDir, UnusedPipe]})
+export class UnusedModule {}
+`,
+  );
+  await fs.writeFile(
+    path.join(root, 'src/tokens.ts'),
+    `import {InjectionToken} from '@angular/core';
+
+export const KEPT = 'probe-kept-tokens';
+export const UNUSED_TOKEN = new InjectionToken<string>('probe-unused-token');
+`,
+  );
+  // App's module imports one constant from each file, so both are in the bundle's graph.
+  const app = path.join(root, 'src/app.ts');
+  const source = await fs.readFile(app, 'utf8');
+  await fs.writeFile(
+    app,
+    `import {KEPT as DECLARATIONS} from './declarations';\nimport {KEPT as TOKENS} from './tokens';\n${source.replace("status = 'loading';", "status = 'loading';\n  probe = DECLARATIONS + TOKENS;")}`,
+  );
+  await buildApp(root, {});
+
+  const bundle = (await readOutput(path.join(root, 'dist'))).map((f) => f.content).join('\n');
+  assert.match(bundle, /probe-kept-declarations/);
+  assert.match(bundle, /probe-kept-tokens/);
+  assert.deepEqual(bundle.match(/probe-unused-[a-z-]+/g), null, 'nothing unused is left in the bundle');
+
+  // What the pass was given, from what it wrote to the output cache: its entries have no diagnostics.
+  const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
+  const names = (await fs.readdir(cacheDir, {recursive: true})).filter((f) => f.endsWith('.json'));
+  const entries = await Promise.all(names.map(async (name) => JSON.parse(await fs.readFile(path.join(cacheDir, name), 'utf8')).result));
+  const optimized = entries.filter((result) => result?.code && !Array.isArray(result.diagnostics)).map((result) => result.code);
+  assert.ok(optimized.some((code) => /\/\*#__PURE__\*\/ new InjectionToken\(["']probe-unused-token/.test(code)), 'the token module went through the pass');
+  assert.ok(!optimized.some((code) => code.includes('probe-unused-cmp')), 'the declarations module did not');
 });
