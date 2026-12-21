@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 21 December 2026
+
+### Docs
+
+- [Performance](performance) now shows GitHub runner runs from 14 and 21 December, on Angular 22.3.2, in place of a laptop run from October. Production builds are compared on the same work: type-checked, the plugin builds the 5,000-component app in 33.4 s against 44.3 s for both `ng build` and Analog with its type-check on, and without type-checking it ties Analog, 28.9 s against 28.6. The plugin's builds there run with `cache: false`, because a cold build otherwise also writes a cache it never reads. [Type-checking](type-checking#checking-with-tsrs) gives the runner's tsrs and `tsgo` figures too.
+
 ## 20 December 2026
 
 ### Releases
@@ -40,7 +46,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - [Benchmarks on real apps](benchmarks) has new numbers for all nine apps, eight of them with the plugin checking types with [tsrs](type-checking#checking-with-tsrs). Its builds are 1.2 to 7.7 times faster than the app's own tool, up from 1.03 to 7.3 on 8 December, and hold less memory than it on eight. Two changes can be behind that, tsrs and the [build change of 11 December](how-it-works#compiling-one-module), and the run doesn't separate them. Bitwarden checks with `tsgo`, because tsrs reports a type error there that fails its build. [What changed since 8 December](benchmarks-method#what-changed-since-8-december)
 - The page now has the comparisons it held back because the plugin was slower. The spec suites of Super Productivity, DSpace and paperless-ngx run 1.5 to 3.3 times slower under Vitest with the plugin than under Karma or Jest, and Ghostfolio's warm run 1.5 times slower. OpenProject's dev server, slower on 8 December, is now 1.1 to 1.3 times faster than `ng serve`. [Running the specs](benchmarks#running-the-specs)
-- [Performance](performance#on-a-github-runner-14-december) has the 5,000-component app on current versions, on a GitHub runner, next to October's laptop run. tsrs names a type error there in 894 ms where `tsgo` takes 1.94 s.
+- [Performance](performance) has the 5,000-component app on current versions, on a GitHub runner, next to October's laptop run. tsrs names a type error there in 894 ms where `tsgo` takes 1.94 s.
 
 ## 13 December 2026
 

@@ -9,7 +9,12 @@
 // and on what it was measured. The tables on the same page are the table view.
 //
 // Usage: node charts.mjs --generated results/a.json[,results/b.json] --real results/ci-*.json
-//          [--out ../site/content/charts]
+//          [--builds results/c.json] [--out ../site/content/charts]
+//
+// --builds names a run of matched production builds (the plugin and Analog each with and without
+// their type-check, the plugin's output cache off, next to ng build and @oxc-angular/vite). When
+// given, the build and build-memory figures and the glance figure's build rows come from it alone,
+// so every build bar on them ran on one machine, and the rest from --generated.
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -18,7 +23,7 @@ import {BENCH} from './lib/apps.mjs';
 import {TOOL_LABEL, kb, loadResults, mem, time} from './lib/results.mjs';
 
 const {values: args} = parseArgs({
-  options: {generated: {type: 'string'}, real: {type: 'string'}, out: {type: 'string', default: path.join(BENCH, '../site/content/charts')}},
+  options: {generated: {type: 'string'}, real: {type: 'string'}, builds: {type: 'string'}, out: {type: 'string', default: path.join(BENCH, '../site/content/charts')}},
 });
 if (!args.generated && !args.real) throw new Error('Usage: node charts.mjs --generated <results.json,...> --real <results.json,...>');
 fs.mkdirSync(args.out, {recursive: true});
@@ -478,7 +483,27 @@ if (args.generated) {
     const i = p.groups.findIndex((g) => g.bars[0].series === 'ngp-notc');
     if (i > 0) p.groups.splice(1, 0, ...p.groups.splice(i, 1));
   }
-  write('build', {title: 'Production build time, by tool and app size', unit: 'time', ...single(build)});
+  // Matched builds: one panel of type-checked builds and one without, per app the run measured.
+  // Every plugin variant's bar is the plugin's color.
+  const B = args.builds ? loadResults(args.builds.split(',')) : null;
+  const MATCHED = [
+    ['Type-checked', ['ngp-tsrs-nocache', 'cli', 'analog-tc']],
+    ['Without type-checking', ['ngp-nocache', 'analog', 'oxc']],
+  ];
+  // The panel's title says whether the build type-checked, and the page says the plugin's cache was
+  // off, so the rows only name the tool.
+  const MATCHED_LABEL = {'ngp-tsrs-nocache': 'vite-plugin-ngp', 'ngp-nocache': 'vite-plugin-ngp', 'analog-tc': 'Analog'};
+  const matched = (metric, key) => ({
+    series: [{id: 'ngp', label: 'vite-plugin-ngp', emphasis: true}],
+    panels: B.apps.flatMap((a) =>
+      MATCHED.map(([title, ts]) => ({
+        title: `${title}, ${R.appLabel[a] ?? B.appLabel[a]} components`,
+        groups: ts.map((t) => ({label: MATCHED_LABEL[t] ?? TOOL_LABEL[t], warn: EXPERIMENTAL[t], bars: [barFrom(B.get(a, t, metric), key, t.startsWith('ngp') ? 'ngp' : t)]})),
+      })),
+    ),
+  });
+  if (B) write('build', {title: 'Production build time: type-checked, and without type-checking', unit: 'time', ...matched('build', 'time')});
+  else write('build', {title: 'Production build time, by tool and app size', unit: 'time', ...single(build)});
   const sizes = (part) => ({
     series,
     panels: apps.map((a) => ({title: panelTitle(a), groups: tools.map((t) => ({label: TOOL_LABEL[t], warn: EXPERIMENTAL[t], bars: [sizeBar(R.get(a, t, 'build'), part, t)]}))})),
@@ -488,12 +513,24 @@ if (args.generated) {
   // The page's opening table: the largest app, where the differences are largest and most
   // relevant to the reader deciding, every row the median its section's table lists.
   const big = 'standalone-5000-s1';
-  const cell = (t, metric, key, opts) => {
-    const b = barFrom(R.get(big, t, metric), key, t, opts);
+  const cell = (t, metric, key, opts, from = R) => {
+    const b = barFrom(from.get(big, t, metric), key, t, opts);
     return {value: b.value, suffix: b.suffix?.replace(/^, /, ''), na: b.na || undefined, tooltip: b.tooltip, env: b.env};
   };
   const glanceTools = tools.map((t) => ({id: t, label: t === 'cli' ? 'Angular CLI' : TOOL_LABEL[t], emphasis: t === 'ngp', warn: EXPERIMENTAL[t]}));
   const glanceRow = (label, unit, metric, key, opts) => ({label, unit, cells: Object.fromEntries(tools.map((t) => [t, cell(t, metric, key, opts)]))});
+  // A matched build row: which tool fills each column, or why none does.
+  const buildRow = (label, columns) => ({
+    label,
+    unit: 'time',
+    cells: Object.fromEntries(tools.map((t) => [t, typeof columns[t] === 'string' ? cell(columns[t], 'build', 'time', {}, B) : columns[t]])),
+  });
+  const buildRows = B
+    ? [
+        buildRow('Build, type-checked', {ngp: 'ngp-tsrs-nocache', cli: 'cli', analog: 'analog-tc', oxc: {na: "doesn't type-check"}}),
+        buildRow('Build, no type-check', {ngp: 'ngp-nocache', cli: {na: "can't skip it"}, analog: 'analog', oxc: 'oxc'}),
+      ]
+    : [glanceRow('Production build', 'time', 'build', 'time')];
   write(
     'glance',
     {
@@ -506,7 +543,7 @@ if (args.generated) {
             glanceRow('Cold start', 'time', 'dev-cold', 'fcp'),
             glanceRow('Restart', 'time', 'dev-warm', 'fcp'),
             glanceRow('Template edit', 'time', 'edit-template', 'latency', {mode: true}),
-            glanceRow('Production build', 'time', 'build', 'time'),
+            ...buildRows,
             ...([...R.latest.values()].some((r) => r.memorySettled) ? [glanceRow('Dev server memory', 'memory', 'dev-warm', 'memorySettled')] : []),
           ],
         },
@@ -516,7 +553,8 @@ if (args.generated) {
   );
   if ([...R.latest.values()].some((r) => r.memorySettled)) {
     write('memory-dev', {title: 'Dev server memory after a restart, once the page has rendered, by tool and app size', unit: 'memory', ...single(byTool('dev-warm', 'memorySettled'))});
-    write('memory-build', {title: 'Peak memory of a production build, by tool and app size', unit: 'memory', ...single(byTool('build', 'memoryPeak'))});
+    if (B) write('memory-build', {title: 'Peak memory of a production build: type-checked, and without type-checking', unit: 'memory', ...matched('build', 'memoryPeak')});
+    else write('memory-build', {title: 'Peak memory of a production build, by tool and app size', unit: 'memory', ...single(byTool('build', 'memoryPeak'))});
   }
 }
 
