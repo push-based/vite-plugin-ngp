@@ -1461,7 +1461,7 @@ function optimizerPlugin(api: CompilerApi): Plugin {
         const file = cleanId(id);
         // Most of an app: a component, directive, pipe or NgModule ngp compiled, with nothing in
         // it for the pass to mark. Parsing each one was the plugin's largest cost in a build.
-        if (TS_MODULE.test(file) && !COMPILED_MODULE_CANDIDATE.test(code)) {
+        if (isAppModule(id) && !COMPILED_MODULE_CANDIDATE.test(code)) {
           return null;
         }
         const sideEffectFree = isSideEffectFree(file);

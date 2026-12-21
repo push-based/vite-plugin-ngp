@@ -34,8 +34,8 @@ export interface OptimizeOptions {
 export const OPTIMIZER_CANDIDATE = /ɵ|InjectionToken|INJECTOR_KEY|ctorParameters|decorators|propDecorators|__decorate|__esDecorate/;
 
 /**
- * The same test for a module ngp compiled, which is every TypeScript module: OPTIMIZER_CANDIDATE
- * without the `ɵ`. ngp marks each Angular definition `@__PURE__` itself, and guards its
+ * The same test for a module ngp compiled, which is each of the app's own TypeScript modules:
+ * OPTIMIZER_CANDIDATE without the `ɵ`. ngp marks each Angular definition `@__PURE__` itself, and guards its
  * `ɵsetClassMetadata` and `ɵsetClassDebugInfo` calls with `ngDevMode`, which a build defines as
  * false. So where `ɵ` is all a compiled module has, the pass parses it to leave every class as it
  * is and to turn calls that are already dead into `void 0`. What it does add there is what ngp
