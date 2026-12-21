@@ -169,6 +169,12 @@ The plugin's pass is a port of the CLI's, and makes the same changes:
 - TypeScript enums move into a pure function too, and `forwardRef(...)` calls count as pure.
 - `ɵsetClassMetadata` calls and JIT-only decorator metadata are removed. With `ngDevMode` set to `false` the minifier drops those anyway, so this changes nothing you'd notice.
 
+Your own modules mostly don't need the pass. ngp marks each definition it writes, `ɵɵdefineComponent` and the rest, `/*@__PURE__*/` itself, so Rolldown can drop an unused component as it stands. The pass never wrapped those classes either: ngp keeps a class's `ɵsetClassMetadata` call in a static block, and the pass leaves a class with such a block alone. That call sits behind `ngDevMode`, which is `false` in a build, so it's dead before the pass sees it. So since 21 December 2026 the pass runs on one of your modules only when the module has something ngp doesn't mark: a `new InjectionToken(...)`, or the metadata a downleveled decorator leaves behind. A module that holds nothing but compiled components, directives, pipes, services or NgModules goes to Rolldown as ngp wrote it. Libraries go through the pass as before.
+
+That skips the pass's parse for most of an app, and the bundle doesn't change. The playground and this site build to the same bytes with and without it. Eight of the nine apps on the [Benchmarks](benchmarks) page build to the same number of bytes of JavaScript; the ninth, super-productivity, differs by 4 bytes in 8.7 MB, which is also what two builds of the same code differ by.
+
+On a GitHub runner, with `typeCheck: false`, the 5,000-component generated app built in 27.9 s, against 35.4 s for release 22.4.0-next.2 in the same run, and the 1,000-component app in 7.9 s against 9.6 s (medians of 5 builds, every build faster than every build of the release, [run 50807118964](https://github.com/push-based/vite-plugin-ngp/actions/runs/50807118964)). The code measured also had the source-map change of the same day ([Changelog](changelog)), which in a run of its own took the 5,000-component build from 45.0 s to 43.2 s.
+
 Measured on the repo's playground, with the same script for each build (raw size, gzip in brackets):
 
 | | JavaScript on the first page | All JavaScript |
