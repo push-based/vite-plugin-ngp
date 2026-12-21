@@ -76,7 +76,7 @@ Every tool runs from `bench/node_modules` with Angular 22.3.2, the version ngp i
 | Analog | `vite` with `angular()` and `resolve.mainFields: ['module']` | `vite build` | no: `disableTypeChecking` defaults to true |
 | @oxc-angular/vite | `vite` with `angular()` | `vite build` | no, by design |
 
-Four variants are opt-in, for questions the defaults can't answer: `ngp-notc` (`typeCheck: false`, to compare builds with the tools that don't type-check), `ngp-nocache` (`typeCheck: false` and `cache: false`, to see next to `ngp-notc` what writing the output cache costs a cold build), `ngp-tsgo` (the plugin's default `typeChecker: 'tsgo'`, to compare its check with tsrs's) and `analog-hmr` (`liveReload: true`, Analog's opt-in component HMR).
+Five variants are opt-in, for questions the defaults can't answer: `ngp-notc` (`typeCheck: false`, to compare builds with the tools that don't type-check), `ngp-nocache` (`typeCheck: false` and `cache: false`, to see next to `ngp-notc` what writing the output cache costs a cold build), `ngp-tsrs-nocache` (tsrs's type-check with `cache: false`, so a cold build does what `ng build` does and writes no cache), `ngp-tsgo` (the plugin's default `typeChecker: 'tsgo'`, to compare its check with tsrs's) and `analog-hmr` (`liveReload: true`, Analog's opt-in component HMR).
 
 Where the setup isn't what a user would get from `npm install`, and why:
 
