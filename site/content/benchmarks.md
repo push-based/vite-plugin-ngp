@@ -13,7 +13,7 @@ Nine open-source Angular apps, each under vite-plugin-ngp and under the tool its
 |---|---|---:|
 | [Dev server restart](benchmarks#starting-the-dev-server) | 1.3 to 14 times faster | 8 |
 | [Template edit](benchmarks#editing) | 64 to 123 ms, in place, where the apps' own tools take 0.9 to 3.1 s | 6 |
-| [Production build](benchmarks#production-builds) | 1.2 to 7.7 times faster | 9 |
+| [Production build](benchmarks#production-builds) | 1.3 to 8.1 times faster | 9 |
 | [Whole spec suite](benchmarks#running-the-specs) | about twice as fast against `ng test`'s Vitest (2 apps), **1.5 to 3.3 times slower** against Karma (2), and against Jest (2) slower in three of four runs | 6 |
 | [Dev server memory](benchmarks#memory) | a third to three fifths of the other tool's on seven apps, 9% more on OpenProject | 8 |
 | [Bundle size](benchmarks#bundle-size), gzipped | within 5% on six apps, 6 to 9% smaller on two, 6% larger on one | 9 |
@@ -21,16 +21,16 @@ Nine open-source Angular apps, each under vite-plugin-ngp and under the tool its
 > [!NOTE]
 > **The plugin isn't faster at everything.** It runs four of the six spec suites slower than the app's own runner, at least when warm, and on OpenProject its build holds more memory. Until 15 December this page left the slower spec runs out, to be measured again. They came out slower again, so they're in the tables now.
 >
-> **Every app was measured again on 14 and 15 December.** Eight check types with [tsrs](type-checking#checking-with-tsrs), and Bitwarden with `tsgo`. [What isn't on this page](benchmarks#what-isnt-on-this-page) lists every missing row and why.
+> **Every app was measured again on 14 and 15 December, and every app's production build once more on 21 December**, after four changes to the plugin's build ([Changelog](changelog)). Eight check types with [tsrs](type-checking#checking-with-tsrs), and Bitwarden with `tsgo`. [What isn't on this page](benchmarks#what-isnt-on-this-page) lists every missing row and why.
 
 This page is for you if you have a large Angular app and want to know what moving it to the plugin would change. These are real apps, with Material, NgRx, Tailwind, Nebular, Rust compiled to WebAssembly, seven different backends and up to 1,162 components. The [Performance page](performance) compares more tools, on generated apps.
 
 | | |
 |---|---|
-| Measured | 14 December 2026, and 15 December for Ever Gauzy and Bitwarden, with the benchmark in the repo's `bench/` folder |
-| Versions | Angular 22.3.2. The plugin at commit `f3c606e`, which is 0.4.7 plus what merged since (the same plugin code at `945b2ae` for Ever Gauzy and `c4d8b7d` for Bitwarden) |
+| Measured | 14 December 2026, and 15 December for Ever Gauzy and Bitwarden. Production builds, their memory and bundle sizes on 21 December, both tools again. With the benchmark in the repo's `bench/` folder |
+| Versions | Angular 22.3.2. The plugin at commit `f3c606e`, which is 0.4.7 plus what merged since (the same plugin code at `945b2ae` for Ever Gauzy and `c4d8b7d` for Bitwarden). For the builds of 21 December, the `22.3.x` branch at `3a497f6`: release 22.3.0 plus that day's four build changes |
 | Type-check | [`typeChecker: 'tsrs'`](type-checking#checking-with-tsrs), which you turn on and install yourself. The plugin's default is `tsgo`, which Bitwarden ran |
-| Machines | GitHub's Ubuntu runners, 4 cores and 16 GB, one app per runner: [one workflow run](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) for seven of the apps, and the two runs listed under [The runners](benchmarks-method#the-runners) |
+| Machines | GitHub's Ubuntu runners, 4 cores and 16 GB, one app per runner: [one workflow run](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) for seven of the apps, the two runs listed under [The runners](benchmarks-method#the-runners), and [one run](https://github.com/push-based/vite-plugin-ngp/actions/runs/50843347409) for the builds of 21 December |
 | How | [How the real-app benchmarks are run](benchmarks-method) has every step |
 | What moving cost | [What the apps needed](benchmarks-method#what-the-apps-needed), and a page per app, linked from the table below |
 | Caveats | [Where these numbers are weak](benchmarks#where-these-numbers-are-weak) |
@@ -172,20 +172,21 @@ From starting the build to the process exiting, with caches deleted first. Both 
 
 | App | vite-plugin-ngp | the app's own tool |
 |---|---:|---:|
-| Super Productivity | 15.7 s | 34.7 s |
-| Ghostfolio | 11.5 s | 18.9 s |
-| Kavita | 9.16 s | 19.3 s |
-| paperless-ngx | 27.3 s | 31.6 s |
-| Squidex | 11.6 s | 26.1 s |
-| OpenProject | 35.4 s | 43.5 s |
-| DSpace | 46.6 s | 206.2 s |
-| Ever Gauzy | 73.9 s | 235.8 s |
-| Bitwarden | 31.1 s | 240.4 s |
+| Super Productivity | 15.9 s | 40.8 s |
+| Ghostfolio | 11.5 s | 21.2 s |
+| Kavita | 12.0 s | 32.5 s |
+| paperless-ngx | 16.8 s | 21.3 s |
+| Squidex | 8.38 s | 22.3 s |
+| OpenProject | 25.0 s | 36.8 s |
+| DSpace | 42.5 s | 207.9 s |
+| Ever Gauzy | 56.7 s | 237.4 s |
+| Bitwarden | 24.9 s | 202.1 s |
 
 - **The plugin's build is faster on every app**, and both sides type-check: the plugin with TypeScript 7 in a child process (`tsgo` on Bitwarden, tsrs on the rest), the CLIs with TypeScript 6 inside their compiler.
-- **The gap is widest against webpack**: 7.7 times on Bitwarden, 4.4 on DSpace, 3.2 on Ever Gauzy.
-- **Against the esbuild-based CLI it's 1.7 to 2.2 times** on Super Productivity, Ghostfolio, Kavita and Squidex.
-- **Two are close**: paperless-ngx, 1.16 times, which writes 37 locales on both sides, and OpenProject, 1.2 times, where the plugin's build holds 6.6 GB against `ng build`'s 5.5.
+- **The gap is widest against webpack**: 8.1 times on Bitwarden, 4.9 on DSpace, 4.2 on Ever Gauzy.
+- **Against the esbuild-based CLI it's 1.8 to 2.7 times** on Super Productivity, Ghostfolio, Kavita and Squidex.
+- **Two are closer**: paperless-ngx, 1.3 times, which writes 37 locales on both sides, and OpenProject, 1.5 times, where the plugin's build holds 6.8 GB against `ng build`'s 5.6.
+- **These are from 21 December, both tools on one runner per app**, after four changes to the plugin's build. The runners weren't the ones of 14 December, so compare the two columns, not this table with an earlier one: on 14 December the gaps were 1.2 to 7.7 times, and every app's gap is wider now.
 
 ## Running the specs
 
@@ -257,18 +258,18 @@ What the dev server held once the page had rendered after a restart, its peak du
 | App | Dev server, restarted | | During the edits, peak | | Build, peak | |
 |---|---:|---:|---:|---:|---:|---:|
 | | **plugin** | **own tool** | **plugin** | **own tool** | **plugin** | **own tool** |
-| Super Productivity | 1.90 GB | 3.11 GB | 2.06 GB | 3.33 GB | 3.30 GB | 4.11 GB |
-| Ghostfolio | 909 MB | 2.23 GB | 1.06 GB | 3.34 GB | 2.44 GB | 2.76 GB ±6% |
-| Kavita | 1.02 GB | 2.51 GB | 1.40 GB | 3.08 GB | 2.39 GB | 3.26 GB |
-| paperless-ngx | 880 MB | 1.66 GB | 1,010 MB | 2.30 GB | 2.52 GB | 2.68 GB |
-| Squidex | 767 MB | 2.48 GB | 1,007 MB | 3.20 GB | 2.14 GB | 2.38 GB |
-| OpenProject | 4.06 GB | 3.72 GB | 5.40 GB | 5.02 GB | 6.55 GB | 5.53 GB |
-| DSpace | 1.11 GB | 3.69 GB | — | — | 2.90 GB | 4.30 GB |
-| Ever Gauzy | — | — | — | — | 8.28 GB | 8.97 GB ±9% |
-| Bitwarden | 2.00 GB | 4.09 GB ±5% | — | — | 6.77 GB | 9.84 GB |
+| Super Productivity | 1.90 GB | 3.11 GB | 2.06 GB | 3.33 GB | 2.85 GB | 4.21 GB |
+| Ghostfolio | 909 MB | 2.23 GB | 1.06 GB | 3.34 GB | 2.12 GB | 3.15 GB |
+| Kavita | 1.02 GB | 2.51 GB | 1.40 GB | 3.08 GB | 2.07 GB | 3.17 GB |
+| paperless-ngx | 880 MB | 1.66 GB | 1,010 MB | 2.30 GB | 2.28 GB | 2.88 GB |
+| Squidex | 767 MB | 2.48 GB | 1,007 MB | 3.20 GB | 1.86 GB | 2.41 GB |
+| OpenProject | 4.06 GB | 3.72 GB | 5.40 GB | 5.02 GB | 6.75 GB | 5.57 GB |
+| DSpace | 1.11 GB | 3.69 GB | — | — | 2.59 GB | 4.21 GB |
+| Ever Gauzy | — | — | — | — | 7.54 GB | 7.97 GB ±6% |
+| Bitwarden | 2.00 GB | 4.09 GB ±5% | — | — | 5.60 GB | 10.6 GB |
 
 - **While you work, the plugin's dev server holds a third to three fifths of what the app's own tool holds**, on seven of the apps, because it has compiled only what you've opened. OpenProject's page loads nearly the whole app, and there the plugin holds more: 4.1 GB against 3.7.
-- **Builds hold less on eight apps and more on OpenProject**, at 6.6 GB against 5.5. On 8 and 9 December the plugin was above the app's own tool on Squidex, paperless-ngx and Ever Gauzy too. Ever Gauzy's is close: Nx's builds there peaked anywhere from 7.9 to 9.9 GB, and the plugin's between 8.2 and 8.3.
+- **Builds hold less on eight apps and more on OpenProject**, at 6.8 GB against 5.6. The build column is from 21 December: against 14 December the plugin's builds hold 0.2 to 1.2 GB less on eight apps and 0.2 GB more on OpenProject. Ever Gauzy's is close: Nx's builds there peaked anywhere from 7.5 to 9.0 GB, and the plugin's between 7.3 and 7.7.
 - **Spec runs, cold, peaked at 1.7 to 8.1 GB.** The plugin's Vitest held 1.9 GB less than `ng test` on OpenProject, and 1.5 GB more than Karma on Super Productivity.
 
 A cold start peaks higher than a restart for both tools; the result files have those peaks too.
@@ -282,8 +283,8 @@ The plugin's build runs the type-check in a child process next to Rolldown, and 
 
 ## What it adds up to
 
-- **A large app on webpack**, like DSpace, Ever Gauzy or Bitwarden: the plugin changes everything you wait on. A dev server ready in seconds instead of minutes, and builds 3 to 8 times faster.
-- **An app on the esbuild-based CLI with lazy routes**, like Ghostfolio, Kavita and Squidex: a restart is 4 to 5 times faster, edits take a tenth of a second instead of one to two, and builds are 1.7 to 2.2 times faster.
+- **A large app on webpack**, like DSpace, Ever Gauzy or Bitwarden: the plugin changes everything you wait on. A dev server ready in seconds instead of minutes, and builds 4 to 8 times faster.
+- **An app on the esbuild-based CLI with lazy routes**, like Ghostfolio, Kavita and Squidex: a restart is 4 to 5 times faster, edits take a tenth of a second instead of one to two, and builds are 1.8 to 2.7 times faster.
 - **An app whose first page loads nearly all of it**, like OpenProject: edits are still 25 times faster, but the dev server starts only a little sooner and holds as much memory as `ng serve`, or more.
 - **A spec suite that already runs on `ng test`'s Vitest**, as on Squidex and OpenProject: moving it to the plugin cuts its time by 40 to 50%.
 - **A spec suite on Karma or Jest**: don't move it for speed. It ran slower under the plugin on three of the four apps, and on the fourth only the cold run was faster.
@@ -306,7 +307,7 @@ A row where either side failed, couldn't run, or ran only through a workaround f
 ## Where these numbers are weak
 
 - **One run each.** Each number is the median of five samples from one job on one runner. The run of 8 December measured the same apps with an older plugin and `tsgo`, so the difference between the two isn't only noise, and it isn't only tsrs either.
-- **The plugin's type-checker isn't its default.** Eight apps check with tsrs. With `tsgo`, expect builds to take a little longer and hold more: on the generated 5,000-component app, 39.7 s and 5.8 GB against 36.9 s and 5.0 ([Performance](performance#where-these-numbers-are-weak)).
+- **The plugin's type-checker isn't its default.** Eight apps check with tsrs. With `tsgo`, expect builds to take a little longer and hold more: on the generated 5,000-component app, 27.4 s and 5.0 GB against 25.2 s and 4.1 ([Performance](performance#production-builds)).
 - **tsrs failed on one app.** It reports a type error (TS7022) on Bitwarden's sources that `tsgo` doesn't, with the same plugin code on the same commit, and that stops the plugin's build. So Bitwarden stays on `tsgo`.
 - **The runner's CPU varies.** GitHub assigns each job a machine, and the jobs here landed on four CPU models. Compare the two tools within a row, not one app's row with another's, and not a number here with one from another run. paperless-ngx's times are about 70% higher than on 8 December for both tools, because its job got a slower CPU.
 - **Four cores.** A developer's laptop has more, and the full spec runs came out differently on 16 cores. The dev-server and build comparisons held up on a laptop in the page's earlier runs; the spec comparison hasn't been run on a quiet laptop.

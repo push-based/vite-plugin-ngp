@@ -18,6 +18,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Docs
 
+- [Performance](performance) and [Benchmarks on real apps](benchmarks) are measured again with the four build changes above, on the `22.3.x` branch. On the 5,000-component generated app a type-checked build takes 23.9 s, against 46.3 s for `ng build` and 46.2 s for Analog with its type-check on, and a build without type-checking 22.9 s against Analog's 29.7 s. Type-checked with tsrs, the plugin's build also holds the least memory of the three, 3.77 GB. On the nine real apps the plugin's build is 1.3 to 8.1 times faster than the app's own tool, where it was 1.2 to 7.7 times. These replace the build numbers in the entry below.
 - [Performance](performance) now shows GitHub runner runs from 14 and 21 December, on Angular 22.3.2, in place of a laptop run from October. Production builds are compared on the same work: type-checked, the plugin builds the 5,000-component app in 33.4 s against 44.3 s for both `ng build` and Analog with its type-check on, and without type-checking it ties Analog, 28.9 s against 28.6. The plugin's builds there run with `cache: false`, because a cold build otherwise also writes a cache it never reads. [Type-checking](type-checking#checking-with-tsrs) gives the runner's tsrs and `tsgo` figures too.
 
 ## 20 December 2026
