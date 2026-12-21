@@ -11,6 +11,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Builds
 
+- `vite build` no longer generates source maps it won't write. With `build.sourcemap` off, which is Vite's default, the plugin made a map for every module it compiled and handed it to Rolldown and to the output cache. On a GitHub runner, the 5,000-component generated app's build with `typeCheck: false` went from 45.0 s and 4.40 GB to 43.2 s and 4.03 GB. A build with `build.sourcemap` on is unchanged. [Vite settings the plugin reads](configuration#vite-settings-the-plugin-reads)
 - A type-checked `vite build` no longer generates every component's type-check block twice. ngp writes a module's block while it compiles the module, and the build's check now reads that one. On a GitHub runner, the 5,000-component generated app's type-checked build went from 44.5 s and 6.19 GB to 39.1 s and 5.59 GB, and the 1,000-component app's from 10.2 s to 9.0 s. The errors, their positions and the bundle are the same. [Type-checking](type-checking#how-it-works)
 
 ### Docs

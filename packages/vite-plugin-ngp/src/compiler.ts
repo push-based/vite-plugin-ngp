@@ -61,6 +61,11 @@ export interface CompilerOptions {
    */
   oneShot?: boolean;
   /**
+   * Generate a source map with each module, which is the default. Off for a build that won't emit
+   * source maps: nothing reads them there, and a module's `map` is then the empty string.
+   */
+  sourceMaps?: boolean;
+  /**
    * File replacements, from replaced file to replacement, as absolute paths. The analyzer reads
    * each replacement's content as the replaced file's, before it compiles anything.
    */
@@ -185,6 +190,7 @@ export class NgpCompiler {
     private readonly staticDefer: boolean,
     /** A build that compiles each module once and exits. See CompilerOptions.oneShot. */
     private readonly oneShot: boolean,
+    private readonly sourceMaps: boolean,
     private readonly preprocessInlineStyle: InlineStylePreprocessor | null,
     /**
      * With HMR: the components an NgModule declares, as ngp keys them. ngp compiles them, and
@@ -270,6 +276,9 @@ export class NgpCompiler {
           toolchain: await toolchainId(options.toolchainDir),
           engine: options.engine,
           staticDefer: options.staticDefer === true,
+          // An entry holds the module's map, so one written without can't serve a build with.
+          // Left out when on, so the entries written before the option existed still hit.
+          ...(options.sourceMaps === false ? {sourceMaps: false} : {}),
           hybrid: {...hybridOptions, tcbConfig: undefined},
           ngOptions: stableJson(withoutLocation(ngOptions)),
         })
@@ -285,6 +294,7 @@ export class NgpCompiler {
       options.runtimeScopes ?? false,
       options.staticDefer === true,
       options.oneShot === true,
+      options.sourceMaps !== false,
       options.preprocessInlineStyle ?? null,
       remoteScoped,
     );
@@ -320,7 +330,7 @@ export class NgpCompiler {
     const result = processed.magicString.hasChanged()
       ? {
           code: (this.staticDefer ? blankHmrInitializers(processed.magicString.toString(), file) : processed.magicString.toString()) + scopes,
-          map: processed.magicString.generateMap({hires: 'boundary', source: file, includeContent: true}).toString(),
+          map: this.sourceMaps ? processed.magicString.generateMap({hires: 'boundary', source: file, includeContent: true}).toString() : '',
           diagnostics: [...(processed.diagnostics ?? []), ...(await this.missingTemplates(file, metadata))],
         }
       : null;

@@ -552,6 +552,7 @@ function compilerPlugin(
         analyzerTsconfig,
         enableHmr: hmr && consumer === 'client',
         oneShot: config.command === 'build' && !config.build.watch && !testing,
+        sourceMaps: readsSourceMaps(config),
         fileReplacements: replacements.byFile,
         cache: cache ?? undefined,
         runtimeScopes: testing && options.test?.runtimeScopes === true,
@@ -1108,7 +1109,8 @@ function compilerPlugin(
           }
         }
         failed.delete(file);
-        return {code: result.code, map: result.map};
+        // `{mappings: ''}` is Rollup's "no map, and none is missing".
+        return {code: result.code, map: result.map === '' ? {mappings: ''} : result.map};
       },
     },
 
@@ -1421,14 +1423,34 @@ function serverOptimizeDeps(noExternal: RegExp[], angularSsr: AngularSsrFiles | 
 }
 
 /**
+ * Whether anything reads a module's source map. The dev server and Vitest always do. A build does
+ * when one of its environments emits source maps, by `build.sourcemap` or by `sourcemap` on a
+ * Rolldown output. Otherwise a map is generated, handed to Rolldown and written to the output
+ * cache for nothing.
+ */
+function readsSourceMaps(config: ResolvedConfig): boolean {
+  if (config.command !== 'build') {
+    return true;
+  }
+  return [config, ...Object.values(config.environments)].some(({build}) => {
+    const outputs = [build.rolldownOptions.output].flat();
+    return Boolean(build.sourcemap) || outputs.some((output) => Boolean(output?.sourcemap));
+  });
+}
+
+/**
  * Angular's build optimizer, in `vite build` only: marks Angular's definitions and top-level code
  * pure, so Rolldown can drop what the app doesn't use. Runs after the linker for libraries, and
  * after Vite has stripped TypeScript for the app's own modules.
  */
 function optimizerPlugin(api: CompilerApi): Plugin {
+  let sourceMaps = true;
   return {
     name: 'vite-plugin-ngp:optimizer',
     apply: 'build',
+    configResolved(config) {
+      sourceMaps = readsSourceMaps(config);
+    },
     config() {
       // What the CLI passes to esbuild as `pure`.
       return {build: {rolldownOptions: {treeshake: {manualPureFunctions: ['forwardRef']}}}};
@@ -1438,10 +1460,12 @@ function optimizerPlugin(api: CompilerApi): Plugin {
       handler(code, id) {
         const file = cleanId(id);
         const sideEffectFree = isSideEffectFree(file);
-        const run = () => optimize(code, id, {sideEffectFree});
+        const run = () => optimize(code, id, {sideEffectFree, sourceMaps});
         const cache = api.cache();
-        // The pass reads the code, and the file's path for whether it's Angular's own package.
-        return (cache ? cache.reuse(['optimizer', file, sideEffectFree, code], run) : run()) as never;
+        // The pass reads the code, and the file's path for whether it's Angular's own package. An
+        // entry holds the map, so one written without gets a key of its own.
+        const parts = ['optimizer', file, sideEffectFree, code];
+        return (cache ? cache.reuse(sourceMaps ? parts : [...parts, 'no source map'], run) : run()) as never;
       },
     },
   };
