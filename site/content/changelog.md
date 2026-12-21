@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 21 December 2026
 
+### Builds
+
+- A type-checked `vite build` no longer generates every component's type-check block twice. ngp writes a module's block while it compiles the module, and the build's check now reads that one. On a GitHub runner, the 5,000-component generated app's type-checked build went from 44.5 s and 6.19 GB to 39.1 s and 5.59 GB, and the 1,000-component app's from 10.2 s to 9.0 s. The errors, their positions and the bundle are the same. [Type-checking](type-checking#how-it-works)
+
 ### Docs
 
 - [Performance](performance) now shows GitHub runner runs from 14 and 21 December, on Angular 22.3.2, in place of a laptop run from October. Production builds are compared on the same work: type-checked, the plugin builds the 5,000-component app in 33.4 s against 44.3 s for both `ng build` and Analog with its type-check on, and without type-checking it ties Analog, 28.9 s against 28.6. The plugin's builds there run with `cache: false`, because a cold build otherwise also writes a cache it never reads. [Type-checking](type-checking#checking-with-tsrs) gives the runner's tsrs and `tsgo` figures too.
