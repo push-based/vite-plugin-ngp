@@ -82,16 +82,16 @@ ngp({typeChecker: 'tsrs'})
 
 The plugin lists tsrs only as an optional peer dependency, so your app picks the version; the plugin was written against 0.16.0-ts7.1.0-dev.20260929. Without it, the check reports one error naming the option and the install command, in the terminal and the overlay in dev, and `vite build` fails with it. Each checker keeps its own incremental build info, so switching never reads the other's.
 
-**What it buys.** On the repo's bench, from writing a template type error until the dev server's terminal names it, and from removing it until the terminal reports the app clean. Medians of 10 edits per app after 2 warm-ups, on GitHub's 4-core runners on 14 December 2026, one runner per app, with the results in `bench/results/2026-12-14-runner-standalone-*.json` ([Performance](performance#type-errors-in-the-dev-server)):
+**What it buys.** On the repo's bench, from writing a template type error until the dev server's terminal names it, and from removing it until the terminal reports the app clean. Medians of 10 edits per app after 2 warm-ups, on GitHub's 4-core runners on 21 December 2026, one runner per app, with the results in `bench/results/2026-12-21-runner-22.3.x-standalone-*.json` ([Performance](performance#type-errors-in-the-dev-server)):
 
 | | 100 components | 1,000 | 5,000 |
 |---|---:|---:|---:|
-| `tsgo`, error shown | 482 ms | 675 ms | 1.94 s |
-| `tsrs`, error shown | 397 ms | 468 ms | 894 ms |
-| `tsgo`, error cleared | 477 ms | 670 ms | 1.93 s |
-| `tsrs`, error cleared | 396 ms | 463 ms | 924 ms |
+| `tsgo`, error shown | 434 ms | 681 ms | 1.90 s |
+| `tsrs`, error shown | 379 ms | 467 ms | 870 ms |
+| `tsgo`, error cleared | 434 ms | 684 ms | 1.91 s |
+| `tsrs`, error cleared | 377 ms | 467 ms | 870 ms |
 
-At 5,000 components tsrs takes about a second off every check, half the time from edit to error; at 1,000 components about 200 ms, and at 100 about 85. On the small apps the 300 ms wait before the check is most of the time. The same run put the two side by side on the other metrics: starts and template edits came out within 0.1 seconds of each other, and the differences are memory and builds. The dev server's peak during the edit series at 5,000 components was 2.2 GB with tsrs against 3.0 GB with `tsgo`, and a production build, with the plugin's cache on, peaked at 4.97 GB against 5.76 and took 36.9 s against 39.7 ([Performance](performance#memory)).
+At 5,000 components tsrs takes about a second off every check, half the time from edit to error; at 1,000 components about 200 ms, and at 100 about 55. On the small apps the 300 ms wait before the check is most of the time. The same run put the two side by side on the other metrics: starts and template edits came out within 0.1 seconds of each other, and the differences are memory and builds. The dev server's peak during the edit series at 5,000 components was 2.2 GB with tsrs against 3.1 GB with `tsgo`, and a production build, with the plugin's cache on, peaked at 4.13 GB against 5.04 and took 25.2 s against 27.4 ([Performance](performance#production-builds)).
 
 **Where it's weak.**
 
