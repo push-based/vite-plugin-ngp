@@ -27,6 +27,13 @@ test('wraps a class with Angular static members in a pure IIFE', () => {
   assert.match(code, /\nreturn Home;\n\}\)\(\);/);
 });
 
+test('writes the same code with source maps off, and an empty map', () => {
+  const mapped = optimize(component, APP_FILE, {sideEffectFree: false});
+  const bare = optimize(component, APP_FILE, {sideEffectFree: false, sourceMaps: false});
+  assert.ok(mapped.map.mappings.length > 0);
+  assert.deepEqual(bare, {code: mapped.code, map: {mappings: ''}});
+});
+
 test('turns ɵsetClassMetadata inside its wrapper into void 0', () => {
   const {code} = optimize(component, APP_FILE, {sideEffectFree: false});
   assert.match(code, /ngDevMode\) && void 0;/);
