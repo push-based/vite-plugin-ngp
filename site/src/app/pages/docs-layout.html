@@ -1,0 +1,50 @@
+<div class="container docs">
+  <div class="docs-sidebar" #sidebar>
+    <button
+      type="button"
+      class="docs-menu-button"
+      aria-controls="docs-nav"
+      [attr.aria-expanded]="menuOpen()"
+      (click)="toggleMenu()"
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+        @if (menuOpen()) {
+          <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18" />
+        } @else {
+          <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16" />
+        }
+      </svg>
+      <span class="docs-menu-button__label">{{ current()?.label ?? 'Docs' }}</span>
+      <span class="docs-menu-button__hint">{{ menuOpen() ? 'Close' : 'Menu' }}</span>
+    </button>
+
+    <nav
+      id="docs-nav"
+      class="docs-nav"
+      #nav
+      [class.is-open]="menuOpen()"
+      [style.--docs-menu-top]="menuTop() + 'px'"
+      aria-label="Documentation"
+    >
+      @for (section of sections(); track section.name) {
+        <p class="text-subtitle docs-nav__section">{{ section.name }}</p>
+        <ul>
+          @for (page of section.pages; track page.path) {
+            <li [class.docs-nav__sub]="page.sub" [class.docs-nav__parent]="page.children > 0" [class.is-expanded]="page.expanded">
+              <a
+                [routerLink]="['/', page.path]"
+                routerLinkActive="is-active"
+                ariaCurrentWhenActive="page"
+                [attr.data-path]="page.path"
+                [class.is-pending]="pending() === '/' + page.path"
+                [attr.aria-busy]="pending() === '/' + page.path || null"
+              >{{ page.label }}@if (page.children > 0) {<span class="visually-hidden">, {{ page.children }} pages</span>}</a>
+            </li>
+          }
+        </ul>
+      }
+    </nav>
+  </div>
+
+  <router-outlet />
+</div>

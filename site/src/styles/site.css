@@ -602,6 +602,31 @@ code {
   border-bottom: 1px solid var(--color-border);
 }
 
+/* Along the header's lower edge while a page loads. It waits a moment, so a fast load shows
+   nothing, and slows as it goes, as it can't know how long the load takes. */
+.nav-progress {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 0;
+  height: 2px;
+  background: var(--color-primary-600);
+  pointer-events: none;
+}
+
+.nav-progress.is-active {
+  animation: nav-progress 10s cubic-bezier(.1, .8, .2, 1) .15s both;
+}
+
+@keyframes nav-progress {
+  from {
+    width: 0;
+  }
+  to {
+    width: 90%;
+  }
+}
+
 .site-header__inner {
   display: flex;
   align-items: center;
@@ -964,13 +989,28 @@ code {
   padding-block: var(--space-12);
 }
 
-.docs-nav,
+/* The docs layout holds the sidebar; each page brings the article and "On this page". Both sit in
+   the one grid, so the page's host and the outlet take no box of their own. */
+.docs-page {
+  display: contents;
+}
+
+.docs > router-outlet {
+  display: none;
+}
+
+.docs-sidebar,
 .toc {
   position: sticky;
   top: calc(var(--space-16) + var(--space-8));
   align-self: start;
+}
+
+.docs-nav,
+.toc {
   max-height: calc(100vh - var(--space-32));
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .docs-nav ul,
@@ -997,16 +1037,62 @@ code {
   line-height: 1.25rem;
 }
 
-.docs-nav a:hover,
-.toc a:hover {
-  color: var(--color-neutral-900);
-  background: var(--color-neutral-50);
+/* Only where there's a pointer to hover with: on a phone, the last tapped link would keep it. */
+@media (hover: hover) {
+  .docs-nav a:hover,
+  .toc a:hover {
+    color: var(--color-neutral-900);
+    background: var(--color-neutral-50);
+  }
 }
 
 .docs-nav a.is-active {
   color: var(--color-primary-700);
   background: var(--color-primary-50);
   font-weight: 500;
+}
+
+/* The link whose page is loading. */
+.docs-nav a.is-pending {
+  color: var(--color-primary-700);
+  background: var(--color-primary-50);
+  animation: docs-nav-pending .6s ease-in-out infinite alternate;
+}
+
+@keyframes docs-nav-pending {
+  to {
+    opacity: .5;
+  }
+}
+
+/* An entry with sub pages, which show while you're in its group: a chevron says which way. */
+.docs-nav__parent > a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.docs-nav__parent > a::after {
+  content: '';
+  flex: none;
+  width: var(--space-1-5);
+  height: var(--space-1-5);
+  margin-right: var(--space-1);
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  opacity: .6;
+}
+
+.docs-nav__parent.is-expanded > a::after {
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docs-nav a.is-pending {
+    animation: none;
+  }
 }
 
 .docs-nav__sub a,
@@ -1516,6 +1602,12 @@ code {
   box-shadow: var(--shadow-focus);
 }
 
+.docs-menu-button__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .docs-menu-button__hint {
   margin-left: auto;
   font-family: var(--font-mono);
@@ -1553,24 +1645,44 @@ code {
   .docs {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-6);
+    padding-top: 0;
+  }
+  /* The menu button rides under the header, full width, so the menu is a tap away anywhere on
+     the page. */
+  .docs-sidebar {
+    top: calc(var(--space-16) + 1px);
+    z-index: 4;
+    margin-inline: calc(-1 * var(--space-5));
+    padding: var(--space-2) var(--space-5);
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-border);
   }
   .docs-menu-button {
     display: flex;
   }
+  /* Open, the menu covers the page from the button down and scrolls on its own. */
   .docs-nav {
     display: none;
-    position: static;
-    max-height: none;
-    margin-top: calc(-1 * var(--space-4));
-    padding: var(--space-4);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
   }
   .docs-nav.is-open {
     display: block;
+    position: fixed;
+    top: var(--docs-menu-top, 0);
+    inset-inline: 0;
+    bottom: 0;
+    max-height: none;
+    padding: var(--space-4) var(--space-5) var(--space-10);
+    background: var(--color-surface);
   }
   .docs-nav a {
-    padding-block: var(--space-2);
+    padding-block: var(--space-2-5);
+  }
+  html.docs-menu-open {
+    overflow: hidden;
+  }
+  /* Headings scrolled to also clear the menu bar. */
+  html:has(.docs-sidebar) {
+    scroll-padding-top: calc(var(--space-16) * 2 + var(--space-4));
   }
   .site-nav {
     gap: var(--space-4);

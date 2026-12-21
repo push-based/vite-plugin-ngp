@@ -6,7 +6,7 @@ The public docs for vite-plugin-ngp, at https://push-based.github.io/vite-plugin
 |---|---|
 | `content/*.md` | The pages. `scripts/markdown.ts` compiles them to HTML at build time, with Shiki for code |
 | `src/app/docs.ts` | The list of pages: their order, sidebar section, route and file |
-| `src/app/pages/` | The home page, the docs page layout and the 404 page |
+| `src/app/pages/` | The home page, the docs layout (`docs-layout.ts`: the sidebar, a menu on phones, which stays in place while pages change), the docs page and the 404 page |
 | `src/main.server.ts` | The server entry: `render(url, document)` and the routes to prerender |
 | `scripts/prerender.mjs` | Renders every route from the server bundle into `dist/client`, and writes `404.html`, `sitemap.xml`, `robots.txt`, `llms.txt`, the changelog's Atom feed `changelog.xml`, and each page's markdown next to it |
 | `scripts/cards.mjs` | Draws each page's social card, the image a link preview shows, into `dist/client/og/<path>.png`, and `apple-touch-icon.png`, with Satori and resvg ([decision 78](../docs/decisions.md)). `src/app/layout/seo.ts` names the card in `og:image` |

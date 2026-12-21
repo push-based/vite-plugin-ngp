@@ -25,7 +25,10 @@ export interface DocEntry {
   path: string;
   label: string;
   section: (typeof SECTIONS)[number];
-  /** Indented in the sidebar, under the entry before it that isn't: the pages behind "Real apps". */
+  /**
+   * Indented in the sidebar, under the entry before it that isn't: the pages behind "Real apps".
+   * They show while that entry or one of them is open.
+   */
   sub?: true;
   load: () => Promise<Doc>;
 }
