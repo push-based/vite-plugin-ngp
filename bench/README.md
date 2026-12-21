@@ -177,14 +177,14 @@ gh workflow run bench-generated -f tools=ngp-notc -f runs=1 -f profile=ngp-notc@
 
 [profile.mjs](profile.mjs) runs each build with `--cpu-prof` and prints, tool beside tool, the main thread's self time by package, by file and by function, and the inclusive time of the functions in ngp and the plugin. The tables go in the run's summary and the `.cpuprofile` files in the artifact, to open in Chrome's DevTools. A profiled build runs slower than a timed one, and native code such as Rolldown and the analyzer shows only as idle time, so compare the columns and don't quote the seconds.
 
-It's there for memory, which doesn't depend on what else a machine is doing. The Performance page's times still come from one laptop: the [bench repo](https://github.com/push-based/ng-hybrid-preprocessor-bench) found that a 2-core runner's network disk adds more noise than the comparison can stand, and nobody has checked whether that holds on today's 4-core runners.
+It started as a way to measure memory, which doesn't depend on what else a machine is doing. Since 21 December 2026 the Performance page's times come from it too: on today's 4-core runners most series vary by under 5% from sample to sample, and the report marks the ones that vary by more, where the [bench repo](https://github.com/push-based/ng-hybrid-preprocessor-bench) had found a 2-core runner's network disk too noisy for the comparison.
 
 ## Noise, and what it can't tell you
 
-- **It runs on a laptop, next to other work.** The published numbers come from a 12-core M2 Max on mains power, while other sessions on the same machine were building and testing. `--max-load` keeps samples out of the worst spikes, not out of all of them. Each sample records the load average when it started. Compare tools within a run, not runs across days.
+- **The published numbers come from GitHub's shared runners.** A job gets whichever CPU model is free: one release built the 5,000-component app in 30.5, 35.4 and 45.0 seconds in three runs on 21 December 2026. Compare tools within a run, not one run with another. On your own machine, `--max-load` keeps samples out of the worst load spikes, not out of all of them, and each sample records the load average when it started.
 - **The OS file cache is always warm.** Cold means every tool's own caches are gone, not the operating system's. A first start after a reboot would be slower for everyone.
 - **Headless Chrome on the same machine.** The browser competes with the dev server for the same cores, as it does on a developer's laptop.
 - **Edits are timed with the type-check running.** ngp's and the CLI's dev servers type-check after each edit, in the background. Back-to-back edits can overlap with the previous check.
-- **Vite's watcher on macOS adds 10–115 ms to each edit.** A bare Vite server, no plugins, saw a write after either about 10–35 ms or about 113 ms, unpredictably. So every Vite toolchain's edit times are bimodal. The report shows each edit series' fastest sample next to its median for that reason.
-- **Runs drift.** vite-plugin-ngp's cold start at 5,000 components measured 1.87 s in one run and 2.11 s an hour later. Rounds keep that drift equal across tools within one run.
+- **Vite's watcher on macOS reports some writes later than others.** So every Vite toolchain's edit times there come in two groups. The report shows each edit series' fastest sample next to its median for that reason.
+- **Runs drift.** The same tool can measure differently an hour later on the same machine. Rounds keep that drift equal across tools within one run.
 - **One edit shape per kind.** A template edit that adds an element, and a class edit that changes a string. Other edits, like adding an import, can cost more.
