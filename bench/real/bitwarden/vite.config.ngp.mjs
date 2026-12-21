@@ -222,7 +222,7 @@ export default defineConfig(({command, mode}) => {
       },
       ngp({
         // Not tsrs, as in the other apps' configs; see the header.
-        typeChecker: 'tsgo',
+        typeChecker: 'tsrs',
         tsconfig: 'apps/web/tsconfig.build.json',
         entries: ['apps/web/src/main.ts'],
         polyfills: ['apps/web/src/polyfills.ts'],
