@@ -20,17 +20,19 @@ export const KNOWN_APPS = [
 ];
 // Result files from before 14 Dec 2026 ran `ngp` with tsgo and named tsrs `ngp-tsrs`; since then
 // `ngp` checks with tsrs and `ngp-tsgo` is the tsgo variant.
-export const TOOL_ORDER = ['ngp', 'ngp-notc', 'ngp-nocache', 'ngp-tsrs', 'ngp-tsgo', 'cli', 'nx', 'analog', 'analog-hmr', 'oxc'];
+export const TOOL_ORDER = ['ngp', 'ngp-notc', 'ngp-nocache', 'ngp-tsrs-nocache', 'ngp-tsrs', 'ngp-tsgo', 'cli', 'nx', 'analog', 'analog-tc', 'analog-hmr', 'oxc'];
 
 export const TOOL_LABEL = {
   ngp: 'vite-plugin-ngp',
   'ngp-notc': 'vite-plugin-ngp, `typeCheck: false`',
   'ngp-nocache': 'vite-plugin-ngp, `typeCheck: false`, `cache: false`',
+  'ngp-tsrs-nocache': 'vite-plugin-ngp, `cache: false`',
   'ngp-tsrs': "vite-plugin-ngp, `typeChecker: 'tsrs'`",
   'ngp-tsgo': "vite-plugin-ngp, `typeChecker: 'tsgo'`",
   cli: 'Angular CLI',
   nx: 'Nx',
   analog: 'Analog',
+  'analog-tc': 'Analog, `disableTypeChecking: false`',
   'analog-hmr': 'Analog, `liveReload: true`',
   oxc: '@oxc-angular/vite',
 };

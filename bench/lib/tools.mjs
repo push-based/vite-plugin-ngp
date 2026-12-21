@@ -55,6 +55,18 @@ export default defineConfig({
   plugins: [ngp({typeCheck: false, cache: false})],
 });
 `,
+  // Not a default: ngp type-checking with tsrs, as `ngp` does, but without its output cache, so a
+  // cold build compiles, type-checks and bundles without writing a cache for the next one.
+  'ngp-tsrs-nocache': `import {defineConfig} from 'vite';
+import {ngp} from '@push-based/vite-plugin-ngp';
+
+// vite-plugin-ngp's documented setup, type-checking with tsrs, with cache: false.
+export default defineConfig({
+  cacheDir: 'node_modules/.vite-ngp-tsrs-nocache',
+  build: {outDir: 'dist-ngp-tsrs-nocache'},
+  plugins: [ngp({typeChecker: 'tsrs', cache: false})],
+});
+`,
   // Not a default: ngp checking with tsgo, the plugin's default checker, instead of tsrs, to
   // compare the two checkers.
   'ngp-tsgo': `import {defineConfig} from 'vite';
@@ -76,6 +88,19 @@ export default defineConfig({
   build: {outDir: 'dist-analog'},
   resolve: {mainFields: ['module']},
   plugins: [angular()],
+});
+`,
+  // Not a default: Analog with its type-check on, to compare type-checked builds. Analog's
+  // disableTypeChecking defaults to true.
+  'analog-tc': `import {defineConfig} from 'vite';
+import angular from '@analogjs/vite-plugin-angular';
+
+// Analog's README setup plus disableTypeChecking: false.
+export default defineConfig({
+  cacheDir: 'node_modules/.vite-analog-tc',
+  build: {outDir: 'dist-analog-tc'},
+  resolve: {mainFields: ['module']},
+  plugins: [angular({disableTypeChecking: false})],
 });
 `,
   // Not a default: Analog's component HMR is opt-in. Measured only to show what turning it on buys.
@@ -145,7 +170,9 @@ export const TOOLS = {
   oxc: viteTool('oxc', '@oxc-angular/vite', '@oxc-angular/vite'),
   'ngp-notc': viteTool('ngp-notc', 'vite-plugin-ngp, typeCheck off', '@push-based/vite-plugin-ngp'),
   'ngp-nocache': viteTool('ngp-nocache', 'vite-plugin-ngp, typeCheck and cache off', '@push-based/vite-plugin-ngp'),
+  'ngp-tsrs-nocache': viteTool('ngp-tsrs-nocache', 'vite-plugin-ngp, cache off', '@push-based/vite-plugin-ngp'),
   'ngp-tsgo': viteTool('ngp-tsgo', 'vite-plugin-ngp, typeChecker tsgo', '@push-based/vite-plugin-ngp'),
+  'analog-tc': viteTool('analog-tc', 'Analog, type-check on', '@analogjs/vite-plugin-angular'),
   'analog-hmr': viteTool('analog-hmr', 'Analog, liveReload on', '@analogjs/vite-plugin-angular'),
 };
 

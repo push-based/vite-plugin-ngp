@@ -306,7 +306,7 @@ A row where either side failed, couldn't run, or ran only through a workaround f
 ## Where these numbers are weak
 
 - **One run each.** Each number is the median of five samples from one job on one runner. The run of 8 December measured the same apps with an older plugin and `tsgo`, so the difference between the two isn't only noise, and it isn't only tsrs either.
-- **The plugin's type-checker isn't its default.** Eight apps check with tsrs. With `tsgo`, expect builds to take a little longer and hold more: on the generated 5,000-component app, 39.7 s and 5.8 GB against 36.9 s and 5.0 ([Performance](performance#on-a-github-runner-14-december)).
+- **The plugin's type-checker isn't its default.** Eight apps check with tsrs. With `tsgo`, expect builds to take a little longer and hold more: on the generated 5,000-component app, 39.7 s and 5.8 GB against 36.9 s and 5.0 ([Performance](performance#where-these-numbers-are-weak)).
 - **tsrs failed on one app.** It reports a type error (TS7022) on Bitwarden's sources that `tsgo` doesn't, with the same plugin code on the same commit, and that stops the plugin's build. So Bitwarden stays on `tsgo`.
 - **The runner's CPU varies.** GitHub assigns each job a machine, and the jobs here landed on four CPU models. Compare the two tools within a row, not one app's row with another's, and not a number here with one from another run. paperless-ngx's times are about 70% higher than on 8 December for both tools, because its job got a slower CPU.
 - **Four cores.** A developer's laptop has more, and the full spec runs came out differently on 16 cores. The dev-server and build comparisons held up on a laptop in the page's earlier runs; the spec comparison hasn't been run on a quiet laptop.
