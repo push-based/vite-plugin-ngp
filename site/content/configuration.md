@@ -113,7 +113,7 @@ Files no entry reaches, directly or through imports, are invisible to the analyz
 
 Give the analyzer a generated tsconfig that extends yours and lists only `entries`, so an edit doesn't get slower as the project grows. The plugin writes it to `vite-plugin-ngp/tsconfig.entry.<hash>.json` in Vite's cache directory.
 
-**`entryOnlyTsconfig: false`** makes the analyzer read every file your tsconfig selects. Use it if a file the analyzer should see isn't reachable from `entries`. Expect edits to get slower as the app grows: about 172 ms per edit at 5,000 components, against 1 ms.
+**`entryOnlyTsconfig: false`** makes the analyzer read every file your tsconfig selects. Use it if a file the analyzer should see isn't reachable from `entries`. Expect edits to get slower as the app grows: about 172 ms per edit at 5,000 components, against 1 ms. A `vite build` then also skips its [analysis ahead of the transforms](how-it-works#compiling-one-module).
 
 The analyzer then gets a generated tsconfig too, `vite-plugin-ngp/tsconfig.full/tsconfig.full.<hash>.json`, which extends yours and restates `files`, `include` and `exclude` as TypeScript resolves them. So inherited lists mean what they mean to `tsc`: `include: ["../src/**/*"]` in `.wxt/tsconfig.json` is your project's `src/`, not a folder next to your project ([#177](https://github.com/push-based/vite-plugin-ngp/issues/177)). On `engine: 'native'` it restates the patterns, so a file you create later is found. On `engine: 'wasm'` it lists the files themselves, because the wasm engine ignores `exclude`; a new file there is seen once something imports it, or after a restart.
 
