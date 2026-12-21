@@ -1,0 +1,504 @@
+{
+  "environment": {
+    "date": "2026-12-21T16:16:26.477Z",
+    "commit": "3a497f6",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) 6973P-C",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1024-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/159.0.8154.58",
+    "versions": {
+      "@angular/core": "22.3.2",
+      "@angular/compiler-cli": "22.3.2",
+      "@angular/build": "22.3.0",
+      "@angular/cli": "22.3.0",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.3.1",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/50843347409",
+      "runner": "GitHub Actions 1000015025",
+      "image": "ubuntu26 20261214.36.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from. a16abcc is the commit the 22.3.2 release was cut at.\nANGULAR_SHA=a16abcc45717019eeac3dbac099ed79a5fc5847d\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.3.2, so it stays on the CLI's\n# newest 22.3 release (packages/vite-plugin-ngp/package.json holds that version). The plugin's\n# peer range is wider: site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.3.2\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "3a497f6"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null,
+    "nodeOptions": null
+  },
+  "apps": [
+    {
+      "id": "super-productivity",
+      "label": "Super Productivity",
+      "kind": "real",
+      "components": 252,
+      "repo": "https://github.com/johannesjo/super-productivity.git",
+      "sha": "65145cdceec75286a32215fc519b5e8e6bb89a70",
+      "angularVersion": "22.3.2",
+      "angularCliVersion": "22.3.0",
+      "cli": "Angular CLI",
+      "patch": "real/super-productivity.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "bench-optimize-deps.txt",
+        "bench-specs-excluded.txt",
+        "bench-specs.txt",
+        "bench-stubs",
+        "bench-typia.mjs",
+        "bench-vitest-setup.ts",
+        "karma.bench.cjs",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "npm install --legacy-peer-deps --min-release-age=0 --no-audit --no-fund",
+        "node ./packages/build-packages.js"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "super-productivity",
+      "label": "Super Productivity",
+      "kind": "real",
+      "components": 252,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 16564.524909000007,
+          "load": [
+            2.34,
+            1.3,
+            0.54
+          ],
+          "memory": {
+            "peak": 3056291840,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2573033472,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 323063808,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 160194560,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 15802.275322999994,
+          "load": [
+            2.03,
+            1.4,
+            0.62
+          ],
+          "memory": {
+            "peak": 3016404992,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2537054208,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 326189056,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 153161728,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 15930.94032199998,
+          "load": [
+            2.14,
+            1.55,
+            0.73
+          ],
+          "memory": {
+            "peak": 3177795584,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2665422848,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 328609792,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 183762944,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 15801.722735999996,
+          "load": [
+            2.14,
+            1.68,
+            0.82
+          ],
+          "memory": {
+            "peak": 3104677888,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2642186240,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 325337088,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 137154560,
+                "processes": 2
+              }
+            ]
+          }
+        },
+        {
+          "ms": 15872.008086999995,
+          "load": [
+            2.25,
+            1.83,
+            0.93
+          ],
+          "memory": {
+            "peak": 3032621056,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2582654976,
+                "processes": 1
+              },
+              {
+                "name": "tsrs",
+                "rss": 316108800,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 133857280,
+                "processes": 2
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 15872.008086999995,
+        "min": 15801.722735999996,
+        "max": 16564.524909000007,
+        "madPct": 0.43934430739809854
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 3056291840,
+        "min": 3016404992,
+        "max": 3177795584,
+        "madPct": 1.3050732746778528
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "config"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 343,
+            "raw": 8722865,
+            "gzip": 2390963
+          },
+          "css": {
+            "files": 19,
+            "raw": 542685,
+            "gzip": 112235
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 191,
+            "raw": 4696950,
+            "gzip": 1291524
+          },
+          "css": {
+            "files": 1,
+            "raw": 329205,
+            "gzip": 54495
+          }
+        }
+      }
+    },
+    {
+      "app": "super-productivity",
+      "label": "Super Productivity",
+      "kind": "real",
+      "components": 252,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 40812.710760999995,
+          "load": [
+            2.02,
+            1.29,
+            0.55
+          ],
+          "memory": {
+            "peak": 4488105984,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3338657792,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1052266496,
+                "processes": 2
+              },
+              {
+                "name": "dart",
+                "rss": 97181696,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 41590.702158,
+          "load": [
+            2.43,
+            1.51,
+            0.67
+          ],
+          "memory": {
+            "peak": 4527648768,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3351158784,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1093398528,
+                "processes": 2
+              },
+              {
+                "name": "dart",
+                "rss": 83091456,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 40579.762344999996,
+          "load": [
+            2.62,
+            1.69,
+            0.79
+          ],
+          "memory": {
+            "peak": 4518072320,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3373780992,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1056038912,
+                "processes": 2
+              },
+              {
+                "name": "dart",
+                "rss": 88252416,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 41091.97851200003,
+          "load": [
+            2.51,
+            1.79,
+            0.87
+          ],
+          "memory": {
+            "peak": 4447965184,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3324923904,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1038032896,
+                "processes": 2
+              },
+              {
+                "name": "dart",
+                "rss": 85008384,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 40689.44569000002,
+          "load": [
+            2.97,
+            2.01,
+            1
+          ],
+          "memory": {
+            "peak": 4527697920,
+            "peakProcesses": 4,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 3379425280,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 1060020224,
+                "processes": 2
+              },
+              {
+                "name": "dart",
+                "rss": 88252416,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 40812.710760999995,
+        "min": 40579.762344999996,
+        "max": 41590.702158,
+        "madPct": 0.5707741820045955
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4518072320,
+        "min": 4447965184,
+        "max": 4527697920,
+        "madPct": 0.21304661187893512
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "config"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 173,
+            "raw": 9461527,
+            "gzip": 2532945
+          },
+          "css": {
+            "files": 19,
+            "raw": 514295,
+            "gzip": 91518
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 2,
+            "raw": 5204063,
+            "gzip": 1350755
+          },
+          "css": {
+            "files": 1,
+            "raw": 300815,
+            "gzip": 33778
+          }
+        }
+      }
+    }
+  ]
+}

@@ -175,7 +175,7 @@ A suite of thousands of tests has a timing-sensitive test or a browser page that
 
 `ubuntu-latest`: 4 cores and 16 GB, one app per runner, nothing else on it. The [`bench-real`](https://github.com/push-based/vite-plugin-ngp/blob/main/.github/workflows/bench-real.yml) workflow builds ngp, sets the app up at its commit and runs the harness, and a last job merges the result files into one report in the run's summary. It runs on demand, not on every push, because a full run takes one to three hours per app.
 
-GitHub assigns each job a machine. These are the runs behind the published numbers. Run 49340171981 is from 14 December 2026, runs 49519756672 and 49542694149 from 15 December, the others from 8 and 9 December:
+GitHub assigns each job a machine. These are the runs behind the published numbers. Run 49340171981 is from 14 December 2026, runs 49519756672 and 49542694149 from 15 December, run 50843347409, every app's production build, from 21 December, and the others from 8 and 9 December:
 
 | Result file | Run | CPU |
 |---|---|---|
@@ -188,14 +188,23 @@ GitHub assigns each job a machine. These are the runs behind the published numbe
 | DSpace | [49340171981](https://github.com/push-based/vite-plugin-ngp/actions/runs/49340171981) | AMD EPYC 7763 |
 | Ever Gauzy | [49542694149](https://github.com/push-based/vite-plugin-ngp/actions/runs/49542694149) | AMD EPYC 9V74 |
 | Bitwarden | [49519756672](https://github.com/push-based/vite-plugin-ngp/actions/runs/49519756672) | AMD EPYC 9V74 |
+| Super Productivity, production build | [50843347409](https://github.com/push-based/vite-plugin-ngp/actions/runs/50843347409) | Intel Xeon 6973P-C |
+| Ghostfolio, production build | [50843347409](https://github.com/push-based/vite-plugin-ngp/actions/runs/50843347409) | Intel Xeon Platinum 8573C |
+| Kavita, production build | [50843347409](https://github.com/push-based/vite-plugin-ngp/actions/runs/50843347409) | AMD EPYC 7763 |
+| paperless-ngx, production build | [50843347409](https://github.com/push-based/vite-plugin-ngp/actions/runs/50843347409) | AMD EPYC 9V45 |
+| Squidex, production build | [50843347409](https://github.com/push-based/vite-plugin-ngp/actions/runs/50843347409) | AMD EPYC 9V74 |
+| OpenProject, production build | [50843347409](https://github.com/push-based/vite-plugin-ngp/actions/runs/50843347409) | Intel Xeon 6975P-C |
+| DSpace, production build | [50843347409](https://github.com/push-based/vite-plugin-ngp/actions/runs/50843347409) | AMD EPYC 7763 |
+| Ever Gauzy, production build | [50843347409](https://github.com/push-based/vite-plugin-ngp/actions/runs/50843347409) | AMD EPYC 9V74 |
+| Bitwarden, production build | [50843347409](https://github.com/push-based/vite-plugin-ngp/actions/runs/50843347409) | AMD EPYC 9V45 |
 | Bitwarden, specs cold | [48229480644](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229480644) | Intel Xeon 6975P-C |
 | Bitwarden, specs warm | [48229493096](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229493096) | AMD EPYC 9V45 |
 | paperless-ngx, `vmForks` | [48229812167](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229812167) | AMD EPYC 7763 |
 | Ghostfolio, `vmForks` | [48229825156](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229825156) | AMD EPYC 9V45 |
 
-Node 26.12.0 and Chrome 158 on all of them. The plugin ran on Vite 8.3.4 and Vitest 5.0.4, on Angular 22.3.2. In the run of 14 December it's the repo at commit `f3c606e`, which is 0.4.7 plus what merged since, checking types with [tsrs](type-checking#checking-with-tsrs). In the two of 15 December it's the same plugin code, at `945b2ae` with tsrs for Ever Gauzy and at `c4d8b7d` with `tsgo` for Bitwarden. In the others it's as released in 0.4.7, checking with `tsgo`, its default.
+Node 26.12.0 on all of them, and Chrome 158, or 159 in the run of 21 December. The plugin ran on Vite 8.3.4 and Vitest 5.0.4, on Angular 22.3.2. In the run of 14 December it's the repo at commit `f3c606e`, which is 0.4.7 plus what merged since, checking types with [tsrs](type-checking#checking-with-tsrs). In the two of 15 December it's the same plugin code, at `945b2ae` with tsrs for Ever Gauzy and at `c4d8b7d` with `tsgo` for Bitwarden. In the run of 21 December it's the `22.3.x` branch at `3a497f6`, which is release 22.3.0 plus that day's four build changes, with tsrs on eight apps and `tsgo` on Bitwarden. In the others it's as released in 0.4.7, checking with `tsgo`, its default.
 
-Compare the two tools within a row, not one app's row with another's: the jobs landed on four CPU models. [Where these numbers are weak](benchmarks#where-these-numbers-are-weak) has the rest of the caveats.
+Compare the two tools within a row, not one app's row with another's: the jobs landed on six CPU models. An app's production build and its other metrics come from different runs, so they may not share a CPU either. [Where these numbers are weak](benchmarks#where-these-numbers-are-weak) has the rest of the caveats.
 
 ## What changed since 2 December
 
@@ -230,7 +239,7 @@ The run also repeated the spec comparisons that had come out slower under the pl
 Each run writes one JSON file, and the published ones are in [bench/results](https://github.com/push-based/vite-plugin-ngp/tree/main/bench/results), copied from the workflow run's artifacts:
 
 - `ci-<app>.json` is an app's main run.
-- `ci-<app>.<what>.json` is a rerun of some of its metrics, such as `ci-bitwarden.specs-cold.json`. It sorts after the main file, and the later file wins for the same app, tool and metric.
+- `ci-<app>.<what>.json` is a rerun of some of its metrics, such as `ci-bitwarden.specs-cold.json`, or `ci-<app>.production-build.json`, every app's build under both tools on 21 December. It sorts after the main file, and the later file wins for the same app, tool and metric.
 - `vmforks-<app>.json` is the separate `vmForks` measurement.
 
 A file records the run's URL, the runner's CPU, cores and memory, Node, Chrome and package versions, the plugin's commit, and every sample of every series, the failed ones with their errors. The results page's tables and figures come from these files: `node report.mjs results/ci-*.json` prints the tables, and `node charts.mjs` draws the figures.
