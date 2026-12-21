@@ -602,6 +602,8 @@ function compilerPlugin(
   }
 
   async function closeCompilers() {
+    // The entries still being written: a process that exits first would leave them half done.
+    await cache?.settled();
     const current = [...compilers.values()];
     compilers.clear();
     for (const compiler of current) {

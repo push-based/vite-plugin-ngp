@@ -237,6 +237,89 @@ test('two caches on one directory write the same entries at once, and every one 
   assert.deepEqual((await fs.readdir(dir, {recursive: true})).filter((f) => f.endsWith('.tmp')), [], 'no temporary file left behind');
 });
 
+test('a write goes on behind its caller, and settled waits for it', async () => {
+  const dir = path.join(await copyFixture('ng-build-app', 'cache-later'), 'kept');
+  const cache = new OutputCache(dir, 'scope');
+  const held = holdWrites(dir);
+  try {
+    // `reuse` hands the result back while its entry is still on the way to the disk.
+    assert.equal(await cache.reuse(['entry'], () => 'computed'), 'computed');
+    const key = cache.key(['direct']);
+    const value = {result: {code: 'x'}};
+    cache.putLater(key, value);
+    // The entry holds what the value was when it was put.
+    value.result.code = 'changed after the put';
+    assert.equal(await cache.get(key), undefined, 'not on disk while the write is held');
+    let settled = false;
+    const waiting = cache.settled().then(() => (settled = true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(settled, false, 'settled waits for the writes under way');
+    held.release();
+    await waiting;
+    assert.deepEqual(await cache.get(key), {result: {code: 'x'}});
+    assert.equal(await cache.reuse(['entry'], () => 'computed again'), 'computed', 'the entry reuse wrote is read back');
+  } finally {
+    held.restore();
+  }
+  await cache.settled();
+});
+
+test('a write that fails is dropped, and settled still resolves', async () => {
+  const root = await copyFixture('ng-build-app', 'cache-unwritable');
+  // A directory can't be made under a file.
+  const cache = new OutputCache(path.join(root, 'index.html', 'cache'), 'scope');
+  const key = cache.key(['entry']);
+  cache.putLater(key, {result: 1});
+  const cyclic = {};
+  cyclic.self = cyclic;
+  cache.putLater(cache.key(['cyclic']), cyclic);
+  await cache.settled();
+  assert.equal(await cache.get(key), undefined);
+});
+
+test('a build ends with every entry it started on disk', async () => {
+  const root = await copyFixture('ng-build-app', 'cache-flush');
+  const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
+  // Each write takes a second, far longer than this app's bundle takes to come out after its last
+  // module: a build that didn't wait would end with the entries missing.
+  const held = holdWrites(cacheDir, 1000);
+  try {
+    await build(root, {typeCheck: false});
+  } finally {
+    held.restore();
+  }
+  assert.ok(held.files.length > 0, 'the build wrote entries');
+  assert.equal((await entries(cacheDir)).length, new Set(held.files.map((file) => file.replace(/\.\d+\.[0-9a-f]+\.\d+\.tmp$/, ''))).size, 'every entry is there');
+  assert.deepEqual((await fs.readdir(cacheDir, {recursive: true})).filter((f) => f.endsWith('.tmp')), [], 'no temporary file left behind');
+});
+
+/**
+ * Holds every write under `dir`: until `release()`, or for `delay` ms each when one is given.
+ * `files` lists the temporary files written. `restore()` puts `writeFile` back.
+ */
+function holdWrites(dir, delay) {
+  const writeFile = fsPromises.writeFile;
+  const files = [];
+  let release;
+  const released = new Promise((resolve) => (release = resolve));
+  fsPromises.writeFile = async (file, ...rest) => {
+    if (String(file).startsWith(dir)) {
+      files.push(String(file));
+      await (delay === undefined ? released : new Promise((resolve) => setTimeout(resolve, delay)));
+    }
+    return writeFile(file, ...rest);
+  };
+  syncBuiltinESMExports();
+  return {
+    files,
+    release,
+    restore() {
+      fsPromises.writeFile = writeFile;
+      syncBuiltinESMExports();
+    },
+  };
+}
+
 /** Every entry under `dir`, with its path and parsed value. */
 async function entries(dir) {
   const names = (await fs.readdir(dir, {recursive: true})).filter((f) => f.endsWith('.json'));

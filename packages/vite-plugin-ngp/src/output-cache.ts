@@ -16,6 +16,9 @@ import {fileURLToPath} from 'node:url';
  * environments of one build transform modules at the same time, and with the `cache.dir` option
  * every project of a workspace may share the directory. A read or write that fails is a miss,
  * never an error: the cache only saves time.
+ *
+ * A write goes on behind the transform that started it (`putLater`), and whoever owns the cache
+ * waits for the writes still under way before the run ends (`settled`).
  */
 export class OutputCache {
   hits = 0;
@@ -27,6 +30,8 @@ export class OutputCache {
    * without it two writers of one entry could pick the same temporary file.
    */
   private readonly writer = randomBytes(6).toString('hex');
+  /** The writes `putLater` started that haven't finished. */
+  private readonly writing = new Set<Promise<void>>();
 
   /**
    * `scope` is what every entry depends on: the plugin's code and the versions of the Angular
@@ -57,12 +62,43 @@ export class OutputCache {
     }
   }
 
-  async put(key: string, value: unknown): Promise<void> {
+  /**
+   * Writes an entry. `value` is serialized before this returns, so the caller may go on to change
+   * it. Never rejects: an entry that can't be written is a miss next time.
+   */
+  put(key: string, value: unknown): Promise<void> {
+    let json: string;
+    try {
+      json = JSON.stringify(value);
+    } catch {
+      return Promise.resolve();
+    }
+    return this.write(key, json);
+  }
+
+  /**
+   * Starts writing an entry and returns. A transform has no use for its own entry, so it doesn't
+   * hold its module back for three trips to the disk; over a build of thousands of modules those
+   * waits add up.
+   */
+  putLater(key: string, value: unknown): void {
+    const write = this.put(key, value).finally(() => this.writing.delete(write));
+    this.writing.add(write);
+  }
+
+  /** Resolves once every write `putLater` started has reached the disk, or failed. */
+  async settled(): Promise<void> {
+    while (this.writing.size > 0) {
+      await Promise.all(this.writing);
+    }
+  }
+
+  private async write(key: string, json: string): Promise<void> {
     const file = this.file(key);
     const tmp = `${file}.${process.pid}.${this.writer}.${++this.counter}.tmp`;
     try {
       await fs.mkdir(path.dirname(file), {recursive: true});
-      await fs.writeFile(tmp, JSON.stringify(value));
+      await fs.writeFile(tmp, json);
       await fs.rename(tmp, file);
     } catch {
       await fs.rm(tmp, {force: true}).catch(() => {});
@@ -77,7 +113,7 @@ export class OutputCache {
       return hit.result;
     }
     const result = await compute();
-    await this.put(key, {result});
+    this.putLater(key, {result});
     return result;
   }
 

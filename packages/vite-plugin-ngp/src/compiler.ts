@@ -335,7 +335,7 @@ export class NgpCompiler {
         }
       : null;
     if (key) {
-      await this.cache!.put(key, {result});
+      this.cache!.putLater(key, {result});
     }
     return result && this.reported(result, file, metadata);
   }
