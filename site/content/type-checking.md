@@ -104,7 +104,7 @@ At 5,000 components tsrs takes about a second off every check, half the time fro
 
 ngp can turn each component file into a **type-check block**: plain TypeScript that calls every expression in the template against the component's types. After each expression, a comment like `/*42,47*/` records where it came from in the template.
 
-The plugin asks ngp for the block of every component file, and only regenerates the blocks of files an edit touched. It writes them into Vite's cache directory, with a tsconfig that extends yours and adds the blocks. A block imports your component from your own source file, so TypeScript checks your real code, and its errors in `.ts` files are already in the right place.
+The plugin asks ngp for the block of every component file, and only regenerates the blocks of files an edit touched. In `vite build`, ngp has already written a module's block by the time it has compiled the module, to report the template's own errors, and the plugin takes that one instead of asking for a second. It writes them into Vite's cache directory, with a tsconfig that extends yours and adds the blocks. A block imports your component from your own source file, so TypeScript checks your real code, and its errors in `.ts` files are already in the right place.
 
 Then it runs `tsgo` on that tsconfig, in a child process. For an error inside a block, it finds the nearest span comment, using the same rule as Angular's compiler, and reports the error at that place in the template. Errors that only exist because of how blocks are written, like their functions never being called, are dropped, as `ng build` drops them.
 

@@ -361,7 +361,7 @@ The `ng build` row is the playground copied into a CLI project with an `angular.
 
 ## 30. Generate type-check blocks from a second compiler that keeps whitespace
 
-*16 October 2026*
+*16 October 2026. Narrowed by 114.*
 
 **Decision.** `NgpCompiler` holds two `HybridCompiler`s on the same analyzer. The one that compiles modules collapses whitespace, as before. The one that generates type-check blocks is created with `preserveWhitespaces: true` and without HMR, and has its own cache, dropped for the same stale files.
 
@@ -1483,3 +1483,15 @@ A table at the top answers "what does it change" before any scrolling. A list un
 **Cost.** The plugin's headline build is one option away from its default, and the page has to say so, as it already does for tsrs. `ng build` still writes its own cache during these builds; turning it off wasn't measured, so the type-checked comparison favors the CLI a little. Runner CPUs differ, so the page can't show growth with app size until one runner runs every size. Nothing measures the warm build that the plugin's cache is for.
 
 **Revisit when** a run of all three sizes on one runner exists, or the bench measures warm builds; then show growth with size again, and builds with the cache on next to their warm rebuild.
+
+## 114. Take a build's type-check blocks from the compiler that compiled the module
+
+*21 December 2026. Narrows 30.*
+
+**Decision.** In a build that runs once, `typeCheckBlocks` takes the block of a module from the `HybridCompiler` that compiled it. The second compiler of decision 30 generates every other block: for a module read from the output cache, for a file no module imports, and for every file in the dev server, `vite build --watch` and Vitest.
+
+**Why.** Decision 30's reason is gone. ngp now builds a block from a parse of its own that keeps whitespace and line endings (`diagNodes`), whatever the compiler's options say, and `processFile` generates that block for every module it compiles, to report the template's errors, and keeps it. So in a type-checked build the second compiler analyzed every component, parsed every template and generated every block a second time, for text the first compiler was already holding. On a GitHub runner, with the released 22.4.0-next.2 and this change as two tools in one run, the 5,000-component generated app's type-checked build went from 44.5 s and 6.19 GB to 39.1 s and 5.59 GB, every sample faster than every sample before, and the 1,000-component app's from 10.2 s and 1.91 GB to 9.0 s and 1.80 GB (`tsgo`, medians of 5 builds, [run 50799698137](https://github.com/push-based/vite-plugin-ngp/actions/runs/50799698137)). The two compilers write the same block: a test compares them on a template with whitespace runs and Windows line endings and on a multi-line inline template, and the blocks of the playground, the docs site and the 1,000-component generated app are the same files before and after. The bundle is byte for byte the same.
+
+**Cost.** A block now has two sources, so if the two compilers ever wrote different blocks, a template error would come and go with the output cache. The test is what guards that. The second compiler stays, with its `preserveWhitespaces: true`, which no longer moves a span.
+
+**Revisit when** the dev server's check can take blocks from the main compiler too. There the check covers the whole program and the page asks for a small part of it, so the main compiler would compile every component's inline styles to write blocks for files nobody opened. With one compiler for every block, the dev server on the 5,000-component app held 1.92 GB after a series of edits against 1.94 GB with two, on a laptop: nothing to gain yet.

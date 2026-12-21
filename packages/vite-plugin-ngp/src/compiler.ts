@@ -148,6 +148,11 @@ export class NgpCompiler {
   private updates: Promise<unknown> = Promise.resolve();
   /** Type-check blocks as last generated, null for files without one. Stale files are dropped. */
   private readonly tcbs = new Map<string, string | null>();
+  /**
+   * The modules `hybrid` compiled in a one-shot build, by the path Vite names them by. It holds
+   * the type-check block of each: `processFile` generates one to report the template's errors.
+   */
+  private readonly compiled = new Set<string>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
   /**
@@ -165,10 +170,10 @@ export class NgpCompiler {
     private readonly analyzer: Analyzer,
     private readonly hybrid: HybridCompiler,
     /**
-     * Generates type-check blocks only. It shares the analyzer but parses templates with
-     * whitespace preserved, as ngtsc's type-check parse (`diagNodes`) does. With whitespace
-     * collapsed, every span after a collapsed run points too early: `<h1>\n  {{ titel }}` puts
-     * the error 2 columns before `titel`. ngp marks this TODO(parity) in parseComponentTemplate.
+     * Generates the type-check blocks `hybrid` doesn't hold already: every one in the dev server
+     * and under Vitest, and in a one-shot build those of a module read from the output cache and
+     * of a file no module imports. It shares the analyzer, without the compiled inline styles: a
+     * block has no styles in it. See typeCheckBlocks.
      */
     private readonly typeCheckHybrid: HybridCompiler,
     private readonly rootDir: string,
@@ -178,6 +183,8 @@ export class NgpCompiler {
     private readonly cacheIdentity: string,
     private readonly runtimeScopes: boolean,
     private readonly staticDefer: boolean,
+    /** A build that compiles each module once and exits. See CompilerOptions.oneShot. */
+    private readonly oneShot: boolean,
     private readonly preprocessInlineStyle: InlineStylePreprocessor | null,
     /**
      * With HMR: the components an NgModule declares, as ngp keys them. ngp compiles them, and
@@ -245,7 +252,9 @@ export class NgpCompiler {
       throw new Error(hybrid.optionDiagnostics.map((d) => `NG${d.code}: ${d.messageText}`).join('\n\n') + seeTroubleshooting('angular-compiler-options'));
     }
     // On the analyzer as it is: a type-check block has no styles in it, and the check covers every
-    // file of the program, most of which the page never asks for.
+    // file of the program, most of which the page never asks for. `preserveWhitespaces` dates from
+    // when ngp built a block from the compile's own parse, which collapses whitespace and so put
+    // every span after a collapsed run too early. It builds one from `diagNodes` now, either way.
     const typeCheckHybrid = new api.HybridCompiler(analyzer, {...hybridOptions, ...session, enableHmr: false, preserveWhitespaces: true});
     // Not under `staticDefer`, which compiles in HMR mode for another reason and runs no HMR.
     const remoteScoped = options.enableHmr ? new Set<string>() : null;
@@ -275,6 +284,7 @@ export class NgpCompiler {
       cacheIdentity,
       options.runtimeScopes ?? false,
       options.staticDefer === true,
+      options.oneShot === true,
       options.preprocessInlineStyle ?? null,
       remoteScoped,
     );
@@ -304,6 +314,9 @@ export class NgpCompiler {
     // Before the compile: ngp reads which components are remote-scoped while it compiles.
     const scopes = await this.remoteScopes(metadata);
     const processed = await this.hybrid.processFile(file, code, metadata ?? undefined);
+    if (this.oneShot) {
+      this.compiled.add(file);
+    }
     const result = processed.magicString.hasChanged()
       ? {
           code: (this.staticDefer ? blankHmrInitializers(processed.magicString.toString(), file) : processed.magicString.toString()) + scopes,
@@ -677,6 +690,7 @@ export class NgpCompiler {
     this.typeCheckHybrid.applyInvalidations([], dropped);
     for (const f of dropped) {
       this.tcbs.delete(f);
+      this.compiled.delete(f);
     }
     return stale;
   }
@@ -686,6 +700,11 @@ export class NgpCompiler {
    * only for files that changed since the last call. Most of a block's work is synchronous even
    * though ngp's call is async, so this yields to the event loop between files to keep transforms
    * flowing.
+   *
+   * In a one-shot build, a module `hybrid` compiled gets the block `hybrid` generated during that
+   * compile, instead of a second analysis, template parse and block from `typeCheckHybrid`. The
+   * two write the same block: ngp builds it from a parse of its own that keeps whitespace and
+   * line endings (`diagNodes`), whatever the compiler's options say.
    */
   async typeCheckBlocks(files: Iterable<string>): Promise<Map<string, string>> {
     await this.updates;
@@ -698,7 +717,7 @@ export class NgpCompiler {
       let tcb = this.tcbs.get(file);
       if (tcb === undefined) {
         await new Promise((resolve) => setImmediate(resolve));
-        tcb = await this.typeCheckHybrid.getTcbForFile(file);
+        tcb = await (this.compiled.has(file) ? this.hybrid : this.typeCheckHybrid).getTcbForFile(file);
         this.tcbs.set(file, tcb);
       }
       if (tcb) {
