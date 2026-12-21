@@ -1695,8 +1695,15 @@ code {
   color: var(--color-text-muted);
 }
 
+/* Rows that fill the width, so five cards read as three and two, not four and one alone. */
 .measured__run .facts {
+  display: flex;
+  flex-wrap: wrap;
   margin: 0;
+}
+
+.measured__run .facts .pb-card {
+  flex: 1 1 18rem;
 }
 
 .fact__source {
