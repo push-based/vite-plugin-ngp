@@ -90,6 +90,19 @@ export default defineConfig({
   plugins: [angular()],
 });
 `,
+  // Not a default: Analog with its type-check on, to compare type-checked builds. Analog's
+  // disableTypeChecking defaults to true.
+  'analog-tc': `import {defineConfig} from 'vite';
+import angular from '@analogjs/vite-plugin-angular';
+
+// Analog's README setup plus disableTypeChecking: false.
+export default defineConfig({
+  cacheDir: 'node_modules/.vite-analog-tc',
+  build: {outDir: 'dist-analog-tc'},
+  resolve: {mainFields: ['module']},
+  plugins: [angular({disableTypeChecking: false})],
+});
+`,
   // Not a default: Analog's component HMR is opt-in. Measured only to show what turning it on buys.
   'analog-hmr': `import {defineConfig} from 'vite';
 import angular from '@analogjs/vite-plugin-angular';
@@ -159,6 +172,7 @@ export const TOOLS = {
   'ngp-nocache': viteTool('ngp-nocache', 'vite-plugin-ngp, typeCheck and cache off', '@push-based/vite-plugin-ngp'),
   'ngp-tsrs-nocache': viteTool('ngp-tsrs-nocache', 'vite-plugin-ngp, cache off', '@push-based/vite-plugin-ngp'),
   'ngp-tsgo': viteTool('ngp-tsgo', 'vite-plugin-ngp, typeChecker tsgo', '@push-based/vite-plugin-ngp'),
+  'analog-tc': viteTool('analog-tc', 'Analog, type-check on', '@analogjs/vite-plugin-angular'),
   'analog-hmr': viteTool('analog-hmr', 'Analog, liveReload on', '@analogjs/vite-plugin-angular'),
 };
 
