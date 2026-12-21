@@ -61,6 +61,11 @@ export interface CompilerOptions {
    */
   oneShot?: boolean;
   /**
+   * Start analyzing the whole program on the analyzer's threads as soon as the compiler exists,
+   * beside the transforms. For a build on the native engine: see `analyzeAhead`.
+   */
+  analyzeAhead?: boolean;
+  /**
    * Generate a source map with each module, which is the default. Off for a build that won't emit
    * source maps: nothing reads them there, and a module's `map` is then the empty string.
    */
@@ -199,6 +204,12 @@ export class NgpCompiler {
     private readonly remoteScoped: Set<string> | null,
   ) {}
 
+  /**
+   * The pass `analyzeAhead` started: resolves to the number of files it analyzed, 0 when none was
+   * started or it failed. Nothing waits for it; it's here for the debug log and the tests.
+   */
+  analyzedAhead: Promise<number> = Promise.resolve(0);
+
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
     const {api, binding} = await loadNgp(options.toolchainDir, options.engine);
     // ngp keeps `@defer` dependencies static only in HMR mode.
@@ -303,6 +314,9 @@ export class NgpCompiler {
     // every decorator that reads a value from it, compile against the replacement.
     for (const [file, replacement] of replacements) {
       await compiler.update(file, await fs.readFile(replacement, 'utf8'), 'watcher');
+    }
+    if (options.analyzeAhead) {
+      compiler.analyzedAhead = analyzeAhead(engineAnalyzer);
     }
     return compiler;
   }
@@ -844,6 +858,28 @@ export class NgpCompiler {
   close(): void {
     this.analyzer.close();
   }
+}
+
+/**
+ * Runs the analyzer over the whole program and resolves to the number of files it got through.
+ *
+ * A transform asks for its file's metadata with a synchronous call into the engine, so without
+ * this a build analyzes its program one file at a time on Node's main thread, between the
+ * transforms that wait for it. The pass does the same work on the engine's threads while the first
+ * modules compile. Nothing waits for it: a transform whose file it hasn't reached analyzes that
+ * file itself, as before, and one that has to tell the analyzer about changed content cancels it.
+ * A failure here is not the build's: the transform of the file that caused it reports it.
+ */
+async function analyzeAhead(analyzer: Analyzer): Promise<number> {
+  let files = 0;
+  try {
+    for await (const chunk of analyzer.analyzeOptimized()) {
+      files += chunk.files.length;
+    }
+  } catch {
+    return 0;
+  }
+  return files;
 }
 
 /**
