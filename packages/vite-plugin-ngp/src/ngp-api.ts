@@ -110,6 +110,13 @@ export interface Analyzer {
    */
   invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]): Promise<string[]>;
   getTsFileForTemplate(templatePath: string): Promise<{tsFilePath: string}[] | null>;
+  /**
+   * Analyzes the whole program, yielding its files a chunk at a time. The native engine works
+   * through it on its own threads, and a file it has analyzed is then ready for
+   * `getMetadataForFile`. `updateFileContent` and `invalidateFiles` cancel a pass under way, which
+   * then ends early without an error.
+   */
+  analyzeOptimized(): AsyncIterable<{files: unknown[]}>;
   close(): void;
 }
 

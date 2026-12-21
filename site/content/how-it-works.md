@@ -25,6 +25,24 @@ Files without Angular decorators come back unchanged. One compiler lives as long
 
 A build that runs once is the exception. For the next rebuild, ngp fingerprints every file's inputs and keeps every file's output, so it can reuse what an edit didn't touch. `vite build` compiles each module once and exits, so the plugin turns that off there, with ngp's `incremental: false`. The dev server, `vite build --watch` and Vitest keep it. On a GitHub runner, the 5,000-component generated app built in 46.9 s and peaked at 5.78 GB with it off, against 52.0 s and 6.11 GB for 0.4.7, and in 39.3 s and 4.09 GB against 40.3 s and 4.30 GB with `typeCheck: false` (medians of 3 builds each in [one run](https://github.com/push-based/vite-plugin-ngp/actions/runs/48828547694); [decision 104](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#104-turn-ngps-incremental-compilation-off-in-a-build-that-runs-once)).
 
+Since 21 December 2026 such a build also analyzes its program ahead of its transforms. A transform asks the analyzer for its file's metadata with a synchronous call, so a build used to analyze its program one file at a time on Node's main thread, between the transforms that waited for it. Now the plugin starts the analyzer's whole-program pass when it creates the compiler, on the analyzer's own threads, and nothing waits for it. A transform whose file the pass hasn't reached analyzes the file itself, as before, and one that has to send the analyzer other code than the disk holds cancels the pass.
+
+Measured on a GitHub runner with 4 cores, with the pass behind a switch on a throwaway branch so that both ran in one job, medians of 7 builds:
+
+| | 1,000 components | 5,000 components |
+|---|---|---|
+| `typeCheck: false`, without the pass | 8.41 s, 1.20 GB | 25.1 s, 4.18 GB |
+| `typeCheck: false`, with it | 8.12 s, 1.23 GB | 23.5 s, 4.29 GB |
+| Type-checked, without the pass | 6.38 s, 1.49 GB | 32.1 s, 5.31 GB |
+| Type-checked, with it | 6.32 s, 1.53 GB | 31.0 s, 5.43 GB |
+
+- **Without the type-check, the 5,000-component build is 6% faster,** and every build with the pass beat every build without it ([run 50812607442](https://github.com/push-based/vite-plugin-ngp/actions/runs/50812607442)). At 1,000 components it's 3%, with the samples overlapping.
+- **Type-checked, it's 4% at 5,000 components and nothing at 1,000** ([run 50815207618](https://github.com/push-based/vite-plugin-ngp/actions/runs/50815207618)). That run was noisy: the pass won 6 of its 7 rounds at 5,000 components, and the two sets of samples overlap.
+- **It costs about 0.1 GB of peak memory** at 5,000 components.
+- **The two pairs ran on different runners,** so compare within a pair, not one pair with the other.
+
+The pass runs only where it was measured to help or can: on the native engine, since the wasm engine would run it on Node's own thread; with `entryOnlyTsconfig` on, which is the default, so the program is the files the build asks about anyway; and on a machine with four or more cores, because nobody has measured it on fewer. Set `DEBUG=vite-plugin-ngp` to see how many files it got through. The bundle is the same with and without it.
+
 The plugin always uses ngp's **optimize mode**, in development and in production. ngp's other mode, local, compiled 745 of 1,089 modules differently when they were compiled one at a time: components lost `ChangeDetectionStrategy.OnPush`, which changes how an app behaves at runtime. Optimize mode matched a full build for every module.
 
 ## Handling an edit

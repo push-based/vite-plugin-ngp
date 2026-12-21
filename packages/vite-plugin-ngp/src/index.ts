@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import {isBuiltin} from 'node:module';
+import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {
   isRunnableDevEnvironment,
@@ -544,14 +545,19 @@ function compilerPlugin(
         options.entryOnlyTsconfig === false
           ? await writeFullTsconfig({tsconfig, engine, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')})
           : await writeEntryTsconfig({tsconfig, entries, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')});
-      return NgpCompiler.create({
+      const oneShot = config.command === 'build' && !config.build.watch && !testing;
+      const analyzeAhead = oneShot && engine === 'native' && options.entryOnlyTsconfig !== false && availableParallelism() >= 4;
+      const created = await NgpCompiler.create({
         toolchainDir,
         engine,
         tsconfig,
         rootDir: options.workspaceRoot === undefined ? undefined : path.resolve(config.root, options.workspaceRoot),
         analyzerTsconfig,
         enableHmr: hmr && consumer === 'client',
-        oneShot: config.command === 'build' && !config.build.watch && !testing,
+        oneShot,
+        // The program is then the files the entries import, which the build asks about anyway. The
+        // wasm engine would run the pass on this thread, and below four cores it hasn't been measured.
+        analyzeAhead,
         sourceMaps: readsSourceMaps(config),
         fileReplacements: replacements.byFile,
         cache: cache ?? undefined,
@@ -559,6 +565,10 @@ function compilerPlugin(
         staticDefer: jitCompat,
         preprocessInlineStyle: preprocessInlineStyle ?? undefined,
       });
+      if (debug && analyzeAhead) {
+        void created.analyzedAhead.then((files) => process.stderr.write(`vite-plugin-ngp analyzed ${files} files ahead (${consumer})\n`));
+      }
+      return created;
     })();
     compilers.set(consumer, compiler);
     return compiler;
