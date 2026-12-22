@@ -1,3 +1,13 @@
+## 22.3.2 (2026-12-22)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** render the first page with angular ssr on windows ([#259](https://github.com/push-based/vite-plugin-ngp/pull/259))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
 ## 22.4.0-next.2.2 (2026-12-22)
 
 ### 🩹 Fixes
