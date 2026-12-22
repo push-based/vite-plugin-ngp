@@ -65,6 +65,19 @@ test('devDependencies count only when asked for', async () => {
   assert.deepEqual(findAngularLibraries(root, {devDependencies: true}), ['@testing-library/angular', 'ui-kit']);
 });
 
+test('peerDependencies count, as in a monorepo project that lists nothing else', async () => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-libs-'));
+  const root = path.join(workspace, 'libs/ui');
+  await writePackage(workspace, {dependencies: {'@angular/core': '*', '@ngrx/store': '*', rxjs: '*'}});
+  await writePackage(path.join(workspace, 'node_modules/@ngrx/store'), {peerDependencies: {'@angular/core': '*'}});
+  await writePackage(path.join(workspace, 'node_modules/rxjs'), {});
+  await writePackage(root, {peerDependencies: {'@ngrx/store': '*', rxjs: '*'}});
+
+  // On the server, and under Vitest.
+  assert.deepEqual(findAngularLibraries(root), ['@ngrx/store']);
+  assert.deepEqual(findAngularLibraries(root, {devDependencies: true}), ['@ngrx/store']);
+});
+
 test('packagePathPattern matches files inside a package, at any depth of node_modules', () => {
   const pattern = packagePathPattern('@ngrx/store');
   assert.ok(pattern.test('/app/node_modules/@ngrx/store/fesm2022/ngrx-store.mjs'));
