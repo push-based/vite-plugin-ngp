@@ -761,7 +761,9 @@ function compilerPlugin(
       hmr = serve && options.hmr !== false && !testing;
       root = path.resolve(userConfig.root ?? process.cwd());
       if (ssrEntry && usesAngularSsr(root)) {
-        angularSsr = {mainServer: path.resolve(root, ssrEntry), server: angularSsrServer(root, ssrOptions?.server)};
+        // In Vite's form: the dependency scan takes the server entry as a glob, and a glob with
+        // Windows' backslashes matches nothing.
+        angularSsr = {mainServer: vitePath(path.resolve(root, ssrEntry)), server: angularSsrServer(root, ssrOptions?.server)};
         // `@angular/ssr` imports beasties, which a strict package manager keeps out of the app's
         // reach, and so are its dependencies.
         angularSsrDependencies = dependencyClosure('@angular/ssr', root);
@@ -1352,7 +1354,7 @@ function ssrOptionsOf(options: NgpPluginOptions): SsrOptions | null {
 
 /** The `@angular/ssr` Node server: the `server` option, or `src/server.ts` when it exists. */
 function angularSsrServer(root: string, option: string | undefined): string | null {
-  const file = path.resolve(root, option ?? 'src/server.ts');
+  const file = vitePath(path.resolve(root, option ?? 'src/server.ts'));
   if (fs.existsSync(file)) {
     return file;
   }

@@ -15,7 +15,7 @@ import {addEventDispatchContract} from './event-dispatch.js';
 import {polyfillImports} from './polyfills.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 
-/** The app's server entry and Node server, as absolute paths. */
+/** The app's server entry and Node server, as absolute paths in Vite's form (`vitePath`). */
 export interface AngularSsrFiles {
   /** `src/main.server.ts`: default-exports the bootstrap function, as in a CLI app. */
   mainServer: string;

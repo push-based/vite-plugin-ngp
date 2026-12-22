@@ -13,6 +13,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - `fileReplacements`, `polyfills`, i18n and `bundle` budgets named after an entry work on Windows. The plugin compared the paths it resolved, with backslashes, to Vite's, with forward slashes, so a replaced file kept its content, no entry imported its polyfills or i18n's setup, and a zone.js app failed with `NG0908`. CI now runs their tests on Windows. [#249](https://github.com/push-based/vite-plugin-ngp/issues/249), [Paths on Windows](how-it-works#paths-on-windows)
 - The plugin finds Angular libraries that a project's `package.json` lists under `peerDependencies`. In a monorepo whose projects list nothing else, NgRx and the like weren't inlined under Vitest or bundled on the server, so Node loaded them unlinked. [#39](https://github.com/push-based/vite-plugin-ngp/issues/39), [Testing with Vitest](testing#what-the-plugin-does-under-vitest)
+- With `@angular/ssr` on Windows, the dev server renders the first page when its dependency cache is empty. It answered with a 500, "There is a new version of the pre-bundle", because Vite's dependency scan got the server entry's path with backslashes and found nothing; a reload worked. Builds weren't affected. CI now runs the `@angular/ssr` tests on Windows. [Paths on Windows](how-it-works#paths-on-windows)
 
 ## 21 December 2026
 
