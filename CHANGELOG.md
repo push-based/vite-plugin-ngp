@@ -1,3 +1,22 @@
+## 22.3.1 (2026-12-22)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** match entries and replaced files by vite's path on windows ([#254](https://github.com/push-based/vite-plugin-ngp/pull/254), [#249](https://github.com/push-based/vite-plugin-ngp/issues/249))
+- **vite-plugin-ngp:** find angular libraries listed as peer dependencies ([#245](https://github.com/push-based/vite-plugin-ngp/pull/245), [#39](https://github.com/push-based/vite-plugin-ngp/issues/39))
+
+### 🔥 Performance
+
+- **vite-plugin-ngp:** take a build's type-check blocks from the main compiler ([#239](https://github.com/push-based/vite-plugin-ngp/pull/239))
+- **vite-plugin-ngp:** skip source maps in a build that emits none ([#240](https://github.com/push-based/vite-plugin-ngp/pull/240))
+- **vite-plugin-ngp:** skip the build optimizer for compiled modules it leaves as they are ([#241](https://github.com/push-based/vite-plugin-ngp/pull/241))
+- **vite-plugin-ngp:** run the analyzer over a build's program ahead of its transforms ([#242](https://github.com/push-based/vite-plugin-ngp/pull/242))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+- Shuaib Hasan Akib @MeAkib
+
 ## 22.4.0-next.2 (2026-12-20)
 
 ### 🚀 Features
