@@ -15,7 +15,7 @@ Everyone taking part agrees to the [Code of Conduct](CODE_OF_CONDUCT.md). For a 
 
 ## Developing
 
-You need macOS or Linux (Windows only through WSL 2), Node 26 (pinned in [.nvmrc](../.nvmrc)), pnpm 10 and a C compiler. Angular hasn't published ngp yet, so a clone builds it from Angular's source first:
+You need macOS, Linux, or x64 Windows in Git Bash, Node 26 (pinned in [.nvmrc](../.nvmrc)), pnpm 10 and a C compiler. On Windows the build works, but `pnpm test` doesn't pass there yet: CI runs eleven of the plugin's test files on it ([decision 97](../docs/decisions.md#97-on-windows-hand-the-analyzer-its-own-spelling-of-every-path-and-take-vites-back)), so run the whole suite on macOS, Linux or WSL 2. Angular hasn't published ngp yet, so a clone builds it from Angular's source first:
 
 ```sh
 nvm use
