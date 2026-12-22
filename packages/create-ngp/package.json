@@ -3,7 +3,7 @@
   "nx": {
     "name": "create-ngp"
   },
-  "version": "22.3.0",
+  "version": "22.3.1",
   "description": "Scaffold an Angular app built by vite-plugin-ngp: npm create @push-based/ngp, or vp create @push-based/ngp",
   "license": "MIT",
   "author": "PushBased",
