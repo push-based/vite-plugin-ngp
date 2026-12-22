@@ -58,6 +58,7 @@ import {
   type StylesPluginContext,
 } from './styles.js';
 import {seeTroubleshooting} from './troubleshooting.js';
+import {vitePath} from './windows-paths.js';
 
 export type {Budget} from './budgets.js';
 
@@ -250,7 +251,10 @@ interface CompilerApi extends StylesPluginContext {
   angularSsr(): AngularSsrFiles | null;
 }
 
-/** File replacements, both ways, as absolute paths. Filled in once Vite's root is known. */
+/**
+ * File replacements, both ways, as absolute paths in Vite's form (`vitePath`). Filled in once Vite's
+ * root is known.
+ */
 interface Replacements {
   /** Replaced file to replacement. */
   byFile: Map<string, string>;
@@ -849,16 +853,16 @@ function compilerPlugin(
       // The default names the server entry too, so a custom `ssr.entry` gets its polyfills and
       // i18n prelude without the app having to restate `src/main.ts` in `entries`.
       if (options.entries) {
-        entries = options.entries.map((e) => path.resolve(config.root, e));
+        entries = options.entries.map((e) => vitePath(path.resolve(config.root, e)));
       } else {
         const defaults = testing
           ? []
           : ['src/main.ts', 'src/main.server.ts', ...(ssrEntry ? [ssrEntry] : []), ...(angularSsr?.server ? [angularSsr.server] : [])];
-        entries = [...new Set(defaults.map((e) => path.resolve(config.root, e)))].filter((e) => fs.existsSync(e));
+        entries = [...new Set(defaults.map((e) => vitePath(path.resolve(config.root, e))))].filter((e) => fs.existsSync(e));
       }
       for (const {replace, with: replacement} of options.fileReplacements ?? []) {
-        const from = path.resolve(config.root, replace);
-        const to = path.resolve(config.root, replacement);
+        const from = vitePath(path.resolve(config.root, replace));
+        const to = vitePath(path.resolve(config.root, replacement));
         // The CLI's check and message.
         if (!fs.existsSync(to)) {
           throw new Error(`The ${to} path in file replacements does not exist.`);
@@ -903,7 +907,7 @@ function compilerPlugin(
       watcher = server.watcher;
       if (testing) {
         server.watcher.on('change', (file) => {
-          onTestEdit(server, file).catch((error) => {
+          onTestEdit(server, vitePath(file)).catch((error) => {
             config.logger.error(`[vite-plugin-ngp] ${file}: ${String(error)}`);
           });
         });

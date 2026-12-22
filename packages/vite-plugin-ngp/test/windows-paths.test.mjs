@@ -4,8 +4,10 @@
 // engine does on Windows is in compiler-paths.test.mjs. Run `pnpm build` first; needs no ngp build.
 
 import assert from 'node:assert/strict';
+import * as path from 'node:path';
 import {test} from 'node:test';
-import {fromEngine, withWindowsPaths} from '../dist/windows-paths.js';
+import {bundleStats} from '../dist/budgets.js';
+import {fromEngine, vitePathOn, withWindowsPaths} from '../dist/windows-paths.js';
 
 /** `D:/app/a.ts` or `D:\app\a.ts` to `\\?\D:\app\a.ts`, as Rust's canonicalize spells a file. */
 const verbatim = (file) => '\\\\?\\' + file.replaceAll('/', '\\');
@@ -38,6 +40,24 @@ test('a verbatim drive path or UNC path becomes the path Vite uses, and nothing 
   for (const value of ['D:\\a\\app.ts', 'D:/a/app.ts', '/home/app.ts', '\\\\server\\share\\x', 'see \\\\?\\D:\\x', './child']) {
     assert.equal(fromEngine(value), value);
   }
+});
+
+test('a path resolved on Windows becomes the id Vite gives the file', () => {
+  // Vite's root has forward slashes, and path.resolve turns them into backslashes (#249).
+  const entry = path.win32.resolve('D:/app', 'src/main.ts');
+  assert.equal(entry, 'D:\\app\\src\\main.ts');
+  assert.equal(vitePathOn(path.win32, entry), 'D:/app/src/main.ts');
+  assert.equal(vitePathOn(path.win32, 'D:/app/src/main.ts'), 'D:/app/src/main.ts');
+  assert.equal(vitePathOn(path.win32, '\\\\server\\share\\app\\src\\main.ts'), '//server/share/app/src/main.ts');
+  // A backslash is a legal character in a file name everywhere else.
+  assert.equal(vitePathOn(path.posix, '/app/src/a\\b.ts'), '/app/src/a\\b.ts');
+});
+
+test('a budget finds the chunk of a Windows entry by its name', () => {
+  const entry = 'D:/app/src/main.ts';
+  const chunk = {type: 'chunk', fileName: 'assets/index.js', name: 'index', code: '', isEntry: true, isDynamicEntry: false, imports: [], moduleIds: [entry]};
+  const {files} = bundleStats({[chunk.fileName]: chunk}, [entry], []);
+  assert.deepEqual(files[0].names, ['index', 'main']);
 });
 
 test('every path that goes in reaches the engine in the engine\'s own spelling', async () => {

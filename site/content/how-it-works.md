@@ -130,6 +130,8 @@ Before the wrapper translated paths going in, three things broke on Windows, and
 - A type-check block imported a child component as `//?/D:/app/src/child`, which TypeScript can't resolve: `TS2307`.
 - A component another file imports listened for an HMR id made of its full path, and the plugin sent `src/app/child.ts@Child`, so the update was logged and never applied.
 
+The paths the plugin works out for itself follow Vite's spelling too: your entry files, `fileReplacements`, and i18n's translation files. Node's `path.resolve` gives them backslashes on Windows, and until 22 December 2026 they matched no module, so a replaced file kept its content, no entry imported its `polyfills` or i18n's setup, and a zone.js app failed with `NG0908` ([#249](https://github.com/push-based/vite-plugin-ngp/issues/249)).
+
 One limit is the same on every platform: Vite's `root` has to be the folder's real path. Behind a symlink the engine reports files by their real paths, and Vite doesn't know them by those. On Windows a `subst` drive, a short `PROGRA~1`-style name in the root's path, or a root spelled in another case than the folder has on disk (`d:/app` for `D:\app`) should be the same case; none has been tried.
 
 ## Type-checking

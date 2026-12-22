@@ -18,7 +18,7 @@ import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
 import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
-import {withWindowsPaths} from './windows-paths.js';
+import {vitePath, withWindowsPaths} from './windows-paths.js';
 
 /**
  * Compiler options that only say where a project's tsconfig is and where `tsc` would write. They
@@ -880,17 +880,6 @@ async function analyzeAhead(analyzer: Analyzer): Promise<number> {
     return 0;
   }
   return files;
-}
-
-/**
- * A path as Vite names the file: absolute, with forward slashes on Windows too. The module graph,
- * the watcher and every id a hook receives use that form, so a path in any other finds nothing
- * there. On Windows the analyzer's paths already have it (windows-paths.ts), and a tsconfig's
- * don't.
- */
-function vitePath(file: string): string {
-  const resolved = path.resolve(file);
-  return path.sep === '/' ? resolved : resolved.replaceAll(path.sep, '/');
 }
 
 /** NG8001 to NG8004: unknown element, property, reference target and pipe. */
