@@ -3,7 +3,7 @@
   "nx": {
     "name": "vite-plugin-ngp"
   },
-  "version": "22.3.1",
+  "version": "22.3.2",
   "description": "Vite plugin that compiles Angular with ngp, Angular's hybrid Rust/TypeScript preprocessor",
   "license": "MIT",
   "author": "PushBased",
