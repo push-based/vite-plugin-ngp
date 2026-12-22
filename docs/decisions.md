@@ -1543,3 +1543,15 @@ A table at the top answers "what does it change" before any scrolling. A list un
 **Cost.** A few things were only ever measured on a laptop and now have no number: how much later Vite's watcher reports some writes on macOS, how much sooner a dev server starts with its first check waiting for an idle server, and how much memory Nx needs to build Ever Gauzy. The before-and-after runs behind decisions 48 and 53 can't be reprinted with `report.mjs` without checking the files out of history.
 
 **Revisit when** one of those gaps matters enough to measure it on a runner; a macOS runner would answer the watcher's.
+
+## 119. Keep the plugin's own paths in Vite's spelling, from where they're resolved
+
+*22 December 2026*
+
+**Decision.** Adds to [decision 97](#97-on-windows-hand-the-analyzer-its-own-spelling-of-every-path-and-take-vites-back), which made the analyzer's paths look like Vite's. The paths the plugin works out for itself now do too: the entries, both sides of `fileReplacements`, i18n's translation files, and the paths Vitest's watcher reports. Each goes through `vitePath` (`windows-paths.ts`, moved there from `compiler.ts`) where it's resolved, so every comparison after that is between two strings in one spelling. `bundleStats` takes the entries as they come instead of resolving them again. CI's `windows` job runs `build-options.test.mjs`, `polyfills.test.mjs` and `i18n.test.mjs` as well, eleven files in all.
+
+**Why.** `path.resolve` returns `D:\app\src\main.ts` on Windows, and Vite's ids are `D:/app/src/main.ts`. The plugin compared them as strings, so on Windows `fileReplacements` replaced nothing, no entry got its polyfills or i18n's prelude, and a `bundle` budget named after an entry missed its chunk ([#249](https://github.com/push-based/vite-plugin-ngp/issues/249)). Those were three of the twelve test files decision 97 left failing. Converting once, where a path comes in, is the rule decision 97 follows for the analyzer; converting at each comparison would leave the next one to whoever adds it. Vitest's watcher had to change with the rest: its backslash paths matched the old replacement map only because both sides had the same wrong spelling.
+
+**Cost.** One string replacement per path, when the config is resolved or a watched file changes; on macOS and Linux, one comparison. The rule only holds where someone applies it: a new path the plugin resolves and compares with an id has to go through `vitePath` too, and nothing checks that. The three test files passed on `windows-latest` in a CI run on a fork, once. Nine of decision 97's twelve still fail there, `@angular/ssr`'s among them, and weren't read for this.
+
+**Revisit when** the other nine files are read, which may turn up more of the same, or when Vite exports a helper that does what `vitePath` does: its `normalizePath` doesn't resolve a relative path.

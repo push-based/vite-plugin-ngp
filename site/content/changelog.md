@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 22 December 2026
+
+### Fixes
+
+- `fileReplacements`, `polyfills`, i18n and `bundle` budgets named after an entry work on Windows. The plugin compared the paths it resolved, with backslashes, to Vite's, with forward slashes, so a replaced file kept its content, no entry imported its polyfills or i18n's setup, and a zone.js app failed with `NG0908`. CI now runs their tests on Windows. [#249](https://github.com/push-based/vite-plugin-ngp/issues/249), [Paths on Windows](how-it-works#paths-on-windows)
+
 ## 21 December 2026
 
 ### Builds

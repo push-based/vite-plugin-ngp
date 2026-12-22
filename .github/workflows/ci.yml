@@ -145,14 +145,15 @@ jobs:
 
       # What the engine and the plugin make of Windows paths, and what happens after an edit, which
       # the scaffolded apps below never make: HMR ids, type-check blocks, inline and external
-      # template edits, stylesheets, Vitest's watch mode. These eight files pass on Windows; the
-      # rest of the suite doesn't yet (decision 97 in docs/decisions.md). They load the plugin
-      # from dist/ and the engine from toolchain/out.
+      # template edits, stylesheets, Vitest's watch mode. Then the options whose files the plugin
+      # looks up by path: fileReplacements, budgets, polyfills and i18n. These files pass on
+      # Windows; the rest of the suite doesn't yet (decision 97 in docs/decisions.md). They load
+      # the plugin from dist/ and the engine from toolchain/out.
       - name: The plugin's path and edit tests
         run: |
           pnpm --filter @push-based/vite-plugin-ngp build
           cd packages/vite-plugin-ngp
-          node --test test/windows-paths.test.mjs test/compiler-paths.test.mjs test/hmr.test.mjs test/hmr-candidates.test.mjs test/styles.test.mjs test/server-origin.test.mjs test/vitest-watch.test.mjs test/workspace.test.mjs
+          node --test test/windows-paths.test.mjs test/compiler-paths.test.mjs test/hmr.test.mjs test/hmr-candidates.test.mjs test/styles.test.mjs test/server-origin.test.mjs test/vitest-watch.test.mjs test/workspace.test.mjs test/build-options.test.mjs test/polyfills.test.mjs test/i18n.test.mjs
 
       - uses: actions/download-artifact@v4
         with:

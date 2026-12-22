@@ -6,6 +6,7 @@ import remapping from '@jridgewell/remapping';
 import MagicString from 'magic-string';
 import type {Connect, Logger, Plugin, ResolvedConfig} from 'vite';
 import {seeTroubleshooting} from './troubleshooting.js';
+import {vitePath} from './windows-paths.js';
 
 export interface I18nOptions {
   /**
@@ -127,7 +128,7 @@ export function i18nPlugin(options: I18nOptions, getEntries: (root: string) => s
         {code: source.code, subPath: source.subPath ?? source.code, files: []},
         ...Object.entries(options.locales ?? {}).map(([code, value]) => {
           const spec = typeof value === 'string' || Array.isArray(value) ? {translation: value} : value;
-          const files = (Array.isArray(spec.translation) ? spec.translation : [spec.translation]).map((f) => path.resolve(root, f));
+          const files = (Array.isArray(spec.translation) ? spec.translation : [spec.translation]).map((f) => vitePath(path.resolve(root, f)));
           return {code, subPath: spec.subPath ?? code, files};
         }),
       ];
