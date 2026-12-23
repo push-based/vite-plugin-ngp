@@ -28,6 +28,7 @@ description: Every option vite-plugin-ngp accepts, its default, and when to chan
 | [`processInlineCss`](configuration#processinlinecss) | `boolean`<br>Default `true` | Runs PostCSS on plain-CSS inline `styles` and inlines their `@import`s, as the CLI does |
 | [`cache`](configuration#cache) | `boolean \| {dir?: string}`<br>Default `true` | Reuses compiled output between builds and test runs |
 | [`workspaceRoot`](configuration#workspaceroot) | `string`<br>Default: the folder of your tsconfig | Starts paths in compiled code at the workspace root, so projects share it |
+| [`library`](configuration#library) | `boolean \| LibraryOptions`<br>Default `false` | Makes `vite build` build an Angular library as a package, in ng-packagr's layout |
 | [`test`](configuration#test) | `TestOptions`<br>Default: every switch off | Switches for specs, applied under Vitest only |
 
 Here is the same list as code, every option at its default. Where a default depends on the project, the comment says how; the literal shown is what an app laid out like `ng new`'s gets in the dev server and `vite build`:
@@ -56,6 +57,7 @@ export default defineConfig({
       processInlineCss: true,
       cache: true,
       workspaceRoot: undefined, // the folder of your tsconfig
+      library: false,
       test: {}, // every switch off
     }),
   ],
@@ -367,6 +369,21 @@ ngp({
 
 Two projects then share a compiled module when their compiler options are the same, apart from where each tsconfig sits and where `tsc` would write. Template checks count as options: a project with `strictTemplates` and one without don't share, because an entry holds the module's diagnostics too. Set it in every project of the workspace or in none, since it changes the paths in the code. It has no effect on a project that stands alone, beyond those paths. See [Sharing one directory between projects](how-it-works#sharing-one-directory-between-projects).
 
+### `library`
+
+- Type: `boolean | LibraryOptions`
+- Default: `false`
+
+Makes `vite build` build an Angular library, not an app: partially compiled code in `fesm2022/`, declarations in `types/` and a `package.json`, laid out as ng-packagr lays them out, from the library's `ng-package.json`. `true` reads the library from Vite's root. `LibraryOptions` has one field, `project`: the library's folder, absolute or relative to Vite's root, for a config that sits somewhere else.
+
+```ts
+ngp({library: {project: 'libs/widgets'}})
+```
+
+It changes `vite build` only. In the dev server and under Vitest it does nothing. A library build needs `rolldown-plugin-dts` installed, and reads `tsconfig.lib.prod.json`, `tsconfig.lib.json` or `tsconfig.json` when [`tsconfig`](configuration#tsconfig) isn't set. Of the other options it reads `toolchain`, `engine`, `typeCheck`, `typeChecker`, `inlineStyleLanguage`, `processInlineCss` and `workspaceRoot`. The rest do nothing in it: `entries`, `entryOnlyTsconfig`, `hmr`, `i18n`, `ssr`, `fileReplacements`, `budgets`, `polyfills` and `cache`.
+
+It's new, on `next` only, and was checked on one small library. [Building a library](libraries) has the setup, what's written and what wasn't tried.
+
 ### `test`
 
 - Type: `TestOptions`
@@ -431,7 +448,7 @@ The other way is one file: move the `test` block into `vite.config.ts`, add `///
 
 Sharing is safe for most options, because the plugin knows when it runs under Vitest:
 
-- **Ignored under Vitest:** `ssr`, `hmr` and `budgets`. Keep them in the shared file.
+- **Ignored under Vitest:** `ssr`, `hmr`, `budgets` and `library`. Keep them in the shared file.
 - **Ignored outside Vitest:** `test`. It can sit in the shared file too.
 - **Applied to both:** `fileReplacements`, `inlineStyleLanguage`, `processInlineCss`, `engine`, `toolchain`, `cache` and `workspaceRoot`, which is what you want.
 - **A different default under Vitest:** `tsconfig`, where Vitest looks for `tsconfig.spec.json` first; `entries`, none; and `typeCheck`, off. Setting one of these in the shared file sets it for specs too. `tsconfig: 'tsconfig.app.json'` hands specs a tsconfig that leaves them out, and `typeCheck: true` runs the type-check under Vitest too. Set them where they apply, or leave them out.
@@ -447,6 +464,7 @@ import {
   type I18nOptions,
   type TestOptions,
   type Budget,
+  type LibraryOptions,
   type ExtractOptions,
 } from '@push-based/vite-plugin-ngp';
 ```
@@ -455,7 +473,7 @@ import {
 |---|---|
 | `ngp(options?)` | The plugin. It returns an array of Vite plugins, which goes in `plugins` as it is |
 | `NgpPluginOptions` | The options object. Type a config you share between files or projects with it |
-| `SsrOptions`, `I18nOptions`, `TestOptions`, `Budget` | The types of [`ssr`](configuration#ssr), [`i18n`](configuration#i18n), [`test`](configuration#test) and each of [`budgets`](configuration#budgets) |
+| `SsrOptions`, `I18nOptions`, `TestOptions`, `Budget`, `LibraryOptions` | The types of [`ssr`](configuration#ssr), [`i18n`](configuration#i18n), [`test`](configuration#test), each of [`budgets`](configuration#budgets), and [`library`](configuration#library) |
 | `extractMessages(options?)` | What the `ngp-extract-i18n` command runs, for a script of your own. It resolves to `{outFile, messages}`: the file it wrote and how many messages are in it |
 | `ExtractOptions` | `extractMessages`'s options, below |
 
@@ -549,6 +567,7 @@ You don't configure these, but they explain what you see when you debug:
   - A cache key generator that keeps your app's modules out of Vitest's module cache, and a watcher that sends edits to the analyzer, since Vitest turns Vite's HMR off. See [Testing with Vitest](testing).
 - With `fileReplacements`: a `load` hook that returns the replacement's content for the replaced file, and watches the replacement.
 - With `polyfills`: one import per polyfill at the top of each module in `entries`. With `zone.js`, a `transform` in the dev server and a `renderChunk` in builds that rewrite `async` functions with esbuild.
+- With `library`, in `vite build` only: `build.lib` with one entry per entry point of the library, ES modules only, named `fesm2022/<name>.mjs`; `build.outDir` from `ng-package.json`'s `dest` and `build.emptyOutDir` from its `deleteDestPath`, unless you set them; `build.minify: false`, `build.target: 'es2022'`, `build.sourcemap: true` and `build.copyPublicDir: false`; and in `build.rolldownOptions`, every import that isn't a path as `external`, and `treeshake: false`. The plugins listed above for an app's build are left out of it. See [Building a library](libraries#how-it-works).
 - With `budgets`: on the browser build, a `transform` that measures each component stylesheet after `vite:css`, and a `generateBundle` hook that checks the sizes and logs the CLI's messages.
 - With `i18n`: any `@angular/localize` entry in `polyfills` is dropped. In the dev server: `optimizeDeps.include` with `@angular/localize`, its `init` entry and the dev locale's data, for the `ssr` environment too when `ssr` is on, and an import added to the top of each entry module that sets up `$localize`. In `vite build` and `vite preview`: `base: './'` and `build.copyPublicDir: false`, because the plugin writes every file below `<outDir>/<locale>/` itself, including the public directory. `vite preview` gets a middleware that serves each locale's `index.html` and redirects `/` to a locale. See [Internationalization](i18n).
 

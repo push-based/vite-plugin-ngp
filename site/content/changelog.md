@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 23 December 2026
+
+### Libraries
+
+- `vite build` can build an Angular library. With `library: true` the plugin compiles the library with ngp's partial compilation mode and writes the package ng-packagr writes, from the same `ng-package.json`: `fesm2022/` bundles, flattened declarations in `types/`, a `package.json` with `exports`, secondary entry points and assets. It needs `rolldown-plugin-dts` installed. On one library, built both ways and compared by hand, the files were the same as ng-packagr `22.4.0-next.0`'s, and the code the same apart from comments and whitespace. That's one library: an import cycle ng-packagr reports isn't reported, `url()` in styles isn't inlined, and Windows wasn't tried. It's on `next` only, since ngp got partial compilation in Angular `22.4.0-next.2`. [Building a library](libraries), [`library`](configuration#library)
+
 ## 22 December 2026
 
 ### Fixes

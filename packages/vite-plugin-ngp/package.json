@@ -49,12 +49,16 @@
     "@angular/compiler": "22.4.0-next.2",
     "@angular/compiler-cli": "22.4.0-next.2",
     "@angular/localize": "22.4.0-next.2",
+    "rolldown-plugin-dts": "^0.30.0",
     "tsrs": ">=0.16.0-0",
     "typescript": ">=6.0 <6.1",
     "vite": "^8.3.0"
   },
   "peerDependenciesMeta": {
     "@angular/localize": {
+      "optional": true
+    },
+    "rolldown-plugin-dts": {
       "optional": true
     },
     "tsrs": {
@@ -74,6 +78,7 @@
     "@types/express": "5.0.6",
     "@types/node": "26.6.5",
     "express": "5.3.0",
+    "rolldown-plugin-dts": "0.30.5",
     "tsrs": "0.16.0-ts7.1.0-dev.20260929",
     "typescript": "6.0.3",
     "vite": "8.3.4",

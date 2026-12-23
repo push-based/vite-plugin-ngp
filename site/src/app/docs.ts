@@ -56,6 +56,7 @@ export const DOCS: DocEntry[] = [
   {path: 'type-checking', label: 'Type-checking', section: 'Features', load: () => import('../../content/type-checking.md').then((m) => m.default)},
   {path: 'styles', label: 'Component styles', section: 'Features', load: () => import('../../content/styles.md').then((m) => m.default)},
   {path: 'i18n', label: 'Internationalization', section: 'Features', load: () => import('../../content/i18n.md').then((m) => m.default)},
+  {path: 'libraries', label: 'Building a library', section: 'Features', load: () => import('../../content/libraries.md').then((m) => m.default)},
   {path: 'performance', label: 'Generated apps', section: 'Benchmarks', load: () => import('../../content/performance.md').then((m) => m.default)},
   {path: 'benchmarks', label: 'Real apps', section: 'Benchmarks', load: () => import('../../content/benchmarks.md').then((m) => m.default)},
   {path: 'benchmarks-method', label: "How they're run", section: 'Benchmarks', sub: true, load: () => import('../../content/benchmarks-method.md').then((m) => m.default)},
