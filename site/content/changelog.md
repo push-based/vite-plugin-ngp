@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 23 December 2026
+
+### Fixes
+
+- Under `vitest --watch`, a spec no longer reruns with an empty template when the plugin reads the template in the middle of a save. On Linux the watcher could report the save's first step, which empties the file, and drop its report of the second, so the spec ran against nothing until the next save. See [Testing with Vitest](testing)
+
 ## 22 December 2026
 
 ### Fixes

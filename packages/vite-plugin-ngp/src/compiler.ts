@@ -588,13 +588,15 @@ export class NgpCompiler {
    * re-streams every file in the program after each edit. Vite re-requests what the page still
    * uses, so dropping the stale files from the cache is enough.
    *
-   * From a transform, `readAt` is when Vite read the file, as for `transform`.
+   * From a transform, `readAt` is when Vite read the file, as for `transform`. The content can be a
+   * promise: the update still takes its place in the queue now, and waits for the content there.
    */
-  update(file: string, content: string, origin: 'transform' | 'watcher', readAt?: number): Promise<FileUpdate> {
+  update(file: string, pending: string | Promise<string>, origin: 'transform' | 'watcher', readAt?: number): Promise<FileUpdate> {
     if (origin === 'watcher') {
       this.edited.set(file, performance.now());
     }
     return this.enqueue(async () => {
+      const content = await pending;
       // A replaced file's content comes from its replacement on disk: once at startup, then from
       // the watcher. A transform's code can be older than the last watcher edit, when Vite loaded
       // the module just before it, and sending it would undo that edit.
