@@ -89,9 +89,9 @@ A `fileReplacements` entry's `with` file is missing. The path resolves from Vite
 
 You deleted a component another template still uses. Angular's error names the element, not the missing file. Search your templates for the selector, and remove the use or restore the component. [Status](status#where-its-weakest)
 
-### A component's styles are gone, with no error {#styles-missing}
+### `NG2008: Could not find stylesheet file` {#styles-missing}
 
-A `styleUrl` that names a missing file isn't reported. Check the path in the decorator, relative to the component's `.ts` file. [Status](status#where-its-weakest)
+A component's `styleUrl` or `styleUrls` names a file that doesn't exist. Check the path in the decorator: it's relative to the component's `.ts` file. The dev server fails the component with this error, and `vite build` stops on it, as `ng build` does. Once the file is there, the component compiles again.
 
 ### A file under `libs/` answers 403 {#libs-403}
 

@@ -345,7 +345,7 @@ export class NgpCompiler {
       ? {
           code: (this.staticDefer ? blankHmrInitializers(processed.magicString.toString(), file) : processed.magicString.toString()) + scopes,
           map: this.sourceMaps ? processed.magicString.generateMap({hires: 'boundary', source: file, includeContent: true}).toString() : '',
-          diagnostics: [...(processed.diagnostics ?? []), ...(await this.missingTemplates(file, metadata))],
+          diagnostics: [...(processed.diagnostics ?? []), ...(await this.missingResources(file, metadata))],
         }
       : null;
     if (key) {
@@ -559,21 +559,28 @@ export class NgpCompiler {
   }
 
   /**
-   * ngp compiles a component whose `templateUrl` file doesn't exist into an empty template, with
-   * no diagnostic, even in a fresh compiler. ngc fails with NG2008, so report it the same way.
+   * ngp compiles a component whose `templateUrl` file doesn't exist into an empty template, and
+   * one whose `styleUrl` or `styleUrls` file doesn't exist into a reference to that file, with no
+   * diagnostic, even in a fresh compiler. ngc fails with NG2008, so report both the same way.
    */
-  private async missingTemplates(file: string, metadata: FileMetadata): Promise<NgpDiagnostic[]> {
+  private async missingResources(file: string, metadata: FileMetadata): Promise<NgpDiagnostic[]> {
     const missing: NgpDiagnostic[] = [];
     for (const cls of metadata?.classes ?? []) {
-      const templateUrl = cls.component?.templateUrl;
-      if (templateUrl && !(await fs.access(templateUrl.resolvedPath).then(() => true, () => false))) {
-        missing.push({
-          filePath: file,
-          category: 1, // ts.DiagnosticCategory.Error
-          code: 2008,
-          messageText: `Could not find template file '${templateUrl.url}'.`,
-          span: templateUrl.stringLiteralSpan,
-        });
+      const component = cls.component;
+      const resources = [
+        ...(component?.templateUrl ? [{kind: 'template', ...component.templateUrl}] : []),
+        ...(component?.styleUrls ?? []).map((url) => ({kind: 'stylesheet', ...url})),
+      ];
+      for (const resource of resources) {
+        if (!(await fs.access(resource.resolvedPath).then(() => true, () => false))) {
+          missing.push({
+            filePath: file,
+            category: 1, // ts.DiagnosticCategory.Error
+            code: 2008,
+            messageText: `Could not find ${resource.kind} file '${resource.url}'.`,
+            span: resource.stringLiteralSpan,
+          });
+        }
       }
     }
     return missing;

@@ -5,7 +5,7 @@ description: How styleUrl files and inline styles go through Vite's CSS pipeline
 
 # Component styles
 
-A component's `styleUrl` and `styleUrls` files go through Vite like any imported stylesheet. Vite compiles them, Sass or Less included, runs your PostCSS config and rewrites `url()`s. Then the plugin applies Angular's view encapsulation, so the selectors only match inside the component, as under `ng build`. In the dev server, editing a stylesheet updates the page without a reload, and the component keeps its state.
+A component's `styleUrl` and `styleUrls` files go through Vite like any imported stylesheet. Vite compiles them, Sass or Less included, runs your PostCSS config and rewrites `url()`s. Then the plugin applies Angular's view encapsulation, so the selectors only match inside the component, as under `ng build`. In the dev server, editing a stylesheet updates the page without a reload, and the component keeps its state. A `styleUrl` that names a missing file fails with `NG2008: Could not find stylesheet file`, as under `ng build`.
 
 This page is for you if your components use stylesheet files or inline `styles`, and especially if they're SCSS.
 

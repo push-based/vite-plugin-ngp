@@ -12,6 +12,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Fixes
 
 - Under `vitest --watch`, a spec no longer reruns with an empty template when the plugin reads the template in the middle of a save. On Linux the watcher could report the save's first step, which empties the file, and drop its report of the second, so the spec ran against nothing until the next save. See [Testing with Vitest](testing)
+- A `styleUrl` or `styleUrls` entry that names a missing file fails with `NG2008: Could not find stylesheet file`, as under `ng build`. The dev server served the component unstyled with no error, and `vite build` failed on an import of the file with the plugin's internal query in it. See [Troubleshooting](troubleshooting#styles-missing)
 
 ## 22 December 2026
 
