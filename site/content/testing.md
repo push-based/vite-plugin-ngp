@@ -134,6 +134,18 @@ That's 3 of the playground's 29 modules. All three specs together load 10. The r
 
 **Watch mode follows edits Angular cares about.** `vitest` without `run` reruns the specs that depend on what you saved. Edit a template, and the plugin tells Vitest its component changed, so that component's specs rerun with the new template. That holds for a template outside Vitest's root too, like a library's in `libs/ui` next to the app: Vitest watches only its root, so the plugin adds each such template to its watcher when it compiles the component, and a test edits one under `vitest` and sees the spec rerun. A file read empty in the middle of a save waits for the save to finish, up to 100 ms, as Vite's dev server does, so a spec never reruns against a template the save hadn't written yet. Edit a child component, and the parents that use it are compiled again too, so a renamed input fails the parent's spec with `NG8002: Can't bind to 'eyebrow'` instead of passing on stale code.
 
+## Coming from Jest
+
+The plugin runs specs under Vitest and has nothing for Jest, so a Jest suite moves to Vitest first. Converting the specs is most of that work, and Younes Jaaidi's [Migrating From Jest to Vitest](https://cookbook.marmicode.io/angular/testing/migrating-to-vitest), in the Marmicode Cookbook, covers it:
+
+- a codemod that rewrites `jest.fn()` and `jest.mock()` to `vi.fn()` and `vi.mock()` and adds Vitest's imports. The guide says it isn't exhaustive;
+- what to change by hand, like a test that takes a `done` callback, which Vitest doesn't support;
+- how to keep Jest for the few specs that won't move, while the rest run under Vitest.
+
+Take the specs from the guide and the config from this page. The guide sets Vitest up through Nx, the Angular CLI's `unit-test` builder or Analog's schematic, and none of those adds the plugin. Here Vitest runs `ngp()` from `vitest.config.ts`, as in [Setup: Node on the server platform](testing#setup-node-on-the-server-platform). The guide's fix for "Expected to be running in ProxyZone" uses Analog's `setup-zone` file, which works with the plugin too, plus the `polyfills` option in [Limits](testing#limits).
+
+Once they run, specs written for Jest still assume the JIT compiler. The next section says what changes.
+
 ## Specs written for JIT
 
 Specs written for Karma or Jest ran on the JIT compiler, which resolves a component's scope at runtime. Under the plugin they compile ahead of time, like the app, and a few things JIT allowed stop working. The `test` option turns back on what a suite like that needs, one switch at a time. Each switch applies under Vitest only, and is off unless you set it:

@@ -14,6 +14,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - Under `vitest --watch`, a spec no longer reruns with an empty template when the plugin reads the template in the middle of a save. On Linux the watcher could report the save's first step, which empties the file, and drop its report of the second, so the spec ran against nothing until the next save. See [Testing with Vitest](testing)
 - A `styleUrl` or `styleUrls` entry that names a missing file fails with `NG2008: Could not find stylesheet file`, as under `ng build`. The dev server served the component unstyled with no error, and `vite build` failed on an import of the file with the plugin's internal query in it. See [Troubleshooting](troubleshooting#styles-missing)
 
+### Docs
+
+- [Coming from Jest](testing#coming-from-jest), on the Testing page, points to Marmicode's guide to converting Jest specs to Vitest, and says to set Vitest up as the Testing page does, not as the guide does, since the guide's setups don't add the plugin. The [Nx page](nx#nx-targets) links both. [#257](https://github.com/push-based/vite-plugin-ngp/issues/257)
+
 ## 22 December 2026
 
 ### Fixes
