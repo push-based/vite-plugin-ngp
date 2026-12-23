@@ -154,8 +154,25 @@ export interface HybridCompiler {
   readonly optionDiagnostics: readonly {code: number; category: number; messageText: string}[];
 }
 
+/** Which stylesheet ngp is asking `transformStylesheet` about. */
+export type StylesheetContext =
+  | {origin: 'external'; id: string; idKind?: 'path' | 'virtual'; containingFile: string; className: string}
+  | {origin: 'component' | 'template'; containingFile: string; className: string; index: number};
+
 export interface HybridCompilerOptions {
   optimize: boolean;
+  /**
+   * `partial` emits declarations for the consumer's linker (`ɵɵngDeclareComponent`) instead of
+   * final definitions. Since Angular 22.4.0-next.2. Default: full.
+   */
+  compilationMode?: 'full' | 'partial';
+  /**
+   * Called for every stylesheet of a component before ngp scopes it: `styleUrl` files, which ngp
+   * reads itself, inline `styles`, and a template's `<style>` blocks. Resolves to the CSS to use,
+   * or null to keep the text as it is. Only reached for `styleUrl` files without
+   * `externalRuntimeStyles`.
+   */
+  transformStylesheet?: (code: string, context: StylesheetContext) => Promise<{code: string; dependencies?: string[]} | null>;
   tcbConfig: unknown;
   rootDir: string;
   supportJitMode: boolean;

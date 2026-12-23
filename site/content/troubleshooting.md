@@ -59,7 +59,7 @@ Fix the value. [Configuration](configuration#options) has every option's type.
 
 ### `no tsconfig found in ...` {#no-tsconfig}
 
-The plugin looks in Vite's root for `tsconfig.app.json`, then `tsconfig.json`, and under Vitest for `tsconfig.spec.json` before both. The message lists the files it tried. It most often means Vite's root isn't your app's folder, such as a `vite.config.ts` at the top of a monorepo with no `root` set. Set `root`, or name the file with the `tsconfig` option, relative to Vite's root. [Configuration](configuration#options)
+The plugin looks in Vite's root for `tsconfig.app.json`, then `tsconfig.json`, and under Vitest for `tsconfig.spec.json` before both. A [library build](libraries#what-it-reads) looks for `tsconfig.lib.prod.json`, `tsconfig.lib.json`, then `tsconfig.json`. The message lists the files it tried. It most often means Vite's root isn't your app's folder, such as a `vite.config.ts` at the top of a monorepo with no `root` set. Set `root`, or name the file with the `tsconfig` option, relative to Vite's root. [Configuration](configuration#options)
 
 ### `ssr.server is ..., and ... does not exist` {#ssr-server-missing}
 
@@ -144,6 +144,30 @@ At least one budget's `error` size was exceeded. The lines above the message, ma
 ### `Failed to link ... in ...: ...` {#failed-to-link}
 
 The plugin runs Angular's linker over every Angular library the app imports, and the linker couldn't turn one declaration into code. The message names the declaration and the library's file; the text after the last colon is the linker's. When it says `This application depends upon a library published using Angular version ..., which requires Angular version ... or newer`, the library was built with a newer Angular than yours: move your Angular up, or the library down. For anything else, [file a bug](troubleshooting#file-a-bug) naming the library and its version. [How it works](how-it-works#linking-libraries)
+
+## Library builds
+
+These come from `vite build` with [`library`](configuration#library) on.
+
+### `library: ... doesn't exist`, `... has to exist and name the package`, `can't read ...` {#library-project}
+
+The plugin couldn't read the library. It reads three things from the library's folder: `ng-package.json`, the `package.json` next to it, which needs a `name`, and each entry point's entry file, `src/public_api.ts` unless `lib.entryFile` names another. The message names the file it wanted. When the folder itself is wrong, the Vite config probably sits somewhere other than the library: name the library's folder with `library: {project: 'libs/widgets'}`, relative to Vite's root. An `ng-package.js` config isn't read, so move its options into `ng-package.json`. The same entry covers an asset that reads from outside the library's folder or writes outside the package: `assets` only copies from one into the other. [Building a library](libraries#what-it-reads)
+
+### `library: ... is in "dependencies"` {#library-dependencies}
+
+The library's `package.json` lists a package under `dependencies`, and the build stopped, as ng-packagr's does. An app that installs the library would install that package a second time, next to its own copy. Move it to `peerDependencies`, so the app's copy is the one the library uses. If the library really should bring it along, name it in `allowedNonPeerDependencies` in `ng-package.json`; each entry there is a regular expression. [Building a library](libraries#what-it-reads)
+
+### `library: TypeScript can't write the declarations` {#library-declarations}
+
+TypeScript couldn't write a `.d.ts` file for one of the library's modules. Its own errors follow the message, with the file and line. The usual cause is an exported value with no type annotation, whose inferred type names something the declaration file can't import (`TS2742`, and the `TS4...` errors): give that export an explicit type. The declarations are written from the modules ngp compiled, not from your sources, so if the error points at code you didn't write, or ng-packagr builds the same library without it, [file a bug](troubleshooting#file-a-bug). [Building a library](libraries#how-it-works)
+
+### `library: a library build needs rolldown-plugin-dts`, `the installed rolldown-plugin-dts has no createFakeJsPlugin` {#library-rolldown-plugin-dts}
+
+A library's declarations are flattened into one file per entry point by `rolldown-plugin-dts`, the package ng-packagr uses for that step. It's an optional peer of the plugin: an app never needs it, so a library's project installs it itself, with `npm install -D rolldown-plugin-dts@^0.30.0`. The second message means the installed version isn't one the plugin was written against; install one in the range [Compatibility](compatibility#what-the-package-accepts) gives.
+
+### `ng-package.json sets ..., which a library build with vite-plugin-ngp doesn't read` {#library-unread-option}
+
+A warning: the build goes on. `lib.cssUrl`, `lib.styleIncludePaths` and `lib.sass` are ng-packagr's options for stylesheets, and the plugin compiles stylesheets with Vite. Include paths and Sass options go in `css.preprocessorOptions` in the Vite config. `lib.cssUrl` has no counterpart: `url()` references stay as you wrote them, where ng-packagr would inline the files. [Building a library](libraries#styles)
 
 ## Type-checking
 

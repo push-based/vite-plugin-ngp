@@ -1,0 +1,8 @@
+{
+  "name": "@acme/widgets",
+  "version": "1.2.3",
+  "description": "Test library",
+  "scripts": {"build": "x"},
+  "peerDependencies": {"@angular/common": "^22.0.0", "@angular/core": "^22.0.0"},
+  "devDependencies": {"left-pad": "1.0.0"}
+}

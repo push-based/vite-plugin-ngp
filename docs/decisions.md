@@ -670,7 +670,7 @@ A disk cache of the linker's output, keyed by file content and Angular version, 
 
 ## 55. Compile apps, not libraries
 
-*17 October 2026*
+*17 October 2026. Superseded by 120.*
 
 **Decision.** The plugin builds and serves applications. It doesn't write a library: no `.d.ts` emit, no partially compiled `ɵɵngDeclare` output, no Angular Package Format bundle. A library inside a workspace compiles as part of the app that imports it, from source, through the same per-file transform, with the app's tsconfig. A library that has to be published, or consumed as a built package, keeps ng-packagr through `ng build` or `nx build`. The site's Nx page and status page say so.
 
@@ -1557,3 +1557,15 @@ A table at the top answers "what does it change" before any scrolling. A list un
 **Cost.** One string replacement per path, when the config is resolved or a watched file changes; on macOS and Linux, one comparison. The rule only holds where someone applies it: a new path the plugin resolves and compares with an id has to go through `vitePath` too, and nothing checks that. The three test files passed on `windows-latest` in a CI run on a fork, once. Nine of decision 97's twelve still fail there, `@angular/ssr`'s among them, and weren't read for this.
 
 **Revisit when** the other nine files are read, which may turn up more of the same, or when Vite exports a helper that does what `vitePath` does: its `normalizePath` doesn't resolve a relative path.
+
+## 120. Build libraries with ngp's partial mode, in ng-packagr's layout
+
+*23 December 2026*
+
+**Decision.** Supersedes [decision 55](#55-compile-apps-not-libraries). With `library: true`, `vite build` builds an Angular library. It's Vite's library mode with one plugin in it (`library.ts`), which compiles each module with ngp's `compilationMode: 'partial'`. TypeScript emits the declarations from ngp's output, `rolldown-plugin-dts` flattens them, and the manifest is written by ng-packagr's rules (`library-package.ts`). The layout is ng-packagr's, file for file: `fesm2022/<name>.mjs`, `types/<name>.d.ts`, and a nested `package.json` per secondary entry point. So are the inputs: `ng-package.json` and the library's `package.json`. The app's plugins are left out of a library's `vite build`, and in the dev server and under Vitest `library` does nothing.
+
+**Why.** Decision 55 said to look again when ngp grows a partial compilation mode, and it did: upstream between 25 November and 5 December 2026, so it's in the ngp built from Angular `22.4.0-next.2`. On the seven modules of a small library, its output had the same tokens as `ngc`'s in partial mode. That makes a library build the app's build with another mode and another bundler config, not a second compiler. The layout and the config file are ng-packagr's because every Angular consumer, and Nx, already expect that package, because a library can switch builders without moving a file, and because it lets anyone diff the two outputs, which is the best test this has. `rolldown-plugin-dts` is what ng-packagr flattens declarations with, on the Rolldown Vite already brings. Declarations come from ngp's output and not from the source because a consumer's compiler reads a component's selector and inputs from the type of its `ɵcmp` field, which only the compiled module has. It's a plugin of its own, not branches in the app's, because nothing the app's build adds belongs in a package: the linker, the optimizer, HMR code, budgets, scoped styles.
+
+**Cost.** A second build path, with ng-packagr's manifest rules copied by hand. When ng-packagr changes one, this keeps the old one and nothing fails. One more optional peer, held at `^0.30.0` because `0.31` needs Rolldown `^1.5.0` and Vite 8.3.4 brings 1.2.14. It's on next only: a 22.3 release can't have it. It rests on a compile mode with one spec file upstream, and here on one fixture library, compared with ng-packagr `22.4.0-next.0` once, by hand. The test checks the layout and the contents and builds an app against the package, but doesn't run ng-packagr. Known gaps: an import cycle between an NgModule's component and a component its template uses builds without `NG3003`; `url()` in styles isn't inlined; `ng-package.js`, `lib.cssUrl`, `lib.styleIncludePaths` and `lib.sass` aren't read; there's no output cache. Untried: Windows, `--watch`, a library with i18n messages, Nx's executors. The manifest differs from ng-packagr's in one place on purpose: no `tslib` dependency, because these bundles don't import it.
+
+**Revisit when** Angular's compliance suite runs ngp's partial mode, which is when the docs can stop telling people to compare with ng-packagr first; when ng-packagr builds on ngp itself; when Vite brings a Rolldown that `rolldown-plugin-dts` `0.31` accepts; or when the first real library shows a difference.

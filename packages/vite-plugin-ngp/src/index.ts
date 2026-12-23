@@ -25,16 +25,18 @@ import {
   type AngularSsrFiles,
 } from './angular-ssr.js';
 import {budgetsPlugin, type Budget} from './budgets.js';
+import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
 import {NgpCompiler, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
 import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
 import {addEventDispatchContract, serverTemplatePlugin} from './event-dispatch.js';
 import {i18nPlugin, type I18nApi, type I18nOptions} from './i18n.js';
+import {libraryPlugin, type LibraryOptions} from './library.js';
 import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
 import {link, LINKER_MARKER} from './linker.js';
 import {linkerKey, withoutSourceMapComment} from './linker-filter.js';
 import type {LinkHookOptions} from './link-hook.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
-import {resolveToolchain, type Engine, type NgpDiagnostic} from './ngp-api.js';
+import {resolveToolchain, type Engine} from './ngp-api.js';
 import {cacheScope, OutputCache} from './output-cache.js';
 import {polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
 import {
@@ -48,7 +50,6 @@ import {
   TypeChecker,
   type TypeCheckResult,
 } from './type-check.js';
-import {lineAndColumn} from './type-check-diagnostics.js';
 import {
   devStylesheetUrl,
   inlineStylePreprocessor,
@@ -180,6 +181,12 @@ export interface NgpPluginOptions {
    */
   workspaceRoot?: string;
   /**
+   * Build an Angular library: `vite build` compiles it partially, for its consumer's build to
+   * link, and writes the package ng-packagr would, from the same `ng-package.json`. The dev server
+   * and Vitest aren't affected. Needs `rolldown-plugin-dts` installed. Default: false.
+   */
+  library?: boolean | LibraryOptions;
+  /**
    * Test-only behaviour, for specs written for TestBed under JIT. Applies under Vitest only, and
    * is ignored in the dev server and in builds, so it can sit in a Vite config both share. Off by
    * default: without it, specs compile exactly like the app.
@@ -263,6 +270,7 @@ interface Replacements {
 }
 
 export type {I18nOptions} from './i18n.js';
+export type {LibraryOptions} from './library.js';
 export {extractMessages, type ExtractOptions} from './extract.js';
 
 type Consumer = 'client' | 'server';
@@ -333,7 +341,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   // `@angular/localize` polyfill is dropped, as the CLI drops it when it inlines translations.
   const polyfills = (options.polyfills ?? []).filter((p) => !(options.i18n && p.startsWith('@angular/localize')));
   const i18n = options.i18n ? i18nPlugin(options.i18n, () => compiler.api.entries(), !!options.ssr && !isVitest()) : null;
-  return [
+  const plugins: Plugin[] = [
     compiler,
     ...(options.fileReplacements?.length ? [fileReplacementsPlugin(options.fileReplacements, replacements)] : []),
     // Measures component stylesheets before the styles plugin scopes them.
@@ -354,6 +362,22 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
         ]
       : []),
   ];
+  // A library is built by a plugin of its own: nothing an app's build adds belongs in a package
+  // other apps compile again, the linker and the optimizer least of all. The dev server keeps the
+  // app's plugins, and so does Vitest, which runs a library's specs like an app's.
+  if (options.library && !isVitest()) {
+    return [...plugins.map(onlyInDevServer), libraryPlugin(options)];
+  }
+  return plugins;
+}
+
+/** The same plugin, left out of `vite build`. */
+function onlyInDevServer(plugin: Plugin): Plugin {
+  const {apply} = plugin;
+  return {
+    ...plugin,
+    apply: (config, env) => env.command === 'serve' && (apply === undefined || (typeof apply === 'function' ? apply(config, env) : apply === env.command)),
+  };
 }
 
 function compilerPlugin(
@@ -1537,53 +1561,6 @@ function isAppModule(id: string): boolean {
 /** Vitest sets VITEST in the process that runs Vite and in every worker. */
 function isVitest(): boolean {
   return !!process.env['VITEST'];
-}
-
-/**
- * A compile diagnostic as a Vite log. `pos` is an offset into the module being transformed, so only
- * a diagnostic in that module may carry one. Vite's dev server, which Vitest runs, reads `pos`
- * against the module's code: for a diagnostic in an external template it pointed at the wrong
- * line, and one past the module's end threw, so even a warning failed the module. A diagnostic in
- * another file names its own location in the message instead, which `vite build` prints as well
- * (Rolldown replaces the log's `id` with the module's). Line and column come from `read`, the same
- * way the type-check maps its errors into a template.
- */
-async function diagnosticLog(
-  d: NgpDiagnostic,
-  file: string,
-  root: string,
-  read: (file: string) => Promise<string | undefined>,
-): Promise<{message: string; id: string; pos?: number}> {
-  // ngp leaves the code out of every message. Built from Angular 22.3.0-rc.0 or older, its
-  // extended diagnostics (NG81xx) started with it, and `toolchain` can still load such a build.
-  const message = d.messageText.startsWith(`NG${d.code}:`) ? d.messageText : `NG${d.code}: ${d.messageText}`;
-  if (!d.filePath || d.filePath === file) {
-    return {message, id: file, pos: d.span?.start};
-  }
-  let location = path.relative(root, d.filePath).split(path.sep).join('/');
-  const start = d.span?.start;
-  const text = start === undefined ? undefined : await read(d.filePath);
-  if (start !== undefined && text !== undefined && start <= text.length) {
-    const {line, column} = lineAndColumn(text, start);
-    location += `:${line}:${column}`;
-  }
-  return {message: `${location}: ${message}`, id: d.filePath};
-}
-
-/**
- * Reads files for one module's diagnostics: each file once, however many diagnostics point into
- * it. Resolves to undefined for a file that can't be read.
- */
-function readEachOnce(): (file: string) => Promise<string | undefined> {
-  const texts = new Map<string, Promise<string | undefined>>();
-  return (file) => {
-    let text = texts.get(file);
-    if (!text) {
-      text = fs.promises.readFile(file, 'utf8').catch(() => undefined);
-      texts.set(file, text);
-    }
-    return text;
-  };
 }
 
 function cleanId(id: string): string {

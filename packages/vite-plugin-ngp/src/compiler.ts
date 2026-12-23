@@ -13,6 +13,7 @@ import {
   type HybridCompiler,
   type NgpDiagnostic,
   type ScopeDeclaration,
+  type StylesheetContext,
 } from './ngp-api.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
@@ -93,7 +94,16 @@ export interface CompilerOptions {
    * with `processInlineCss: false`.
    */
   preprocessInlineStyle?: InlineStylePreprocessor;
+  /**
+   * Compile a library: partial declarations (`ɵɵngDeclareComponent` and the rest) that the
+   * consumer's build links, with each `styleUrl` file compiled by `stylesheet` and written into
+   * its component. See library.ts.
+   */
+  library?: {stylesheet: StylesheetPreprocessor};
 }
+
+/** Resolves to a `styleUrl` file's CSS, and the files it read to get there, such as Sass partials. */
+export type StylesheetPreprocessor = (code: string, file: string) => Promise<{css: string; dependencies: string[]}>;
 
 /** One entry of a component's `styles`, as written. */
 export interface InlineStyle {
@@ -225,14 +235,33 @@ export class NgpCompiler {
     const analyzer = process.platform === 'win32' ? withWindowsPaths(engineAnalyzer) : engineAnalyzer;
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
+    const library = options.library;
     const hybridOptions = {
       optimize: true,
+      // Partial mode keeps `optimize`: ngp still resolves each template's dependencies and
+      // generates its type-check block, and only the emitted definitions change.
+      ...(library ? {compilationMode: 'partial' as const} : {}),
       tcbConfig: api.buildTypeCheckingConfig(ngOptions, false),
       rootDir,
       supportJitMode: ngOptions['supportJitMode'] !== false,
       enableHmr,
-      // Stylesheets go through Vite's CSS pipeline instead: see styles.ts.
-      externalRuntimeStyles: true,
+      // An app's stylesheets go through Vite's CSS pipeline instead: see styles.ts. A library's
+      // have to be in the component, since the package ships no stylesheet for a runtime to load.
+      externalRuntimeStyles: !library,
+      ...(library
+        ? {
+            // ngp reads each `styleUrl` file itself and asks for its CSS here. Inline styles and a
+            // template's <style> blocks pass through: `preprocessInlineStyle` compiles the first
+            // before ngp sees them, and the second are plain CSS, as in an app.
+            transformStylesheet: async (code: string, context: StylesheetContext) => {
+              if (context.origin !== 'external' || context.idKind === 'virtual') {
+                return null;
+              }
+              const {css, dependencies} = await library.stylesheet(code, context.id);
+              return {code: css, dependencies};
+            },
+          }
+        : {}),
       // The i18n options ngc reads from angularCompilerOptions. They change the message ids in the
       // `$localize` calls ngp emits, so they have to match what the translation files were made with.
       enableI18nLegacyMessageIdFormat: ngOptions['enableI18nLegacyMessageIdFormat'] as boolean | undefined,

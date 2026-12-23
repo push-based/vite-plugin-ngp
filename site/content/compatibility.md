@@ -20,10 +20,11 @@ These are the plugin's peer dependencies and its `engines` field, as its `packag
 | TypeScript | `>=6.0 <6.1` | 6.0.3 |
 | Node | `>=26.0.0` | 26 |
 | tsrs, only with [`typeChecker: 'tsrs'`](type-checking#checking-with-tsrs) | `>=0.16.0-0` | `0.16.0-ts7.1.0-dev.20260929` |
+| rolldown-plugin-dts, only to [build a library](libraries) | `^0.30.0` | 0.30.5 |
 
 **A prerelease accepts one Angular release.** Each prerelease of the plugin carries ngp built from one Angular prerelease, and nobody has run it on another. Angular's prereleases change ngp from one to the next, so `22.4.0-next.3` needs a plugin release of its own.
 
-`@angular/localize` and tsrs are optional peers: an app that doesn't use i18n or `typeChecker: 'tsrs'` doesn't install them. The package's type declarations import neither, so such an app type-checks with `skipLibCheck: false` too. A test reads every declaration file the package ships and fails on an import of anything but Node, a dependency or a required peer.
+`@angular/localize`, tsrs and rolldown-plugin-dts are optional peers: an app that doesn't use i18n or `typeChecker: 'tsrs'`, and isn't a library, doesn't install them. rolldown-plugin-dts stops at `0.30` because `0.31` asks for Rolldown `^1.5.0`, and Vite 8.3.4 brings 1.2.14; `0.30.5` is the only version a library was built with. The package's type declarations import none of the three, so such an app type-checks with `skipLibCheck: false` too. A test reads every declaration file the package ships and fails on an import of anything but Node, a dependency or a required peer.
 
 Keep every `@angular/*` package in your app on one version. That's Angular's rule, not the plugin's: `@angular/compiler` writes instructions for the `@angular/core` of the same release. `@angular/ssr` is the exception, because the Angular CLI releases it and doesn't publish every framework release. There's no `@angular/ssr@22.4.0-next.2`; its newest 22.4 prerelease, `22.4.0-next.1`, accepts `^22.4.0-next.0`, and the repo runs it next to `22.4.0-next.2`.
 
