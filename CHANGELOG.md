@@ -1,3 +1,17 @@
+## 22.3.3 (2026-12-23)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** keep vitest watch from compiling a template read mid-save ([#267](https://github.com/push-based/vite-plugin-ngp/pull/267), [#266](https://github.com/push-based/vite-plugin-ngp/issues/266))
+- **vite-plugin-ngp:** keep a browser's pending update when the server compiles the component ([#260](https://github.com/push-based/vite-plugin-ngp/pull/260), [#258](https://github.com/push-based/vite-plugin-ngp/issues/258))
+- **vite-plugin-ngp:** report a missing styleUrl file as ng2008 ([#265](https://github.com/push-based/vite-plugin-ngp/pull/265), [#263](https://github.com/push-based/vite-plugin-ngp/issues/263))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+- ChristopherPHolder
+- Shuaib Hasan Akib @MeAkib
+
 ## 22.3.2 (2026-12-22)
 
 ### 🩹 Fixes
