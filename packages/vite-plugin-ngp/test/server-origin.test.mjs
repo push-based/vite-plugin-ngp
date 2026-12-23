@@ -1,6 +1,7 @@
 // Vite's `server.origin` in a real dev server: a page on another origin than the dev server, such
 // as a browser extension's, has to load component stylesheets from the dev server, on the first
 // load and again after a template edit, and the type-check overlay's script with them (issue 183).
+// And an update the browser hasn't fetched yet outlives a server compile of the file (issue 258).
 // Run `pnpm build` first; needs an ngp toolchain build.
 
 import assert from 'node:assert/strict';
@@ -50,17 +51,37 @@ after(async () => {
 
 async function until(condition) {
   const deadline = Date.now() + 10_000;
-  while (!condition() && Date.now() < deadline) {
+  while (!(await condition()) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
+}
+
+/** The update module the browser fetches for component `id`. It comes from a middleware. */
+function fetchUpdate(server, id) {
+  return new Promise((resolve, reject) => {
+    const headers = {};
+    let onClose = null;
+    const res = {
+      getHeader: (name) => headers[name],
+      setHeader: (name, value) => (headers[name] = value),
+      once: (_event, listener) => (onClose = listener),
+      end: (body) => {
+        resolve(body);
+        onClose?.();
+      },
+    };
+    const req = {url: `/src/@ng/component?c=${id}`, method: 'GET', headers: {}};
+    server.middlewares.handle(req, res, (error) => reject(error ?? new Error(`${req.url} wasn't served`)));
+  });
 }
 
 /**
  * Serves the app with `config`, and resolves to the component as compiled for the browser, the
  * update module the browser fetches after a template edit, and the component as compiled for the
- * server.
+ * server. With `compileForServerFirst`, the server compiles the edited component between the
+ * update's event and the browser's fetch, as a server render would.
  */
-async function compiledAndUpdate(config) {
+async function compiledAndUpdate(config, {compileForServerFirst = false} = {}) {
   await fs.writeFile(path.join(root, 'src/app.html'), '<p class="styled">Before</p>\n');
   const server = await createServer({
     ...config,
@@ -89,24 +110,19 @@ async function compiledAndUpdate(config) {
     const compiled = (await server.environments.client.transformRequest('/src/app.ts')).code;
     const rendered = (await server.environments.ssr.transformRequest('/src/app.ts')).code;
     await fs.writeFile(path.join(root, 'src/app.html'), '<p class="styled">After</p>\n');
-    await until(() => updates.length > 0);
-    assert.equal(updates.length, 1, 'expected the template edit to update the component in place');
-    // The update module comes from a middleware, not from a transform.
-    const update = await new Promise((resolve, reject) => {
-      const headers = {};
-      let onClose = null;
-      const res = {
-        getHeader: (name) => headers[name],
-        setHeader: (name, value) => (headers[name] = value),
-        once: (_event, listener) => (onClose = listener),
-        end: (body) => {
-          resolve(body);
-          onClose?.();
-        },
-      };
-      const req = {url: `/src/@ng/component?c=${updates[0]}`, method: 'GET', headers: {}};
-      server.middlewares.handle(req, res, (error) => reject(error ?? new Error(`${req.url} wasn't served`)));
-    });
+    // The edit's update, not the first one: on a busy machine the watcher can report this test's
+    // write of the template's first content late, and that sends an update of its own.
+    let update = '';
+    await until(async () => updates.length > 0 && (update = await fetchUpdate(server, updates.at(-1))).includes('After'));
+    assert.match(update, /After/, 'expected the template edit to update the component in place');
+    if (compileForServerFirst) {
+      // The server's compiler gets the edit after the browser's, so its first answer can still be
+      // the module from before the edit, with no compile at all.
+      let again = '';
+      await until(async () => (again = (await server.environments.ssr.transformRequest('/src/app.ts')).code).includes('After'));
+      assert.match(again, /After/, 'expected the server to compile the edit');
+      update = await fetchUpdate(server, updates.at(-1));
+    }
     return {compiled, update, rendered};
   } finally {
     await server.close();
@@ -159,6 +175,11 @@ async function overlayScript(config) {
     await server.close();
   }
 }
+
+test("an update the browser hasn't fetched yet outlives the server compiling the component", async () => {
+  const {update} = await compiledAndUpdate({}, {compileForServerFirst: true});
+  assert.match(update, new RegExp(`ɵɵExternalStylesFeature\\(\\["${NAME.source}"\\]\\)`));
+});
 
 test("the type-check overlay's script carries the base, and server.origin when set", async () => {
   assert.equal(await overlayScript({}), '/@ngp/type-check-client.js');

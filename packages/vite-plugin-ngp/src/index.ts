@@ -1087,11 +1087,15 @@ function compilerPlugin(
           const what = result?.cached ? 'reused' : result ? 'compiled' : 'unchanged';
           process.stderr.write(`vite-plugin-ngp ${what} ${path.relative(config.root, file)} (${ms} ms)\n`);
         }
-        // Freshly compiled code already contains any pending template update.
-        const prefix = decodeURIComponent(ngp.componentId(file, ''));
-        for (const componentId of componentUpdates.keys()) {
-          if (componentId.startsWith(prefix)) {
-            componentUpdates.delete(componentId);
+        // Freshly compiled code already contains any pending template update. Only the browser's
+        // does: a server compile has no HMR code, and the browser may not have fetched its update
+        // yet (#258).
+        if (this.environment.config.consumer === 'client') {
+          const prefix = decodeURIComponent(ngp.componentId(file, ''));
+          for (const componentId of componentUpdates.keys()) {
+            if (componentId.startsWith(prefix)) {
+              componentUpdates.delete(componentId);
+            }
           }
         }
         if (!result) {
