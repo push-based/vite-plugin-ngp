@@ -407,6 +407,28 @@ test('deleting an external template that is still used fails clearly, and restor
     app.errors.length = 0;
   }));
 
+test('a styleUrl that names a missing file fails clearly, and adding the file recovers', () =>
+  withApp(async (app) => {
+    await app.write({'src/app/greeting.ts': component('Greeting', 'app-greeting', "template: '<p>Hi</p>',\n  styleUrl: './greeting.css'")});
+    await assert.rejects(app.served('src/app/greeting.ts'), (e) => /Could not find stylesheet file '\.\/greeting\.css'/.test(e.message));
+    await app.write({'src/app/greeting.css': 'p { color: red; }\n'});
+    await assertFresh(app, ['src/app/greeting.ts']);
+    app.errors.length = 0;
+  }));
+
+test('a styleUrls entry that names a missing file is reported, and only that one', () =>
+  withApp(async (app) => {
+    await app.write({
+      'src/app/greeting.css': 'p { color: red; }\n',
+      'src/app/greeting.ts': component('Greeting', 'app-greeting', "template: '<p>Hi</p>',\n  styleUrls: ['./greeting.css', './missing.css']"),
+    });
+    await assert.rejects(
+      app.served('src/app/greeting.ts'),
+      (e) => /Could not find stylesheet file '\.\/missing\.css'/.test(e.message) && !/greeting\.css/.test(e.message),
+    );
+    app.errors.length = 0;
+  }));
+
 test('a transform that read a file before an edit leaves the edit in place', async () => {
   // Holds one transform of `text.ts` after Vite has read the file and before ngp sees the code, the
   // way a pre-transform can still be running when the file changes.
