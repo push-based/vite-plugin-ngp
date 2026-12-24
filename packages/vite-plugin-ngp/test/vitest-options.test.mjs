@@ -44,6 +44,34 @@ test('jitCompat: an overridden component keeps the scopes of the NgModules it im
   assert.match(withIt.output, /2 passed/);
 });
 
+test('jitCompat: an NgModule in an import cycle reads its declarations only when TestBed asks', async () => {
+  // Without jitCompat ngp drops the scope, so the override can't see the child at all; with it,
+  // the scope call runs as the NgModule's file loads, mid-cycle, unless its lists are lazy.
+  const withIt = await runSpec('jit-cycle', 'src/cycle.spec.ts', {jitCompat: true});
+  assert.equal(withIt.ok, true, withIt.output);
+  assert.match(withIt.output, /1 passed/);
+});
+
+test('jitCompat: each list in an NgModule scope call becomes a function, escaped or not', async () => {
+  const {lazyNgModuleScopes} = await import('../dist/lazy-scopes.js');
+  const code = [
+    '(typeof ngJitMode === "undefined" || ngJitMode) && i0.ɵɵsetNgModuleScope(M, { declarations: [A, B], imports: [C], exports: [A] });',
+    'i0.\\u0275\\u0275setNgModuleScope(N, { declarations: [D] });',
+    'other(M, { declarations: [A] });',
+  ].join('\n');
+  const result = lazyNgModuleScopes(code, '/app/m.ts');
+  assert.equal(
+    result.code,
+    [
+      '(typeof ngJitMode === "undefined" || ngJitMode) && i0.ɵɵsetNgModuleScope(M, { declarations: () => [A, B], imports: () => [C], exports: () => [A] });',
+      'i0.\\u0275\\u0275setNgModuleScope(N, { declarations: () => [D] });',
+      'other(M, { declarations: [A] });',
+    ].join('\n'),
+  );
+  assert.ok(result.map.mappings.length > 0, 'with a source map');
+  assert.equal(lazyNgModuleScopes('export const x = [1];', '/app/x.ts'), null);
+});
+
 test('extendedDiagnostics: an extended diagnostic set to error warns in a spec instead of failing it', async () => {
   const asError = {extendedDiagnostics: {defaultCategory: 'error'}};
   const without = await runSpec('extended-off', 'src/counter.spec.ts', {}, asError);
