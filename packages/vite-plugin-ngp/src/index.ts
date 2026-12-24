@@ -4,6 +4,7 @@ import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {
   isRunnableDevEnvironment,
+  searchForWorkspaceRoot,
   transformWithOxc,
   type DepOptimizationOptions,
   type DevEnvironment,
@@ -778,10 +779,15 @@ function compilerPlugin(
       if (testing) {
         // `test.jitCompat` keeps NgModule scopes, which TestBed's JIT overrides read.
         const define = {ngJitMode: String(jitCompat), ngHmrMode: 'false'};
+        // ngp has Vite load a component's stylesheet as `<file>?inline`, and Vite refuses a file
+        // outside `server.fs.allow`. A library's stylesheets sit next to the app, so the workspace
+        // root goes in, with Vite's own default, which an `allow` list would otherwise replace.
+        const server = options.workspaceRoot === undefined ? {} : {server: {fs: {allow: [searchForWorkspaceRoot(root), path.resolve(root, options.workspaceRoot)]}}};
+        const shared = {define, ...server};
         // With `test.externalLibraries` the libraries stay with Node, linked by a hook: see
         // link-hook.ts.
         if (externalLibraries) {
-          return {define};
+          return shared;
         }
         // Vitest leaves node_modules to Node, which would load Angular libraries unlinked, and
         // they'd need the JIT compiler. Inlining them sends them through the linker, and keeps
@@ -790,7 +796,7 @@ function compilerPlugin(
           /[\\/]node_modules[\\/]@angular[\\/]/,
           ...findAngularLibraries(root, {devDependencies: true}).map(packagePathPattern),
         ];
-        return {define, test: {server: {deps: {inline}}}} as UserConfig;
+        return {...shared, test: {server: {deps: {inline}}}} as UserConfig & {test: unknown};
       }
       return {
         define: {

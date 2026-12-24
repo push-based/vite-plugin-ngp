@@ -365,7 +365,7 @@ ngp({
 })
 ```
 
-Two projects then share a compiled module when their compiler options are the same, apart from where each tsconfig sits and where `tsc` would write. Template checks count as options: a project with `strictTemplates` and one without don't share, because an entry holds the module's diagnostics too. Set it in every project of the workspace or in none, since it changes the paths in the code. It has no effect on a project that stands alone, beyond those paths. See [Sharing one directory between projects](how-it-works#sharing-one-directory-between-projects).
+Two projects then share a compiled module when their compiler options are the same, apart from where each tsconfig sits and where `tsc` would write. Template checks count as options: a project with `strictTemplates` and one without don't share, because an entry holds the module's diagnostics too. Set it in every project of the workspace or in none, since it changes the paths in the code. It has no effect on a project that stands alone, beyond those paths. Under Vitest it also goes into `server.fs.allow`, so Vite serves the stylesheets of a library outside the project. See [Sharing one directory between projects](how-it-works#sharing-one-directory-between-projects).
 
 ### `test`
 
@@ -544,6 +544,7 @@ You don't configure these, but they explain what you see when you debug:
 - Under Vitest, where `ssr`, `hmr` and the dev-server middleware don't apply:
   - `define`: `ngJitMode` (`true` with `test.jitCompat`, else `false`) and `ngHmrMode: false`, and `ngServerMode` by environment, as [What the plugin does under Vitest](testing#what-the-plugin-does-under-vitest) describes. Vitest's `node` environment is a server environment, so it also gets `resolve.noExternal` as above, unless `test.externalLibraries` is on.
   - `test.server.deps.inline` with every Angular library, from `devDependencies` and `peerDependencies` too, so they get linked.
+  - With `workspaceRoot`: `server.fs.allow` with the workspace root, next to the folder Vite would allow by default. ngp has Vite load each component stylesheet as `<file>?inline`, and Vite refuses a file outside that list with "Denied ID", which a library's stylesheet, outside the project, would get.
   - With `test.externalLibraries`, no inline list. Instead a setup file, `vite-plugin-ngp/link-libraries.mjs` in Vite's cache directory, goes first in each project's `setupFiles` and links libraries as Node loads them. Browser mode skips it. See [Libraries left to Node](testing#libraries-left-to-node).
   - Angular's linker in `optimizeDeps.rolldownOptions.plugins`, for browser mode's pre-bundling. With `test.jitCompat` it links for JIT, and `optimizeDeps.rolldownOptions.transform.define` sets `ngJitMode: 'true'` so a pre-bundle linked one way isn't reused for the other.
   - A cache key generator that keeps your app's modules out of Vitest's module cache, and a watcher that sends edits to the analyzer, since Vitest turns Vite's HMR off. See [Testing with Vitest](testing).
