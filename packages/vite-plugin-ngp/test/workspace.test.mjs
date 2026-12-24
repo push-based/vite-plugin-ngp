@@ -131,7 +131,7 @@ test('a production build is the same with workspaceRoot, and the type-check stil
 });
 
 test('under Vitest, workspaceRoot goes into server.fs.allow, next to Vite\'s own default', async () => {
-  const {resolveConfig, searchForWorkspaceRoot} = await import('vite');
+  const {normalizePath, resolveConfig, searchForWorkspaceRoot} = await import('vite');
   const {ngp} = await import('../dist/index.js');
   const workspace = await copyFixture('workspace', 'fs-allow');
   const root = path.join(workspace, 'libs/a');
@@ -147,8 +147,10 @@ test('under Vitest, workspaceRoot goes into server.fs.allow, next to Vite\'s own
   };
   // ngp loads a library's stylesheet as `<file>?inline` from outside the project: Vite serves it
   // only from a folder in this list.
+  // Vite stores each entry with forward slashes, on Windows too.
+  const viteDefault = normalizePath(searchForWorkspaceRoot(root));
   const withRoot = await allowed({workspaceRoot: '../..'});
-  assert.ok(withRoot.includes(workspace), withRoot.join(', '));
-  assert.ok(withRoot.includes(searchForWorkspaceRoot(root)), 'an allow list replaces Vite\'s default, so it stays in');
-  assert.deepEqual(await allowed({}), [searchForWorkspaceRoot(root)], 'without workspaceRoot, Vite\'s default alone');
+  assert.ok(withRoot.includes(normalizePath(workspace)), withRoot.join(', '));
+  assert.ok(withRoot.includes(viteDefault), 'an allow list replaces Vite\'s default, so it stays in');
+  assert.deepEqual(await allowed({}), [viteDefault], 'without workspaceRoot, Vite\'s default alone');
 });
