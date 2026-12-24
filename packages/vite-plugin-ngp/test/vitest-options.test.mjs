@@ -16,9 +16,9 @@ const vitestBin = path.join(path.dirname(createRequire(import.meta.url).resolve(
 /**
  * Runs `vitest run <spec>` on a fresh copy of the fixture, with `testOptions` as `test` and
  * `angularCompilerOptions` added to its tsconfig. `specCompilerOptions` writes a tsconfig.spec.json
- * that extends it.
+ * that extends it, and `pluginOptions` are plugin options besides `test`.
  */
-async function runSpec(label, spec, testOptions, angularCompilerOptions = {}, {specCompilerOptions} = {}) {
+async function runSpec(label, spec, testOptions, angularCompilerOptions = {}, {specCompilerOptions, pluginOptions = {}} = {}) {
   const root = await copyFixture('vitest-specs', label);
   const tsconfig = path.join(root, 'tsconfig.json');
   const config = JSON.parse(await fs.readFile(tsconfig, 'utf8'));
@@ -31,7 +31,7 @@ async function runSpec(label, spec, testOptions, angularCompilerOptions = {}, {s
   try {
     const {stdout, stderr} = await promisify(execFile)(process.execPath, [vitestBin, 'run', spec], {
       cwd: root,
-      env: {...process.env, NO_COLOR: '1', NGP_TOOLCHAIN: toolchain, NGP_TEST_OPTIONS: JSON.stringify(testOptions)},
+      env: {...process.env, NO_COLOR: '1', NGP_TOOLCHAIN: toolchain, NGP_TEST_OPTIONS: JSON.stringify(testOptions), NGP_OPTIONS: JSON.stringify(pluginOptions)},
     });
     return {ok: true, output: stdout + stderr};
   } catch (error) {
@@ -116,6 +116,42 @@ test('the oxc options: TypeScript\'s default for class fields, and what the app 
   assert.equal(options.tsconfig, false);
   assert.equal(specOxcOptions(await tsconfig({}), {decorator: {emitDecoratorMetadata: true}}).decorator.emitDecoratorMetadata, true);
   assert.equal(specOxcOptions(await tsconfig({}), false), null);
+});
+
+test('zone.js: a vi.mock factory written as an async function runs with async lowered', async () => {
+  const result = await runSpec('zone-mock', 'src/zone-async.spec.ts', {}, {}, {pluginOptions: {polyfills: ['zone.js']}});
+  assert.equal(result.ok, true, result.output);
+  assert.match(result.output, /2 passed/);
+});
+
+test('zone.js: esbuild\'s helpers become function declarations, which run before any statement', async () => {
+  const {hoistHelpers} = await import('../dist/polyfills.js');
+  const code = [
+    'var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : Symbol.for("Symbol." + name);',
+    'var __async = (__this, __arguments, generator) => {',
+    '  return new Promise((resolve) => resolve(generator.apply(__this, __arguments)));',
+    '};',
+    'var __await = function(promise, isYieldStar) {',
+    '  this[0] = promise;',
+    '};',
+    'import { vi } from "vitest";',
+    'var __notAHelper = () => 1;',
+  ].join('\n');
+  assert.equal(
+    hoistHelpers(code, '/app/a.js').toString(),
+    [
+      'function __knownSymbol(name, symbol) { return (symbol = Symbol[name]) ? symbol : Symbol.for("Symbol." + name); }',
+      'function __async(__this, __arguments, generator) {',
+      '  return new Promise((resolve) => resolve(generator.apply(__this, __arguments)));',
+      '}',
+      'function __await(promise, isYieldStar) {',
+      '  this[0] = promise;',
+      '}',
+      'import { vi } from "vitest";',
+      'var __notAHelper = () => 1;',
+    ].join('\n'),
+  );
+  assert.equal(hoistHelpers('import x from "y";', '/app/a.js'), null);
 });
 
 test('extendedDiagnostics: an extended diagnostic set to error warns in a spec instead of failing it', async () => {
