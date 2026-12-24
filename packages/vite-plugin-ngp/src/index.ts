@@ -26,6 +26,7 @@ import {
   type AngularSsrFiles,
 } from './angular-ssr.js';
 import {budgetsPlugin, type Budget} from './budgets.js';
+import {angularStaticsPlugin, specOxcOptions} from './class-fields.js';
 import {NgpCompiler, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
 import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
 import {addEventDispatchContract, serverTemplatePlugin} from './event-dispatch.js';
@@ -338,6 +339,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   return [
     compiler,
     ...(jitCompat ? [lazyScopesPlugin()] : []),
+    ...(isVitest() ? [angularStaticsPlugin()] : []),
     ...(options.fileReplacements?.length ? [fileReplacementsPlugin(options.fileReplacements, replacements)] : []),
     // Measures component stylesheets before the styles plugin scopes them.
     ...(options.budgets?.length ? [budgetsPlugin(options.budgets, compiler.api)] : []),
@@ -785,7 +787,9 @@ function compilerPlugin(
         // outside `server.fs.allow`. A library's stylesheets sit next to the app, so the workspace
         // root goes in, with Vite's own default, which an `allow` list would otherwise replace.
         const server = options.workspaceRoot === undefined ? {} : {server: {fs: {allow: [searchForWorkspaceRoot(root), path.resolve(root, options.workspaceRoot)]}}};
-        const shared = {define, ...server};
+        // Vite's TypeScript transform with the class semantics of the tsconfig specs compile with.
+        const oxc = specOxcOptions(resolveTsconfig(root, options.tsconfig, testing), userConfig.oxc);
+        const shared = {define, ...server, ...(oxc ? {oxc} : {})};
         // With `test.externalLibraries` the libraries stay with Node, linked by a hook: see
         // link-hook.ts.
         if (externalLibraries) {
