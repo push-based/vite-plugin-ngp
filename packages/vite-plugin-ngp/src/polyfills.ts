@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import remapping from '@jridgewell/remapping';
 import MagicString from 'magic-string';
-import {parseSync, type Plugin} from 'vite';
+import {parseSync, type Plugin, type ResolvedConfig} from 'vite';
 import {walk, type Node} from './ast-walk.js';
 
 type SourceMapInput = {mappings: string};
@@ -73,9 +73,11 @@ export function polyfillsPlugin(polyfills: string[], entries: () => string[]): P
  * which would also rewrite optional chaining, spread and class fields.
  *
  * Builds lower each output chunk once. The dev server and Vitest lower each module as it's served,
- * the pre-bundled dependencies included.
+ * the pre-bundled dependencies included. `active` decides, once Vite's config is resolved, whether
+ * to lower at all: under Vitest the plugin also lowers when the spec tsconfig targets below ES2017,
+ * as the specs' own TypeScript did under Jest or Karma.
  */
-export function zoneAsyncPlugin(): Plugin {
+export function zoneAsyncPlugin(active: (config: ResolvedConfig) => boolean = () => true): Plugin {
   const lower = async (code: string, file: string, sourcemap: boolean, hoistable: boolean) => {
     const esbuild = await import('esbuild');
     const result = await esbuild.transform(code, {
@@ -94,22 +96,24 @@ export function zoneAsyncPlugin(): Plugin {
     return {code: hoisted.toString(), map: map && (JSON.parse(remapping([hoisted.generateMap({hires: 'boundary', source: file}) as never, map as never], () => null).toString()) as SourceMapInput)};
   };
   let build = false;
+  let enabled = true;
   return {
     name: 'vite-plugin-ngp:zone-async',
     enforce: 'post',
     configResolved(config) {
       build = config.command === 'build';
+      enabled = active(config);
     },
     transform: {
       filter: {id: {exclude: [/^\0/, /^\/@vite\//, /\.(css|html|json|wasm)(?:$|\?)/]}, code: /\basync\b/},
       handler(code, id) {
-        return build ? null : lower(code, id, true, true);
+        return build || !enabled ? null : lower(code, id, true, true);
       },
     },
     renderChunk: {
       filter: {code: /\basync\b/},
       handler(code, chunk) {
-        return lower(code, chunk.fileName, !!this.environment.config.build.sourcemap, false);
+        return enabled ? lower(code, chunk.fileName, !!this.environment.config.build.sourcemap, false) : null;
       },
     },
   };

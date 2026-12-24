@@ -61,6 +61,7 @@ import {
   type StylesPluginContext,
 } from './styles.js';
 import {seeTroubleshooting} from './troubleshooting.js';
+import {compilerOptionsOf, ts} from './typescript.js';
 import {vitePath} from './windows-paths.js';
 
 export type {Budget} from './budgets.js';
@@ -347,7 +348,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     linkerPlugin(compiler.api, jitCompat),
     optimizerPlugin(compiler.api),
     ...(polyfills.length > 0 ? [polyfillsPlugin(polyfills, () => compiler.api.entries())] : []),
-    ...(usesZone(polyfills) ? [zoneAsyncPlugin()] : []),
+    ...(usesZone(polyfills) ? [zoneAsyncPlugin()] : isVitest() ? [zoneAsyncPlugin((config) => lowersAsync(resolveTsconfig(config.root, options.tsconfig, true)))] : []),
     ...(i18n ? [i18n] : []),
     ...(options.ssr && !isVitest()
       ? [
@@ -1546,6 +1547,15 @@ function resolveTsconfig(root: string, configured: string | undefined, testing: 
     }
   }
   throw new Error(`vite-plugin-ngp: no tsconfig found in ${root} (tried ${candidates.join(', ')})` + seeTroubleshooting('no-tsconfig'));
+}
+
+/**
+ * Whether specs written for `tsconfig` ran with async functions lowered, as TypeScript lowers them
+ * below ES2017. fakeAsync needs that under zone.js, so under Vitest the plugin lowers them then,
+ * whether or not `polyfills` names zone.js.
+ */
+function lowersAsync(tsconfig: string): boolean {
+  return (compilerOptionsOf(tsconfig).target ?? ts.ScriptTarget.ES5) < ts.ScriptTarget.ES2017;
 }
 
 /** A module the compiler plugin transforms: the app's own TypeScript. */
