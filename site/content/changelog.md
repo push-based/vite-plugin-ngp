@@ -12,6 +12,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Testing
 
 - Under Vitest, with `workspaceRoot`, a library's component stylesheets load when the library sits outside the project. Vite refused them with "Denied ID", because ngp has Vite load each one as `<file>?inline` and Vite serves only files under `server.fs.allow`. The plugin now adds the workspace root there, next to Vite's own default. [Configuration](configuration#workspaceroot)
+- Projects that share `cache.dir` and `workspaceRoot` share compiled modules when their tsconfigs differ only in options ngp's output ignores, such as `strict`, `target`, `types` or `noUnusedLocals`, or only in the order their `extends` chains set them. Each of those was a separate entry before. [Sharing one directory between projects](how-it-works#sharing-one-directory-between-projects)
 
 ## 23 December 2026
 

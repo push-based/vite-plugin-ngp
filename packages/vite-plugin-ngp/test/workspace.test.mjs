@@ -10,7 +10,7 @@ import {createRequire} from 'node:module';
 import * as path from 'node:path';
 import {test} from 'node:test';
 import {promisify} from 'node:util';
-import {withoutLocation} from '../dist/compiler.js';
+import {keyOptions} from '../dist/compiler.js';
 import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
 
 const vitestBin = path.join(path.dirname(createRequire(import.meta.url).resolve('vitest/package.json')), 'vitest.mjs');
@@ -101,9 +101,31 @@ test('projects whose plugin options change the code do not share: test.jitCompat
   assert.equal(badges.length, 2);
 });
 
-test('the key leaves out the options that only say where a tsconfig is', () => {
+test('projects whose options differ only where ngp\'s output doesn\'t, and in their order, share', async () => {
+  const {shared, badges} = await aThenB('neutral-options', (workspace, dir) => ({cache: {dir}, workspaceRoot: workspace}), async (workspace) => {
+    // b lists its options in another order, as a different `extends` chain would merge them,
+    // and changes options that only `tsc` reads.
+    const tsconfig = path.join(workspace, 'libs/b/tsconfig.json');
+    const config = JSON.parse(await fs.readFile(tsconfig, 'utf8'));
+    const reversed = Object.fromEntries(Object.entries(config.compilerOptions).reverse());
+    config.compilerOptions = {...reversed, strict: false, noUnusedLocals: true, target: 'ES2017', useDefineForClassFields: true, types: []};
+    await fs.writeFile(tsconfig, JSON.stringify(config));
+  });
+  assert.equal(shared, true, "project b ran project a's compiled badge");
+  assert.equal(badges.length, 1);
+});
+
+test('the key leaves out the options that only say where a tsconfig is, and those ngp\'s output ignores', () => {
   const options = {strictTemplates: true, paths: {'@ui/*': ['libs/ui/src/*']}, configFilePath: '/w/libs/a/tsconfig.json', basePath: '/w/libs/a', genDir: '/w/libs/a', outDir: '/w/dist', rootDir: '/w/libs/a'};
-  assert.deepEqual(withoutLocation(options), {strictTemplates: true, paths: {'@ui/*': ['libs/ui/src/*']}});
+  assert.deepEqual(keyOptions(options), {paths: {'@ui/*': ['libs/ui/src/*']}, strictTemplates: true});
+  const neutral = {strict: true, strictNullChecks: true, target: 9, lib: ['lib.es2022.d.ts'], types: ['node'], useDefineForClassFields: false, skipLibCheck: true};
+  assert.deepEqual(keyOptions({...neutral, experimentalDecorators: true, resolveJsonModule: true}), {experimentalDecorators: true, resolveJsonModule: true}, 'the two TypeScript options that stay');
+});
+
+test('the key is the same whatever order the options come in, nested objects too', () => {
+  const a = keyOptions({strictTemplates: true, extendedDiagnostics: {defaultCategory: 'error', checks: {invalidBananaInBox: 'warning', nullishCoalescingNotNullable: 'suppress'}}});
+  const b = keyOptions({extendedDiagnostics: {checks: {nullishCoalescingNotNullable: 'suppress', invalidBananaInBox: 'warning'}, defaultCategory: 'error'}, strictTemplates: true});
+  assert.equal(JSON.stringify(a), JSON.stringify(b));
 });
 
 test('workspaceRoot has to be a path', async () => {

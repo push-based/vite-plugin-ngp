@@ -365,7 +365,7 @@ ngp({
 })
 ```
 
-Two projects then share a compiled module when their compiler options are the same, apart from where each tsconfig sits and where `tsc` would write. Template checks count as options: a project with `strictTemplates` and one without don't share, because an entry holds the module's diagnostics too. Set it in every project of the workspace or in none, since it changes the paths in the code. It has no effect on a project that stands alone, beyond those paths. Under Vitest it also goes into `server.fs.allow`, so Vite serves the stylesheets of a library outside the project. See [Sharing one directory between projects](how-it-works#sharing-one-directory-between-projects).
+Two projects then share a compiled module when their compiler options are the same, apart from where each tsconfig sits, where `tsc` would write, the order the options come in, and the TypeScript options ngp's output ignores, like `strict`, `target` or `types` ([Sharing one directory between projects](how-it-works#sharing-one-directory-between-projects) has the list). Template checks count as options: a project with `strictTemplates` and one without don't share, because an entry holds the module's diagnostics too. Set it in every project of the workspace or in none, since it changes the paths in the code. It has no effect on a project that stands alone, beyond those paths. Under Vitest it also goes into `server.fs.allow`, so Vite serves the stylesheets of a library outside the project. See [Sharing one directory between projects](how-it-works#sharing-one-directory-between-projects).
 
 ### `test`
 

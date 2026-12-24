@@ -349,6 +349,7 @@ The `ng build` row is the playground copied into a CLI project with an `angular.
 **Cost.** Every app copies the same file, and an app that forgets the `afterEach` gets a confusing error. The plugin could export a ready-made setup module instead, at the cost of hiding which test environment runs.
 
 **Revisit when** apps start copying the file with changes nobody needs, or Angular's own Vitest builder settles on a setup the plugin could reuse.
+
 ## 29. Type-check with tsgo over the app's sources and ngp's type-check blocks, in a child process
 
 *16 October 2026. How `tsgo` is installed and run is replaced by 86.*
@@ -492,6 +493,7 @@ It also fixes the opposite mistake. Under 22, a template reported more than 50 m
 **Cost.** Inline `styles` are measured as written, because ngp compiles and ships them that way, so they come out larger than under `ng build`, which minifies them. The budgets plugin depends on running between `vite:css` and the styles plugin: if either moves, the measure silently changes. Lazy chunks are named after their file, which may not match the names `ng build` gave them.
 
 **Revisit when** ngp can minify inline styles, or hands them to Vite.
+
 ## 41. Serve one locale in dev, translated at runtime
 
 *16 October 2026*
@@ -555,6 +557,7 @@ It also fixes the opposite mistake. Under 22, a template reported more than 50 m
 **Cost.** A `load` hook call for every app `.ts` module, and a disk read in a transform that races an edit. When another plugin's `load` supplies a module, its read time is unknown, and after a watcher edit its transforms reach the analyzer only if their code matches disk.
 
 **Revisit when** Vite passes `transform` the time or version of the code it read.
+
 ## 47. Public repo, with the bench repo still private
 
 *17 October 2026*
@@ -1557,3 +1560,17 @@ A table at the top answers "what does it change" before any scrolling. A list un
 **Cost.** One string replacement per path, when the config is resolved or a watched file changes; on macOS and Linux, one comparison. The rule only holds where someone applies it: a new path the plugin resolves and compares with an id has to go through `vitePath` too, and nothing checks that. The three test files passed on `windows-latest` in a CI run on a fork, once. Nine of decision 97's twelve still fail there, `@angular/ssr`'s among them, and weren't read for this.
 
 **Revisit when** the other nine files are read, which may turn up more of the same, or when Vite exports a helper that does what `vitePath` does: its `normalizePath` doesn't resolve a relative path.
+
+## 120. Leave the options ngp's output ignores out of the output cache key, and sort the rest
+
+*24 December 2026*
+
+**Decision.** With `workspaceRoot`, the output cache key held every compiler option but the ones that say where a tsconfig is ([decision 66](#66-reuse-compiled-output-between-builds-and-test-runs), `withoutLocation`). It now also leaves out 44 TypeScript options that change neither ngp's code nor its diagnostics, listed in `OUTPUT_NEUTRAL_OPTIONS` in [compiler.ts](../packages/vite-plugin-ngp/src/compiler.ts), and it sorts the keys of every object it keeps (`keyOptions`).
+
+**Why.** In a large workspace with many Vitest projects, spec tsconfigs that differ only in ways ngp can't see resolve to many distinct option sets, so few projects ever read a module another had compiled. Two causes: the key serialised options in the order TypeScript merged them, which follows each `extends` chain, and it held options only `tsc` reads. A workspace can work around both by writing a generated tsconfig ahead of each project's, with the neutral values first and the Angular options sorted. In the key, the same result needs no file.
+
+The list came from a workspace that worked around the key this way. Here [scripts/flip-compiler-options.mjs](../packages/vite-plugin-ngp/scripts/flip-compiler-options.mjs) flipped each one, and two values each for `module`, `moduleResolution` and `target`, over the `vitest-specs` fixture, the `ng-build-app` fixture's components and a probe component with `??` and `?.` on non-nullable values, a signal read without a call, index access and a parameter property. Nothing changed. `strict` and `strictNullChecks` were the ones to doubt, since ngc's NG8102 and NG8107 need null checks: ngp's per-file compile didn't report either, with null checks on or off. ngp returns TypeScript and Vite lowers it, so `target`, `useDefineForClassFields`, `emitDecoratorMetadata` and the module options are Vite's to read, not ngp's. The analyzer's metadata stays in the key, so if `moduleResolution` or `allowJs` ever resolved an import differently, the metadata would differ and the entry would miss.
+
+**Cost.** The list is a claim about ngp's code, checked by flipping, not read from it. A later ngp that reads one of these options for a check, a type-aware extended diagnostic say, would serve a module with another project's diagnostics. The output cache entries already hold diagnostics, and `typeCheck` doesn't go through this cache, so a type error is never hidden: what could go wrong is an extended-diagnostic warning that one project should see and doesn't. Sorting costs nothing.
+
+**Revisit when** the toolchain moves to a new Angular release: run that script again, which exits non-zero when a flip changes a module. Also when ngp gains type-aware extended diagnostics: `strict`, `strictNullChecks` and `exactOptionalPropertyTypes` leave the list then.
