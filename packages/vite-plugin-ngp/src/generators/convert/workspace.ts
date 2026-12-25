@@ -297,6 +297,14 @@ export function readNxWorkspace(host: Host): Workspace {
       }
     }
   }
+  // Nx reads the projects of an angular.json too. Their targets get nx.json's defaults, and the generator's Nx side doesn't convert them.
+  if (host.exists('angular.json')) {
+    for (const project of readAngularWorkspace(host).projects) {
+      for (const name of Object.keys(project.targets)) {
+        unseenTargets.add(name);
+      }
+    }
+  }
   for (const entry of nx.plugins ?? []) {
     const plugin = typeof entry === 'string' ? entry : entry.plugin;
     const options = typeof entry === 'string' ? {} : (entry.options ?? {});

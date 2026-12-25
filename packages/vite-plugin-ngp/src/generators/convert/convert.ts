@@ -68,6 +68,11 @@ function runs(target: Record<string, unknown>): string {
   return JSON.stringify([target['cache'] ?? false, target['dependsOn'] ?? [], target['inputs'] ?? null, target['outputs'] ?? [], target['parallelism'] ?? true]);
 }
 
+/** The target the generator writes: a command that runs Vitest for the project `TEST_PROJECT` names. Any other Vitest command is the workspace's own. */
+function isOurs(target: Target | undefined): boolean {
+  return isVitestCommand(target) && (target?.options?.['env'] as Options | undefined)?.['TEST_PROJECT'] !== undefined;
+}
+
 /** A script's `--root` for a project: nothing for the one at the workspace root. */
 function rootFlag(project: Project): string {
   return project.root ? ` --root ${/^[\w./@-]+$/.test(project.root) ? project.root : JSON.stringify(project.root)}` : '';
@@ -101,7 +106,7 @@ function candidates(host: Host, workspace: Workspace, installed: ReadonlySet<str
       const base = name.endsWith('-legacy') ? name.slice(0, -'-legacy'.length) : undefined;
       const now = base === undefined ? undefined : resolveTarget(workspace, project, base);
       // In an Nx workspace the new target sits where the old one was. angular.json has none.
-      const done = base !== undefined && (workspace.kind === 'nx' ? isVitestCommand(now) : now === undefined);
+      const done = base !== undefined && (workspace.kind === 'nx' ? isOurs(now) : now === undefined);
       if (base !== undefined && !done) {
         return [];
       }
@@ -163,7 +168,7 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
 
   const lines: string[] = [];
   // In an Nx workspace that keeps projects in angular.json, Nx reads those too. This generator's Nx side doesn't.
-  const inAngularJson = kind === 'nx' && host.exists('angular.json') ? candidates(host, readAngularWorkspace(host), installed).found.filter((c) => !c.done).length : 0;
+  const inAngularJson = kind === 'nx' && host.exists('angular.json') ? candidates(host, readAngularWorkspace(host), installed).found.filter((c) => !c.done && c.plan.problems.length === 0).length : 0;
   const elsewhere =
     inAngularJson > 0
       ? `angular.json has ${inAngularJson} unit-test target${inAngularJson === 1 ? '' : 's'}, which \`nx g\` doesn't convert: run \`ng g @push-based/vite-plugin-ngp:convert\` for ${inAngularJson === 1 ? 'it' : 'them'}.`
@@ -197,7 +202,7 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
     }
     if (kind === 'angular' && !done) {
       const config = CONFIG_NAMES.map((name) => path.join(project.root, name)).find((file) => host.exists(file));
-      const twin = selected.slice(0, selected.indexOf(candidate)).find((other) => other.project.root === project.root);
+      const twin = selected.slice(0, selected.indexOf(candidate)).find((other) => other.project.root === project.root && problems.get(other)!.length === 0);
       if (config) {
         problems.get(candidate)!.push(`it already has a Vitest config, ${config}`);
       } else if (twin) {
@@ -230,7 +235,6 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
   };
 
   // An Nx workspace's one config: where it is, and whether the generator can still write it.
-  const isOurs = (target: Target | undefined): boolean => isVitestCommand(target) && (target?.options?.['env'] as Options | undefined)?.['TEST_PROJECT'] !== undefined;
   // A project an earlier run converted, with its old target deleted since: nothing says any more what the config holds for it.
   const orphans =
     kind !== 'nx'
@@ -248,6 +252,7 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
   const existing = !inUse && atConfig?.includes(MARKER) ? undefined : atConfig;
   // With old targets deleted, the generator can't write the config again: it would drop what it said for their projects.
   const gone = existing !== undefined && orphans.length > 0;
+  const command = configFile === 'vitest.config.mts' ? 'vitest run' : `vitest run --config ${configFile}`;
 
   /** Whether nx.json's default for `name` is the generator's to take, and what is there now. */
   const defaultOf = (name: string, mine: Candidate[]) => {
@@ -259,20 +264,24 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
     const everyProject =
       workspace.unknownPlugins.length === 0 &&
       !workspace.unseenTargets.has(name) &&
-      workspace.projects.every((p) => !p.targets[name] || mineOrOld.has(p) || (isVitestCommand(byName) && p.targets[name].executor === undefined));
-    const oldDefault = byName !== undefined && !isVitestCommand(byName) && (byName.executor === undefined || isUnitTest(byName));
+      workspace.projects.every((p) => !p.targets[name] || mineOrOld.has(p) || (isOurs(byName) && p.targets[name].executor === undefined));
+    const oldDefault = byName !== undefined && !isOurs(byName) && (byName.executor === undefined || isUnitTest(byName));
     // An earlier run that converted some projects left the old default in place, with a copy for the renamed targets.
     const copied = oldDefault && JSON.stringify(workspace.targetDefaults[legacy]) === JSON.stringify(byName);
-    const free = byName === undefined || isVitestCommand(byName) || (oldDefault && (workspace.targetDefaults[legacy] === undefined || copied));
+    const free = byName === undefined || isOurs(byName) || (oldDefault && (workspace.targetDefaults[legacy] === undefined || copied));
     const shared = host.exists('nx.json') && everyProject && free;
     // Where the default isn't taken, Nx gives a target that says everything itself one default all the same: the
     // one for its executor, else the one for its name when that names no other executor.
+    // Of two targets that each run a command, Nx merges only those that run the same one.
+    const applies = (value: Target): boolean => value.options?.['command'] === undefined || value.options['command'] === command;
     const runCommands = workspace.targetDefaults['nx:run-commands'];
     const stay = shared
       ? undefined
       : runCommands
-        ? {key: 'nx:run-commands', value: runCommands}
-        : byName && (byName.executor === undefined || byName.executor === 'nx:run-commands')
+        ? applies(runCommands)
+          ? {key: 'nx:run-commands', value: runCommands}
+          : undefined
+        : byName && (byName.executor === undefined || (byName.executor === 'nx:run-commands' && applies(byName)))
           ? {key: name, value: byName}
           : undefined;
     return {legacy, byName, oldDefault, copied, shared, stay};
@@ -285,7 +294,8 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
     // Every project in the one config runs in Node, or in the same browsers.
     const reference = commonSettings((old.length > 0 ? old : able.length > 0 ? able : selected).map((c) => ({key: key(c.project), name: c.project.name, settings: c.plan.settings})));
     for (const candidate of [...able]) {
-      const differs = SHARED.filter((k) => JSON.stringify(candidate.plan.settings[k]) !== JSON.stringify(reference[k]));
+      // A config that can't be written again is the measure itself, not the projects that come to it.
+      const differs = gone ? [] : SHARED.filter((k) => JSON.stringify(candidate.plan.settings[k]) !== JSON.stringify(reference[k]));
       if (differs.length > 0) {
         refuse([candidate], `it sets ${differs.map((k) => `\`${k}\`` ).join(' and ')} differently from most projects, and the workspace's one config has to agree on it`);
       } else if (gone && candidate.plan.settings.browsers.length > 0 !== /\bbrowser:\s*\{/.test(existing!)) {
@@ -345,7 +355,8 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
       edit('angular.json', (text) => renameProperty(text, 'angular.json', project.targetsPath, name, legacy));
     }
     // `ng test` has no target left to run for these, so the scripts say how to run each.
-    const all = [...old, ...able];
+    // In angular.json's order, whatever order the projects were converted in: a later run finds the script it wrote.
+    const all = [...old, ...able].sort((a, b) => workspace.projects.indexOf(a.project) - workspace.projects.indexOf(b.project));
     const root = rootFlag;
     // What `ng test` still runs: a `test` target of a project the generator left, or never looked at.
     const stillNg = workspace.projects.some((p) => p.targets['test'] && !all.some((c) => c.project === p && c.name === 'test'));
@@ -394,7 +405,6 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
       return {key: key(candidate.project), name: candidate.project.name, settings: {...candidate.plan.settings, setupFiles: [first, ...candidate.plan.settings.setupFiles]}};
     };
     const setupFile = configFile.replace(/config\.mts$/, 'setup.ts');
-    const command = configFile === 'vitest.config.mts' ? 'vitest run' : `vitest run --config ${configFile}`;
     const legacyOf = (old[0] ?? able[0]).legacy;
 
     const before = old.map((c) => withSetup(c, setupFile));
@@ -487,12 +497,12 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
       // What nx.json's default says for every project: what an earlier run put there, or what most projects' old default came to.
       const each = mine.map((c) => definitionOf(targetDefault(workspace, name, c.project.targets[name] ?? c.target)));
       const count = (definition: Record<string, unknown>): number => each.filter((other) => JSON.stringify(other) === JSON.stringify(definition)).length;
-      const definition = isVitestCommand(byName) ? (byName as Record<string, unknown>) : each.reduce((best, next) => (count(next) > count(best) ? next : best));
+      const definition = isOurs(byName) ? (byName as Record<string, unknown>) : each.reduce((best, next) => (count(next) > count(best) ? next : best));
       /** A project's target below that default: what it said itself, when that comes to `full`, the target it had, and else what differs. */
       const below = (full: Record<string, unknown>, own: Record<string, unknown>): Record<string, unknown> =>
         runs({...definition, ...own}) === runs(full) ? own : above(full, definition);
 
-      if (shared && !isVitestCommand(byName)) {
+      if (shared && !isOurs(byName)) {
         edit('nx.json', (text) => {
           if (copied) {
             return setProperty(text, 'nx.json', ['targetDefaults'], name, definition);
