@@ -1,0 +1,20 @@
+{
+  "name": "shop",
+  "projectType": "application",
+  "sourceRoot": "apps/shop/src",
+  "tags": ["type:app", "scope:shop"],
+  "targets": {
+    "build": {
+      "executor": "@nx/angular:application",
+      "options": {
+        "browser": "apps/shop/src/main.ts",
+        "polyfills": ["zone.js"],
+        "tsConfig": "apps/shop/tsconfig.app.json",
+        "inlineStyleLanguage": "scss"
+      },
+      "configurations": {"production": {}, "development": {"optimization": false}},
+      "defaultConfiguration": "production"
+    },
+    "test": {}
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema",
+  "$id": "VitePluginNgpConvert",
+  "title": "Convert unit-test targets to Vitest with vite-plugin-ngp",
+  "description": "Moves the targets that run @angular/build:unit-test or @nx/angular:unit-test to Vitest with vite-plugin-ngp, and keeps each old target as <name>-legacy.",
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "The project to convert, or several separated by commas. Every project with a unit-test target when left out.",
+      "$default": {"$source": "argv", "index": 0}
+    },
+    "skipInstall": {
+      "type": "boolean",
+      "default": false,
+      "description": "Leave the new dependencies in package.json without installing them."
+    }
+  },
+  "additionalProperties": false
+}
