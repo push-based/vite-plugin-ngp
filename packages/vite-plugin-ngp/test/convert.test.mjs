@@ -120,6 +120,8 @@ export default defineConfig({
   ],
   test: {
     globals: true,
+    // The old target compiled the components' stylesheet files. Vitest empties them unless told not to.
+    css: true,
     environment: 'jsdom',
     // As the old target ran them: the spec files of a worker share one context.
     isolate: false,
@@ -345,6 +347,8 @@ export default defineConfig({
   ],
   test: {
     globals: true,
+    // The old target compiled the components' stylesheet files. Vitest empties them unless told not to.
+    css: true,
     environment: 'jsdom',
     include: ['src/**/*.spec.ts', 'src/**/*.test.ts'],
     exclude: [...configDefaults.exclude, ...(own.exclude ?? [])],
@@ -555,7 +559,7 @@ test('nx g: converts a workspace through Nx\'s CLI, and each project\'s specs pa
 
   // zone.js, Sass, the path alias and nx.json's setup file for the app. Providers, no zone.js and
   // what ng-package.json says about styles for the library.
-  assert.equal(await vitest(root, {TEST_PROJECT: 'apps/shop'}), 3);
+  assert.equal(await vitest(root, {TEST_PROJECT: 'apps/shop'}), 4);
   assert.equal(await vitest(root, {TEST_PROJECT: 'libs/ui'}), 3);
 });
 

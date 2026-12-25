@@ -17,6 +17,11 @@ describe('Cart', () => {
     expect(document.head.textContent).toMatch(/ui-price\[[^\]]+\]\s*\{\s*margin:\s*8px/);
   });
 
+  it('gets its stylesheet file, which Vitest empties unless the config says css: true', () => {
+    TestBed.createComponent(Cart).detectChanges();
+    expect(document.head.textContent).toContain('rgb(1, 2, 3)');
+  });
+
   it('ran the setup file of nx.json', () => {
     expect((globalThis as {workspaceSetup?: boolean}).workspaceSetup).toBe(true);
   });

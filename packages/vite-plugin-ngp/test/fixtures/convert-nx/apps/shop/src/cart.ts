@@ -6,6 +6,7 @@ import {Price} from '@shop/ui';
   selector: 'shop-cart',
   imports: [Price],
   template: '<ui-price [cents]="count * 250" />',
+  styleUrl: './cart.css',
   styles: `
     $gap: 8px;
     :host {

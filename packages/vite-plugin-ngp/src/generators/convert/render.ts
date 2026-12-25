@@ -226,6 +226,7 @@ export function renderConfig(input: ConfigInput): string {
     [
       // The unit-test builder turns Vitest's globals on, and specs written for it use them.
       'globals: true',
+      "// The old target compiled the components' stylesheet files. Vitest empties them unless told not to.\n    css: true",
       browsers.length > 0
         ? `browser: {enabled: true, headless: ${common.headless}, provider: playwright(), instances: ${literal(browsers.map((browser) => ({browser})))}}`
         : entry('environment', value('environment')),
