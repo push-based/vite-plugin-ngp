@@ -7,6 +7,14 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 25 December 2026
+
+### Testing
+
+- A test setup file is two lines. `setupTestBed()` from `@push-based/vite-plugin-ngp/testing`, or from `/testing/server` for the server platform, starts TestBed, resets it around every test, fails a test on an unknown element or property as the CLI does, and takes `providers`. Apps from `create-ngp` use it. A setup file written by hand keeps working. See [Testing with Vitest](testing#setup-node-on-the-server-platform)
+- `fakeAsync` and `waitForAsync` work with `polyfills: ['zone.js']` and nothing else: no Analog setup file, no `zone.js/testing` import, no `globals: true`. The plugin loads zone.js ahead of your setup files and runs every test in zone.js's ProxyZone, for specs on Vitest's globals and for specs that import `it` from `vitest`, on jsdom, on the server platform and in browser mode. See [Zone.js and fakeAsync](testing#zone-js-and-fakeasync)
+- Specs get the app's `polyfills`, as under `ng test`: the plugin imports them ahead of your setup files, and `@angular/localize/init` with the `i18n` option, so a component with `i18n` text renders in a spec. Before, the option only told the plugin to rewrite `async` functions. A suite whose own setup file loads zone.js in an order it depends on sets `test: {polyfills: false}`. See [`test.polyfills`](configuration#test-polyfills)
+
 ## 23 December 2026
 
 ### Fixes
