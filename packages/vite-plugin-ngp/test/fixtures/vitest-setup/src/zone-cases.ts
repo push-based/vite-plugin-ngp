@@ -4,14 +4,24 @@ import {Clock} from './clock';
 
 /** Vitest's test functions, as one spec gets them from the globals and the other from an import. */
 export interface Api {
-  describe: (name: string, body: () => void) => void;
-  it: {(name: string, body: () => unknown): void; each: (cases: number[]) => (name: string, body: (value: number) => void) => void};
+  describe: (name: string, body: () => unknown) => void;
+  // Vitest's own type, loosely: the cases below go through its modifiers.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  it: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  test: any;
   beforeEach: (body: () => unknown) => void;
   expect: (value: unknown) => {toBe(expected: unknown): void};
 }
 
-/** Seven tests that pass only when each runs in zone.js's ProxyZone, on zone change detection. */
-export function zoneCases({describe, it, beforeEach, expect}: Api): void {
+/** Whether the caller runs in the zone `fakeAsync` and `waitForAsync` look for. */
+const inProxyZone = () => (globalThis as unknown as {Zone: {current: {get(key: string): unknown}}}).Zone.current.get('ProxyZoneSpec') != null;
+
+/**
+ * Thirteen tests that pass only when each runs in zone.js's ProxyZone, on zone change detection,
+ * and one without a body. The last six go through parts of Vitest's API that zone.js's own patch for Vitest drops or misses.
+ */
+export function zoneCases({describe, it, test, beforeEach, expect}: Api): void {
   describe('a zone.js app', () => {
     let ticks = 0;
 
@@ -65,8 +75,64 @@ export function zoneCases({describe, it, beforeEach, expect}: Api): void {
       expect(TestBed.inject(NgZone) instanceof NgZone).toBe(true);
     });
 
-    it.each([1, 2])('keeps it.each, case %s', (value) => {
+    it.each([1, 2])('keeps it.each, case %s', (value: number) => {
       expect(value > 0).toBe(true);
+    });
+
+    it(
+      'runs a body that follows its options',
+      {timeout: 5000},
+      fakeAsync(() => {
+        let done = false;
+        setTimeout(() => (done = true), 10);
+        tick(10);
+        expect(done).toBe(true);
+      }),
+    );
+
+    it.concurrent.each([1])('keeps chained modifiers, case %s', async () => {
+      expect(inProxyZone()).toBe(true);
+    });
+
+    test.fails('keeps test.fails', () => {
+      // Passes when the body throws, which it does only in the zone.
+      if (inProxyZone()) {
+        throw new Error('as the test expects');
+      }
+    });
+
+    // A class as the name is not the body, and a test without one keeps its name.
+    it(Clock);
+
+    it(Clock, ({task}: {task: {name: string; suite: {tasks: {name: string; mode: string}[]}}}) => {
+      expect(task.name).toBe('Clock');
+      expect(task.suite.tasks.filter((sibling) => sibling.name === 'Clock').length).toBe(2);
+      expect(inProxyZone()).toBe(true);
+    });
+  });
+
+  // A suite of its own: Vitest reads the parameters of every hook around a test with fixtures, and
+  // stops at the ones of the function fakeAsync() returns.
+  describe('a test with fixtures', () => {
+    const withAnswer = test.extend({answer: async ({}, use: (value: number) => Promise<void>) => use(42)});
+
+    withAnswer.beforeEach(({answer}: {answer: number}) => {
+      expect(answer).toBe(42);
+      expect(inProxyZone()).toBe(true);
+    });
+
+    withAnswer('runs a test from test.extend, with its fixture', ({answer}: {answer: number}) => {
+      expect(answer).toBe(42);
+      expect(inProxyZone()).toBe(true);
+    });
+  });
+
+  // Vitest takes an async suite, and zone.js's patch for Vitest throws on its first await.
+  describe('a suite that awaits', async () => {
+    await Promise.resolve();
+
+    it('registers its tests', () => {
+      expect(inProxyZone()).toBe(true);
     });
   });
 }
