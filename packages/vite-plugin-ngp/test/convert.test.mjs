@@ -362,7 +362,7 @@ import {ngp} from '@push-based/vite-plugin-ngp';
 import {configDefaults, defineConfig} from 'vitest/config';
 
 // One config for the unit tests of every project. Written by
-// \`nx g @push-based/vite-plugin-ngp:convert\` from what the \`test-legacy\` targets say. Nx runs
+// \`nx g @push-based/vite-plugin-ngp:convert\` from what each project's unit-test target said. Nx runs
 // Vitest with TEST_PROJECT set to the folder of the project under test.
 const workspace = import.meta.dirname;
 const project = process.env['TEST_PROJECT'];
@@ -540,7 +540,6 @@ test('nx: a default written for the executor, tokens in options, and a target un
   const config = host.read('vitest.config.mts');
   assert.match(config, /tsconfig: 'tsconfig\.unit\.json',/);
   assert.match(config, /setupFiles: \[join\(workspace, 'vitest\.setup\.ts'\), join\(workspace, 'tools\/setup\.ts'\)\]/);
-  assert.match(config, /from what the `unit-test-legacy` targets say/);
   assert.deepEqual(Object.keys(host.json('libs/a/project.json').targets), ['unit-test', 'unit-test-legacy']);
   assert.deepEqual(Object.keys(host.json('nx.json').targetDefaults), ['@nx/angular:unit-test', 'unit-test']);
 });
@@ -548,8 +547,9 @@ test('nx: a default written for the executor, tokens in options, and a target un
 test('nx: a test target the generator can\'t read keeps nx.json\'s default', () => {
   // A package.json's script, its `nx.targets`, and a plugin that infers the target: none is in a project.json.
   for (const [files, plugins] of [
-    [{'libs/util/package.json': {name: 'util', scripts: {test: 'node --test'}}}],
-    [{'libs/tool/package.json': {name: 'tool', nx: {targets: {test: {command: 'jest'}}}}}],
+    [{'libs/util/package.json': {name: 'util', scripts: {test: 'node --test'}}, 'pnpm-workspace.yaml': 'packages:\n  - "apps/*"\n  - \'libs/**\'\n  - "!libs/a"\n\ncatalog:\n  vite: 8\n'}],
+    [{'libs/tool/package.json': {name: 'tool', nx: {targets: {test: {command: 'jest'}}}}, 'package.json': {name: 'ws', workspaces: {packages: ['libs/*']}, devDependencies: {nx: '24.1.1'}}}],
+    [{'libs/b/package.json': {name: 'b', scripts: {test: 'node --test'}}, 'libs/b/project.json': {name: 'b', targets: {lint: {}}}}],
     [{}, ['@nx/jest/plugin']],
     [{}, [{plugin: '@nx/vite/plugin', options: {testTargetName: 'test'}}]],
   ]) {
@@ -566,7 +566,10 @@ test('nx: a test target the generator can\'t read keeps nx.json\'s default', () 
   // A plugin that names its target otherwise, and the root package.json of a workspace, are no one's `test`.
   const host = nxWorkspace({'libs/a': {test: {}}});
   host.write('nx.json', JSON.stringify({...host.json('nx.json'), plugins: [{plugin: '@nx/jest/plugin', options: {targetName: 'jest'}}, '@nx/eslint/plugin']}, null, 2));
-  host.write('package.json', JSON.stringify({...host.json('package.json'), scripts: {test: 'nx run-many -t test'}}, null, 2));
+  host.write('package.json', JSON.stringify({...host.json('package.json'), scripts: {test: 'nx run-many -t test'}, workspaces: ['packages/*']}, null, 2));
+  // Nor is a package.json no package manager lists: a fixture's, or a tool's with scripts of its own.
+  host.write('tools/release/package.json', JSON.stringify({name: 'release', scripts: {test: 'node --test'}}));
+  host.write('libs/a/fixtures/app/package.json', JSON.stringify({name: 'fixture', scripts: {test: 'ng test'}}));
   convert(host, 'nx', {}, VERSIONS);
   assert.equal(host.json('nx.json').targetDefaults.test.executor, 'nx:run-commands');
 });
@@ -659,6 +662,99 @@ test('nx: with the old targets deleted, a new project gets no second config', ()
   assert.equal(host.json('libs/c/project.json').targets.test.options.command, 'vitest run');
 });
 
+test('nx: where a plugin of Nx loads every vitest.config, the generator\'s has a name it doesn\'t load', () => {
+  // @nx/vitest reads each vitest.config for its targets, and the generator's throws without a project.
+  for (const plugin of ['@nx/vitest', '@nx/vitest/plugin']) {
+    const host = nxWorkspace({'libs/a': {test: {}}});
+    host.write('nx.json', JSON.stringify({...host.json('nx.json'), plugins: [{plugin, options: {testTargetName: 'vitest'}}]}, null, 2));
+    convert(host, 'nx', {}, VERSIONS);
+    assert.equal(host.exists('vitest.config.mts'), false, plugin);
+    assert.ok(host.exists('vitest.ngp.config.mts'), plugin);
+    const target = host.json('nx.json').targetDefaults.test;
+    assert.equal(target.options.command, 'vitest run --config vitest.ngp.config.mts');
+    assert.deepEqual(target.inputs.slice(2, 4), ['{workspaceRoot}/vitest.ngp.config.mts', '{workspaceRoot}/vitest.ngp.setup.ts']);
+    // A second run changes nothing.
+    const after = new Map(host.map);
+    convert(host, 'nx', {}, VERSIONS);
+    assert.deepEqual(host.map, after);
+  }
+});
+
+test('nx: a default with options and no executor stops a conversion that would hand them to Vitest', () => {
+  const defaults = {cache: true, options: {watch: false}};
+  const projects = {'libs/a': {test: {executor: '@nx/angular:unit-test'}}, 'libs/jest': {test: {executor: '@nx/jest:jest'}}};
+  // Nx gives an executor-less default's options to a run-commands target, where they become flags.
+  const mixed = nxWorkspace(projects, {defaults});
+  const before = new Map(mixed.map);
+  const report = convert(mixed, 'nx', {}, VERSIONS);
+  assert.deepEqual([report.converted, report.skipped], [0, 1]);
+  assert.match(report.lines.join('\n'), /a: nx\.json's default for `test` has options and names no executor, and other projects keep it, so Nx would pass its options to Vitest/);
+  assert.deepEqual(mixed.map, before);
+
+  // Where every project converts, the default is the generator's and the options go with the old targets.
+  const all = nxWorkspace({'libs/a': projects['libs/a']}, {defaults});
+  assert.equal(convert(all, 'nx', {}, VERSIONS).converted, 1);
+  assert.deepEqual(all.json('nx.json').targetDefaults.test.options, {command: 'vitest run', env: {TEST_PROJECT: '{projectRoot}'}});
+  assert.deepEqual(all.json('nx.json').targetDefaults['test-legacy'], defaults);
+});
+
+test('nx: three runs over targets with different names write one config, and none calls it changed', () => {
+  const host = nxWorkspace({
+    'libs/a': {test: {options: {exclude: ['**/slow.spec.ts']}}},
+    'libs/b': {spec: {executor: '@nx/angular:unit-test'}},
+    'libs/c': {test: {}},
+  });
+  for (const project of ['c', 'b', 'a']) {
+    const report = convert(host, 'nx', {project}, VERSIONS);
+    assert.equal(report.converted, 1, project);
+    assert.doesNotMatch(report.lines.join('\n'), /has changed since/, project);
+  }
+  assert.match(host.read('vitest.config.mts'), /'libs\/a': \{exclude: \['src\/\*\*\/slow\.spec\.ts'\]\},/);
+});
+
+test('nx: a project with inputs of its own ends in steps where it does at once', () => {
+  const projects = {
+    'libs/a': {test: {inputs: ['default', '{projectRoot}/data.json'], cache: false, parallelism: false}},
+    'libs/b': {test: {}},
+  };
+  const atOnce = nxWorkspace(projects);
+  convert(atOnce, 'nx', {}, VERSIONS);
+  const inSteps = nxWorkspace(projects);
+  convert(inSteps, 'nx', {project: 'a'}, VERSIONS);
+  assert.equal(inSteps.json('libs/a/project.json').targets.test.executor, 'nx:run-commands');
+  convert(inSteps, 'nx', {project: 'b'}, VERSIONS);
+  for (const file of ['nx.json', 'libs/a/project.json', 'libs/b/project.json', 'vitest.config.mts']) {
+    assert.equal(inSteps.read(file), atOnce.read(file), file);
+  }
+  const packages = {externalDependencies: ['vitest', 'vite', '@push-based/vite-plugin-ngp', 'jsdom']};
+  assert.deepEqual(
+    atOnce.json('libs/a/project.json').targets.test,
+    {cache: false, inputs: ['default', '{projectRoot}/data.json', '{workspaceRoot}/vitest.config.mts', '{workspaceRoot}/vitest.setup.ts', packages], parallelism: false},
+    'and it keeps whether it is cached and whether it runs beside others',
+  );
+});
+
+test('nx: the new target is cached only where the old one was', () => {
+  const host = nxWorkspace({'libs/a': {test: {}}}, {defaults: {executor: '@nx/angular:unit-test', parallelism: false}});
+  convert(host, 'nx', {}, VERSIONS);
+  const target = host.json('nx.json').targetDefaults.test;
+  assert.equal('cache' in target, false);
+  assert.equal(target.parallelism, false);
+});
+
+test('nx: with the old targets deleted, a project that runs in a browser can\'t join a config that doesn\'t', () => {
+  const host = nxWorkspace({'libs/a': {test: {}}});
+  convert(host, 'nx', {}, VERSIONS);
+  host.write('libs/a/project.json', JSON.stringify({name: 'a', sourceRoot: 'libs/a/src', targets: {test: {}}}, null, 2));
+  host.write('libs/c/project.json', JSON.stringify({name: 'c', sourceRoot: 'libs/c/src', targets: {test: {executor: '@nx/angular:unit-test', options: {browsers: ['chromium']}}}}, null, 2));
+  host.write('libs/c/tsconfig.spec.json', '{}');
+  const before = new Map(host.map);
+  const report = convert(host, 'nx', {}, VERSIONS);
+  assert.deepEqual([report.converted, report.skipped], [0, 1]);
+  assert.match(report.lines.join('\n'), /c: it runs in a browser, and vitest\.config\.mts, which the generator can't write again, doesn't/);
+  assert.deepEqual(host.map, before);
+});
+
 test('nx: a project is called what Nx calls it', () => {
   const host = nxWorkspace({'apps/shop': {build: {executor: '@nx/angular:application', options: {polyfills: ['zone.js']}}, test: {options: {buildTarget: '@acme/shop:build:development'}}}});
   host.write('apps/shop/project.json', JSON.stringify({sourceRoot: 'apps/shop/src', targets: host.json('apps/shop/project.json').targets}, null, 2));
@@ -709,15 +805,50 @@ test('angular cli: the test script runs everything it ran, and a script of the r
   assert.match(report.lines.join('\n'), /Run them with: npx vitest /);
 });
 
+test('angular cli: the test script keeps how `ng test` was called, and an edited one is left alone', () => {
+  const workspace = (scripts) => {
+    const host = ngWorkspace({pkg: {scripts}, files: {'projects/lib/tsconfig.spec.json': '{}', 'projects/kit/tsconfig.spec.json': '{}'}});
+    const angular = host.json('angular.json');
+    angular.projects.lib = {projectType: 'library', root: 'projects/lib', sourceRoot: 'projects/lib/src', architect: {test: {builder: UNIT_TEST}}};
+    angular.projects.kit = {projectType: 'library', root: 'projects/kit', sourceRoot: 'projects/kit/src', architect: {test: {builder: '@angular/build:karma'}}};
+    host.write('angular.json', JSON.stringify(angular, null, 2));
+    return host;
+  };
+  // The library on Karma still runs once, as the script ran it, and through every later run.
+  const host = workspace({test: 'ng test --no-watch', 'test:ci': 'ng test --no-watch --coverage'});
+  const first = convert(host, 'angular', {project: 'app'}, VERSIONS);
+  assert.equal(host.json('package.json').scripts.test, 'vitest run && ng test --no-watch');
+  assert.match(first.lines.join('\n'), /Run them with: npm test \(`ng test` runs the projects that stay on it\)\./);
+  const second = convert(host, 'angular', {}, VERSIONS);
+  assert.equal(host.json('package.json').scripts.test, 'vitest run && vitest run --root projects/lib && ng test --no-watch');
+  // The command the report gives is the one that runs the project.
+  assert.match(second.lines.join('\n'), /The `test:ci` script calls `ng test`, which no longer runs lib: put `vitest run --root projects\/lib` there\./);
+
+  // A script the reader changed after a run is the reader's.
+  const edited = workspace({test: 'ng test'});
+  convert(edited, 'angular', {project: 'app'}, VERSIONS);
+  const pkg = edited.json('package.json');
+  edited.write('package.json', JSON.stringify({...pkg, scripts: {...pkg.scripts, test: 'vitest run --coverage && ng test'}}, null, 2));
+  convert(edited, 'angular', {}, VERSIONS);
+  assert.equal(edited.json('package.json').scripts.test, 'vitest run --coverage && ng test');
+  assert.equal(edited.json('package.json').scripts['test:lib'], 'vitest --root projects/lib');
+
+  // And so is one that ran Vitest before any run.
+  const theirs = workspace({test: 'vitest'});
+  const report = convert(theirs, 'angular', {project: 'app'}, VERSIONS);
+  assert.equal(theirs.json('package.json').scripts.test, 'vitest');
+  assert.match(report.lines.join('\n'), /Run them with: npx vitest /);
+});
+
 test('package.json keeps its layout, and Vitest\'s own packages move with Vitest', () => {
   const text =
     '{\n    "name": "app",\n    "workspaces": ["projects/*"],\n    "scripts": {"ng": "ng", "test": "ng test"},\n    "devDependencies": {\n        "zzz": "1.0.0",\n' +
-    '        "vitest": "^4.0.8",\n        "@vitest/coverage-v8": "^4.0.8",\n        "@vitest/ui": "^4.0.8"\n    }\n}\n';
+    '        "vitest": "^4.0.8",\n        "@vitest/coverage-v8": "^4.0.8",\n        "@vitest/eslint-plugin": "^1.3.4",\n        "@vitest/ui": "^4.0.8"\n    }\n}\n';
   const host = ngWorkspace({files: {'package.json': text}});
   const report = convert(host, 'angular', {}, VERSIONS);
   const written = host.read('package.json');
   assert.match(written, /\n {4}"workspaces": \["projects\/\*"\],\n {4}"scripts": \{"ng": "ng", "test": "vitest", "test:legacy": "ng run app:test-legacy"\},\n/);
-  assert.match(written, /\n {8}"zzz": "1\.0\.0",\n {8}"vitest": "\^5\.0\.0",\n {8}"@vitest\/coverage-v8": "\^5\.0\.0",\n {8}"@vitest\/ui": "\^5\.0\.0"\n/, 'in the order they were in');
+  assert.match(written, /\n {8}"zzz": "1\.0\.0",\n {8}"vitest": "\^5\.0\.0",\n {8}"@vitest\/coverage-v8": "\^5\.0\.0",\n {8}"@vitest\/eslint-plugin": "\^1\.3\.4",\n {8}"@vitest\/ui": "\^5\.0\.0"\n/, 'in the order they were in, and a package with versions of its own where it was');
   assert.match(report.lines.join('\n'), /@vitest\/ui \^5\.0\.0 \(was \^4\.0\.8\)/);
 
   // Nothing to add, nothing written.

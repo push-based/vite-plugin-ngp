@@ -319,7 +319,7 @@ export function renderConfig(input: ConfigInput): string {
   return (
     `${imports}\n\n` +
     `// One config for the unit tests of every project. Written by\n` +
-    `// \`nx g @push-based/vite-plugin-ngp:convert\` from what the \`${input.legacy}\` targets say. Nx runs\n` +
+    `// \`nx g @push-based/vite-plugin-ngp:convert\` from what each project's unit-test target said. Nx runs\n` +
     `// Vitest with TEST_PROJECT set to the folder of the project under test.\n` +
     `const workspace = import.meta.dirname;\n` +
     `const project = process.env['TEST_PROJECT'];\n` +
