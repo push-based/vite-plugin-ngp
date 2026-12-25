@@ -37,6 +37,7 @@ import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDA
 import {resolveToolchain, type Engine, type NgpDiagnostic} from './ngp-api.js';
 import {cacheScope, OutputCache} from './output-cache.js';
 import {polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
+import {vitestSetupPlugin} from './vitest-setup.js';
 import {
   buildReport,
   FIRST_CHECK_QUIET_MS,
@@ -237,6 +238,13 @@ export interface TestOptions {
    * real errors elsewhere, so leave it off unless specs need it.
    */
   runtimeScopes?: boolean;
+  /**
+   * Whether specs get the `polyfills`: imported ahead of the setup files, with zone.js's patch
+   * for Vitest when `zone.js` is one of them. Defaults to `true`. `false` is for a suite whose
+   * own setup file loads zone.js, in an order it depends on. `polyfills` then only tells the
+   * plugin the app runs on zone.js, so it rewrites `async` functions for it.
+   */
+  polyfills?: boolean;
 }
 
 /** What the compiler plugin shares with the other plugins. */
@@ -343,6 +351,9 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     optimizerPlugin(compiler.api),
     ...(polyfills.length > 0 ? [polyfillsPlugin(polyfills, () => compiler.api.entries())] : []),
     ...(usesZone(polyfills) ? [zoneAsyncPlugin()] : []),
+    // Specs have no entry module to put the polyfills in front of, and no `$localize` from the
+    // i18n option's dev server: a setup file loads them.
+    ...(isVitest() ? [vitestSetupPlugin(options.test?.polyfills === false ? [] : options.i18n ? [...polyfills, '@angular/localize/init'] : polyfills)] : []),
     ...(i18n ? [i18n] : []),
     ...(options.ssr && !isVitest()
       ? [

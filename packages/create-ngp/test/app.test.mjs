@@ -257,12 +257,9 @@ describe('scaffolded apps', {skip: noNgp}, () => {
       sh(dir, 'vp', ['add', '-D', `jsdom@${jsdomVersion}`, `@vitest/browser-playwright@${vitest}`, `playwright@${playwrightVersion}`]);
       writeFileSync(
         join(dir, 'src', 'test-setup.browser.ts'),
-        `import { getTestBed } from '@angular/core/testing';
-import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
-import { afterEach } from 'vite-plus/test';
+        `import { setupTestBed } from '@push-based/vite-plugin-ngp/testing';
 
-getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
-afterEach(() => getTestBed().resetTestingModule());
+setupTestBed();
 `,
       );
       writeFileSync(

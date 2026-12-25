@@ -368,18 +368,13 @@ export default defineConfig({
 });
 `;
 
-const TEST_SETUP = `// Domino's DOM as globals (\`Element\`, \`Node\`, \`Event\`, ...), the same DOM the server renders with.
-// It has to be the first import.
-import '@angular/platform-server/init';
-import { getTestBed } from '@angular/core/testing';
-import { platformServerTesting, ServerTestingModule } from '@angular/platform-server/testing';
-import { afterEach } from 'vitest';
+const TEST_SETUP = `// TestBed on the server platform: specs run in Node on Domino, the DOM Angular renders with on
+// the server. This import stays first, so Domino's globals (\`Element\`, \`Node\`, \`Event\`, ...) exist
+// before anything else loads Angular.
+import { setupTestBed } from '@push-based/vite-plugin-ngp/testing/server';
 
-getTestBed().initTestEnvironment(ServerTestingModule, platformServerTesting());
-
-// Angular registers this hook itself only when \`afterEach\` is a global, and Vitest's globals are
-// off by default. Without it, every test in a file shares one TestBed.
-afterEach(() => getTestBed().resetTestingModule());
+// Starts TestBed once and resets it around every test.
+setupTestBed();
 `;
 
 /** Writes what `plan` returns. */
