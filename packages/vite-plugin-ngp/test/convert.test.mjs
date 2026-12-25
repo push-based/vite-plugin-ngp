@@ -553,9 +553,10 @@ test('nx g: converts a workspace through Nx\'s CLI, and each project\'s specs pa
   assert.equal(targets['test-legacy'].executor, '@nx/angular:unit-test');
   assert.deepEqual(targets['test-legacy'].options, {setupFiles: ['tools/test-setup.ts'], watch: false});
 
-  // zone.js, Sass, the path alias and nx.json's setup file for the app. Providers and no zone.js for the library.
+  // zone.js, Sass, the path alias and nx.json's setup file for the app. Providers, no zone.js and
+  // what ng-package.json says about styles for the library.
   assert.equal(await vitest(root, {TEST_PROJECT: 'apps/shop'}), 3);
-  assert.equal(await vitest(root, {TEST_PROJECT: 'libs/ui'}), 2);
+  assert.equal(await vitest(root, {TEST_PROJECT: 'libs/ui'}), 3);
 });
 
 /** The Angular CLI's tree, as much of it as a schematic is handed, on a folder. */

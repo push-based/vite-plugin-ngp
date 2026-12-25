@@ -4,6 +4,7 @@
   "sourceRoot": "libs/ui/src",
   "tags": ["type:ui"],
   "targets": {
+    "build": {"executor": "@nx/angular:package", "options": {"project": "libs/ui/ng-package.json"}},
     "test": {
       "options": {"polyfills": [], "providersFile": "libs/ui/src/test-providers.ts"}
     }

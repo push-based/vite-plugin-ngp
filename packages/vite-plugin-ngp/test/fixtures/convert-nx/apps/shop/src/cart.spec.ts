@@ -12,10 +12,9 @@ describe('Cart', () => {
     expect(fixture.nativeElement.textContent).toContain('2.50');
   }));
 
-  it('compiles its inline styles as Sass', () => {
-    const fixture = TestBed.createComponent(Cart);
-    fixture.detectChanges();
-    expect(getComputedStyle(fixture.nativeElement).display).toBe('block');
+  it('compiles its inline styles as Sass, the build target\'s inlineStyleLanguage', () => {
+    TestBed.createComponent(Cart).detectChanges();
+    expect(document.head.textContent).toMatch(/ui-price\[[^\]]+\]\s*\{\s*margin:\s*8px/);
   });
 
   it('ran the setup file of nx.json', () => {

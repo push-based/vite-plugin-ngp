@@ -164,7 +164,23 @@ export function planUnitTest(host: Host, workspace: Workspace, project: Project,
   }
 
   // The unit-test builder takes what the app is built with from the build target.
-  const build: Options = findTarget(workspace, project, String(options['buildTarget'] ?? '::development'))?.options ?? {};
+  const found = findTarget(workspace, project, String(options['buildTarget'] ?? '::development'));
+  const build: Options = {...found?.options};
+  if (/:(ng-packagr|ng-packagr-lite|package)$/.test(found?.target.executor ?? '')) {
+    // A library built with ng-packagr says in its ng-package.json what an app's build target says in its options.
+    const file = typeof build['project'] === 'string' ? build['project'] : path.join(project.root, 'ng-package.json');
+    let ngPackage: {inlineStyleLanguage?: string; lib?: {styleIncludePaths?: string[]}} | undefined;
+    try {
+      ngPackage = readJson(host, file);
+    } catch {
+      // The builder stops on a file it can't read. The conversion goes on without what the file says.
+    }
+    build['inlineStyleLanguage'] ??= ngPackage?.inlineStyleLanguage;
+    const includePaths = strings(ngPackage?.lib?.styleIncludePaths).map((dir) => path.join(path.dirname(file), dir));
+    if (includePaths.length > 0) {
+      build['stylePreprocessorOptions'] ??= {includePaths};
+    }
+  }
   for (const option of ['loader', 'conditions', 'externalDependencies']) {
     if (build[option] !== undefined && JSON.stringify(build[option]) !== '{}' && JSON.stringify(build[option]) !== '[]') {
       notes.push(`the build target's \`${option}\` isn't carried over: Migrating from ng build says where it goes in a Vite config`);

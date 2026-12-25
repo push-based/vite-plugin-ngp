@@ -10,7 +10,8 @@
         "browser": "apps/shop/src/main.ts",
         "polyfills": ["zone.js"],
         "tsConfig": "apps/shop/tsconfig.app.json",
-        "inlineStyleLanguage": "scss"
+        "inlineStyleLanguage": "scss",
+        "stylePreprocessorOptions": {"includePaths": ["libs/ui/src/styles"]}
       },
       "configurations": {"production": {}, "development": {"optimization": false}},
       "defaultConfiguration": "production"
