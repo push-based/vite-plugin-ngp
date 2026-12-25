@@ -9,7 +9,9 @@ import {vitePath} from './windows-paths.js';
 
 /** The slice of Vitest's `configureVitest` hook this file uses, typed by hand. */
 interface VitestProject {
-  project: {config: {setupFiles: string[]; browser?: {enabled?: boolean}}};
+  /** The running Vitest. `distPath` is its own `dist` folder. */
+  vitest?: {distPath?: string};
+  project: {config: {setupFiles: string[]; browser?: {enabled?: boolean}}; vite?: {config: ResolvedConfig}};
 }
 
 /** The package's testing entries, `dist/testing/`, in Vite's form. */
@@ -17,8 +19,10 @@ const TESTING_DIR = vitePath(fileURLToPath(new URL('./testing/', import.meta.url
 /** Where each project's setup file is written, under Vite's cache directory. */
 const SETUP_DIR = 'vite-plugin-ngp';
 const SETUP_NAME = /[\\/]vite-plugin-ngp[\\/]vitest-setup-[0-9a-f]+\.mjs$/;
-/** The module a zone.js app's specs get for `vitest`: Vitest's exports, with the patched test functions. */
+/** The module a zone.js app's specs get for `vitest`: Vitest's exports, with the wrapped test functions. */
 const ZONE_VITEST = '\0vite-plugin-ngp:zone-vitest:';
+/** What specs import Vitest's API from. */
+const VITEST_IDS = ['vitest', 'vite-plus/test'];
 /** Vitest's functions that take a test's or a hook's body, which a zone.js app runs in the ProxyZone. */
 const PATCHED_NAMES = ['it', 'test', 'beforeEach', 'afterEach', 'beforeAll', 'afterAll'];
 
@@ -50,6 +54,7 @@ export function vitestSetupPlugin(polyfills: string[]): Plugin & {configureVites
   const zone = usesZone(polyfills);
   /** The setup files this plugin wrote, in Vite's form. */
   const written = new Set<string>();
+
   /** A module of the plugin's own, which resolves its imports as the app would and keeps Vitest's own `vitest`. */
   const isOwn = (file: string) => file.startsWith(TESTING_DIR) || written.has(file);
 
@@ -66,7 +71,8 @@ export function vitestSetupPlugin(polyfills: string[]): Plugin & {configureVites
         optimizeDeps: {
           include: [
             ...polyfillImports(polyfills, root, 'client').filter((p) => !path.isAbsolute(p)),
-            ...(zone ? ['zone.js/testing'] : []),
+            // An app with a polyfills file counts as a zone.js app, and may not have zone.js.
+            ...(zone && packageDir(root, 'zone.js') ? ['zone.js/testing'] : []),
           ],
         },
         // In Node, Vitest would leave the testing entries to Node as part of a package, and Node
@@ -80,9 +86,12 @@ export function vitestSetupPlugin(polyfills: string[]): Plugin & {configureVites
     },
 
     resolveId: {
+      // Ahead of every other plugin's, aliases included. Vite+ resolves `vite-plus/test` again
+      // from its own folder, and a resolver behind it would take the spec's import for Vite+'s.
+      order: 'pre',
       filter: {id: /^[^./\0]/},
       async handler(id, importer, options) {
-        const redirect = zone && (id === 'vitest' || id === 'vite-plus/test');
+        const redirect = zone && VITEST_IDS.includes(id);
         // Every bare import of the run comes through here, so the path work waits for a cheap test.
         if (!importer || importer.startsWith('\0') || !(redirect || importer.includes('vite-plugin-ngp'))) {
           return null;
@@ -91,7 +100,7 @@ export function vitestSetupPlugin(polyfills: string[]): Plugin & {configureVites
         // The plugin's own modules belong to a package that doesn't depend on Angular or zone.js,
         // or sit in the cache directory. What they import is the app's.
         if (isOwn(from)) {
-          return this.resolve(id, path.join(config.root, 'index.html'), {...options, skipSelf: true});
+          return this.resolve(id, path.join(this.environment.config.root, 'index.html'), {...options, skipSelf: true});
         }
         return redirect && !/\/node_modules\//.test(from) ? ZONE_VITEST + id : null;
       },
@@ -111,16 +120,19 @@ export function vitestSetupPlugin(polyfills: string[]): Plugin & {configureVites
       },
     },
 
-    configureVitest({project}) {
+    configureVitest({project, vitest}) {
+      // The project's own config: projects that extend the root config share this plugin, and
+      // each has its root and its cache directory.
+      const {root, cacheDir} = project.vite?.config ?? config;
       const browser = project.config.browser?.enabled === true;
       const code = setupCode({
-        vitest: vitestSpecifier(config.root),
-        client: polyfillImports(polyfills, config.root, 'client'),
-        server: polyfillImports(polyfills, config.root, 'server'),
+        vitest: vitestSpecifier(root, vitest?.distPath),
+        client: polyfillImports(polyfills, root, 'client'),
+        server: polyfillImports(polyfills, root, 'server'),
         browser,
         zone,
       });
-      const file = path.join(config.cacheDir, SETUP_DIR, `vitest-setup-${createHash('sha256').update(code).digest('hex').slice(0, 12)}.mjs`);
+      const file = path.join(cacheDir, SETUP_DIR, `vitest-setup-${createHash('sha256').update(code).digest('hex').slice(0, 12)}.mjs`);
       // Named by its content, so projects and processes that share a cache directory never write
       // over a file another one is reading.
       if (!fs.existsSync(file)) {
@@ -138,26 +150,30 @@ export function vitestSetupPlugin(polyfills: string[]): Plugin & {configureVites
   };
 }
 
-/** What specs import Vitest's API from: `vite-plus/test` in a Vite+ app, `vitest` otherwise. */
-function vitestSpecifier(root: string): string {
-  return packageJson(root, 'vite-plus') ? 'vite-plus/test' : 'vitest';
+/**
+ * What the setup file imports Vitest's API from, so it gets the copy that runs the specs:
+ * `vite-plus/test` when the running Vitest is the one Vite+ brings, `vitest` otherwise. A project
+ * can have Vite+ installed and still be run by a Vitest of its own.
+ */
+function vitestSpecifier(root: string, distPath: string | undefined): string {
+  const vitePlus = packageDir(root, 'vite-plus');
+  if (!vitePlus || !distPath) {
+    return vitePlus ? 'vite-plus/test' : 'vitest';
+  }
+  const bundled = packageDir(vitePlus, 'vitest');
+  return bundled && fs.realpathSync(bundled) === fs.realpathSync(path.dirname(distPath)) ? 'vite-plus/test' : 'vitest';
 }
 
-/** A package's `package.json` as the app at `root` resolves it, or null when it isn't installed. */
-function packageJson(root: string, name: string): {version: string} | null {
-  try {
-    const main = createRequire(path.join(root, 'package.json')).resolve(name);
-    for (let dir = path.dirname(main); dir !== path.dirname(dir); dir = path.dirname(dir)) {
-      const file = path.join(dir, 'package.json');
-      if (fs.existsSync(file)) {
-        const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as {name?: string; version: string};
-        if (manifest.name === name) {
-          return manifest;
-        }
-      }
+/**
+ * The folder of a package as code in the folder `from` finds it, or null when it isn't installed.
+ * By folder, not through the package's `exports`, which need not list its `package.json`.
+ */
+function packageDir(from: string, name: string): string | null {
+  const real = fs.existsSync(from) ? fs.realpathSync(from) : from;
+  for (const modules of createRequire(path.join(real, 'package.json')).resolve.paths(name) ?? []) {
+    if (fs.existsSync(path.join(modules, name, 'package.json'))) {
+      return path.join(modules, name);
     }
-  } catch {
-    // Not installed.
   }
   return null;
 }
@@ -216,23 +232,28 @@ if (typeof Zone !== 'undefined') {
       return Object.defineProperties(wrapped, {name: {value: body.name}, toString: {value: () => body.toString()}});
     };
     // All of a function's API stays: its modifiers, chained ones, and what they return, such as
-    // the test function of test.extend(). The body is the last function among the arguments.
+    // the test function of test.extend(). The body is the last function among the arguments,
+    // unless the first is a list: each() and for() take cases, which can be functions too.
     const patch = (api) =>
       new Proxy(api, {
         apply(target, self, args) {
-          const body = args.findLastIndex((arg) => typeof arg === 'function');
+          const body = Array.isArray(args[0]) ? -1 : args.findLastIndex((arg) => typeof arg === 'function');
           const result = Reflect.apply(target, self, args.map((arg, i) => (i === body ? inZone(arg) : arg)));
           return typeof result === 'function' ? patch(result) : result;
         },
         get(target, name) {
           const value = Reflect.get(target, name);
           // Vitest's own properties. What a function inherits, apply() and call(), comes back
-          // to the trap above by itself.
-          return typeof value === 'function' && Object.hasOwn(target, name) ? patch(value) : value;
+          // to the trap above by itself, and a proxy has to return a property that can't change,
+          // such as \`fn\`, as it is.
+          const own = Object.getOwnPropertyDescriptor(target, name);
+          return typeof value === 'function' && own && (own.configurable || own.writable || own.get) ? patch(value) : value;
         },
       });
     globalThis[key] = Object.fromEntries(names.map((name) => [name, patch(vitest[name])]));
   }
+  // Angular's cleanup resets the ProxyZone it finds itself in, as under Jasmine and Jest.
+  globalThis[Symbol.for(${JSON.stringify(HOOKS_KEY)})] = {beforeEach: globalThis[key].beforeEach, afterEach: globalThis[key].afterEach};
   // With \`globals: true\` specs call the globals. Specs that import from 'vitest' get the same
   // functions through the plugin.
   for (const name of names) {

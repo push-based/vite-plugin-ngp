@@ -239,10 +239,10 @@ export interface TestOptions {
    */
   runtimeScopes?: boolean;
   /**
-   * Whether specs get the `polyfills`: imported ahead of the setup files, with zone.js's patch
-   * for Vitest when `zone.js` is one of them. Defaults to `true`. `false` is for a suite whose
-   * own setup file loads zone.js, in an order it depends on. `polyfills` then only tells the
-   * plugin the app runs on zone.js, so it rewrites `async` functions for it.
+   * Whether specs get the `polyfills`: imported ahead of the setup files, and with `zone.js`
+   * among them every test run in zone.js's ProxyZone. Defaults to `true`. `false` is for a suite
+   * whose own setup file loads zone.js, in an order it depends on. `polyfills` then only tells
+   * the plugin the app runs on zone.js, so it rewrites `async` functions for it.
    */
   polyfills?: boolean;
 }

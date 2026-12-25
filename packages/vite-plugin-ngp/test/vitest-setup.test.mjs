@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createRequire} from 'node:module';
+import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {test} from 'node:test';
 import {promisify} from 'node:util';
@@ -17,7 +18,7 @@ const ZONE = {polyfills: ['zone.js']};
 /** The same tests twice, which pass only in zone.js's ProxyZone: once on Vitest's globals, once on imports. */
 const GLOBALS_SPEC = 'src/zone-globals.spec.ts';
 const IMPORTS_SPEC = 'src/zone-imports.spec.ts';
-const ZONE_TESTS = 15;
+const ZONE_TESTS = 17;
 /** Seven tests on what `setupTestBed()` promises, and three in a second file. */
 const TESTBED_SPECS = ['src/testbed.spec.ts', 'src/document.spec.ts'];
 const TESTBED_TESTS = 10;
@@ -116,6 +117,18 @@ test('zone.js: the setup file works from a cache directory in node_modules, Vite
   // Vitest leaves node_modules to Node unless told otherwise, and the fixture's own cache
   // directory is outside it.
   assertPassed(await run('zone-cache-dir', [GLOBALS_SPEC, IMPORTS_SPEC, ...TESTBED_SPECS], {plugin: ZONE, vitest: {globals: true}, zone: true, cacheDir: 'node_modules/.vite'}), 2 * ZONE_TESTS + TESTBED_TESTS);
+});
+
+test('zone.js: a project with Vite+ installed that runs its own Vitest gets that Vitest\'s hooks', async () => {
+  // A vite-plus that brings a Vitest of its own, which isn't the one running. Its `vite-plus/test`
+  // doesn't exist, so the run fails if the setup file imports it.
+  const prepare = async (root) => {
+    for (const [dir, name] of [['node_modules/vite-plus', 'vite-plus'], ['node_modules/vite-plus/node_modules/vitest', 'vitest']]) {
+      await fs.mkdir(path.join(root, dir), {recursive: true});
+      await fs.writeFile(path.join(root, dir, 'package.json'), JSON.stringify({name, version: '0.0.0'}));
+    }
+  };
+  assertPassed(await run('zone-vite-plus-installed', [IMPORTS_SPEC, ...TESTBED_SPECS], {plugin: ZONE, zone: true, prepare}), ZONE_TESTS + TESTBED_TESTS);
 });
 
 const POLYFILLS = {polyfills: ['src/polyfills.ts', '@angular/localize/init']};
