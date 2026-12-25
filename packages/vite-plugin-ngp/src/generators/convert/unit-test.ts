@@ -48,6 +48,8 @@ export interface Plan {
   problems: string[];
   /** What the reader should know about a target that was converted. */
   notes: string[];
+  /** Whether the target says `watch: false`: it runs once where `ng test` would watch. */
+  once: boolean;
 }
 
 /** What the conversion reads of each option: every option of the unit-test builder as of Angular 22.3. */
@@ -124,7 +126,9 @@ function compilerOption(host: Host, file: string, name: string, seen = new Set<s
  */
 function patterns(host: Host, project: Project, list: string[]): string[] {
   const prefix = path.relative(project.root || '.', project.sourceRoot || '.');
-  return list.flatMap((pattern) => {
+  return list.flatMap((written) => {
+    // The builder takes a pattern that starts at the workspace root as well, and cuts the source root off it.
+    const pattern = project.sourceRoot && written.startsWith(`${project.sourceRoot}/`) ? written.slice(project.sourceRoot.length + 1) : written;
     const file = path.join(project.sourceRoot, pattern);
     const local = path.join(prefix, pattern);
     if (/[*?{}[\]!]/.test(pattern) || !host.exists(file)) {
@@ -160,6 +164,16 @@ export function planUnitTest(host: Host, workspace: Workspace, project: Project,
       problems.push(`\`${option}\` is an option the generator doesn't know`);
     }
   }
+  // `options` has the default configuration's in it. Any other configuration is a run nobody can ask the config for.
+  const inDefault = (target.defaultConfiguration ?? '').split(',').map((name) => name.trim());
+  const configurations = Object.entries(target.configurations ?? {})
+    .filter(([name, values]) => !inDefault.includes(name) && Object.keys(values ?? {}).some((option) => !RUN_ONLY.has(option)))
+    .map(([name]) => name);
+  if (configurations.length > 0) {
+    notes.push(
+      `its ${configurations.length === 1 ? 'configuration' : 'configurations'} ${configurations.join(', ')} ${configurations.length === 1 ? "isn't" : "aren't"} carried over: the config says what \`options\` says, and Vitest's flags or a mode say the rest`,
+    );
+  }
   if (options['runner'] !== undefined && options['runner'] !== 'vitest') {
     problems.push(`it runs ${String(options['runner'])} (\`runner\`), and only the Vitest runner converts`);
   }
@@ -167,7 +181,8 @@ export function planUnitTest(host: Host, workspace: Workspace, project: Project,
   // The unit-test builder takes what the app is built with from the build target.
   const found = findTarget(workspace, project, String(options['buildTarget'] ?? '::development'));
   const build: Options = {...found?.options};
-  if (/:(ng-packagr|ng-packagr-lite|package)$/.test(found?.target.executor ?? '')) {
+  const packagr = /:(ng-packagr|ng-packagr-lite|package)$/.test(found?.target.executor ?? '');
+  if (packagr) {
     // A library built with ng-packagr says in its ng-package.json what an app's build target says in its options.
     const file = typeof build['project'] === 'string' ? build['project'] : path.join(project.root, 'ng-package.json');
     let ngPackage: {inlineStyleLanguage?: string; lib?: {styleIncludePaths?: string[]}} | undefined;
@@ -191,11 +206,12 @@ export function planUnitTest(host: Host, workspace: Workspace, project: Project,
   const explicit = typeof options['tsConfig'] === 'string' ? options['tsConfig'] : undefined;
   const tsconfigFile =
     explicit ??
-    [path.join(project.root, 'tsconfig.spec.json'), build['tsConfig'], path.join(project.root, 'tsconfig.json')]
+    // Of a library built with ng-packagr the builder takes the styles' settings and nothing else.
+    [path.join(project.root, 'tsconfig.spec.json'), packagr ? undefined : build['tsConfig'], path.join(project.root, 'tsconfig.json')]
       .filter((file): file is string => typeof file === 'string')
       .find((file) => host.exists(file));
   if (!tsconfigFile) {
-    problems.push('it has no tsconfig.spec.json and no `tsConfig`');
+    problems.push('it has no tsconfig: no `tsConfig`, no tsconfig.spec.json and no tsconfig.json in its folder');
   } else if (!host.exists(tsconfigFile)) {
     problems.push(`its tsconfig, ${tsconfigFile}, doesn't exist`);
   }
@@ -216,16 +232,24 @@ export function planUnitTest(host: Host, workspace: Workspace, project: Project,
   }
 
   const browsers: string[] = [];
-  let headless = typeof options['headless'] === 'boolean' ? options['headless'] : null;
+  const named: boolean[] = [];
   for (const browser of strings(options['browsers'])) {
     const lower = browser.toLowerCase();
     const bare = lower.endsWith('headless') ? lower.slice(0, -'headless'.length) : lower;
-    // Karma's names: `ChromeHeadless` is headless everywhere, unless `headless` says otherwise.
-    headless ??= bare !== lower ? true : null;
+    named.push(bare !== lower);
     if (PLAYWRIGHT[bare]) {
       browsers.push(PLAYWRIGHT[bare]);
     } else {
       problems.push(`\`browsers\` names ${browser}, which Playwright doesn't run`);
+    }
+  }
+  // Without browsers the builder ignores `headless`. With them, the option decides, and without it Karma's
+  // names do: `ChromeHeadless` is headless everywhere.
+  let headless: boolean | null = null;
+  if (named.length > 0) {
+    headless = typeof options['headless'] === 'boolean' ? options['headless'] : named.some(Boolean) ? true : null;
+    if (typeof options['headless'] !== 'boolean' && named.some(Boolean) && !named.every(Boolean)) {
+      notes.push('`browsers` names some browsers headless and some not, and the config runs them all headless: set `headless` on a browser instance to open its window');
     }
   }
   if (browsers.length > 0 && !installed.has('@vitest/browser-playwright') && ['@vitest/browser-webdriverio', '@vitest/browser-preview'].some((p) => installed.has(p))) {
@@ -286,5 +310,5 @@ export function planUnitTest(host: Host, workspace: Workspace, project: Project,
     testNamePattern: typeof options['filter'] === 'string' ? options['filter'] : null,
     coverage: Object.keys(coverage).length > 0 ? coverage : null,
   };
-  return {settings, problems, notes};
+  return {settings, problems, notes, once: options['watch'] === false};
 }

@@ -27,6 +27,8 @@ export interface Target {
   configurations?: Record<string, Options>;
   defaultConfiguration?: string;
   inputs?: unknown[];
+  outputs?: unknown[];
+  dependsOn?: unknown[];
 }
 
 export interface Project {
@@ -48,6 +50,12 @@ export interface Workspace {
   targetDefaults: Record<string, Target>;
   /** nx.json's `namedInputs`. */
   namedInputs: Record<string, unknown>;
+  /**
+   * Names of targets that projects get from somewhere other than a project.json: a package.json's
+   * scripts or its `nx.targets`, or a plugin in nx.json that infers them. The generator can't
+   * read those targets, and nx.json's default for such a name is theirs too.
+   */
+  unseenTargets: Set<string>;
 }
 
 const UNIT_TEST = new Set(['@angular/build:unit-test', '@nx/angular:unit-test']);
@@ -68,16 +76,16 @@ export function readJson<T>(host: Host, file: string): T | undefined {
 
 const SKIPPED = new Set(['node_modules', 'dist', 'tmp', 'coverage']);
 
-/** Every project.json below `dir`, leaving out dependencies, output and dot folders. */
-function projectFiles(host: Host, dir: string, found: string[] = []): string[] {
-  for (const name of host.children(dir).sort()) {
-    const file = path.join(dir, name);
+/** Every file called `name` below `dir`, leaving out dependencies, output and dot folders. */
+function filesNamed(host: Host, name: string, dir = '', found: string[] = []): string[] {
+  for (const entry of host.children(dir).sort()) {
+    const file = path.join(dir, entry);
     if (host.isFile(file)) {
-      if (name === 'project.json') {
+      if (entry === name) {
         found.push(file);
       }
-    } else if (!name.startsWith('.') && !SKIPPED.has(name)) {
-      projectFiles(host, file, found);
+    } else if (!entry.startsWith('.') && !SKIPPED.has(entry)) {
+      filesNamed(host, name, file, found);
     }
   }
   return found;
@@ -89,6 +97,20 @@ interface ProjectJson {
   targets?: Record<string, Target>;
 }
 
+interface ProjectPackageJson {
+  name?: string;
+  scripts?: Record<string, string>;
+  nx?: {targets?: Record<string, unknown>};
+}
+
+/** Nx's plugins that infer a test target, and the option of each that names it. `test` when unset. */
+const TEST_PLUGINS: Record<string, string> = {
+  '@nx/jest/plugin': 'targetName',
+  '@nx/vite/plugin': 'testTargetName',
+  '@nx/vitest': 'testTargetName',
+  '@nx/vitest/plugin': 'testTargetName',
+};
+
 interface AngularJson {
   projects?: Record<string, {root?: string; sourceRoot?: string; architect?: Record<string, AngularTarget>; targets?: Record<string, AngularTarget>}>;
 }
@@ -98,6 +120,7 @@ type AngularTarget = Target & {builder?: string};
 interface NxJson {
   targetDefaults?: Record<string, Target>;
   namedInputs?: Record<string, unknown>;
+  plugins?: (string | {plugin?: string; options?: Record<string, unknown>})[];
 }
 
 function clean(dir: string): string {
@@ -107,11 +130,19 @@ function clean(dir: string): string {
 
 export function readNxWorkspace(host: Host): Workspace {
   const nx = readJson<NxJson>(host, 'nx.json') ?? {};
-  const projects = projectFiles(host, '').map((file): Project => {
+  const packageOf = (root: string): ProjectPackageJson | undefined => {
+    try {
+      return readJson<ProjectPackageJson>(host, path.join(root, 'package.json'));
+    } catch {
+      return undefined;
+    }
+  };
+  const projects = filesNamed(host, 'project.json').map((file): Project => {
     const json = readJson<ProjectJson>(host, file)!;
     const root = clean(path.dirname(file));
     return {
-      name: json.name ?? path.basename(root),
+      // As Nx names a project: project.json's name, the package's, then the folder's.
+      name: json.name ?? packageOf(root)?.name ?? (path.basename(root) || 'root'),
       root,
       sourceRoot: clean(json.sourceRoot ?? path.join(root, 'src')),
       file,
@@ -119,7 +150,36 @@ export function readNxWorkspace(host: Host): Workspace {
       targets: json.targets ?? {},
     };
   });
-  return {kind: 'nx', projects, targetDefaults: nx.targetDefaults ?? {}, namedInputs: nx.namedInputs ?? {}};
+
+  const unseenTargets = new Set<string>();
+  for (const file of filesNamed(host, 'package.json')) {
+    const root = clean(path.dirname(file));
+    const project = projects.find((p) => p.root === root);
+    const json = packageOf(root);
+    // The root package.json is a project only when it says so, or beside a project.json.
+    if (!json || (root === '' && !json.nx && !project)) {
+      continue;
+    }
+    for (const name of [...Object.keys(json.scripts ?? {}), ...Object.keys(json.nx?.targets ?? {})]) {
+      if (!project?.targets[name]) {
+        unseenTargets.add(name);
+      }
+    }
+  }
+  for (const entry of nx.plugins ?? []) {
+    const plugin = typeof entry === 'string' ? entry : entry.plugin;
+    const options = typeof entry === 'string' ? {} : (entry.options ?? {});
+    for (const value of Object.values(options)) {
+      if (typeof value === 'string') {
+        unseenTargets.add(value);
+      }
+    }
+    const option = plugin === undefined ? undefined : TEST_PLUGINS[plugin];
+    if (option !== undefined && options[option] === undefined) {
+      unseenTargets.add('test');
+    }
+  }
+  return {kind: 'nx', projects, targetDefaults: nx.targetDefaults ?? {}, namedInputs: nx.namedInputs ?? {}, unseenTargets};
 }
 
 export function readAngularWorkspace(host: Host): Workspace {
@@ -132,7 +192,7 @@ export function readAngularWorkspace(host: Host): Workspace {
     );
     return {name, root, sourceRoot: clean(project.sourceRoot ?? path.join(root, 'src')), file: 'angular.json', targetsPath: ['projects', name, key], targets};
   });
-  return {kind: 'angular', projects, targetDefaults: {}, namedInputs: {}};
+  return {kind: 'angular', projects, targetDefaults: {}, namedInputs: {}, unseenTargets: new Set()};
 }
 
 /** nx.json's default for a target: the one under its executor, else the one under its name. */

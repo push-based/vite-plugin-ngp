@@ -176,13 +176,18 @@ function indentOf(text: string, offset: number): string {
   return /^[ \t]*/.exec(line)![0];
 }
 
-/** One level of the file's indentation: what its first indented line starts with. */
+/** One level of the file's indentation: what its first indented property starts with. */
 function indentUnit(text: string): string {
-  return /\n([ \t]+)\S/.exec(text)?.[1] ?? '  ';
+  return /\n([ \t]+)"/.exec(text)?.[1] ?? '  ';
 }
 
-function render(value: unknown, unit: string, indent: string): string {
-  return JSON.stringify(value, null, unit).replaceAll('\n', `\n${indent}`);
+/** The file's line ending. */
+function eolOf(text: string): string {
+  return text.includes('\r\n') ? '\r\n' : '\n';
+}
+
+function render(value: unknown, text: string, indent: string): string {
+  return JSON.stringify(value, null, indentUnit(text)).replaceAll('\n', `${eolOf(text)}${indent}`);
 }
 
 /**
@@ -208,21 +213,40 @@ export function insertProperty(text: string, file: string, path: readonly string
     return insertProperty(text, file, path.slice(0, -1), path.at(-1)!, {[name]: value});
   }
   const unit = indentUnit(text);
+  const eol = eolOf(text);
   const first = object.properties[0];
   // An object written on one line stays on one line.
   const inline = first ? !text.slice(object.start, first.start).includes('\n') : false;
   const indent = first && !inline ? indentOf(text, first.start) : indentOf(text, object.start) + unit;
-  const entry = `${JSON.stringify(name)}: ${render(value, unit, inline ? indentOf(text, object.start) : indent)}`;
+  const entry = `${JSON.stringify(name)}: ${render(value, text, inline ? indentOf(text, object.start) : indent)}`;
 
   const next = before === undefined ? undefined : object.properties.find((p) => p.name === before);
   if (next) {
-    return text.slice(0, next.start) + entry + (inline ? ', ' : `,\n${indent}`) + text.slice(next.start);
+    return text.slice(0, next.start) + entry + (inline ? ', ' : `,${eol}${indent}`) + text.slice(next.start);
   }
   const last = object.properties.at(-1);
   if (last) {
-    return text.slice(0, last.value.end) + (inline ? ', ' : `,\n${indent}`) + entry + text.slice(last.value.end);
+    return text.slice(0, last.value.end) + (inline ? ', ' : `,${eol}${indent}`) + entry + text.slice(last.value.end);
   }
-  return `${text.slice(0, object.start)}{\n${indent}${entry}\n${indentOf(text, object.start)}}${text.slice(object.end)}`;
+  // An empty object may still hold a comment, which stays ahead of the new property.
+  const inside = text.slice(object.start + 1, object.end - 1).replace(/[ \t]+$/, '');
+  const kept = inside.trim() === '' ? eol : inside.endsWith('\n') ? inside : inside + eol;
+  return `${text.slice(0, object.start)}{${kept}${indent}${entry}${eol}${indentOf(text, object.start)}}${text.slice(object.end)}`;
+}
+
+/**
+ * Copies the property `from` of the object at `path`, as it's written, to a property `to` right
+ * after it. Returns the text unchanged when the object has no such property.
+ */
+export function copyProperty(text: string, file: string, path: readonly string[], from: string, to: string): string {
+  const object = objectAt(text, file, path);
+  const property = object?.properties.find((p) => p.name === from);
+  if (!object || !property) {
+    return text;
+  }
+  const inline = !text.slice(object.start, object.properties[0].start).includes('\n');
+  const copy = JSON.stringify(to) + text.slice(property.end, property.value.end);
+  return text.slice(0, property.value.end) + (inline ? ', ' : `,${eolOf(text)}${indentOf(text, property.start)}`) + copy + text.slice(property.value.end);
 }
 
 /** Replaces the value of the property `name` of the object at `path`, or adds the property. */
@@ -231,5 +255,5 @@ export function setProperty(text: string, file: string, path: readonly string[],
   if (!property) {
     return insertProperty(text, file, path, name, value);
   }
-  return text.slice(0, property.value.start) + render(value, indentUnit(text), indentOf(text, property.start)) + text.slice(property.value.end);
+  return text.slice(0, property.value.start) + render(value, text, indentOf(text, property.start)) + text.slice(property.value.end);
 }

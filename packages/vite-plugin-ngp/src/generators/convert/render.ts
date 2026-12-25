@@ -26,7 +26,8 @@ class Code {
 }
 
 function quote(text: string): string {
-  return `'${text.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('\n', '\\n')}'`;
+  // JSON's escapes are TypeScript's. Only the quote differs.
+  return `'${JSON.stringify(text).slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'")}'`;
 }
 
 function literal(value: unknown): string {
@@ -97,6 +98,11 @@ export function ownSettings(settings: Settings, common: Settings): Partial<Setti
   return Object.fromEntries((Object.keys(TYPES) as Key[]).filter((key) => !same(settings[key], common[key])).map((key) => [key, settings[key]]));
 }
 
+/** Everything a config has to say for a project with these settings, when there is nothing to compare them with. */
+export function allSettings(settings: Settings): Partial<Settings> {
+  return ownSettings(settings, UNSET as Settings);
+}
+
 /** `own` as the line a reader adds to the table of a config the generator didn't write. */
 export function renderOwn(kind: ConfigInput['kind'], key: string, own: Partial<Settings>): string {
   const scope = new Scope(kind, key);
@@ -106,6 +112,7 @@ export function renderOwn(kind: ConfigInput['kind'], key: string, own: Partial<S
 /** Turns settings into the code that says them, in one kind of config. */
 class Scope {
   usesJoin = false;
+  usesCoverageDefaults = false;
 
   constructor(
     readonly kind: ConfigInput['kind'],
@@ -148,6 +155,15 @@ class Scope {
         return (value as Ref[]).map((r) => this.ref(r, true));
       case 'fileReplacements':
         return (value as Settings['fileReplacements']).map((r) => ({replace: this.ref(r.replace), with: this.ref(r.with)}));
+      case 'coverage': {
+        const coverage = value as Settings['coverage'];
+        if (!Array.isArray(coverage?.['exclude'])) {
+          return coverage;
+        }
+        // A list of one's own replaces Vitest's, and the builder puts Vitest's back behind it.
+        this.usesCoverageDefaults = true;
+        return {...coverage, exclude: new Code(`[...${literal(coverage['exclude'])}, ...coverageConfigDefaults.exclude]`)};
+      }
       default:
         return value;
     }
@@ -222,6 +238,18 @@ export function renderConfig(input: ConfigInput): string {
   );
 
   const isolate = value('isolate');
+  // The builder writes every project's reports to coverage/<name> at the workspace root, also for `--coverage`.
+  const reports = nx
+    ? "join(workspace, 'coverage', process.env['NX_TASK_TARGET_PROJECT'] ?? project)"
+    : quote(path.join(path.relative(scope.projectRoot || '.', '.'), 'coverage', projects[0].name));
+  const coverage = value('coverage');
+  const coverageEntry =
+    '// Where the old target wrote its reports.\n    ' +
+    (coverage === undefined
+      ? `coverage: {reportsDirectory: ${reports}}`
+      : coverage.startsWith('{') && !varying.includes('coverage')
+        ? `coverage: ${coverage.slice(0, -1)}, reportsDirectory: ${reports}}`
+        : `coverage: {...(${coverage}), reportsDirectory: ${reports}}`);
   const test = object(
     [
       // The unit-test builder turns Vitest's globals on, and specs written for it use them.
@@ -237,7 +265,7 @@ export function renderConfig(input: ConfigInput): string {
       entry('testNamePattern', value('testNamePattern')),
       entry('reporters', value('reporters')),
       entry('outputFile', value('outputFile')),
-      entry('coverage', value('coverage')),
+      coverageEntry,
     ],
     '  ',
   );
@@ -270,7 +298,7 @@ export function renderConfig(input: ConfigInput): string {
           .join('') +
         `};\nconst own = PROJECTS[project] ?? {};\n\n`;
 
-  const vitestImports = [hasExclude && 'configDefaults', 'defineConfig'].filter(Boolean).join(', ');
+  const vitestImports = [hasExclude && 'configDefaults', scope.usesCoverageDefaults && 'coverageConfigDefaults', 'defineConfig'].filter(Boolean).join(', ');
   const imports = [
     scope.usesJoin && "import {join} from 'node:path';",
     "import {ngp} from '@push-based/vite-plugin-ngp';",
