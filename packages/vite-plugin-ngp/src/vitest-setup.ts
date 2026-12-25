@@ -215,25 +215,22 @@ if (typeof Zone !== 'undefined') {
       // given as one.
       return Object.defineProperties(wrapped, {name: {value: body.name}, toString: {value: () => body.toString()}});
     };
-    const targets = new WeakMap();
     // All of a function's API stays: its modifiers, chained ones, and what they return, such as
     // the test function of test.extend(). The body is the last function among the arguments.
-    const patch = (api) => {
-      const proxy = new Proxy(api, {
+    const patch = (api) =>
+      new Proxy(api, {
         apply(target, self, args) {
           const body = args.findLastIndex((arg) => typeof arg === 'function');
-          // Vitest's own function as \`this\`, not its proxy.
-          const result = Reflect.apply(target, targets.get(self) ?? self, args.map((arg, i) => (i === body ? inZone(arg) : arg)));
+          const result = Reflect.apply(target, self, args.map((arg, i) => (i === body ? inZone(arg) : arg)));
           return typeof result === 'function' ? patch(result) : result;
         },
         get(target, name) {
           const value = Reflect.get(target, name);
-          return typeof value === 'function' ? patch(value) : value;
+          // Vitest's own properties. What a function inherits, apply() and call(), comes back
+          // to the trap above by itself.
+          return typeof value === 'function' && Object.hasOwn(target, name) ? patch(value) : value;
         },
       });
-      targets.set(proxy, api);
-      return proxy;
-    };
     globalThis[key] = Object.fromEntries(names.map((name) => [name, patch(vitest[name])]));
   }
   // With \`globals: true\` specs call the globals. Specs that import from 'vitest' get the same

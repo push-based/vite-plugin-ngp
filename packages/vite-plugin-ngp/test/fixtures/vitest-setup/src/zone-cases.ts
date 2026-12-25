@@ -18,8 +18,8 @@ export interface Api {
 const inProxyZone = () => (globalThis as unknown as {Zone: {current: {get(key: string): unknown}}}).Zone.current.get('ProxyZoneSpec') != null;
 
 /**
- * Thirteen tests that pass only when each runs in zone.js's ProxyZone, on zone change detection,
- * and one without a body. The last six go through parts of Vitest's API that zone.js's own patch for Vitest drops or misses.
+ * Fifteen tests that pass only when each runs in zone.js's ProxyZone, on zone change detection,
+ * and one without a body. The last eight go through parts of Vitest's API that zone.js's own patch for Vitest drops or misses.
  */
 export function zoneCases({describe, it, test, beforeEach, expect}: Api): void {
   describe('a zone.js app', () => {
@@ -99,6 +99,15 @@ export function zoneCases({describe, it, test, beforeEach, expect}: Api): void {
       if (inProxyZone()) {
         throw new Error('as the test expects');
       }
+    });
+
+    // As a patch on top of this one calls them, Analog's for one.
+    it.each.apply(it, [[1]])('runs a body that came through apply(), case %s', () => {
+      expect(inProxyZone()).toBe(true);
+    });
+
+    it.call(undefined, 'runs a body that came through call()', () => {
+      expect(inProxyZone()).toBe(true);
     });
 
     // A class as the name is not the body, and a test without one keeps its name.

@@ -14,11 +14,13 @@ import {copyFixture, toolchain} from './fixture.mjs';
 const vitestBin = path.join(path.dirname(createRequire(import.meta.url).resolve('vitest/package.json')), 'vitest.mjs');
 
 const ZONE = {polyfills: ['zone.js']};
-/** Thirteen tests each, which pass only in zone.js's ProxyZone: one on Vitest's globals, one on imports. */
+/** The same tests twice, which pass only in zone.js's ProxyZone: once on Vitest's globals, once on imports. */
 const GLOBALS_SPEC = 'src/zone-globals.spec.ts';
 const IMPORTS_SPEC = 'src/zone-imports.spec.ts';
+const ZONE_TESTS = 15;
 /** Seven tests on what `setupTestBed()` promises, and three in a second file. */
 const TESTBED_SPECS = ['src/testbed.spec.ts', 'src/document.spec.ts'];
+const TESTBED_TESTS = 10;
 const SERVER = {environment: 'node', setupFiles: ['src/setup-server.ts']};
 
 /**
@@ -50,17 +52,17 @@ function assertPassed(result, tests) {
 }
 
 test('setupTestBed: starts TestBed on the browser platform and resets it around every test', async () => {
-  assertPassed(await run('browser', TESTBED_SPECS), 10);
+  assertPassed(await run('browser', TESTBED_SPECS), TESTBED_TESTS);
 });
 
 test('setupTestBed: does the same on the server platform, from the server entry', async () => {
-  assertPassed(await run('server', TESTBED_SPECS, {vitest: SERVER}), 10);
+  assertPassed(await run('server', TESTBED_SPECS, {vitest: SERVER}), TESTBED_TESTS);
 });
 
 test('setupTestBed: registers its hooks for every file of a worker that keeps TestBed', async () => {
   // The second file runs in a context whose TestBed has its platform already. Starting it again
   // fails, and a file without the cleanup hooks fails its second test.
-  assertPassed(await run('shared-worker', TESTBED_SPECS, {vitest: {isolate: false, maxWorkers: 1}}), 10);
+  assertPassed(await run('shared-worker', TESTBED_SPECS, {vitest: {isolate: false, maxWorkers: 1}}), TESTBED_TESTS);
 });
 
 test('setupTestBed: says what it needs when the plugin did not set Vitest up', async () => {
@@ -71,11 +73,11 @@ test('setupTestBed: says what it needs when the plugin did not set Vitest up', a
 });
 
 test('zone.js: fakeAsync and waitForAsync pass with Vitest globals and with imports from vitest', async () => {
-  assertPassed(await run('zone', [GLOBALS_SPEC, IMPORTS_SPEC, ...TESTBED_SPECS], {plugin: ZONE, vitest: {globals: true}, zone: true}), 36);
+  assertPassed(await run('zone', [GLOBALS_SPEC, IMPORTS_SPEC, ...TESTBED_SPECS], {plugin: ZONE, vitest: {globals: true}, zone: true}), 2 * ZONE_TESTS + TESTBED_TESTS);
 });
 
 test('zone.js: specs that import from vitest pass with globals off, Vitest\'s default', async () => {
-  assertPassed(await run('zone-no-globals', [IMPORTS_SPEC, ...TESTBED_SPECS], {plugin: ZONE, zone: true}), 23);
+  assertPassed(await run('zone-no-globals', [IMPORTS_SPEC, ...TESTBED_SPECS], {plugin: ZONE, zone: true}), ZONE_TESTS + TESTBED_TESTS);
 });
 
 test('zone.js: without zone.js in polyfills nothing loads it, and fakeAsync fails', async () => {
@@ -87,7 +89,7 @@ test('zone.js: without zone.js in polyfills nothing loads it, and fakeAsync fail
 });
 
 test('zone.js: on the server platform the specs get zone.js/node', async () => {
-  assertPassed(await run('zone-server', [GLOBALS_SPEC, IMPORTS_SPEC, ...TESTBED_SPECS], {plugin: ZONE, vitest: {...SERVER, globals: true}, zone: true}), 36);
+  assertPassed(await run('zone-server', [GLOBALS_SPEC, IMPORTS_SPEC, ...TESTBED_SPECS], {plugin: ZONE, vitest: {...SERVER, globals: true}, zone: true}), 2 * ZONE_TESTS + TESTBED_TESTS);
 });
 
 for (const [label, vitest, plugin] of [
@@ -98,7 +100,7 @@ for (const [label, vitest, plugin] of [
 ]) {
   test(`zone.js: tests run in the ProxyZone with ${label}`, async () => {
     const result = await run(`zone-${label.replaceAll(/\W+/g, '-')}`, [GLOBALS_SPEC, IMPORTS_SPEC, ...TESTBED_SPECS], {plugin: {...ZONE, ...plugin}, vitest: {globals: true, ...vitest}, zone: true});
-    assertPassed(result, 36);
+    assertPassed(result, 2 * ZONE_TESTS + TESTBED_TESTS);
   });
 }
 
@@ -106,14 +108,14 @@ test('zone.js: tests run in the ProxyZone in a browser, with globals on and off'
   // The Chromium the playground's browser project uses.
   const plugin = {polyfills: ['zone.js', 'src/polyfills.ts', '@angular/localize/init']};
   const specs = [IMPORTS_SPEC, ...TESTBED_SPECS, 'src/polyfills.spec.ts', 'src/localize.spec.ts'];
-  assertPassed(await run('zone-browser', specs, {plugin, zone: true, browser: true}), 25);
-  assertPassed(await run('zone-browser-globals', [GLOBALS_SPEC, ...specs], {plugin, vitest: {globals: true}, zone: true, browser: true}), 38);
+  assertPassed(await run('zone-browser', specs, {plugin, zone: true, browser: true}), ZONE_TESTS + TESTBED_TESTS + 2);
+  assertPassed(await run('zone-browser-globals', [GLOBALS_SPEC, ...specs], {plugin, vitest: {globals: true}, zone: true, browser: true}), 2 * ZONE_TESTS + TESTBED_TESTS + 2);
 });
 
 test('zone.js: the setup file works from a cache directory in node_modules, Vite\'s default', async () => {
   // Vitest leaves node_modules to Node unless told otherwise, and the fixture's own cache
   // directory is outside it.
-  assertPassed(await run('zone-cache-dir', [GLOBALS_SPEC, IMPORTS_SPEC, ...TESTBED_SPECS], {plugin: ZONE, vitest: {globals: true}, zone: true, cacheDir: 'node_modules/.vite'}), 36);
+  assertPassed(await run('zone-cache-dir', [GLOBALS_SPEC, IMPORTS_SPEC, ...TESTBED_SPECS], {plugin: ZONE, vitest: {globals: true}, zone: true, cacheDir: 'node_modules/.vite'}), 2 * ZONE_TESTS + TESTBED_TESTS);
 });
 
 const POLYFILLS = {polyfills: ['src/polyfills.ts', '@angular/localize/init']};
