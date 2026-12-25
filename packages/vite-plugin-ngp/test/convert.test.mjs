@@ -232,6 +232,8 @@ test('angular cli: a library in projects/ gets its own root, paths from there, a
     files: {
       'projects/lib/tsconfig.spec.json': '{"extends": "../../tsconfig.json"}',
       'setup/global.ts': '',
+      'projects/lib/theme.css': '',
+      'projects/lib/lazy.css': '',
     },
   });
   const angular = host.json('angular.json');
@@ -239,17 +241,28 @@ test('angular cli: a library in projects/ gets its own root, paths from there, a
     projectType: 'library',
     root: 'projects/lib',
     sourceRoot: 'projects/lib/src',
-    architect: {build: {builder: '@angular/build:ng-packagr'}, test: {builder: UNIT_TEST, options: {setupFiles: ['setup/global.ts'], browsers: ['ChromeHeadless']}}},
+    architect: {
+      build: {builder: '@angular/build:ng-packagr', options: {styles: ['projects/lib/theme.css', '@fontsource/inter/index.css', {input: 'projects/lib/lazy.css', inject: false}]}},
+      test: {builder: UNIT_TEST, options: {setupFiles: ['setup/global.ts'], browsers: ['ChromeHeadless']}},
+    },
   };
   host.write('angular.json', JSON.stringify(angular, null, 2));
-  convert(host, 'angular', {}, VERSIONS);
+  const report = convert(host, 'angular', {}, VERSIONS);
+  assert.match(
+    report.lines.join('\n'),
+    /lib: the old target loaded the build target's global styles in the browser, and @fontsource\/inter\/index\.css isn't a file of the workspace/,
+  );
 
   const config = host.read('projects/lib/vitest.config.mts');
   assert.match(config, /import \{playwright\} from '@vitest\/browser-playwright';/);
   assert.match(config, /\n {2}root: import\.meta\.dirname,\n/);
   assert.match(config, /browser: \{enabled: true, headless: true, provider: playwright\(\), instances: \[\{browser: 'chromium'\}\]\},/);
   assert.doesNotMatch(config, /environment/);
-  assert.match(config, /setupFiles: \['src\/test-setup\.ts', '\.\.\/\.\.\/setup\/global\.ts'\],/);
+  assert.match(
+    config,
+    /setupFiles: \['src\/test-setup\.ts', '\.\.\/\.\.\/setup\/global\.ts', 'theme\.css'\],/,
+    'in a browser the builder linked the injected global styles into the page, so they are setup files',
+  );
   assert.ok(host.exists('projects/lib/src/test-setup.ts'));
 
   const pkg = host.json('package.json');
@@ -258,6 +271,20 @@ test('angular cli: a library in projects/ gets its own root, paths from there, a
   assert.equal(pkg.scripts['test:app:legacy'], 'ng run app:test-legacy');
   assert.equal(pkg.devDependencies['@vitest/browser-playwright'], '^5.0.0');
   assert.equal(pkg.devDependencies.playwright, '^1.0.0');
+});
+
+test('angular cli: headless is written only where the old target decided it', () => {
+  // Unset, the builder is headless on CI and opens a window elsewhere, which is Vitest's own default.
+  for (const [options, expected] of [
+    [{browsers: ['chromium']}, 'browser: {enabled: true, provider: playwright(), instances'],
+    [{browsers: ['ChromeHeadless']}, 'browser: {enabled: true, headless: true, provider'],
+    [{browsers: ['chromium'], headless: true}, 'browser: {enabled: true, headless: true, provider'],
+    [{browsers: ['ChromeHeadless'], headless: false}, 'browser: {enabled: true, headless: false, provider'],
+  ]) {
+    const host = ngWorkspace({test: options});
+    convert(host, 'angular', {}, VERSIONS);
+    assert.ok(host.read('vitest.config.mts').includes(expected), `${JSON.stringify(options)}\n\n${host.read('vitest.config.mts')}`);
+  }
 });
 
 test('angular cli: a target it can\'t carry over is named and left alone, with nothing written for it', () => {

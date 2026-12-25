@@ -28,7 +28,8 @@ export interface Settings {
   environment: 'jsdom' | 'happy-dom';
   /** Playwright's names. Empty when the specs run in Node. */
   browsers: string[];
-  headless: boolean;
+  /** `null` when the target leaves it to the builder: headless on CI, a window elsewhere, as Vitest's own default. */
+  headless: boolean | null;
   isolate: boolean;
   include: string[];
   exclude: string[];
@@ -215,11 +216,12 @@ export function planUnitTest(host: Host, workspace: Workspace, project: Project,
   }
 
   const browsers: string[] = [];
-  let headless = options['headless'] === true;
+  let headless = typeof options['headless'] === 'boolean' ? options['headless'] : null;
   for (const browser of strings(options['browsers'])) {
     const lower = browser.toLowerCase();
     const bare = lower.endsWith('headless') ? lower.slice(0, -'headless'.length) : lower;
-    headless ||= bare !== lower;
+    // Karma's names: `ChromeHeadless` is headless everywhere, unless `headless` says otherwise.
+    headless ??= bare !== lower ? true : null;
     if (PLAYWRIGHT[bare]) {
       browsers.push(PLAYWRIGHT[bare]);
     } else {
@@ -228,6 +230,16 @@ export function planUnitTest(host: Host, workspace: Workspace, project: Project,
   }
   if (browsers.length > 0 && !installed.has('@vitest/browser-playwright') && ['@vitest/browser-webdriverio', '@vitest/browser-preview'].some((p) => installed.has(p))) {
     problems.push('its browsers run through a provider other than Playwright, the only one the generator writes');
+  }
+
+  // In a browser the builder links the build target's global stylesheets into the page. On jsdom it doesn't.
+  // Vitest takes a stylesheet as a setup file, which puts it in the page ahead of every spec file.
+  const styles = (browsers.length > 0 && Array.isArray(build['styles']) ? (build['styles'] as (string | Options)[]) : [])
+    .filter((style) => typeof style === 'string' || style['inject'] !== false)
+    .map((style) => (typeof style === 'string' ? style : String(style['input'])));
+  const missing = styles.filter((style) => !host.isFile(style));
+  if (missing.length > 0) {
+    notes.push(`the old target loaded the build target's global styles in the browser, and ${missing.join(', ')} isn't a file of the workspace: import it from a setup file if a spec needs it`);
   }
 
   const replacements = (Array.isArray(build['fileReplacements']) ? build['fileReplacements'] : []) as Record<string, string>[];
@@ -267,7 +279,7 @@ export function planUnitTest(host: Host, workspace: Workspace, project: Project,
     isolate: options['isolate'] === true,
     include: patterns(host, project, strings(options['include'] ?? ['**/*.spec.ts', '**/*.test.ts'])),
     exclude: patterns(host, project, strings(options['exclude'])),
-    setupFiles: strings(options['setupFiles']).map((p) => toRef(project, p)),
+    setupFiles: [...strings(options['setupFiles']), ...styles.filter((style) => !missing.includes(style))].map((p) => toRef(project, p)),
     providersFile: typeof options['providersFile'] === 'string' ? toRef(project, options['providersFile']) : null,
     reporters: Array.isArray(options['reporters']) ? options['reporters'] : null,
     outputFile: typeof options['outputFile'] === 'string' ? toRef(project, options['outputFile']) : null,

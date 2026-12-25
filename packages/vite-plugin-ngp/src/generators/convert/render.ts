@@ -228,7 +228,7 @@ export function renderConfig(input: ConfigInput): string {
       'globals: true',
       "// The old target compiled the components' stylesheet files. Vitest empties them unless told not to.\n    css: true",
       browsers.length > 0
-        ? `browser: {enabled: true, headless: ${common.headless}, provider: playwright(), instances: ${literal(browsers.map((browser) => ({browser})))}}`
+        ? `browser: {enabled: true, ${common.headless === null ? '' : `headless: ${common.headless}, `}provider: playwright(), instances: ${literal(browsers.map((browser) => ({browser})))}}`
         : entry('environment', value('environment')),
       isolate && `// As the old target ran them: the spec files of a worker share one context.\n    isolate: ${isolate}`,
       entry('include', value('include')),
