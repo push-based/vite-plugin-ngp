@@ -18,6 +18,8 @@ export interface Settings {
   inlineStyleLanguage: string;
   /** `stylePreprocessorOptions.includePaths` of the build target. */
   loadPaths: Ref[];
+  /** Whether Less is installed: it takes those paths under a name of its own. */
+  less: boolean;
   define: Record<string, string>;
   fileReplacements: {replace: Ref; with: Ref}[];
   preserveSymlinks: boolean;
@@ -121,24 +123,26 @@ function compilerOption(host: Host, file: string, name: string, seen = new Set<s
 }
 
 /**
- * `include` and `exclude` are relative to the source root, and a folder or a file stands for the
- * specs in it or next to it. Vitest's are globs relative to its root, the project's folder.
+ * `include` and `exclude` are relative to the source root, and take a pattern that starts at the
+ * workspace root too. Vitest's are globs relative to its root, the project's folder. In `include`
+ * a folder stands for the specs in it and a file for the spec beside it, as the builder finds them.
  */
-function patterns(host: Host, project: Project, list: string[]): string[] {
+function patterns(host: Host, project: Project, list: string[], resolve: boolean): string[] {
   const prefix = path.relative(project.root || '.', project.sourceRoot || '.');
-  return list.flatMap((written) => {
-    // The builder takes a pattern that starts at the workspace root as well, and cuts the source root off it.
+  return list.map((written) => {
     const pattern = project.sourceRoot && written.startsWith(`${project.sourceRoot}/`) ? written.slice(project.sourceRoot.length + 1) : written;
     const file = path.join(project.sourceRoot, pattern);
     const local = path.join(prefix, pattern);
-    if (/[*?{}[\]!]/.test(pattern) || !host.exists(file)) {
-      return [local];
+    if (!resolve || /[*?{}[\]!]|[@+]\(/.test(pattern)) {
+      return local;
     }
-    if (!host.isFile(file)) {
-      return [`${local}/**/*.spec.ts`, `${local}/**/*.test.ts`];
+    if (host.exists(file) && !host.isFile(file)) {
+      return `${local}/**/*.{spec,test}.{ts,tsx}`;
     }
-    const base = local.replace(/\.[cm]?[jt]sx?$/, '');
-    return /\.(spec|test)$/.test(base) ? [local] : [`${base}.spec.ts`, `${base}.test.ts`];
+    // `app/cart.ts` is `app/cart.spec.ts` when that exists, then `app/cart.test.ts`, then the file itself.
+    const extension = path.extname(local);
+    const spec = ['.spec', '.test'].map((infix) => `${extension ? local.slice(0, -extension.length) : local}${infix}${extension}`).find((name) => host.isFile(path.join(project.root, name)));
+    return spec ?? local;
   });
 }
 
@@ -280,6 +284,13 @@ export function planUnitTest(host: Host, workspace: Workspace, project: Project,
       coverage[to] = options[from];
     }
   }
+  // The provider the builder picks when a run measures coverage, also one started with `--coverage`. Vitest's
+  // own pick is v8.
+  const istanbul =
+    browsers.some((browser) => browser !== 'chromium') || (installed.has('@vitest/coverage-istanbul') && (browsers.length > 0 || !installed.has('@vitest/coverage-v8')));
+  if (istanbul) {
+    coverage['provider'] = 'istanbul';
+  }
   if (coverage['include'] || coverage['exclude']) {
     notes.push('the coverage globs are copied as they are: Vitest reads them from the project\'s folder');
   }
@@ -290,6 +301,7 @@ export function planUnitTest(host: Host, workspace: Workspace, project: Project,
     polyfills: polyfillRefs,
     inlineStyleLanguage: String(build['inlineStyleLanguage'] ?? 'css'),
     loadPaths: strings((build['stylePreprocessorOptions'] as Options | undefined)?.['includePaths']).map((p) => toRef(project, p)),
+    less: installed.has('less'),
     define: (build['define'] as Record<string, string> | undefined) ?? {},
     fileReplacements: replacements.map((r) => ({replace: toRef(project, r['replace'] ?? r['src']), with: toRef(project, r['with'] ?? r['replaceWith'])})),
     preserveSymlinks: build['preserveSymlinks'] === true,
@@ -301,8 +313,9 @@ export function planUnitTest(host: Host, workspace: Workspace, project: Project,
     headless,
     // The builder's default: the spec files of a worker share one context, as under Karma.
     isolate: options['isolate'] === true,
-    include: patterns(host, project, strings(options['include'] ?? ['**/*.spec.ts', '**/*.test.ts'])),
-    exclude: patterns(host, project, strings(options['exclude'])),
+    include: patterns(host, project, strings(options['include'] ?? ['**/*.spec.ts', '**/*.test.ts']), true),
+    // The builder hands `exclude` to its glob as it is: a file there is that file, and not the spec beside it.
+    exclude: patterns(host, project, strings(options['exclude']), false),
     setupFiles: [...strings(options['setupFiles']), ...styles.filter((style) => !missing.includes(style))].map((p) => toRef(project, p)),
     providersFile: typeof options['providersFile'] === 'string' ? toRef(project, options['providersFile']) : null,
     reporters: Array.isArray(options['reporters']) ? options['reporters'] : null,

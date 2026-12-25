@@ -278,7 +278,7 @@ export function renderConfig(input: ConfigInput): string {
       // Compiled one module at a time, the metadata of a parameter typed with an interface is an import of nothing.
       anyMetadata && 'oxc: {decorator: {legacy: true, emitDecoratorMetadata: false}}',
       entry('define', value('define')),
-      loadPaths && `css: {preprocessorOptions: {scss: {loadPaths: ${loadPaths}}, sass: {loadPaths: ${loadPaths}}}}`,
+      loadPaths && `css: {preprocessorOptions: {scss: {loadPaths: ${loadPaths}}, sass: {loadPaths: ${loadPaths}}${projects.some((p) => p.settings.less) ? `, less: {paths: ${loadPaths}}` : ''}}}`,
       `plugins: [${ngpOptions === '{}' ? 'ngp()' : `\n    ngp(${ngpOptions}),\n  `}]`,
       `test: ${test}`,
     ],

@@ -59,6 +59,16 @@ export interface Workspace {
    */
   unseenTargets: Set<string>;
   /**
+   * Plugins in nx.json the generator doesn't know. One of them may infer a target of any name, so
+   * with one registered no default in nx.json is the generator's to take.
+   */
+  unknownPlugins: string[];
+  /**
+   * Keys of nx.json's `targetDefaults` the generator doesn't read: a list of entries with filters,
+   * or a pattern such as `test*`.
+   */
+  unreadDefaults: {key: string; why: string}[];
+  /**
    * Whether a plugin in nx.json loads every `vitest.config.*` it finds to infer targets. The
    * generator's root config only loads for one project at a time, so it needs another name there.
    */
@@ -81,9 +91,10 @@ export function readJson<T>(host: Host, file: string): T | undefined {
   return text === undefined ? undefined : parseJson<T>(text, file);
 }
 
-const SKIPPED = new Set(['node_modules', 'dist', 'tmp', 'coverage']);
+/** Output folders at the workspace root. Further down, a folder of that name can be a project. */
+const OUTPUT = new Set(['dist', 'tmp', 'coverage']);
 
-/** Every file called `name` below `dir`, leaving out dependencies, output and dot folders. */
+/** Every file called `name` below `dir`, leaving out dependencies, the root's output and dot folders. */
 function filesNamed(host: Host, name: string, dir = '', found: string[] = []): string[] {
   for (const entry of host.children(dir).sort()) {
     const file = path.join(dir, entry);
@@ -91,7 +102,7 @@ function filesNamed(host: Host, name: string, dir = '', found: string[] = []): s
       if (entry === name) {
         found.push(file);
       }
-    } else if (!entry.startsWith('.') && !SKIPPED.has(entry)) {
+    } else if (!entry.startsWith('.') && entry !== 'node_modules' && !(dir === '' && OUTPUT.has(entry))) {
       filesNamed(host, name, file, found);
     }
   }
@@ -111,29 +122,118 @@ interface ProjectPackageJson {
   workspaces?: string[] | {packages?: string[]};
 }
 
-/** The folders a package manager's workspace globs name: `libs/*`, `packages/**`, `!libs/old`. */
-function inWorkspaces(globs: string[]): (dir: string) => boolean {
-  const matcher = (glob: string): RegExp =>
-    new RegExp(
-      `^${glob
-        .replace(/^\.\//, '')
-        .replace(/\/$/, '')
-        .split('/')
-        .map((part) => (part === '**' ? '.*' : part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '[^/]*')))
-        .join('/')}$`,
-    );
-  const included = globs.filter((glob) => !glob.startsWith('!')).map(matcher);
-  const excluded = globs.filter((glob) => glob.startsWith('!')).map((glob) => matcher(glob.slice(1)));
-  return (dir) => included.some((glob) => glob.test(dir)) && !excluded.some((glob) => glob.test(dir));
+/**
+ * A glob as a pattern: `*`, `**`, `?` and `{a,b}`. Nothing for a glob with more in it, which the
+ * caller then has to take for one that matches.
+ */
+export function globPattern(glob: string): RegExp | undefined {
+  const clean = glob.replace(/^\.\//, '').replace(/\/$/, '');
+  if (/[[\]()!]/.test(clean) || /\{[^}]*\{/.test(clean)) {
+    return undefined;
+  }
+  const source = clean
+    .split('/')
+    .map((part) =>
+      part === '**'
+        ? '.*'
+        : part
+            .replace(/[.+^$|\\]/g, '\\$&')
+            .replaceAll('*', '[^/]*')
+            .replaceAll('?', '[^/]')
+            .replace(/\{([^}]*)\}/g, (_, list: string) => `(?:${list.replaceAll(',', '|')})`),
+    )
+    .join('/');
+  try {
+    return new RegExp(`^${source}$`);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The globs that say where the package manager's packages are: package.json's `workspaces`,
+ * lerna.json's `packages` and pnpm-workspace.yaml's. Nothing when a file names packages in a way
+ * this can't read: every package.json is then taken for a package.
+ */
+function packageGlobs(host: Host, rootPackage: ProjectPackageJson | undefined): string[] | undefined {
+  const globs: string[] = Array.isArray(rootPackage?.workspaces) ? rootPackage.workspaces : (rootPackage?.workspaces?.packages ?? []);
+  try {
+    globs.push(...(readJson<{packages?: string[]}>(host, 'lerna.json')?.packages ?? []));
+  } catch {
+    return undefined;
+  }
+  // pnpm-workspace.yaml without a YAML parser: `packages:` and its list, in block or flow form.
+  const lines = (host.read('pnpm-workspace.yaml') ?? '').split(/\r?\n/);
+  const at = lines.findIndex((line) => /^(['"]?)packages\1\s*:/.test(line));
+  if (at >= 0) {
+    const unquote = (item: string): string => item.trim().replace(/^(['"])(.*)\1$/, '$2');
+    const rest = lines[at].slice(lines[at].indexOf(':') + 1).replace(/\s#.*$/, '').trim();
+    const found: string[] = [];
+    if (rest.startsWith('[')) {
+      const flow = [rest, ...lines.slice(at + 1)].join('\n');
+      const end = flow.indexOf(']');
+      if (end < 0) {
+        return undefined;
+      }
+      found.push(...flow.slice(1, end).split(/[,\n]/).map((item) => unquote(item.replace(/\s#.*$/, ''))).filter(Boolean));
+    } else if (rest === '') {
+      for (const line of lines.slice(at + 1)) {
+        const item = /^\s*-\s+(.*)$/.exec(line);
+        if (item) {
+          found.push(unquote(/^(['"]).*?\1/.exec(item[1].trim())?.[0] ?? item[1].replace(/\s#.*$/, '')));
+        } else if (line.trim() !== '' && !line.trim().startsWith('#')) {
+          break;
+        }
+      }
+    }
+    if (found.length === 0) {
+      return undefined;
+    }
+    globs.push(...found);
+  }
+  return globs;
+}
+
+/** Whether a folder is one of the package manager's packages: `libs/*`, `packages/**`, `!libs/old`. */
+function inWorkspaces(globs: string[] | undefined): (dir: string) => boolean {
+  if (globs === undefined) {
+    return () => true;
+  }
+  const included = globs.filter((glob) => !glob.startsWith('!')).map(globPattern);
+  // An exclusion that can't be read excludes nothing: a folder too many is a package, never one too few.
+  const excluded = globs.filter((glob) => glob.startsWith('!')).map((glob) => globPattern(glob.slice(1)));
+  return (dir) => included.some((glob) => glob === undefined || glob.test(dir)) && !excluded.some((glob) => glob?.test(dir));
 }
 
 /** Nx's plugins that infer a test target, and the option of each that names it. `test` when unset. */
 const TEST_PLUGINS: Record<string, string> = {
+  '@nx/detox/plugin': 'testTargetName',
+  '@nx/gradle': 'testTargetName',
   '@nx/jest/plugin': 'targetName',
   '@nx/vite/plugin': 'testTargetName',
   '@nx/vitest': 'testTargetName',
   '@nx/vitest/plugin': 'testTargetName',
 };
+
+/** Nx's plugins that infer targets with names of their own, all of them options, and none a test target. */
+const OTHER_PLUGINS = new Set([
+  '@nx/cypress/plugin',
+  '@nx/docker',
+  '@nx/eslint/plugin',
+  '@nx/expo/plugin',
+  '@nx/js/typescript',
+  '@nx/next/plugin',
+  '@nx/nuxt/plugin',
+  '@nx/playwright/plugin',
+  '@nx/react-native/plugin',
+  '@nx/react/router-plugin',
+  '@nx/remix/plugin',
+  '@nx/rollup/plugin',
+  '@nx/rsbuild/plugin',
+  '@nx/rspack/plugin',
+  '@nx/storybook/plugin',
+  '@nx/webpack/plugin',
+]);
 
 interface AngularJson {
   projects?: Record<string, {root?: string; sourceRoot?: string; architect?: Record<string, AngularTarget>; targets?: Record<string, AngularTarget>}>;
@@ -142,7 +242,7 @@ interface AngularJson {
 type AngularTarget = Target & {builder?: string};
 
 interface NxJson {
-  targetDefaults?: Record<string, Target>;
+  targetDefaults?: Record<string, Target | Target[]>;
   namedInputs?: Record<string, unknown>;
   plugins?: (string | {plugin?: string; options?: Record<string, unknown>})[];
 }
@@ -177,14 +277,11 @@ export function readNxWorkspace(host: Host): Workspace {
 
   // A package.json is a project of its own where the package manager's workspaces name its folder.
   const rootPackage = packageOf('');
-  const globs = [
-    ...(Array.isArray(rootPackage?.workspaces) ? rootPackage.workspaces : (rootPackage?.workspaces?.packages ?? [])),
-    // pnpm-workspace.yaml's `packages:` list, read without a YAML parser: one quoted or bare glob a line.
-    ...[...(/^packages:\s*\n((?:[ \t]+-.*\n?|[ \t]*#.*\n?|[ \t]*\n)*)/m.exec(host.read('pnpm-workspace.yaml') ?? '')?.[1] ?? '').matchAll(/^[ \t]+-[ \t]*['"]?([^'"#\n]+?)['"]?[ \t]*(?:#.*)?$/gm)].map((match) => match[1]),
-  ];
+  const globs = packageGlobs(host, rootPackage);
   const isPackage = inWorkspaces(globs);
 
   const unseenTargets = new Set<string>();
+  const unknownPlugins: string[] = [];
   for (const file of filesNamed(host, 'package.json')) {
     const root = clean(path.dirname(file));
     const project = projects.find((p) => p.root === root);
@@ -212,9 +309,24 @@ export function readNxWorkspace(host: Host): Workspace {
     if (option !== undefined && options[option] === undefined) {
       unseenTargets.add('test');
     }
+    if (plugin !== undefined && option === undefined && !OTHER_PLUGINS.has(plugin)) {
+      unknownPlugins.push(plugin);
+    }
+  }
+  // Nx 23 takes a list of entries, each with a filter, where a default was one object. A key can also be a pattern.
+  const targetDefaults: Record<string, Target> = {};
+  const unreadDefaults: Workspace['unreadDefaults'] = [];
+  for (const [key, value] of Object.entries(nx.targetDefaults ?? {})) {
+    if (Array.isArray(value)) {
+      unreadDefaults.push({key, why: 'is a list of entries'});
+    } else if (/[*?{[]/.test(key) && !key.includes(':')) {
+      unreadDefaults.push({key, why: 'is a pattern'});
+    } else {
+      targetDefaults[key] = value;
+    }
   }
   const readsVitestConfigs = (nx.plugins ?? []).some((entry) => ['@nx/vitest', '@nx/vitest/plugin', '@nx/vite/plugin'].includes((typeof entry === 'string' ? entry : entry.plugin) ?? ''));
-  return {kind: 'nx', projects, targetDefaults: nx.targetDefaults ?? {}, namedInputs: nx.namedInputs ?? {}, unseenTargets, readsVitestConfigs};
+  return {kind: 'nx', projects, targetDefaults, namedInputs: nx.namedInputs ?? {}, unseenTargets, unknownPlugins, unreadDefaults, readsVitestConfigs};
 }
 
 export function readAngularWorkspace(host: Host): Workspace {
@@ -227,7 +339,7 @@ export function readAngularWorkspace(host: Host): Workspace {
     );
     return {name, root, sourceRoot: clean(project.sourceRoot ?? path.join(root, 'src')), file: 'angular.json', targetsPath: ['projects', name, key], targets};
   });
-  return {kind: 'angular', projects, targetDefaults: {}, namedInputs: {}, unseenTargets: new Set(), readsVitestConfigs: false};
+  return {kind: 'angular', projects, targetDefaults: {}, namedInputs: {}, unseenTargets: new Set(), unknownPlugins: [], unreadDefaults: [], readsVitestConfigs: false};
 }
 
 /** nx.json's default for a target: the one under its executor, else the one under its name. */
@@ -239,6 +351,17 @@ export function targetDefault(workspace: Workspace, name: string, target: Target
   const byName = workspace.targetDefaults[name];
   // Nx doesn't give a default written for one executor to a target that names another.
   return byName && (byName.executor === undefined || target.executor === undefined || byName.executor === target.executor) ? byName : undefined;
+}
+
+/** A default in nx.json that Nx gives a target of this name or executor, in a shape the generator doesn't read. */
+export function unreadDefault(workspace: Workspace, names: string[], executor: string | undefined): Workspace['unreadDefaults'][number] | undefined {
+  return workspace.unreadDefaults.find(({key, why}) => {
+    if (why !== 'is a pattern') {
+      return names.includes(key) || key === executor;
+    }
+    const pattern = globPattern(key);
+    return names.some((name) => pattern === undefined || pattern.test(name));
+  });
 }
 
 /** A project's target as Nx runs it: its own definition over nx.json's default for it. */
