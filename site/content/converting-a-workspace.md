@@ -1,0 +1,210 @@
+---
+title: Converting a workspace
+description: A generator for Nx and the Angular CLI that moves unit-test targets to Vitest with vite-plugin-ngp, keeps the old target, and names what it left.
+---
+
+# Converting a workspace
+
+Your specs run through `@angular/build:unit-test`, or `@nx/angular:unit-test` in an Nx workspace. That builder bundles the specs with esbuild and runs the bundle in Vitest, so it never reads a `vite.config`, and the plugin can't compile for it. The `convert` generator reads what each of those targets says and writes the Vitest setup that says the same with the plugin: the config, the setup file, the target or the script, and the packages. The old target stays under another name, so both run on the same sources while you compare.
+
+This page is for you if you have such a target and want it on the plugin. It moves test targets only. `build` and `serve` are still done by hand: [Migrating from ng build](migrating-from-ng-build) and [Migrating inside an Nx workspace](nx) say how. A target on Karma or Jest isn't converted either; [Testing with Vitest](testing) has the setup to write for those.
+
+## Run it
+
+Install the plugin, then run the generator at the root of the workspace. It ships in the plugin's package, for both tools:
+
+```bash
+# Nx
+npm install -D @push-based/vite-plugin-ngp
+nx g @push-based/vite-plugin-ngp:convert --dry-run
+
+# Angular CLI
+npm install -D @push-based/vite-plugin-ngp
+ng g @push-based/vite-plugin-ngp:convert --dry-run
+```
+
+`--dry-run` prints what would change and writes nothing. Run it without the flag when the report reads right. The generator then adds the packages the new config needs to `package.json` and runs your package manager's install.
+
+| Option | What it does |
+|---|---|
+| `--project=<name>` | Converts one project, or several with a comma between the names. The name can also be the first argument: `nx g @push-based/vite-plugin-ngp:convert ui`. Without it, every project with a unit-test target is converted |
+| `--skipInstall` | Writes `package.json` and leaves the install to you. `--skip-install` under the Angular CLI |
+| `--dry-run` | Nx's and the Angular CLI's own flag: prints the changes and writes nothing |
+
+The report says what it did, per project, and what it didn't:
+
+```text
+Converted 2 unit-test targets to Vitest with vite-plugin-ngp:
+  - shop, ui: `test` runs Vitest, and the old target is `test-legacy`
+Wrote vitest.config.mts, vitest.setup.ts, libs/ui/src/test-setup.ts, nx.json, apps/shop/project.json, libs/ui/project.json.
+Run them with: nx test shop.
+What to check after a conversion: https://push-based.github.io/vite-plugin-ngp/converting-a-workspace/
+```
+
+It has up to three more parts: `Left as they are`, with the reason for each project it didn't touch; `To check`, for what it converted with a difference you should know about; and `Added to package.json`.
+
+## What a converted target keeps
+
+The generator reads the target's options, the defaults `nx.json` gives it, and the build target it names in `buildTarget`, as the builder does. Each of these lands in the new config:
+
+| The old target said | The new config says |
+|---|---|
+| `tsConfig`, or `tsconfig.spec.json` in the project | The plugin's [`tsconfig`](configuration#tsconfig) |
+| `polyfills`, or the build target's | The plugin's [`polyfills`](configuration#polyfills). With `zone.js` in them, `fakeAsync` and `waitForAsync` work: see [Zone.js and fakeAsync](testing#zone-js-and-fakeasync) |
+| No `polyfills` anywhere, with zone.js installed | `polyfills: ['zone.js']`, because the builder loads zone.js then too. The report asks you to take it out if the project is zoneless |
+| `@angular/localize` installed | `@angular/localize/init` among the polyfills, as the builder imports it |
+| `include`, `exclude` | `test.include` and `test.exclude`, from the project's folder. The builder reads them from the source root |
+| `setupFiles` | `test.setupFiles`, after the file that starts TestBed |
+| `providersFile` | A setup file of the project's own, which passes the file's default export to [`setupTestBed({providers})`](testing#setup-node-on-the-server-platform) |
+| `browsers`, `headless` | `test.browser` with Playwright. `ChromeHeadless` and Karma's other names become Playwright's. With `headless` unset, the builder is headless on CI only, which is Vitest's default, so the config leaves it out |
+| The build target's `styles`, in a browser | `test.setupFiles`. The builder links global stylesheets into the page in a browser and not on jsdom, and Vitest takes a stylesheet as a setup file |
+| No `browsers` | `environment: 'jsdom'`, or `'happy-dom'` when that's installed, as the builder picks |
+| `isolate` unset or `false` | `isolate: false`. The builder runs the spec files of a worker in one context, and Vitest's default is a context each |
+| `coverage` and the `coverage*` options | `test.coverage` |
+| `reporters`, `outputFile`, `filter` | `test.reporters`, `test.outputFile`, `test.testNamePattern` |
+| The build target's `inlineStyleLanguage`, `stylePreprocessorOptions.includePaths`, `define`, `fileReplacements`, `preserveSymlinks` | The plugin's [`inlineStyleLanguage`](configuration#inlinestylelanguage) and [`fileReplacements`](configuration#filereplacements), and Vite's `css.preprocessorOptions`, `define` and `resolve.preserveSymlinks` |
+| A library's `ng-package.json`: `inlineStyleLanguage`, `lib.styleIncludePaths` | The same two places. The builder reads that file for a library built with ng-packagr |
+| `paths` in the tsconfig | `resolve: {tsconfigPaths: true}` |
+| `emitDecoratorMetadata` in the tsconfig | `oxc.decorator`, with the metadata off: see [Decorator metadata](migrating-from-ng-build#decorator-metadata) |
+
+Three things are in every config the generator writes, because the builder does them without being asked:
+
+- **`globals: true`.** Specs written for the builder call `describe`, `it` and `expect` without importing them.
+- **`css: true`.** The builder compiles each component's `styleUrl` file. Vitest empties stylesheet files unless told not to, and a spec that looks at what CSS hides then fails: on the 202 projects below, 11 tests in 7 projects did until the generator wrote it.
+- **A setup file that calls [`setupTestBed()`](testing#setup-node-on-the-server-platform).** It starts TestBed once, resets it around every test, and fails a test on an unknown element or property, as the builder's does.
+
+`watch`, `ui`, `debug` and the other options that only say how one run goes aren't settings of a config. Pass them to Vitest: `vitest --ui`, `nx test shop --watch`.
+
+## In an Nx workspace
+
+Nx gets one config for every project, at the workspace root, and one target default:
+
+```json title="nx.json"
+{
+  "targetDefaults": {
+    "test": {
+      "cache": true,
+      "executor": "nx:run-commands",
+      "options": {"command": "vitest run", "env": {"TEST_PROJECT": "{projectRoot}"}},
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/vitest.config.mts",
+        "{workspaceRoot}/vitest.setup.ts",
+        {"externalDependencies": ["vitest", "vite", "@push-based/vite-plugin-ngp", "jsdom"]}
+      ]
+    },
+    "test-legacy": {"executor": "@nx/angular:unit-test", "cache": true}
+  }
+}
+```
+
+```json title="libs/ui/project.json"
+{
+  "targets": {
+    "test": {},
+    "test-legacy": {"options": {"polyfills": [], "providersFile": "libs/ui/src/test-providers.ts"}}
+  }
+}
+```
+
+A project's `test` target is empty: the default has all of it. The old target is the same object under `test-legacy`, and the default it had in `nx.json` moves with it, so `nx test-legacy ui` runs what `nx test ui` ran before. `inputs` are the old default's, plus the two files the generator writes and the packages a run depends on. Comments and formatting in `nx.json` and each `project.json` stay as they were.
+
+The config reads the project from `TEST_PROJECT`. What most projects' targets agreed on is written once, and a project that set something else gets a line in a table:
+
+```ts title="vitest.config.mts"
+import {join} from 'node:path';
+import {ngp} from '@push-based/vite-plugin-ngp';
+import {defineConfig} from 'vitest/config';
+
+const workspace = import.meta.dirname;
+const project = process.env['TEST_PROJECT'];
+if (!project) {
+  throw new Error('Run the tests through Nx: nx test <project>');
+}
+const root = join(workspace, project);
+
+/** What a project's old target set that most others didn't. */
+const PROJECTS: Record<string, {polyfills?: string[]; setupFiles?: string[]}> = {
+  'libs/ui': {polyfills: [], setupFiles: ['src/test-setup.ts']},
+};
+const own = PROJECTS[project] ?? {};
+
+export default defineConfig({
+  root,
+  cacheDir: join(workspace, 'node_modules/.vite', project),
+  resolve: {tsconfigPaths: true},
+  plugins: [
+    ngp({
+      polyfills: own.polyfills ?? ['zone.js'],
+      inlineStyleLanguage: 'scss',
+      // One compiled copy of a library for every project that imports it.
+      workspaceRoot: workspace,
+      cache: {dir: join(workspace, 'node_modules/.cache/vite-plugin-ngp')},
+    }),
+  ],
+  test: {
+    globals: true,
+    css: true,
+    environment: 'jsdom',
+    isolate: false,
+    include: ['src/**/*.spec.ts', 'src/**/*.test.ts'],
+    setupFiles: own.setupFiles ?? [join(workspace, 'vitest.setup.ts')],
+  },
+});
+```
+
+One file for the whole workspace is a choice: 200 projects with a config each is 200 files that say the same thing, and a setting you change later would change in 200 places. `workspaceRoot` and `cache.dir` are there because every project then reads what another compiled: [One output cache for the workspace](nx#one-output-cache-for-the-workspace) says what each shares.
+
+Things to know:
+
+- **Convert one project first.** `--project=ui` gives that project the whole target in its `project.json` and leaves `nx.json`'s default with the others. When a later run converts the last of them, the target moves to `nx.json` and each project's goes back to `{}`. A test in the repo checks that one project at a time ends in the same files as all at once.
+- **Every project in the config runs the same way:** all on jsdom or happy-dom, or all in the same browsers. A project whose `browsers` or `headless` differs from most is left as it is, and the report names it.
+- **A project's own `tsconfig.json` has to extend the base** for the aliases in `tsconfig.base.json` to resolve. Vite reads `paths` from the `tsconfig.json` nearest the importing file. Nx writes that file for every project; a project without one fails with "Failed to resolve import".
+- **Edit the config freely.** A later run changes `vitest.config.mts` only while it's still what the generator wrote. After an edit of yours it stays as it is, and the report prints the `PROJECTS` lines the newly converted projects need.
+- **A root `vitest.config` of your own is left alone.** The generator then writes `vitest.ngp.config.mts` and the targets run `vitest run --config vitest.ngp.config.mts`.
+
+## In an Angular CLI workspace
+
+Each project gets its own `vitest.config.mts` in its folder and a `test-setup.ts` in its source root, or `test-setup.testbed.ts` where that name is taken. In `angular.json` the `test` target becomes `test-legacy`, with comments and formatting kept. No target replaces it, because the Angular CLI has no builder that runs a command, so the scripts in `package.json` take over:
+
+| Workspace | Scripts |
+|---|---|
+| One project | `test` is `vitest`, which watches in a terminal and runs once on CI, as `ng test` did. `test:legacy` is `ng run <project>:test-legacy` |
+| Several | `test` runs each project in turn: `vitest run && vitest run --root projects/lib`. `test:<project>` runs one and watches, and `test:<project>:legacy` runs its old target |
+
+A `test` script that isn't `ng test` is yours and stays. The report then says which command runs the specs.
+
+## What it leaves alone
+
+A target with something the generator can't carry over is left exactly as it is, and nothing is written for that project. The report names the project and the reason:
+
+| The target has | Why it stays |
+|---|---|
+| `runner: "karma"` | Only the Vitest runner converts. Specs written for Jasmine need changes no generator should guess |
+| `runnerConfig` | It names a Vitest config of its own, which can't be merged into the one the generator writes |
+| `plugins` or `indexHtmlTransformer` (`@nx/angular:unit-test`) | They name esbuild plugins and a transformer for the builder, which Vite doesn't run |
+| A browser Playwright doesn't run, or a provider other than Playwright | Playwright is the only provider the generator writes |
+| An option the generator doesn't know | A newer builder may have added it, and dropping it would change what the specs see |
+| No `tsConfig`, no `tsconfig.spec.json` in the project, and none on the build target | The plugin needs one to compile the specs |
+| A `vitest.config` in the project's folder already (Angular CLI), or a target named `test-legacy` | The generator overwrites nothing of yours |
+
+Three of the build target's options aren't carried over and don't stop the conversion: `loader`, `conditions` and `externalDependencies`. The report lists them under `To check`, and [Where every option goes](migrating-from-ng-build#where-every-option-goes) says what each is in a Vite config.
+
+## What changes for your specs
+
+The generator aims at the same tests passing. Three things differ from the builder all the same:
+
+- **`fakeAsync` and `waitForAsync` work.** Under `@angular/build:unit-test` 22.4.0-next.1 with Vitest 5.1.2 and zone.js 0.16.4, three of seven specs of a new zone.js app failed with "Expected to be running in 'ProxyZone'". After the conversion all seven passed.
+- **Specs aren't type-checked.** The builder type-checks what it bundles. Vitest strips types, so a type error in a spec no longer fails the run; template errors still do. Run `tsc` on the specs in CI: see [Limits](testing#limits).
+- **The plugin's own differences from JIT and from `ng build` apply:** [Specs written for JIT](testing#specs-written-for-jit) and [What your sources may need](migrating-from-ng-build#what-your-sources-may-need).
+
+When every spec passes under the new target and CI runs it, delete the `test-legacy` targets and their default. Nothing the generator wrote refers to them.
+
+## What it was checked on
+
+- **[large-angular-vite-demo](https://github.com/push-based/large-angular-vite-demo)**, an Nx 24.1 workspace on Angular 22.3 with 708 projects, 202 of them with a `@nx/angular:unit-test` target once its own migration is undone. A dry run took 8.4 seconds on an Apple M4 Max. The real run converted all 202 and wrote 205 files, and every `project.json` came out byte for byte as the one that workspace's authors wrote by hand. A second real run took 8.5 seconds. With the generated config, `nx run-many -t test` passed all 202 projects, 1,702 spec files and 8,588 tests, in 4 minutes 33 seconds with four projects at a time and Nx's cache off.
+- **A new `ng new` app on zone.js**, with Angular CLI 22.4.0-next.1: the seven specs above, and in Chromium nine of nine, two of them reading a component stylesheet and the global one through `getComputedStyle`. The old target passed six of the nine there.
+- **By hand:** the Angular CLI 22.3.2 and Nx 24.2.1, with `--dry-run`, one project and then the rest. The repo's tests run the generator through Nx 23.3's CLI and through a stand-in for the Angular CLI's tree, then run the converted specs.
+
+Not checked: Windows, happy-dom, and the install step under pnpm and Yarn. Browsers were run through Playwright's Chromium only.

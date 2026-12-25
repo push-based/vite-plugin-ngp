@@ -92,7 +92,7 @@ What to do depends on why the library is buildable:
 
 ## Nx targets
 
-`@nx/vite` has executors, `@nx/vite:dev-server` and `@nx/vite:build`, and a plugin that infers `serve` and `build` targets from a `vite.config` file. The executors weren't tried with the plugin, and neither was on Ghostfolio; the bench runs Vite's CLI directly. The inferred targets were tried once, on one app from `create-ngp` in a new Nx 24.1 workspace, and work: `nx build` and `nx serve` ran it. Nx caches neither unless `targetDefaults` says so, and under Vite+ `nx serve` needs a script: [In an Nx workspace](vite-plus#in-an-nx-workspace) has both. The plain way, which needs nothing installed:
+`@nx/vite` has a plugin that infers `serve` and `build` targets from a `vite.config` file. Its executors, `@nx/vite:dev-server` and `@nx/vite:build`, are gone in Nx 24: `@nx/vite` 24.2.1 ships an empty `executors.json`. Neither was tried on Ghostfolio; the bench runs Vite's CLI directly. The inferred targets were tried once, on one app from `create-ngp` in a new Nx 24.1 workspace, and work: `nx build` and `nx serve` ran it. Nx caches neither unless `targetDefaults` says so, and under Vite+ `nx serve` needs a script: [In an Nx workspace](vite-plus#in-an-nx-workspace) has both. The plain way, which needs nothing installed:
 
 ```json title="apps/client/project.json"
 {
@@ -111,6 +111,8 @@ What to do depends on why the library is buildable:
 ```
 
 Keep the `@nx/angular` targets under other names while you compare the two. The plugin doesn't read `project.json`, so nothing in it conflicts.
+
+A `test` target that runs `@nx/angular:unit-test` or `@angular/build:unit-test` converts with one command: `nx g @push-based/vite-plugin-ngp:convert` writes one Vitest config for the workspace and a target default, and keeps each old target as `test-legacy`. [Converting a workspace](converting-a-workspace) has what it reads and what it leaves.
 
 Nx's test target runs Jest by default, and the plugin has nothing for Jest. [Testing with Vitest](testing) says how to run specs under Vitest. Under Vitest the plugin reads `tsconfig.spec.json` first, and in an Nx workspace that file lists Jest's types, so point `tsconfig` at one that doesn't. Ghostfolio's specs weren't run.
 
