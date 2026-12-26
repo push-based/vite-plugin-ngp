@@ -61,6 +61,7 @@ The generator reads the target's options, the defaults `nx.json` gives it, and t
 | The build target's `styles`, in a browser | `test.setupFiles`. The builder links global stylesheets into the page in a browser and not on jsdom, and Vitest takes a stylesheet as a setup file |
 | No `browsers` | `environment: 'jsdom'`, or `'happy-dom'` when that's installed, as the builder picks |
 | `isolate` unset or `false` | `isolate: false`. The builder runs the spec files of a worker in one context, and Vitest's default is a context each |
+| `isolate: true` | Nothing: a context for each spec file is Vitest's default. The plugin then picks the pool, [`vmThreads`](testing#the-pool-specs-run-in), where the files of a worker share a jsdom window. Set `pool: 'forks'` for a window each |
 | `coverage` and the `coverage*` options | `test.coverage`. `coverageExclude` keeps Vitest's default excludes behind it, as the builder does |
 | Nothing: the builder picks the coverage provider | `coverage.provider: 'istanbul'` where the builder runs Istanbul: for a browser that isn't Chromium, and with `@vitest/coverage-istanbul` installed when the specs run in a browser or v8's package isn't installed. Elsewhere v8, Vitest's own pick. The package for the provider is added when a target turns coverage on |
 | Nothing: the builder always does it | `coverage.reportsDirectory`: `coverage/<project>` at the workspace root, where the builder writes, also for `vitest --coverage`. Checked on a new app: both wrote `coverage/<project>` |

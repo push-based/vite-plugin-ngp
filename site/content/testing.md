@@ -193,7 +193,7 @@ One thing changes in how a spec waits. Under zone change detection a fixture ren
 
 The repo's tests run seventeen specs that pass only in the ProxyZone and on zone change detection. Seven are what a zone.js app does: `fakeAsync` in a `beforeEach` and in a test, `fakeAsync` after an `await`, `waitForAsync`, a timer inside `NgZone.run`, TestBed's `NgZone` being a real one, and an `it.each` with two cases. Ten go through the rest of Vitest's API: a body after its options, a test and a hook from `test.extend` with a fixture, `it.concurrent.each`, `test.fails`, a class as a test's name, a class among the cases of an `it.each` table, `it.fn`, a suite whose body is `async`, and a call through `apply()` and through `call()`, which is how a patch on top of the plugin's reaches Vitest. They run once on Vitest's globals and once on imports from `vitest`, on Vitest 5.0.4 with zone.js 0.16.3, and all pass in each of these:
 
-- on jsdom with the default pool, with `threads`, and with `vmForks`;
+- on jsdom in `vmThreads`, the plugin's default, and in `forks`, `threads` and `vmForks`;
 - with `isolate: false` and one worker for every file;
 - with [`test.externalLibraries`](testing#libraries-left-to-node);
 - in Node on the server platform;
