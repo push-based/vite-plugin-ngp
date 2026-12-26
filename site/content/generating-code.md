@@ -70,7 +70,7 @@ In a monorepo from [`create-ngp --monorepo`](creating-an-app#the-monorepo-layout
 CREATE libs/cart/tsconfig.json (118 bytes)
 CREATE libs/cart/vitest.config.ts (535 bytes)
 CREATE libs/cart/src/index.ts (33 bytes)
-CREATE libs/cart/src/test-setup.ts (661 bytes)
+CREATE libs/cart/src/test-setup.ts (383 bytes)
 CREATE libs/cart/src/lib/cart/cart.ts (176 bytes)
 CREATE libs/cart/src/lib/cart/cart.html (19 bytes)
 CREATE libs/cart/src/lib/cart/cart.css (0 bytes)

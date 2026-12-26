@@ -246,9 +246,19 @@ import { setupTestBed } from '@analogjs/vitest-angular/setup-testbed';
 setupTestBed({ zoneless: false });
 ```
 
-With it, and the `inline` line, `fakeAsync` with `tick`, `fakeAsync` with `flush`, and `waitForAsync` passed under the plugin. `setup-zone` is what makes that work: it wraps Vitest's `describe`, `it` and hooks so each test runs in Zone.js's ProxyZone, which `fakeAsync` needs. Zone.js's own `zone.js/testing` does that for Jasmine, Jest and Mocha, not for Vitest. A setup file of our own that imported `zone.js` and `zone.js/testing` failed every `fakeAsync` test with `Expected to be running in 'ProxyZone', but it was not found`.
+With it, and the `inline` line, `fakeAsync` with `tick`, `fakeAsync` with `flush`, and `waitForAsync` passed under the plugin. `setup-zone` wraps Vitest's global `describe`, `it` and hooks so each test runs in Zone.js's ProxyZone, which `fakeAsync` needs. Zone.js's own `zone.js/testing` does that for Jasmine, Jest and Mocha, not for Vitest.
 
-So don't replace Analog's setup file with one of your own: a suite that uses `fakeAsync` or `waitForAsync` needs it.
+Since 25 December 2026 the plugin does that wrapping itself, for an app with `zone.js` in `polyfills`, and Analog's file works on top of it: run by hand, 21 of the plugin's zone.js and TestBed specs passed with `setup-zone`'s patch applied after the plugin's own setup, 21 of 21 with `globals: true`. So you can keep the file, and you no longer have to. Two things the plugin's wrapping covers that `setup-zone` doesn't: specs that import `it` from `vitest` with `globals: false`, and the parts of Vitest's API beyond `each`, `only`, `skip` and `todo`, such as `test.extend` and `it(name, options, body)`.
+
+To move off Analog's setup file later, the setup file becomes the plugin's own, and `polyfills: ['zone.js']` in `ngp()` loads zone.js:
+
+```ts title="src/test-setup.ts"
+import { setupTestBed } from '@push-based/vite-plugin-ngp/testing';
+
+setupTestBed();
+```
+
+That's a second step, not part of the swap, and it wasn't run on the Analog suite measured here. If your snapshots rely on Analog's `setup-snapshots` and `setup-serializers`, keep those two imports. [Zone.js and fakeAsync](testing#zone-js-and-fakeasync) says what the plugin does and where it's weak.
 
 ### Check the specs
 

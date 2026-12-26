@@ -48,3 +48,18 @@ test('the declaration files import nothing an install can be without', async () 
   const missing = external.filter(({specifier}) => !always.has(packageOf(specifier)));
   assert.deepEqual(missing, [], `declaration files import packages that aren't dependencies or required peers`);
 });
+
+test('every source map carries its sources, because the package ships dist/ without src/', async () => {
+  // Vite reads the map of a module it serves, the testing entries for one, and without the
+  // sources in it prints "points to missing source files" on every run of an installed package.
+  let maps = 0;
+  for (const name of await fs.readdir(dist, {recursive: true})) {
+    if (!name.endsWith('.js.map')) {
+      continue;
+    }
+    const map = JSON.parse(await fs.readFile(path.join(dist, name), 'utf8'));
+    assert.equal(map.sourcesContent?.filter((source) => typeof source === 'string').length, map.sources.length, name);
+    maps++;
+  }
+  assert.ok(maps > 0);
+});

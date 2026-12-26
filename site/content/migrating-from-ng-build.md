@@ -84,7 +84,7 @@ The plugin decides your app uses zone.js the way the CLI does: `zone.js` is in `
 
 One thing catches zone.js apps out on any build tool: in Angular 22.3, components are `OnPush` unless they say otherwise. A component that relies on zone.js to re-render after a plain field changes needs `changeDetection: ChangeDetectionStrategy.Eager`.
 
-Under Vitest, the plugin imports no polyfills, because specs have no entry module, but it still rewrites `async` functions. A zone.js test setup imports `zone.js` and `zone.js/testing` in its setup file. See [Testing with Vitest](testing).
+Under Vitest, specs have no entry module, so the plugin imports the polyfills from a setup file of its own, ahead of yours, as the CLI's `unit-test` builder does with the build target's. With `zone.js` it also loads `zone.js/testing` and runs every test in zone.js's ProxyZone, so `fakeAsync` and `waitForAsync` work, and it still rewrites `async` functions. See [Zone.js and fakeAsync](testing#zone-js-and-fakeasync).
 
 ## Where every option goes
 
@@ -200,7 +200,7 @@ The scripts in `package.json` call Vite and Vitest instead of `ng`:
 
 The CLI's `index.html` sits in `src/` and has no script tag: `ng build` adds the script and style tags. Vite's sits in Vite's root, your project root, and has to load the app. Move it up out of `src/` and add `<script type="module" src="/src/main.ts"></script>` at the end of `<body>`. [Getting started](getting-started#3-point-vite-at-your-app) has the whole file. Keep `<base href="/">`. Global styles go in with an import or a `<link>`, as [the table above](migrating-from-ng-build#where-every-option-goes) says under `styles`.
 
-The `test` target is `@angular/build:unit-test` in a recent app, which runs Vitest, or Karma in an older one. Neither reads your `vite.config.ts`. With the plugin you run Vitest yourself, from a `vitest.config.ts` with `ngp()` in its plugins and a setup file that starts TestBed. [Testing with Vitest](testing) has the setup, which DOM to pick, and the switches for specs written for Karma's JIT compile.
+The `test` target is `@angular/build:unit-test` in a recent app, which runs Vitest, or Karma in an older one. Neither reads your `vite.config.ts`. With the plugin you run Vitest yourself, from a `vitest.config.ts` with `ngp()` in its plugins and a setup file that calls the plugin's `setupTestBed()`. Carry the build target's `polyfills` into that config: with `zone.js` among them, `fakeAsync` and `waitForAsync` work as they did under `ng test`. [Testing with Vitest](testing) has the setup, which DOM to pick, [what a zone.js app gets](testing#zone-js-and-fakeasync), and the switches for specs written for Karma's JIT compile.
 
 ## What your sources may need
 

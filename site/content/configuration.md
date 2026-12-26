@@ -28,7 +28,7 @@ description: Every option vite-plugin-ngp accepts, its default, and when to chan
 | [`processInlineCss`](configuration#processinlinecss) | `boolean`<br>Default `true` | Runs PostCSS on plain-CSS inline `styles` and inlines their `@import`s, as the CLI does |
 | [`cache`](configuration#cache) | `boolean \| {dir?: string}`<br>Default `true` | Reuses compiled output between builds and test runs |
 | [`workspaceRoot`](configuration#workspaceroot) | `string`<br>Default: the folder of your tsconfig | Starts paths in compiled code at the workspace root, so projects share it |
-| [`test`](configuration#test) | `TestOptions`<br>Default: every switch off | Switches for specs, applied under Vitest only |
+| [`test`](configuration#test) | `TestOptions`<br>Default: `polyfills` on, every other switch off | Switches for specs, applied under Vitest only |
 
 Here is the same list as code, every option at its default. Where a default depends on the project, the comment says how; the literal shown is what an app laid out like `ng new`'s gets in the dev server and `vite build`:
 
@@ -56,7 +56,7 @@ export default defineConfig({
       processInlineCss: true,
       cache: true,
       workspaceRoot: undefined, // the folder of your tsconfig
-      test: {}, // every switch off
+      test: {polyfills: true}, // every other switch off
     }),
   ],
 });
@@ -293,6 +293,8 @@ ngp({polyfills: ['zone.js']});
 
 On the server, `zone.js` becomes `zone.js/node`. A zoneless app, which is what `ng new` creates since Angular 21, leaves this empty. See [Polyfills and zone.js](migrating-from-ng-build#polyfills-and-zone-js).
 
+Under Vitest there's no entry module, so the plugin imports them from a setup file of its own, ahead of yours, and with `zone.js` it runs every test in zone.js's ProxyZone so `fakeAsync` works. Set the option in the config Vitest reads ([One config or two](configuration#one-config-or-two)). See [Zone.js and fakeAsync](testing#zone-js-and-fakeasync), and [`test.polyfills`](configuration#test-polyfills) to turn it off.
+
 ### `inlineStyleLanguage`
 
 - Type: `'css' | 'scss' | 'sass' | 'less'`
@@ -370,9 +372,9 @@ Two projects then share a compiled module when their compiler options are the sa
 ### `test`
 
 - Type: `TestOptions`
-- Default: every switch off
+- Default: `polyfills` on, every other switch off
 
-Switches for specs written for TestBed under JIT, and for workspaces with many Vitest projects. Every switch applies under Vitest only, and is off by default, so the option can sit in a Vite config your builds share. Without them, specs compile exactly like the app.
+Switches for specs written for TestBed under JIT, for workspaces with many Vitest projects, and for suites that load zone.js themselves. Every switch applies under Vitest only, so the option can sit in a Vite config your builds share. With the defaults, specs compile exactly like the app.
 
 #### `test.jitCompat`
 
@@ -403,6 +405,21 @@ Report Angular's extended diagnostics (NG81xx, NG8011 and NG8021) as warnings in
 Leave Angular's libraries to Node and link each as it loads, from the output cache, so Vitest doesn't transform them once per project. Browser mode ignores it.
 
 It's the third option for a workspace with many Vitest projects, after [`cache.dir`](configuration#cache-dir) and [`workspaceRoot`](configuration#workspaceroot), and the one that saves the most. Vitest transforms every inlined Angular library once per project, after the plugin, so no cache of the plugin's can serve it. With this switch the libraries stay with Node and are linked as they load, from the output cache. On the plugin's fixture a project Vitest has never run then takes 0.34–0.39 s, against 1.05–1.13 s. `vi.mock` then reaches a library only where your own code imports it, and the pool has to be `forks` or `threads`: [Libraries left to Node](testing#libraries-left-to-node) has both, and the numbers.
+
+#### `test.polyfills`
+
+- Type: `boolean`
+- Default: `true`
+
+Whether specs get the app's [`polyfills`](configuration#polyfills). By default the plugin imports them ahead of your setup files, and with `zone.js` among them it loads `zone.js/testing`, runs every test in zone.js's ProxyZone, and hands specs that import from `vitest` the wrapped test functions.
+
+`false` is for a suite whose own setup file loads zone.js in an order it depends on, with flags set first or a `jest` global defined before `zone.js/testing`. The plugin then imports nothing and wraps nothing. `polyfills: ['zone.js']` still tells it the app runs on zone.js, so it rewrites `async` functions:
+
+```ts
+ngp({polyfills: ['zone.js'], test: {polyfills: false}});
+```
+
+`setupTestBed()` works either way. See [Zone.js and fakeAsync](testing#zone-js-and-fakeasync).
 
 ## One config or two
 
@@ -547,8 +564,12 @@ You don't configure these, but they explain what you see when you debug:
   - With `test.externalLibraries`, no inline list. Instead a setup file, `vite-plugin-ngp/link-libraries.mjs` in Vite's cache directory, goes first in each project's `setupFiles` and links libraries as Node loads them. Browser mode skips it. See [Libraries left to Node](testing#libraries-left-to-node).
   - Angular's linker in `optimizeDeps.rolldownOptions.plugins`, for browser mode's pre-bundling. With `test.jitCompat` it links for JIT, and `optimizeDeps.rolldownOptions.transform.define` sets `ngJitMode: 'true'` so a pre-bundle linked one way isn't reused for the other.
   - A cache key generator that keeps your app's modules out of Vitest's module cache, and a watcher that sends edits to the analyzer, since Vitest turns Vite's HMR off. See [Testing with Vitest](testing).
+  - A setup file, `vite-plugin-ngp/vitest-setup-<hash>.mjs` in each project's cache directory, ahead of yours in `setupFiles` and behind `link-libraries.mjs`. It leaves Vitest's `beforeEach` and `afterEach` for [`setupTestBed()`](testing#setup-node-on-the-server-platform), imports the `polyfills`, and for a zone.js app wraps Vitest's test functions. [`test.polyfills: false`](configuration#test-polyfills) leaves only the first.
+  - `test.server.deps.inline` with that file and the package's `testing` entries, so they load the same Angular your specs do, and a `resolveId` that resolves what they import, Angular and zone.js, from your project.
+  - `optimizeDeps.include` with the package names in `polyfills`, and `zone.js/testing` for a zone.js app, for browser mode's pre-bundling.
+  - For a zone.js app, a `resolveId` that sends `vitest` and `vite-plus/test`, imported from your own files, to a module that exports the wrapped `it`, `test` and hooks. See [Zone.js and fakeAsync](testing#zone-js-and-fakeasync).
 - With `fileReplacements`: a `load` hook that returns the replacement's content for the replaced file, and watches the replacement.
-- With `polyfills`: one import per polyfill at the top of each module in `entries`. With `zone.js`, a `transform` in the dev server and a `renderChunk` in builds that rewrite `async` functions with esbuild.
+- With `polyfills`: one import per polyfill at the top of each module in `entries`, and under Vitest the setup file above. With `zone.js`, a `transform` in the dev server and a `renderChunk` in builds that rewrite `async` functions with esbuild.
 - With `budgets`: on the browser build, a `transform` that measures each component stylesheet after `vite:css`, and a `generateBundle` hook that checks the sizes and logs the CLI's messages.
 - With `i18n`: any `@angular/localize` entry in `polyfills` is dropped. In the dev server: `optimizeDeps.include` with `@angular/localize`, its `init` entry and the dev locale's data, for the `ssr` environment too when `ssr` is on, and an import added to the top of each entry module that sets up `$localize`. In `vite build` and `vite preview`: `base: './'` and `build.copyPublicDir: false`, because the plugin writes every file below `<outDir>/<locale>/` itself, including the public directory. `vite preview` gets a middleware that serves each locale's `index.html` and redirects `/` to a locale. See [Internationalization](i18n).
 
