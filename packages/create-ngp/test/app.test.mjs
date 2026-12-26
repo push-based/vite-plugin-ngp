@@ -257,12 +257,9 @@ describe('scaffolded apps', {skip: noNgp}, () => {
       sh(dir, 'vp', ['add', '-D', `jsdom@${jsdomVersion}`, `@vitest/browser-playwright@${vitest}`, `playwright@${playwrightVersion}`]);
       writeFileSync(
         join(dir, 'src', 'test-setup.browser.ts'),
-        `import { getTestBed } from '@angular/core/testing';
-import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
-import { afterEach } from 'vite-plus/test';
+        `import { setupTestBed } from '@push-based/vite-plugin-ngp/testing';
 
-getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
-afterEach(() => getTestBed().resetTestingModule());
+setupTestBed();
 `,
       );
       writeFileSync(
@@ -298,6 +295,36 @@ export default defineConfig({
       // vp check type-checks the config and setup file against Vite+'s types.
       sh(dir, 'vp', ['check', '--fix']);
       sh(dir, 'vp', ['check']);
+    });
+
+    // A zone.js app: the plugin runs every test in zone.js's ProxyZone, and here the spec gets
+    // the wrapped `it` from `vite-plus/test`, not from `vitest`.
+    it('app: runs fakeAsync on jsdom and in Chromium under vp test, with zone.js in polyfills', () => {
+      assert.ok(vpApp, 'the app test above failed');
+      const dir = vpApp;
+      sh(dir, 'vp', ['add', `zone.js@${createRequire(join(repo, 'playground', 'package.json'))('zone.js/package.json').version}`]);
+      const config = join(dir, 'vitest.config.ts');
+      writeFileSync(config, readFileSync(config, 'utf8').replace('plugins: [ngp()]', "plugins: [ngp({ polyfills: ['zone.js'] })]"));
+      writeFileSync(
+        join(dir, 'src', 'app', 'zone.spec.ts'),
+        `import { fakeAsync, tick } from '@angular/core/testing';
+import { expect, it } from 'vite-plus/test';
+
+it(
+  'runs fakeAsync',
+  fakeAsync(() => {
+    let done = false;
+    setTimeout(() => (done = true), 10);
+    tick(10);
+    expect(done).toBe(true);
+  }),
+);
+`,
+      );
+      const output = sh(dir, 'vp', ['test', 'run', 'src/app/zone.spec.ts', '--reporter', 'verbose']).replace(/\x1b\[[0-9;]*m/g, '');
+      assert.match(output, /✓ [| ]jsdom[| ] src\/app\/zone\.spec\.ts > runs fakeAsync/);
+      assert.match(output, /✓ [| ]browser \(chromium\)[| ] src\/app\/zone\.spec\.ts > runs fakeAsync/);
+      assert.doesNotMatch(output, /\bfailed\b/);
     });
   });
 
