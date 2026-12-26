@@ -142,7 +142,7 @@ The playground's specs are in its `src/` folder, next to the files they test: a 
 
 ## What the plugin does under Vitest
 
-The plugin knows Vitest is running from the `VITEST` environment variable, and changes six things from how it works in the dev server. In browser mode, where Vite serves the specs to a browser, only the first, third, fifth and sixth apply: Angular's libraries are pre-bundled by Vite's dependency optimizer and linked there, as in the dev server.
+The plugin knows Vitest is running from the `VITEST` environment variable, and changes seven things from how it works in the dev server. In browser mode, where Vite serves the specs to a browser, only the first, third, fifth and sixth apply: Angular's libraries are pre-bundled by Vite's dependency optimizer and linked there, as in the dev server.
 
 **Specs compile on demand.** In the dev server, ngp's analyzer starts from `src/main.ts`. Under Vitest it starts from nothing. Vitest asks for a spec, the plugin compiles it, and the analyzer follows that spec's imports. So a run filtered to one file compiles only that file's dependency tree. To see it, set `DEBUG=vite-plugin-ngp`:
 
@@ -169,6 +169,8 @@ That's 3 of the playground's 29 modules. All three specs together load 10. The r
 
 **Polyfills come from a setup file.** The dev server and the build import [`polyfills`](configuration#polyfills) at the top of each entry module, and a spec run has no entry module. So the plugin writes a setup file of its own into Vite's cache directory and puts it ahead of yours in every project. It imports each polyfill in order, as the CLI's `unit-test` builder does with the build target's. Where there's no DOM, which is Vitest's `node` environment, it imports what a server entry gets instead: `zone.js/node` for `zone.js`, and `@angular/localize/init`. With the [`i18n`](configuration#i18n) option it imports `@angular/localize/init` too, so components with `i18n` text find `$localize`. The same file leaves Vitest's `beforeEach` and `afterEach` where `setupTestBed()` picks them up. [`test.polyfills: false`](configuration#test-polyfills) keeps the file from importing anything.
 
+**Specs on jsdom run in Vitest's `vmThreads` pool.** Vitest's own default, `forks`, sets up the test environment again for every spec file, and with jsdom that's a new window each time. `vmThreads` sets it up once per worker and runs each file in a new VM context on it. The plugin sets `test.pool` to `vmThreads` when `test.environment` is `jsdom` and your config doesn't choose a pool. Specs in any other environment keep Vitest's pool, `node` and happy-dom among them, because [a zone.js app's specs fail there in a vm pool](testing#zone-js-and-fakeasync). The plugin also leaves the pool alone in three cases: you set `test.pool`, you set `isolate: false`, which asks for one context per worker and which a vm pool doesn't do, or you turned on [`test.externalLibraries`](testing#libraries-left-to-node). `--pool forks` on the command line wins over it too. [The pool specs run in](testing#the-pool-specs-run-in) has what it costs and how to go back.
+
 ## Zone.js and fakeAsync
 
 An app on zone.js says so in `polyfills`, in the Vitest config as in the Vite config:
@@ -191,7 +193,7 @@ One thing changes in how a spec waits. Under zone change detection a fixture ren
 
 The repo's tests run seventeen specs that pass only in the ProxyZone and on zone change detection. Seven are what a zone.js app does: `fakeAsync` in a `beforeEach` and in a test, `fakeAsync` after an `await`, `waitForAsync`, a timer inside `NgZone.run`, TestBed's `NgZone` being a real one, and an `it.each` with two cases. Ten go through the rest of Vitest's API: a body after its options, a test and a hook from `test.extend` with a fixture, `it.concurrent.each`, `test.fails`, a class as a test's name, a class among the cases of an `it.each` table, `it.fn`, a suite whose body is `async`, and a call through `apply()` and through `call()`, which is how a patch on top of the plugin's reaches Vitest. They run once on Vitest's globals and once on imports from `vitest`, on Vitest 5.0.4 with zone.js 0.16.3, and all pass in each of these:
 
-- on jsdom with the default pool, with `threads`, and with `vmForks`;
+- on jsdom in `vmThreads`, the plugin's default, and in `forks`, `threads` and `vmForks`;
 - with `isolate: false` and one worker for every file;
 - with [`test.externalLibraries`](testing#libraries-left-to-node);
 - in Node on the server platform;
@@ -222,6 +224,7 @@ Where it's weak:
 - **A test with fixtures can't take the function `fakeAsync` returns,** as its body or as a hook around it. Vitest reads the parameters of the body and of every hook around a test made with `test.extend`, and stops at that function's `...args`, with "The 1st argument inside a fixture must use object destructuring pattern". That's Vitest and Angular without the plugin too. Call `fakeAsync` inside the body, `({answer}) => fakeAsync(() => {...})()`, which passed here, and put such tests in a suite without `fakeAsync` hooks.
 - **The plugin's setup file has to run first.** Vitest runs setup files in the order of the list unless you set `sequence.setupFiles: 'parallel'`. With that setting the specs above still passed in three runs of three, and nothing guarantees the order any more.
 - **zone.js loads before your setup files.** A suite that sets zone.js flags first, `__Zone_disable_*` and the like, lists that file ahead of `zone.js` in `polyfills`, as angular.json does. A suite whose own setup loads zone.js in an order it depends on sets [`test: {polyfills: false}`](configuration#test-polyfills) and keeps doing so: the plugin then loads nothing and wraps nothing, and still rewrites `async` functions.
+- **Off jsdom, zone.js fails in a vm pool.** On the server platform `zone.js/node` patches `process.nextTick`, which every spec file of a worker shares in `vmThreads` and `vmForks`, and the second file a worker runs stops with "Zone is not defined". With one worker, the specs above failed in both pools in three runs of three, and passed in `forks` and `threads`. On happy-dom 21.0.4 they failed the same way in both vm pools, three of three, and passed in `forks`. The plugin picks a vm pool for jsdom only, so this takes a `pool` of your own. On jsdom the same specs pass in both vm pools with one worker.
 - **Analog's `setup-zone` isn't needed any more.** A setup file that still imports `@analogjs/vitest-angular/setup-zone` keeps working with `globals: true`, as far as that file goes: it replaces the globals with functions that have `each`, `only`, `skip` and `todo`. Run by hand with that file's patch on top of the plugin's, the seven specs of a zone.js app passed on Vitest's globals and on imports, with seven TestBed specs: 21 of 21, also with one worker for every file. Specs that import from `vitest` don't go through Analog's patch. With `globals: false` that file fails on its own, as it did before.
 
 ## Specs written for JIT
@@ -315,12 +318,46 @@ setupTestBed();
 
 Everything else on this page applies the same way, [`setupTestBed()`'s options](testing#setup-node-on-the-server-platform) included. Under Vite+ the file is the same: see [Specs on jsdom and in a browser](vite-plus#specs-on-jsdom-and-in-a-browser).
 
-For a suite of more than a few dozen files, try `pool: 'vmForks'` in the `test` block. Vitest's default pool builds a new jsdom window for every spec file; `vmForks` builds one per worker process and runs each file in a fresh VM context on it. On paperless-ngx's 200 spec files, 4 workers, measured on 9 December 2026 on a 16-core laptop for the [real-app benchmarks](benchmarks-method#jest-against-vitests-default-pool), the same 1,944 tests took 31.5 seconds in the default pool and 10.2 in `vmForks`. Building jsdom was more than a third of the default pool's run. The catches:
+A jsdom suite is where the pool matters most: see [The pool specs run in](testing#the-pool-specs-run-in).
 
-- **Your spec files share a window.** Jest gives each file its own jsdom, and so does Vitest's default pool. In `vmForks`, what one file leaves on `window` or `document`, a redefined `location` or a stubbed `matchMedia`, the next file in that worker sees. Bitwarden's suite fails 279 of its 964 files that way, so run the whole suite once before you keep it.
-- **Forks, not threads, if a spec changes `process.env.TZ`.** In a worker thread that doesn't change the time zone, so `vmThreads` fails those specs.
-- **Vitest warns that the VM pools can leak memory** and break `instanceof` checks against Node's built-in objects.
-- **[Libraries left to Node](testing#libraries-left-to-node) needs `forks` or `threads`.** Pick one of the two.
+## The pool specs run in
+
+Unless your config says otherwise, specs on jsdom run in Vitest's `vmThreads` pool ([What the plugin does under Vitest](testing#what-the-plugin-does-under-vitest)). The plugin goes by the config's `test.environment`, so a spec file that names its environment in a `@vitest-environment` comment gets the pool of the config's. It's there for speed. Vitest's default pool builds a new jsdom window for every spec file; a vm pool builds one per worker and runs each file in a fresh VM context on it.
+
+The specs of two apps that test on jsdom, each timed in three pools on 26 December 2026, on 4-core GitHub runners. Each run got a runner of its own with its own CPU, so every row has Jest's time on that same runner beside it, and the last column is the one to compare down the table:
+
+| App | Pool | Cold | Warm | Jest, same runner | Against Jest, cold |
+|---|---|---:|---:|---:|---|
+| Ghostfolio, 183 tests | `forks`, Vitest's default | 7.81 s | 7.70 s | 11.7 s cold, 6.14 s warm | 1.5 times faster |
+| | `vmForks` | 3.40 s | 3.12 s | 13.0 s, 6.58 s | 3.8 times faster |
+| | `vmThreads` | 2.33 s | 2.16 s | 9.56 s, 4.01 s | 4.1 times faster |
+| paperless-ngx, 1,944 tests | `forks`, Vitest's default | 123.9 s | 121.0 s | 78.7 s, 70.7 s | 1.6 times slower |
+| | `vmForks` | 43.2 s | 38.9 s | 68.7 s, 61.0 s | 1.6 times faster |
+| | `vmThreads` | 63.8 s | 56.6 s | 108.7 s, 93.9 s | 1.7 times faster |
+
+- **A vm pool turns a loss against Jest into a win** on paperless-ngx, and more than doubles the lead on Ghostfolio.
+- **`vmThreads` and `vmForks` can't be told apart here.** Against Jest on their own runners they come out at 1.7 and 1.6 times on paperless-ngx and 4.1 and 3.8 on Ghostfolio, which is inside what one runner differs from the next.
+- **A vm pool holds more memory on the larger suite.** A cold run's whole process tree peaked at 2.60 GB in `forks`, 3.69 GB in `vmForks` and 3.36 GB in `vmThreads` on paperless-ngx. On Ghostfolio it went the other way: 1.73, 1.15 and 1.03 GB.
+- **Two of paperless-ngx's warm runs in `vmForks` ended with no test run** and passed when run again.
+
+Medians of five runs each, from process start to exit; cold deletes every cache first. The runs are [51916715407](https://github.com/push-based/vite-plugin-ngp/actions/runs/51916715407) for `forks`, [51916724555](https://github.com/push-based/vite-plugin-ngp/actions/runs/51916724555) for `vmForks` and [51916733652](https://github.com/push-based/vite-plugin-ngp/actions/runs/51916733652) for `vmThreads`, and [how the apps are measured](benchmarks-method#jest-against-vitests-default-pool) says what Jest's side is.
+
+What it costs:
+
+- **Your spec files share a window.** Jest gives each file its own jsdom, and so does Vitest's default pool. In a vm pool, what one file leaves on `window` or `document`, a redefined `location` or a stubbed `matchMedia`, the next file in that worker sees. Bitwarden's suite fails 279 of its 964 files that way in `vmForks`.
+- **A spec that changes `process.env.TZ` fails.** In a worker thread that doesn't change the time zone. `process.chdir()` isn't there either. `pool: 'vmForks'` keeps the speed and runs on processes.
+- **Vitest warns that the vm pools can leak memory** and break `instanceof` checks against Node's built-in objects.
+
+To go back to Vitest's own default, name it:
+
+```ts
+export default defineConfig({
+  plugins: [ngp()],
+  test: {pool: 'forks'},
+});
+```
+
+Do that when a suite that passed before fails on one of the three above and you'd rather not fix the specs. A suite that was already on `isolate: false`, a pool of its own or `test.externalLibraries` runs as it did, and so do specs in the `node` environment or on happy-dom.
 
 ## Setup: browser mode
 

@@ -62,10 +62,11 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
-    // Vitest's default pool: a fresh jsdom for every spec file, as Jest gives each. BENCH_VITEST_POOL
-    // (the bench-real workflow's vitest_pool input) can set vmForks, which shares one jsdom across a
-    // worker process's files: faster, less isolated, for the Benchmarks page's note on it.
-    pool: process.env['BENCH_VITEST_POOL'] || undefined,
+    // Vitest's default pool, named because the plugin would pick `vmThreads` otherwise: a fresh
+    // jsdom for every spec file, as Jest gives each. BENCH_VITEST_POOL (the bench-real workflow's
+    // vitest_pool input) can set a vm pool, which shares one jsdom across a worker's files: faster,
+    // less isolated, for the Benchmarks page's note on it.
+    pool: process.env['BENCH_VITEST_POOL'] || 'forks',
     include: ['src/**/*.spec.ts'],
     exclude: ['**/node_modules/**', 'e2e/**', '**/abstract-name-filter-service*', '**/abstract-paperless-service*'],
     setupFiles: [JEST_SETUP, 'setup-jest.ts'],
