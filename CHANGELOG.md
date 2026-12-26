@@ -1,3 +1,15 @@
+## 22.3.4 (2026-12-26)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** add setupTestBed, spec polyfills and fakeAsync under vitest ([#274](https://github.com/push-based/vite-plugin-ngp/pull/274))
+- **vite-plugin-ngp:** add a generator that converts unit-test targets to vitest ([#275](https://github.com/push-based/vite-plugin-ngp/pull/275))
+- **vite-plugin-ngp:** run jsdom specs in vitest's vmThreads pool by default ([#277](https://github.com/push-based/vite-plugin-ngp/pull/277))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
 ## 22.4.0-next.2.4 (2026-12-26)
 
 ### 🚀 Features
