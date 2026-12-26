@@ -124,6 +124,10 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
+    // Vitest's default pool, named because the plugin would pick `vmThreads` otherwise: a fresh jsdom
+    // for every spec file, as Jest gives each. In `vmForks` 279 of these files fail on what another left
+    // on `window`.
+    pool: 'forks',
     include: PROJECTS.map((p) => `${p}/**/*.spec.ts`),
     exclude: ['**/node_modules/**', '**/*.type.spec.ts'],
     setupFiles: [JEST_SETUP, 'bench-bitwarden-jest-setup.mjs'],

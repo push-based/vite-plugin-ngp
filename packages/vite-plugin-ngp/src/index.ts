@@ -801,7 +801,7 @@ function compilerPlugin(
           /[\\/]node_modules[\\/]@angular[\\/]/,
           ...findAngularLibraries(root, {devDependencies: true}).map(packagePathPattern),
         ];
-        return {define, test: {server: {deps: {inline}}}} as UserConfig;
+        return {define, test: {...defaultPool(userConfig), server: {deps: {inline}}}} as UserConfig;
       }
       return {
         define: {
@@ -1551,6 +1551,19 @@ function resolveTsconfig(root: string, configured: string | undefined, testing: 
 function isAppModule(id: string): boolean {
   const file = cleanId(id);
   return TS_MODULE.test(file) && !/\.d\.[cm]?ts$/.test(file) && !/[\\/]node_modules[\\/]/.test(file);
+}
+
+/**
+ * The pool specs run in when the config doesn't choose: Vitest's `vmThreads`. Vitest's own default
+ * builds a jsdom window for every spec file, which on a large suite is a third of the run and
+ * more. `vmThreads` builds one per worker and runs each file in a new VM context on it.
+ *
+ * The config's own choice stands, and so does what amounts to one: `isolate: false` asks for one
+ * context per worker, which a vm pool doesn't do, and browser mode has no pool.
+ */
+function defaultPool(userConfig: UserConfig): {pool?: 'vmThreads'} {
+  const test = (userConfig as {test?: {pool?: unknown; isolate?: boolean; browser?: {enabled?: boolean}}}).test;
+  return test?.pool === undefined && test?.isolate !== false && !test?.browser?.enabled ? {pool: 'vmThreads'} : {};
 }
 
 /** Vitest sets VITEST in the process that runs Vite and in every worker. */

@@ -159,7 +159,7 @@ Two differences stay in the Karma numbers. Vitest isolates each file, so a spec 
 
 ### Jest against Vitest's default pool
 
-Against Jest, Vitest runs in its default pool, which gives every spec file a fresh jsdom, as Jest does. It does that by starting a new process for every file, where Jest reuses its worker processes.
+Against Jest, Vitest runs in its default pool, `forks`, which gives every spec file a fresh jsdom, as Jest does. Each app's config names it, because the plugin picks `vmThreads` for a config that doesn't ([The pool specs run in](testing#the-pool-specs-run-in)). It does that by starting a new process for every file, where Jest reuses its worker processes.
 
 Vitest's `vmForks` pool shares one jsdom across a worker's files instead. That's faster and isolates less than Jest, and Bitwarden's specs don't pass in it: 279 of its 964 files fail. So the comparison stays on the default pool. The workflow's `vitest_pool` input measures paperless-ngx and Ghostfolio in `vmForks` separately, into result files named `vmforks-<app>.json` that stay out of the comparison.
 

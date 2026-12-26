@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 26 December 2026
+
+### Testing
+
+- Specs run in Vitest's `vmThreads` pool unless your config chooses: the plugin sets `test.pool` when you don't. Vitest's own default builds a jsdom window for every spec file, and a vm pool builds one per worker. Spec files then share a window, and a spec that changes `process.env.TZ` fails in a worker thread, so a suite can fail that passed before: `test: {pool: 'forks'}` puts it back. A config with `test.pool`, `isolate: false`, browser mode or `test.externalLibraries` runs as it did. See [The pool specs run in](testing#the-pool-specs-run-in)
+
 ## 25 December 2026
 
 ### Migrating
