@@ -13,6 +13,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - Specs on jsdom run in Vitest's `vmThreads` pool unless your config chooses: the plugin sets `test.pool` when you don't. Vitest's own default builds a jsdom window for every spec file, and a vm pool builds one per worker: on a GitHub runner paperless-ngx's 1,944 tests took 123.9 seconds in the default pool, 1.6 times Jest's time, and 63.8 in `vmThreads`, 1.7 times faster than Jest on that runner. Spec files then share a window, and a spec that changes `process.env.TZ` fails in a worker thread, so a suite can fail that passed before: `test: {pool: 'forks'}` puts it back. A config with `test.pool`, `isolate: false`, browser mode, `test.externalLibraries` or another environment than jsdom runs as it did. See [The pool specs run in](testing#the-pool-specs-run-in)
 
+### Docs
+
+- [Reusing output between builds](how-it-works#reusing-output-between-builds) says what the output cache's key covers beyond the module's own file: constants and classes reached through barrels and re-exports, and the file that declares each class a template can use. Tests now check 13 such changes against a build without the cache. [#36](https://github.com/push-based/vite-plugin-ngp/issues/36)
+
 ## 25 December 2026
 
 ### Migrating

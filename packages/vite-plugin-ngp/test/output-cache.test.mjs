@@ -237,6 +237,201 @@ test('two caches on one directory write the same entries at once, and every one 
   assert.deepEqual((await fs.readdir(dir, {recursive: true})).filter((f) => f.endsWith('.tmp')), [], 'no temporary file left behind');
 });
 
+// What App's output depends on beyond its own file, reached only through imports: barrels,
+// re-exports, constants a few files away, an NgModule's exports. Each change has to miss App's
+// entry, and the build after it has to match a build without the cache (issue 36). App's entry is
+// marked first, so a wrong hit shows as the marker in the bundle even where the output is the same.
+// A change that breaks App's template has to fail the build from the cache too, with ngc's error:
+// a hit would replay App's old diagnostics, which were none.
+const DECORATORS = "import {Component, Directive, Input, NgModule, Pipe} from '@angular/core';\n";
+const REACHED = {
+  'a constant two re-exports away': {
+    files: {
+      'consts/base.ts': "export const PREFIX = 'one';\n",
+      'consts/mid.ts': "import {PREFIX} from './base';\nexport const LABEL = PREFIX + '-label';\n",
+      'consts/index.ts': "export * from './mid';\n",
+      'app.ts': "import {LABEL} from './consts';\n@Component({selector: 'app-root', template: '<p>' + LABEL + '</p>'})\nexport class App {}\n",
+    },
+    edit: {'consts/base.ts': "export const PREFIX = 'two';\n"},
+  },
+  'an enum member in another file': {
+    files: {
+      'mode.ts': "export enum Mode { Label = 'first' }\n",
+      'app.ts': "import {Mode} from './mode';\n@Component({selector: 'app-root', template: '<p>' + Mode.Label + '</p>'})\nexport class App {}\n",
+    },
+    edit: {'mode.ts': "export enum Mode { Label = 'second' }\n"},
+  },
+  'host bindings from a constant in another file': {
+    files: {
+      'host.ts': "export const HOST = {'[attr.data-a]': '\"one\"'};\n",
+      'app.ts': "import {HOST} from './host';\n@Component({selector: 'app-root', host: HOST, template: '<p>hi</p>'})\nexport class App {}\n",
+    },
+    edit: {'host.ts': "export const HOST = {'[attr.data-b]': '\"two\"', class: 'shown'};\n"},
+  },
+  'a templateUrl from a constant in another file': {
+    files: {
+      'paths.ts': "export const TEMPLATE = './a.html';\n",
+      'a.html': '<p>template a</p>\n',
+      'b.html': '<p>template b</p>\n',
+      'app.ts': "import {TEMPLATE} from './paths';\n@Component({selector: 'app-root', templateUrl: TEMPLATE})\nexport class App {}\n",
+    },
+    edit: {'paths.ts': "export const TEMPLATE = './b.html';\n"},
+  },
+  'an imports array from a barrel gains a directive': {
+    files: {
+      'chip.ts': "@Directive({selector: '[xChip]'})\nexport class Chip {}\n",
+      'tag.ts': "@Directive({selector: '[xTag]', host: {'[attr.data-tag]': '\"yes\"'}})\nexport class Tag {}\n",
+      'shared/index.ts': "import {Chip} from '../chip';\nexport const SHARED = [Chip];\n",
+      'app.ts': "import {SHARED} from './shared';\n@Component({selector: 'app-root', imports: [SHARED], template: '<p xChip xTag>hi</p>'})\nexport class App {}\n",
+    },
+    edit: {'shared/index.ts': "import {Chip} from '../chip';\nimport {Tag} from '../tag';\nexport const SHARED = [Chip, Tag];\n"},
+  },
+  'an imports array spread from one two files away gains a directive': {
+    files: {
+      'chip.ts': "@Directive({selector: '[xChip]'})\nexport class Chip {}\n",
+      'tag.ts': "@Directive({selector: '[xTag]', host: {'[attr.data-tag]': '\"yes\"'}})\nexport class Tag {}\n",
+      'base.ts': "import {Chip} from './chip';\nexport const BASE = [Chip];\n",
+      'shared.ts': "import {BASE} from './base';\nexport const SHARED = [...BASE];\n",
+      'app.ts': "import {SHARED} from './shared';\n@Component({selector: 'app-root', imports: [...SHARED], template: '<p xChip xTag>hi</p>'})\nexport class App {}\n",
+    },
+    edit: {'base.ts': "import {Chip} from './chip';\nimport {Tag} from './tag';\nexport const BASE = [Chip, Tag];\n"},
+  },
+  'an NgModule behind a barrel exports one more directive': {
+    files: {
+      'ui/chip.ts': "@Directive({selector: '[xChip]', standalone: false})\nexport class Chip {}\n",
+      'ui/tag.ts': "@Directive({selector: '[xTag]', standalone: false, host: {'[attr.data-tag]': '\"yes\"'}})\nexport class Tag {}\n",
+      'ui/ui.module.ts': "import {Chip} from './chip';\n@NgModule({declarations: [Chip], exports: [Chip]})\nexport class UiModule {}\n",
+      'ui/index.ts': "export * from './ui.module';\n",
+      'app.ts': "import {UiModule} from './ui';\n@Component({selector: 'app-root', imports: [UiModule], template: '<p xChip xTag>hi</p>'})\nexport class App {}\n",
+    },
+    edit: {'ui/ui.module.ts': "import {Chip} from './chip';\nimport {Tag} from './tag';\n@NgModule({declarations: [Chip, Tag], exports: [Chip, Tag]})\nexport class UiModule {}\n"},
+  },
+  'a barrel swaps the class behind a name': {
+    files: {
+      'chip-a.ts': "@Directive({selector: '[xChip]'})\nexport class ChipA {}\n",
+      'chip-b.ts': "@Directive({selector: '[xChip], [xOther]', host: {'[attr.data-b]': '\"b\"'}})\nexport class ChipB {}\n",
+      'chips/index.ts': "export {ChipA as Chip} from '../chip-a';\n",
+      'app.ts': "import {Chip} from './chips';\n@Component({selector: 'app-root', imports: [Chip], template: '<p xChip>a</p><p xOther>b</p>'})\nexport class App {}\n",
+    },
+    edit: {'chips/index.ts': "export {ChipB as Chip} from '../chip-b';\n"},
+  },
+  // App's output stays the same here; the key still misses, because the metadata names the file
+  // that declares each class in App's scope, not only the barrel App imports.
+  'a deferred component moves to another file behind its barrel': {
+    files: {
+      'late/late-a.ts': "@Component({selector: 'x-late', template: '<p>late</p>'})\nexport class Late {}\n",
+      'late/index.ts': "export {Late} from './late-a';\n",
+      'app.ts': "import {Late} from './late';\n@Component({selector: 'app-root', imports: [Late], template: '@defer (on idle) { <x-late /> }'})\nexport class App {}\n",
+    },
+    edit: {
+      'late/late-a.ts': null,
+      'late/late-b.ts': "@Component({selector: 'x-late', template: '<p>late</p>'})\nexport class Late {}\n",
+      'late/index.ts': "export {Late} from './late-b';\n",
+    },
+  },
+  "a used directive's selector, from a constant in a third file": {
+    files: {
+      'names.ts': "export const CHIP = '[xChip]';\n",
+      'chip.ts': "import {CHIP} from './names';\n@Directive({selector: CHIP, host: {'[attr.data-chip]': '\"yes\"'}})\nexport class Chip {}\n",
+      'app.ts': "import {Chip} from './chip';\n@Component({selector: 'app-root', imports: [Chip], template: '<p xChip>a</p><p xOther>b</p>'})\nexport class App {}\n",
+    },
+    edit: {'names.ts': "export const CHIP = '[xOther]';\n"},
+  },
+  "a used directive's exportAs, from a constant": {
+    files: {
+      'names.ts': "export const AS = 'chip';\n",
+      'chip.ts': "import {AS} from './names';\n@Directive({selector: '[xChip]', exportAs: AS})\nexport class Chip { label = 'c'; }\n",
+      'app.ts': "import {Chip} from './chip';\n@Component({selector: 'app-root', imports: [Chip], template: '<p xChip #c=\"chip\">{{ c.label }}</p>'})\nexport class App {}\n",
+    },
+    edit: {'names.ts': "export const AS = 'renamed';\n"},
+    fails: /NG8003: No directive found with exportAs 'chip'/,
+  },
+  "a used pipe's name, from a constant": {
+    files: {
+      'names.ts': "export const NAME = 'shout';\n",
+      'shout.ts': "import {NAME} from './names';\n@Pipe({name: NAME})\nexport class Shout { transform(v: string) { return v.toUpperCase(); } }\n",
+      'app.ts': "import {Shout} from './shout';\n@Component({selector: 'app-root', imports: [Shout], template: \"<p>{{ 'hi' | shout }}</p>\"})\nexport class App {}\n",
+    },
+    edit: {'names.ts': "export const NAME = 'yell';\n"},
+    fails: /NG8004: No pipe found with name 'shout'/,
+  },
+  "a used input's alias, behind a barrel": {
+    files: {
+      'chip.ts': "@Directive({selector: '[xChip]'})\nexport class Chip { @Input('label') text = ''; }\n",
+      'chips/index.ts': "export * from '../chip';\n",
+      'app.ts': "import {Chip} from './chips';\n@Component({selector: 'app-root', imports: [Chip], template: '<p xChip [label]=\"\\'a\\'\">a</p>'})\nexport class App {}\n",
+    },
+    edit: {'chip.ts': "@Directive({selector: '[xChip]'})\nexport class Chip { @Input('title') text = ''; }\n"},
+    fails: /NG8002: Can't bind to 'label'/,
+  },
+};
+
+for (const [name, {files, edit, fails}] of Object.entries(REACHED)) {
+  test(`a change App reaches through imports misses: ${name}`, async () => {
+    const root = await reachedApp(name, files);
+    const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
+    await build(root, {typeCheck: false});
+    await markEntry(cacheDir, 'app-root');
+    await writeSources(root, edit);
+    const cached = await builtCode(root, {typeCheck: false});
+    const fresh = await builtCode(root, {typeCheck: false, cache: false});
+    assert.doesNotMatch(cached, /__ngpCacheMarker/, "App's entry was read after the change");
+    assert.equal(cached, fresh, 'the build from the cache matches one without it');
+    if (fails) {
+      assert.match(fresh, fails);
+    }
+  });
+}
+
+test("a used component's own template doesn't reach App's key: App hits, the component misses", async () => {
+  const root = await reachedApp('used template', {
+    'card.html': '<p>card one</p>\n',
+    'card.ts': "@Component({selector: 'x-card', templateUrl: './card.html'})\nexport class Card {}\n",
+    'app.ts': "import {Card} from './card';\n@Component({selector: 'app-root', imports: [Card], template: '<x-card />'})\nexport class App {}\n",
+  });
+  const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
+  await build(root, {typeCheck: false});
+  await markEntry(cacheDir, 'app-root');
+  await writeSources(root, {'card.html': '<p>card two</p>\n'});
+  const cached = await builtCode(root, {typeCheck: false});
+  assert.match(cached, /__ngpCacheMarker/, "App came from the cache: its output doesn't depend on Card's template");
+  assert.match(cached, /card two/, 'Card was compiled again');
+});
+
+/** A copy of the fixture whose `src` holds `files` and a `main.ts` that bootstraps App. */
+async function reachedApp(name, files) {
+  const root = await copyFixture('ng-build-app', `reach-${name.replace(/[^a-z]+/gi, '-')}`);
+  await fs.rm(path.join(root, 'src'), {recursive: true});
+  const main = "import {bootstrapApplication} from '@angular/platform-browser';\nimport {App} from './app';\nbootstrapApplication(App);\n";
+  await writeSources(root, {'main.ts': main, ...files});
+  return root;
+}
+
+/** Writes each file under `src`, with the decorators imported into the `.ts` ones; null deletes. */
+async function writeSources(root, files) {
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(root, 'src', name);
+    if (content === null) {
+      await fs.rm(file);
+      continue;
+    }
+    await fs.mkdir(path.dirname(file), {recursive: true});
+    await fs.writeFile(file, name.endsWith('.ts') && content.includes('@') ? DECORATORS + content : content);
+  }
+}
+
+/** The build's output, every file in name order, or its error, after a build with `options`. */
+async function builtCode(root, options) {
+  await fs.rm(path.join(root, 'dist'), {recursive: true, force: true});
+  try {
+    await build(root, options);
+  } catch (error) {
+    return `build failed: ${error.message}`;
+  }
+  const files = (await readOutput(path.join(root, 'dist'))).sort((x, y) => x.name.localeCompare(y.name));
+  return files.map((f) => `// ${f.name}\n${f.content}`).join('\n');
+}
+
 /** Every entry under `dir`, with its path and parsed value. */
 async function entries(dir) {
   const names = (await fs.readdir(dir, {recursive: true})).filter((f) => f.endsWith('.json'));

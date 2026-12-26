@@ -531,9 +531,10 @@ export class NgpCompiler {
    * The output is a function of: the ngp build, its options and the root (`cacheIdentity`); the module's
    * path and code as Vite hands it over; the content of its external templates and stylesheets;
    * and the analyzer's metadata for the file, which carries the selector, inputs, outputs,
-   * standalone flag and host directives of every declaration its templates use, and the value of
-   * every constant its decorators read. So a change to a used component's public shape misses,
-   * and a comment edit in that component's file hits. With `preprocessInlineStyle` the metadata
+   * standalone flag and host directives of every declaration its templates use, and the file that
+   * declares each, and the value of every constant its decorators read, through barrels and
+   * re-exports. So a change to a used component's public shape misses, and a comment edit in that
+   * component's file hits. With `preprocessInlineStyle` the metadata
    * holds each inline style compiled, so an edit to a Sass partial one of them uses misses too.
    * The analyzer runs either way: only ngp's code generation is skipped. A missing input here
    * would serve a wrong module with no error, which is why there's a test for each kind.
