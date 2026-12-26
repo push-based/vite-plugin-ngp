@@ -321,7 +321,25 @@ A jsdom suite is where the pool matters most: see [The pool specs run in](testin
 
 ## The pool specs run in
 
-Unless your config says otherwise, specs run in Vitest's `vmThreads` pool ([What the plugin does under Vitest](testing#what-the-plugin-does-under-vitest)). It's there for speed. Vitest's default pool builds a new jsdom window for every spec file; a vm pool builds one per worker and runs each file in a fresh VM context on it. On paperless-ngx's 200 spec files, 4 workers, measured on 9 December 2026 on a 16-core laptop for the [real-app benchmarks](benchmarks-method#jest-against-vitests-default-pool), the same 1,944 tests took 31.5 seconds in the default pool and 10.2 in `vmForks`, the vm pool on processes. Building jsdom was more than a third of the default pool's run. `vmThreads` is the same design on worker threads, and that app hasn't been timed in it.
+Unless your config says otherwise, specs run in Vitest's `vmThreads` pool ([What the plugin does under Vitest](testing#what-the-plugin-does-under-vitest)). It's there for speed. Vitest's default pool builds a new jsdom window for every spec file; a vm pool builds one per worker and runs each file in a fresh VM context on it.
+
+The specs of two apps that test on jsdom, each timed in three pools on 26 December 2026, on 4-core GitHub runners. Each run got a runner of its own with its own CPU, so every row has Jest's time on that same runner beside it, and the last column is the one to compare down the table:
+
+| App | Pool | Cold | Warm | Jest, same runner | Against Jest, cold |
+|---|---|---:|---:|---:|---|
+| Ghostfolio, 183 tests | `forks`, Vitest's default | 7.81 s | 7.70 s | 11.7 s cold, 6.14 s warm | 1.5 times faster |
+| | `vmForks` | 3.40 s | 3.12 s | 13.0 s, 6.58 s | 3.8 times faster |
+| | `vmThreads` | 2.33 s | 2.16 s | 9.56 s, 4.01 s | 4.1 times faster |
+| paperless-ngx, 1,944 tests | `forks`, Vitest's default | 123.9 s | 121.0 s | 78.7 s, 70.7 s | 1.6 times slower |
+| | `vmForks` | 43.2 s | 38.9 s | 68.7 s, 61.0 s | 1.6 times faster |
+| | `vmThreads` | 63.8 s | 56.6 s | 108.7 s, 93.9 s | 1.7 times faster |
+
+- **A vm pool turns a loss against Jest into a win** on paperless-ngx, and more than doubles the lead on Ghostfolio.
+- **`vmThreads` and `vmForks` can't be told apart here.** Against Jest on their own runners they come out at 1.7 and 1.6 times on paperless-ngx and 4.1 and 3.8 on Ghostfolio, which is inside what one runner differs from the next.
+- **A vm pool holds more memory on the larger suite.** A cold run's whole process tree peaked at 2.60 GB in `forks`, 3.69 GB in `vmForks` and 3.36 GB in `vmThreads` on paperless-ngx. On Ghostfolio it went the other way: 1.73, 1.15 and 1.03 GB.
+- **Two of paperless-ngx's warm runs in `vmForks` ended with no test run** and passed when run again.
+
+Medians of five runs each, from process start to exit; cold deletes every cache first. The runs are [51916715407](https://github.com/push-based/vite-plugin-ngp/actions/runs/51916715407) for `forks`, [51916724555](https://github.com/push-based/vite-plugin-ngp/actions/runs/51916724555) for `vmForks` and [51916733652](https://github.com/push-based/vite-plugin-ngp/actions/runs/51916733652) for `vmThreads`, and [how the apps are measured](benchmarks-method#jest-against-vitests-default-pool) says what Jest's side is.
 
 What it costs:
 

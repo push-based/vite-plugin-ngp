@@ -201,6 +201,9 @@ GitHub assigns each job a machine. These are the runs behind the published numbe
 | Bitwarden, specs warm | [48229493096](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229493096) | AMD EPYC 9V45 |
 | paperless-ngx, `vmForks` | [48229812167](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229812167) | AMD EPYC 7763 |
 | Ghostfolio, `vmForks` | [48229825156](https://github.com/push-based/vite-plugin-ngp/actions/runs/48229825156) | AMD EPYC 9V45 |
+| Ghostfolio and paperless-ngx, specs in `forks` | [51916715407](https://github.com/push-based/vite-plugin-ngp/actions/runs/51916715407) | AMD EPYC 9V74 |
+| Ghostfolio and paperless-ngx, specs in `vmForks` | [51916724555](https://github.com/push-based/vite-plugin-ngp/actions/runs/51916724555) | Intel Xeon Platinum 8573C, Intel Xeon 6975P-C |
+| Ghostfolio and paperless-ngx, specs in `vmThreads` | [51916733652](https://github.com/push-based/vite-plugin-ngp/actions/runs/51916733652) | AMD EPYC 9V45, AMD EPYC 7763 |
 
 Node 26.12.0 on all of them, and Chrome 158, or 159 in the run of 21 December. The plugin ran on Vite 8.3.4 and Vitest 5.0.4, on Angular 22.3.2. In the run of 14 December it's the repo at commit `f3c606e`, which is 0.4.7 plus what merged since, checking types with [tsrs](type-checking#checking-with-tsrs). In the two of 15 December it's the same plugin code, at `945b2ae` with tsrs for Ever Gauzy and at `c4d8b7d` with `tsgo` for Bitwarden. In the run of 21 December it's the `22.3.x` branch at `3a497f6`, which is release 22.3.0 plus that day's four build changes, with tsrs on eight apps and `tsgo` on Bitwarden. In the others it's as released in 0.4.7, checking with `tsgo`, its default.
 
@@ -241,6 +244,7 @@ Each run writes one JSON file, and the published ones are in [bench/results](htt
 - `ci-<app>.json` is an app's main run.
 - `ci-<app>.<what>.json` is a rerun of some of its metrics, such as `ci-bitwarden.specs-cold.json`, or `ci-<app>.production-build.json`, every app's build under both tools on 21 December. It sorts after the main file, and the later file wins for the same app, tool and metric.
 - `vmforks-<app>.json` is the separate `vmForks` measurement.
+- `pools-<pool>-<app>.json` are the three runs of 26 December 2026 that time Ghostfolio's and paperless-ngx's specs in `forks`, `vmForks` and `vmThreads` at one commit. The Testing page's [table of pools](testing#the-pool-specs-run-in) comes from them, and they stay out of the comparison too.
 
 A file records the run's URL, the runner's CPU, cores and memory, Node, Chrome and package versions, the plugin's commit, and every sample of every series, the failed ones with their errors. The results page's tables and figures come from these files: `node report.mjs results/ci-*.json` prints the tables, and `node charts.mjs` draws the figures.
 
