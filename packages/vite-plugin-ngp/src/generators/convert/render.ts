@@ -16,8 +16,17 @@ export interface ConfigProject {
 export interface ConfigInput {
   kind: 'nx' | 'angular';
   projects: ConfigProject[];
-  /** What the old target is called now, such as `test-legacy`. */
-  legacy: string;
+  /** What the config says outside its table, where that isn't what most of `projects` set: a config as its own last lines have it. */
+  common?: Settings;
+  /** An Angular CLI project's old target: its name, `test-legacy` or `test`, and whether it's still in angular.json. */
+  old?: {name: string; kept: boolean};
+}
+
+/** What an Nx workspace's config says for its projects, as the lines at its end hold it. */
+export interface ConfigRecord {
+  common: Settings;
+  /** By project, what it sets that `common` doesn't. A project without an entry runs on `common`. */
+  own: Map<string, Partial<Settings>>;
 }
 
 /** A piece of TypeScript that goes into a literal as it is. */
@@ -27,7 +36,7 @@ class Code {
 
 function quote(text: string): string {
   // JSON's escapes are TypeScript's. Only the quote differs.
-  return `'${JSON.stringify(text).slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'")}'`;
+  return `'${line(text).slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'")}'`;
 }
 
 function literal(value: unknown): string {
@@ -101,6 +110,111 @@ export function ownSettings(settings: Settings, common: Settings): Partial<Setti
 /** Everything a config has to say for a project with these settings, when there is nothing to compare them with. */
 export function allSettings(settings: Settings): Partial<Settings> {
   return ownSettings(settings, UNSET as Settings);
+}
+
+/** JSON on one line: the two characters that end a line for some readers and not in JSON are escaped. */
+function line(value: unknown): string {
+  return JSON.stringify(value).replace(/[\u2028\u2029]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16)}`);
+}
+
+const RECORD = '// What the generator read from the old targets.';
+
+const isText = (value: unknown): boolean => typeof value === 'string';
+const isFlag = (value: unknown): boolean => typeof value === 'boolean';
+const isList = (of: (value: unknown) => boolean) => (value: unknown): boolean => Array.isArray(value) && value.every(of);
+const orNull = (of: (value: unknown) => boolean) => (value: unknown): boolean => value === null || of(value);
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** What each setting has to be for the config's code to be written from it. */
+const SHAPE: Record<keyof Settings, (value: unknown) => boolean> = {
+  tsconfig: isText,
+  polyfills: isList(isText),
+  inlineStyleLanguage: isText,
+  loadPaths: isList(isText),
+  less: isFlag,
+  define: (value) => isObject(value) && Object.values(value).every(isText),
+  fileReplacements: isList((value) => isObject(value) && isText(value['replace']) && isText(value['with'])),
+  preserveSymlinks: isFlag,
+  tsconfigPaths: isFlag,
+  decoratorMetadata: isFlag,
+  environment: isText,
+  browsers: isList(isText),
+  headless: orNull(isFlag),
+  isolate: isFlag,
+  include: isList(isText),
+  exclude: isList(isText),
+  setupFiles: isList(isText),
+  providersFile: orNull(isText),
+  reporters: orNull(Array.isArray),
+  outputFile: orNull(isText),
+  testNamePattern: orNull(isText),
+  coverage: orNull(isObject),
+};
+
+/** Whether `value` holds settings as the generator writes them: all of them, or some for a project's line. */
+function isSettings(value: unknown, all: boolean): boolean {
+  const keys = Object.keys(SHAPE) as (keyof Settings)[];
+  return isObject(value) && Object.keys(value).every((key) => key in SHAPE) && keys.every((key) => (key in value ? SHAPE[key](value[key]) : !all));
+}
+
+/**
+ * The lines at the end of an Nx workspace's config: every setting the generator read, most of
+ * which the config's code doesn't show as data. A later run that converts another project reads
+ * them in place of the old targets, which may be gone by then.
+ */
+function renderRecord(projects: ConfigProject[], common: Settings): string {
+  const keys = Object.keys(common) as (keyof Settings)[];
+  const own = projects.map((p) => ({key: p.key, own: Object.fromEntries(keys.filter((key) => !same(p.settings[key], common[key])).map((key) => [key, p.settings[key]]))}));
+  return (
+    `\n${RECORD} It reads these lines when it converts another\n` +
+    `// project, and writes the config again from them: leave them as they are.\n` +
+    `// settings ${line(common)}\n` +
+    own
+      .filter((p) => Object.keys(p.own).length > 0)
+      .map((p) => `// project ${line(p.key)} ${line(p.own)}\n`)
+      .join('')
+  );
+}
+
+/** A config without those lines: its code, where a word in it means the config does something. */
+export function withoutRecord(config: string): string {
+  const at = config.lastIndexOf(`\n${RECORD}`);
+  return at === -1 ? config : config.slice(0, at);
+}
+
+/** Reads those lines back. Nothing when the config doesn't end in them, or they aren't what the generator writes. */
+export function readRecord(config: string): ConfigRecord | undefined {
+  const at = config.lastIndexOf(`\n${RECORD}`);
+  if (at === -1) {
+    return undefined;
+  }
+  try {
+    // The two lines of prose, then the settings, then a line for each project that differs.
+    const [settings, ...projects] = config.slice(at + 1).replace(/\n$/, '').split('\n').slice(2);
+    const common: unknown = settings?.startsWith('// settings ') ? JSON.parse(settings.slice('// settings '.length)) : undefined;
+    const own = projects.map((entry): [string, Partial<Settings>] => {
+      const [, key, said] = /^\/\/ project ("(?:[^"\\]|\\.)*") (\{.*\})$/.exec(entry)!;
+      return [JSON.parse(key), JSON.parse(said)];
+    });
+    return isSettings(common, true) && own.every(([, said]) => isSettings(said, false)) ? {common: common as Settings, own: new Map(own)} : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The target an Angular CLI project's config says it was written from. */
+export function configSource(config: string | undefined): string | undefined {
+  return /^\/\/ the `(.+)` target in angular\.json sa(?:ys|id)\.$/m.exec(config ?? '')?.[1];
+}
+
+/** A project as the record has it. One the record doesn't name runs on what most projects set, as the config has it do. */
+export function fromRecord(record: ConfigRecord, key: string, name: string): ConfigProject {
+  return {key, name, settings: {...record.common, ...record.own.get(key)}};
+}
+
+/** Whether `config` is the one the generator wrote for the Angular CLI project `name`. */
+export function isConfigOf(config: string | undefined, name: string): boolean {
+  return config?.includes(`// The unit tests of ${name}. Written by \`ng g @push-based/vite-plugin-ngp:convert\``) === true;
 }
 
 /** `own` as the line a reader adds to the table of a config the generator didn't write. */
@@ -192,7 +306,7 @@ const UNSET: Partial<Settings> = {
 export function renderConfig(input: ConfigInput): string {
   const nx = input.kind === 'nx';
   const projects = [...input.projects].sort((a, b) => (a.key < b.key ? -1 : 1));
-  const common = commonSettings(projects);
+  const common = input.common ?? commonSettings(projects);
   const scope = new Scope(input.kind, nx || projects[0].key === '.' ? '' : projects[0].key);
   scope.usesJoin = nx;
   const varying = (Object.keys(TYPES) as Key[]).filter((key) => projects.some((p) => !same(p.settings[key], common[key])));
@@ -218,8 +332,10 @@ export function renderConfig(input: ConfigInput): string {
   const entry = (name: string, code: string | undefined): string | undefined => (code === undefined ? undefined : `${name}: ${code}`);
 
   const browsers = common.browsers;
-  const anyPaths = projects.some((p) => p.settings.tsconfigPaths);
-  const anyMetadata = projects.some((p) => p.settings.decoratorMetadata);
+  // What one project needs, the config has for all. What most set, at least one does.
+  const any = (key: 'tsconfigPaths' | 'decoratorMetadata' | 'less'): boolean => common[key] || projects.some((p) => p.settings[key]);
+  const anyPaths = any('tsconfigPaths');
+  const anyMetadata = any('decoratorMetadata');
   const preserveSymlinks = value('preserveSymlinks');
   const loadPaths = value('loadPaths');
   const exclude = value('exclude');
@@ -278,7 +394,7 @@ export function renderConfig(input: ConfigInput): string {
       // Compiled one module at a time, the metadata of a parameter typed with an interface is an import of nothing.
       anyMetadata && 'oxc: {decorator: {legacy: true, emitDecoratorMetadata: false}}',
       entry('define', value('define')),
-      loadPaths && `css: {preprocessorOptions: {scss: {loadPaths: ${loadPaths}}, sass: {loadPaths: ${loadPaths}}${projects.some((p) => p.settings.less) ? `, less: {paths: ${loadPaths}}` : ''}}}`,
+      loadPaths && `css: {preprocessorOptions: {scss: {loadPaths: ${loadPaths}}, sass: {loadPaths: ${loadPaths}}${any('less') ? `, less: {paths: ${loadPaths}}` : ''}}}`,
       `plugins: [${ngpOptions === '{}' ? 'ngp()' : `\n    ngp(${ngpOptions}),\n  `}]`,
       `test: ${test}`,
     ],
@@ -312,7 +428,7 @@ export function renderConfig(input: ConfigInput): string {
     return (
       `${imports}\n\n` +
       `// The unit tests of ${projects[0].name}. Written by \`ng g @push-based/vite-plugin-ngp:convert\` from what\n` +
-      `// the \`${input.legacy}\` target in angular.json says.\n` +
+      `// the \`${input.old?.name}\` target in angular.json ${input.old?.kept ? 'says' : 'said'}.\n` +
       `export default defineConfig(${config});\n`
     );
   }
@@ -327,7 +443,8 @@ export function renderConfig(input: ConfigInput): string {
     `const root = join(workspace, project);\n\n` +
     (usesTestType ? `type Test = NonNullable<ViteUserConfig['test']>;\n\n` : '') +
     table +
-    `export default defineConfig(${config});\n`
+    `export default defineConfig(${config});\n` +
+    renderRecord(projects, common)
   );
 }
 

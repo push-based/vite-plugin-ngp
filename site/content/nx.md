@@ -112,7 +112,7 @@ What to do depends on why the library is buildable:
 
 Keep the `@nx/angular` targets under other names while you compare the two. The plugin doesn't read `project.json`, so nothing in it conflicts.
 
-A `test` target that runs `@nx/angular:unit-test` or `@angular/build:unit-test` converts with one command: `nx g @push-based/vite-plugin-ngp:convert` writes one Vitest config for the workspace and a target default, and keeps each old target as `test-legacy`. [Converting a workspace](converting-a-workspace) has what it reads and what it leaves.
+A `test` target that runs `@nx/angular:unit-test` or `@angular/build:unit-test` converts with one command: `nx g @push-based/vite-plugin-ngp:convert` writes one Vitest config for the workspace and a target default in place of the old ones. `--keepLegacy` keeps each old target as `test-legacy`. [Converting a workspace](converting-a-workspace) has what it reads and what it leaves.
 
 Nx's test target runs Jest by default, and the plugin has nothing for Jest. [Testing with Vitest](testing) says how to run specs under Vitest. Under Vitest the plugin reads `tsconfig.spec.json` first, and in an Nx workspace that file lists Jest's types, so point `tsconfig` at one that doesn't. Ghostfolio's specs weren't run.
 

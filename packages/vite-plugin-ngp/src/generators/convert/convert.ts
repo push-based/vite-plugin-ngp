@@ -3,14 +3,16 @@
 // `nx.ts` and `ng.ts` give it each tool's tree.
 
 import * as path from 'node:path/posix';
-import {copyProperty, insertProperty, parseJson, renameProperty, setProperty} from '../json.js';
-import {type ConfigProject, SHARED, allSettings, commonSettings, ownSettings, renderConfig, renderOwn, renderSetup} from './render.js';
+import {copyProperty, insertProperty, parseJson, removeProperty, renameProperty, setProperty} from '../json.js';
+import {type ConfigProject, SHARED, allSettings, commonSettings, configSource, fromRecord, isConfigOf, ownSettings, readRecord, renderConfig, renderOwn, renderSetup, withoutRecord} from './render.js';
 import {type Plan, type Ref, type Settings, planUnitTest, toRef} from './unit-test.js';
-import {type Host, type Options, type Project, type Target, type Workspace, isUnitTest, isVitestCommand, readAngularWorkspace, readNxWorkspace, resolveTarget, targetDefault, unreadDefault} from './workspace.js';
+import {type Host, type Options, type Project, type Target, type Workspace, isUnitTest, readAngularWorkspace, readNxWorkspace, resolveTarget, targetDefault, unreadDefault} from './workspace.js';
 
 export interface ConvertOptions {
   /** The projects to convert, by name: one, several, or a comma-separated list. All of them when left out. */
   project?: string | string[];
+  /** Keeps each old target beside the new one, as `<name>-legacy`. Left out, the old target is deleted. */
+  keepLegacy?: boolean;
 }
 
 /** The versions the generator writes into package.json for what a workspace doesn't have yet. */
@@ -36,13 +38,31 @@ interface Candidate {
   project: Project;
   /** The target's name, such as `test`. */
   name: string;
-  /** What the unit-test target is, or will be, called: `test-legacy`. */
+  /** What the unit-test target is called where it's kept: `test-legacy`. */
   legacy: string;
   /** Whether an earlier run converted it already. */
   done: boolean;
   /** The unit-test target, merged with nx.json's default. */
   target: Target;
   plan: Plan;
+}
+
+/** A project an earlier run converted, whose old target was deleted then or since: nothing is left to read what it said from. */
+interface Earlier {
+  project: Project;
+  /** The target that runs Vitest. An Angular CLI project has none. */
+  name?: string;
+}
+
+/** What a script of an Angular CLI workspace runs for one project. */
+interface Run {
+  project: Project;
+  /** The target it had, where the generator still knows. */
+  name?: string;
+  /** The old target, where it's still in angular.json. */
+  legacy?: string;
+  /** Whether it runs once where `ng test` would watch. */
+  once: boolean;
 }
 
 interface PackageJson {
@@ -68,9 +88,57 @@ function runs(target: Record<string, unknown>): string {
   return JSON.stringify([target['cache'] ?? false, target['dependsOn'] ?? [], target['inputs'] ?? null, target['outputs'] ?? [], target['parallelism'] ?? true]);
 }
 
-/** The target the generator writes: a command that runs Vitest for the project `TEST_PROJECT` names. Any other Vitest command is the workspace's own. */
+/**
+ * The target the generator writes: a command that runs for the project `TEST_PROJECT` names, which is what its
+ * config reads. The command itself is the reader's to change, `npx vitest run` or a script that calls Vitest: a
+ * target that still names the project still runs the config. A Vitest command that names none is the workspace's own.
+ */
 function isOurs(target: Target | undefined): boolean {
-  return isVitestCommand(target) && (target?.options?.['env'] as Options | undefined)?.['TEST_PROJECT'] !== undefined;
+  const command = String(target?.options?.['command'] ?? '');
+  const named = (target?.options?.['env'] as Options | undefined)?.['TEST_PROJECT'] !== undefined || /\bTEST_PROJECT=/.test(command);
+  return target?.executor === 'nx:run-commands' && named;
+}
+
+/**
+ * A TypeScript file without what a formatter decides: blanks, the kind of quote, brackets around
+ * an expression, trailing commas and semicolons. What a string or a comment says stays as it is.
+ */
+function unformatted(text: string): string {
+  let out = '';
+  for (let at = 0; at < text.length; ) {
+    const ch = text[at];
+    if (ch === '/' && (text[at + 1] === '/' || text[at + 1] === '*')) {
+      const end = text[at + 1] === '/' ? text.indexOf('\n', at) : text.indexOf('*/', at + 2) + 2;
+      const stop = end < at + 2 ? text.length : end;
+      out += `${text.slice(at, stop).trimEnd()}\n`;
+      at = stop;
+    } else if (ch === "'" || ch === '"' || ch === '`') {
+      let end = at + 1;
+      while (end < text.length && text[end] !== ch) {
+        end += text[end] === '\\' ? 2 : 1;
+      }
+      // A quote inside needs its backslash under one kind of quote and not under the other.
+      out += `'${text.slice(at + 1, end).replace(/\\(['"])/g, '$1')}'`;
+      at = end + 1;
+    } else {
+      if ((ch === '}' || ch === ']') && out.endsWith(',')) {
+        out = out.slice(0, -1);
+      }
+      if (!/[\s();]/.test(ch) && !(ch === ',' && out.endsWith(','))) {
+        out += ch;
+      }
+      at++;
+    }
+  }
+  return out;
+}
+
+/**
+ * Whether two TypeScript files say the same, whatever a formatter made of one: Prettier on a
+ * commit hook, or the Angular CLI on what a schematic writes.
+ */
+function sameCode(a: string | undefined, b: string): boolean {
+  return a !== undefined && (a === b || unformatted(a) === unformatted(b));
 }
 
 /** A script's `--root` for a project: nothing for the one at the workspace root. */
@@ -92,10 +160,11 @@ function fileOf(project: Project, ref: Ref): string {
   return ref.startsWith('project:') ? path.join(project.root, ref.slice(at + 1)) : ref.slice(at + 1);
 }
 
-/** A project's unit-test target: one to convert, or one an earlier run converted. */
-function candidates(host: Host, workspace: Workspace, installed: ReadonlySet<string>): {found: Candidate[]; extra: Map<Project, string[]>} {
+/** A project's unit-test target: one to convert, or one an earlier run converted. And the projects converted with nothing of the kind left. */
+function candidates(host: Host, workspace: Workspace, installed: ReadonlySet<string>): {found: Candidate[]; extra: Map<Project, string[]>; earlier: Earlier[]} {
   const found: Candidate[] = [];
   const extra = new Map<Project, string[]>();
+  const earlier: Earlier[] = [];
   for (const project of workspace.projects) {
     const targets = Object.keys(project.targets)
       .map((name) => ({name, target: resolveTarget(workspace, project, name)!}))
@@ -112,8 +181,20 @@ function candidates(host: Host, workspace: Workspace, installed: ReadonlySet<str
       }
       return [{project, name: base ?? name, legacy: base === undefined ? `${name}-legacy` : name, done, target, plan: planUnitTest(host, workspace, project, target, installed)}];
     });
+    const done = usable.find((c) => c.done);
+    // Without the old target, what shows a conversion is what it wrote: in an Nx workspace a target that
+    // runs the generator's command, in an Angular CLI one the config in the project's folder.
+    const ran = workspace.kind === 'nx' ? Object.keys(project.targets).find((name) => isOurs(resolveTarget(workspace, project, name))) : undefined;
+    // A config whose target is back in angular.json is left from a conversion that was undone.
+    const config = workspace.kind === 'angular' ? host.read(path.join(project.root, 'vitest.config.mts')) : undefined;
+    const written = isConfigOf(config, project.name) && project.targets[configSource(config) ?? ''] === undefined;
+    if (!done && (ran !== undefined || written)) {
+      // Another target that runs the builder there stays as it is, as it did in that run.
+      earlier.push({project, name: ran});
+      continue;
+    }
     // A project has one set of settings: the target an earlier run converted, or the first.
-    const chosen = usable.find((c) => c.done) ?? usable[0];
+    const chosen = done ?? usable[0];
     if (chosen) {
       found.push(chosen);
       if (usable.length > 1) {
@@ -121,13 +202,13 @@ function candidates(host: Host, workspace: Workspace, installed: ReadonlySet<str
       }
     }
   }
-  return {found, extra};
+  return {found, extra, earlier};
 }
 
 /** Where a project's own setup file goes: the first of two names that's free, or that the generator wrote. */
 function ownSetupFile(host: Host, project: Project, providersFile: string | undefined, done: boolean): string | undefined {
   const files = ['test-setup.ts', 'test-setup.testbed.ts'].map((name) => path.join(project.sourceRoot, name));
-  const written = files.find((file) => host.read(file) === renderSetup(file, providersFile));
+  const written = files.find((file) => sameCode(host.read(file), renderSetup(file, providersFile)));
   // After an earlier run the file may have been edited: it's the one that still starts TestBed the plugin's way.
   const edited = done ? files.find((file) => host.read(file)?.includes('@push-based/vite-plugin-ngp/testing')) : undefined;
   return written ?? edited ?? files.find((file) => !host.exists(file));
@@ -154,8 +235,9 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
   const pkg = parseJson<PackageJson>(packageText, 'package.json');
   const installed = new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})]);
   const tool = kind === 'nx' ? 'nx' : 'ng';
+  const keep = options.keepLegacy === true;
 
-  const {found, extra} = candidates(host, workspace, installed);
+  const {found, extra, earlier} = candidates(host, workspace, installed);
   const wanted = names(options.project);
   for (const name of wanted) {
     if (!workspace.projects.some((p) => p.name === name)) {
@@ -165,6 +247,7 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
   }
   const selected = found.filter((c) => !c.done && (wanted.length === 0 || wanted.includes(c.project.name)));
   const old = found.filter((c) => c.done);
+  const convertedBefore = (name: string): boolean => old.some((c) => c.project.name === name) || earlier.some((e) => e.project.name === name);
 
   const lines: string[] = [];
   // In an Nx workspace that keeps projects in angular.json, Nx reads those too. This generator's Nx side doesn't.
@@ -174,9 +257,9 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
       ? `angular.json has ${inAngularJson} unit-test target${inAngularJson === 1 ? '' : 's'}, which \`nx g\` doesn't convert: run \`ng g @push-based/vite-plugin-ngp:convert\` for ${inAngularJson === 1 ? 'it' : 'them'}.`
       : undefined;
   if (selected.length === 0) {
-    const asked = wanted.filter((name) => !old.some((c) => c.project.name === name));
+    const asked = wanted.filter((name) => !convertedBefore(name));
     lines.push(
-      old.length > 0 && asked.length === 0
+      old.length + earlier.length > 0 && asked.length === 0
         ? `Nothing to convert: ${wanted.length > 0 ? wanted.join(', ') : 'every unit-test target'} was converted before.`
         : `Nothing to convert: ${asked.length > 0 ? asked.join(', ') : 'the workspace'} has no target that runs @angular/build:unit-test or @nx/angular:unit-test.`,
     );
@@ -188,7 +271,7 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
   // A name that was asked for and isn't among them.
   const passed = wanted.filter((name) => !selected.some((c) => c.project.name === name));
   if (passed.length > 0) {
-    lines.push(`Not converted: ${passed.map((name) => `${name} ${old.some((c) => c.project.name === name) ? 'was converted before' : 'has no unit-test target'}`).join(', ')}.`);
+    lines.push(`Not converted: ${passed.map((name) => `${name} ${convertedBefore(name) ? 'was converted before' : 'has no unit-test target'}`).join(', ')}.`);
   }
 
   // What stops a project: its own target, a name that's taken, or a config that can't hold it.
@@ -197,7 +280,7 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
   for (const candidate of [...old, ...selected]) {
     const {project, plan, legacy, done} = candidate;
     const providers = plan.settings.providersFile ? fileOf(project, plan.settings.providersFile) : undefined;
-    if (!done && project.targets[legacy]) {
+    if (keep && !done && project.targets[legacy]) {
       problems.get(candidate)!.push(`it already has a target named ${legacy}`);
     }
     if (kind === 'angular' && !done) {
@@ -211,7 +294,7 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
     }
     if (kind === 'nx' && !done) {
       // The old target's default, and what Nx will give the two targets that take its place.
-      const unread = unreadDefault(workspace, [candidate.name, legacy], project.targets[candidate.name]?.executor) ?? unreadDefault(workspace, [], 'nx:run-commands');
+      const unread = unreadDefault(workspace, keep ? [candidate.name, legacy] : [candidate.name], project.targets[candidate.name]?.executor) ?? unreadDefault(workspace, [], 'nx:run-commands');
       if (unread) {
         problems.get(candidate)!.push(`nx.json's default \`${unread.key}\` ${unread.why}, which the generator doesn't read, and Nx gives it to this target or to the one that takes its place`);
       }
@@ -235,23 +318,23 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
   };
 
   // An Nx workspace's one config: where it is, and whether the generator can still write it.
-  // A project an earlier run converted, with its old target deleted since: nothing says any more what the config holds for it.
-  const orphans =
-    kind !== 'nx'
-      ? []
-      : workspace.projects.flatMap((project) => (old.some((c) => c.project === project) ? [] : Object.keys(project.targets).map((name) => resolveTarget(workspace, project, name)).filter(isOurs)));
   // An earlier run's command says which file it wrote.
-  const earlier = [...old.map((c) => resolveTarget(workspace, c.project, c.name)), ...orphans].map((target) => / --config (\S+)/.exec(String(target?.options?.['command']))?.[1] ?? 'vitest.config.mts')[0];
+  const ranConfig = (kind === 'nx' ? [...old, ...earlier] : []).map(({project, name}) => / --config (\S+)/.exec(String(resolveTarget(workspace, project, name!)?.options?.['command']))?.[1] ?? 'vitest.config.mts')[0];
   // A root config that isn't the generator's is the workspace's own, and the generator writes beside it. So
   // it does where a plugin of Nx loads every vitest.config it finds: this one loads for one project at a time.
   const theirs = CONFIG_NAMES.some((name) => host.exists(name) && !host.read(name)?.includes(MARKER));
-  const configFile = earlier ?? (theirs || workspace.readsVitestConfigs ? 'vitest.ngp.config.mts' : 'vitest.config.mts');
+  const configFile = ranConfig ?? (theirs || workspace.readsVitestConfigs ? 'vitest.ngp.config.mts' : 'vitest.config.mts');
   const atConfig = kind === 'nx' ? host.read(configFile) : undefined;
-  const inUse = old.length + orphans.length > 0;
+  const inUse = old.length + earlier.length > 0;
   // A config of the generator's that no target runs is left from a conversion that was undone, and is written again.
   const existing = !inUse && atConfig?.includes(MARKER) ? undefined : atConfig;
-  // With old targets deleted, the generator can't write the config again: it would drop what it said for their projects.
-  const gone = existing !== undefined && orphans.length > 0;
+  // What the config says for its projects: the lines at its end have it, and they say it for the projects without an old target.
+  const record = existing === undefined ? undefined : readRecord(existing);
+  const recorded: ConfigProject[] = record ? earlier.map(({project}) => fromRecord(record, key(project), project.name)) : [];
+  // The config is the generator's to write again while it's what those lines come to, whatever became of the projects since.
+  const unedited = record !== undefined && sameCode(existing, renderConfig({kind, projects: [...record.own.keys()].map((k) => fromRecord(record, k, k)), common: record.common}));
+  // Without those lines nothing says what the config holds for the projects whose old target is gone.
+  const gone = existing !== undefined && earlier.length > 0 && record === undefined;
   const command = configFile === 'vitest.config.mts' ? 'vitest run' : `vitest run --config ${configFile}`;
 
   /** Whether nx.json's default for `name` is the generator's to take, and what is there now. */
@@ -264,11 +347,12 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
     const everyProject =
       workspace.unknownPlugins.length === 0 &&
       !workspace.unseenTargets.has(name) &&
-      workspace.projects.every((p) => !p.targets[name] || mineOrOld.has(p) || (isOurs(byName) && p.targets[name].executor === undefined));
+      workspace.projects.every((p) => !p.targets[name] || mineOrOld.has(p) || isOurs(p.targets[name]) || (isOurs(byName) && p.targets[name].executor === undefined));
     const oldDefault = byName !== undefined && !isOurs(byName) && (byName.executor === undefined || isUnitTest(byName));
     // An earlier run that converted some projects left the old default in place, with a copy for the renamed targets.
     const copied = oldDefault && JSON.stringify(workspace.targetDefaults[legacy]) === JSON.stringify(byName);
-    const free = byName === undefined || isOurs(byName) || (oldDefault && (workspace.targetDefaults[legacy] === undefined || copied));
+    // Where the old targets are kept, the old default moves to their name, which has to be free for it.
+    const free = byName === undefined || isOurs(byName) || (oldDefault && (!keep || workspace.targetDefaults[legacy] === undefined || copied));
     const shared = host.exists('nx.json') && everyProject && free;
     // Where the default isn't taken, Nx gives a target that says everything itself one default all the same: the
     // one for its executor, else the one for its name when that names no other executor.
@@ -292,7 +376,8 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
       refuse(able, `${configFile} is taken by a file the generator didn't write`);
     }
     // Every project in the one config runs in Node, or in the same browsers.
-    const reference = commonSettings((old.length > 0 ? old : able.length > 0 ? able : selected).map((c) => ({key: key(c.project), name: c.project.name, settings: c.plan.settings})));
+    const read = (list: Candidate[]): ConfigProject[] => list.map((c) => ({key: key(c.project), name: c.project.name, settings: c.plan.settings}));
+    const reference = commonSettings(old.length + recorded.length > 0 ? [...read(old), ...recorded] : read(able.length > 0 ? able : selected));
     for (const candidate of [...able]) {
       // A config that can't be written again is the measure itself, not the projects that come to it.
       const differs = gone ? [] : SHARED.filter((k) => JSON.stringify(candidate.plan.settings[k]) !== JSON.stringify(reference[k]));
@@ -325,7 +410,8 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
 
   const written: string[] = [];
   const write = (file: string, content: string): void => {
-    if (host.read(file) !== content) {
+    // A file that says the same in a formatter's layout stays in that layout.
+    if (!(/\.[cm]?ts$/.test(file) ? sameCode(host.read(file), content) : host.read(file) === content)) {
       host.write(file, content);
       written.push(file);
     }
@@ -350,32 +436,40 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
       const {project, plan, name, legacy} = candidate;
       const setup = setups.get(candidate)!;
       const settings: Settings = {...plan.settings, setupFiles: [toRef(project, setup), ...plan.settings.setupFiles]};
-      write(path.join(project.root, 'vitest.config.mts'), renderConfig({kind, projects: [{key: key(project), name: project.name, settings}], legacy}));
+      write(path.join(project.root, 'vitest.config.mts'), renderConfig({kind, projects: [{key: key(project), name: project.name, settings}], old: {name: keep ? legacy : name, kept: keep}}));
       write(setup, renderSetup(setup, plan.settings.providersFile ? fileOf(project, plan.settings.providersFile) : undefined));
-      edit('angular.json', (text) => renameProperty(text, 'angular.json', project.targetsPath, name, legacy));
+      edit('angular.json', (text) => (keep ? renameProperty(text, 'angular.json', project.targetsPath, name, legacy) : removeProperty(text, 'angular.json', project.targetsPath, name)));
     }
     // `ng test` has no target left to run for these, so the scripts say how to run each.
     // In angular.json's order, whatever order the projects were converted in: a later run finds the script it wrote.
-    const all = [...old, ...able].sort((a, b) => workspace.projects.indexOf(a.project) - workspace.projects.indexOf(b.project));
+    const inOrder = (list: Run[]): Run[] => list.sort((a, b) => workspace.projects.indexOf(a.project) - workspace.projects.indexOf(b.project));
+    const test = pkg.scripts?.['test'];
+    // What the earlier runs converted. Of a project without its old target, only a script for it alone says whether it ran once.
+    const prior = inOrder([
+      ...old.map((c): Run => ({project: c.project, name: c.name, legacy: c.legacy, once: c.plan.once})),
+      ...earlier.map(({project}): Run => ({project, once: old.length + earlier.length === 1 && test === `vitest run${rootFlag(project)}`})),
+    ]);
+    const all = inOrder([...prior, ...able.map((c): Run => ({project: c.project, name: c.name, legacy: keep ? c.legacy : undefined, once: c.plan.once}))]);
     const root = rootFlag;
     // What `ng test` still runs: a `test` target of a project the generator left, or never looked at.
     const stillNg = workspace.projects.some((p) => p.targets['test'] && !all.some((c) => c.project === p && c.name === 'test'));
     ngLeft = stillNg;
-    const test = pkg.scripts?.['test'];
     const once = test !== undefined && /^ng test (--no-watch|--watch=false)$/.test(test);
     // What an earlier run wrote for the projects it converted, and nothing else: a script that was edited since is
     // the reader's, and so is one that ran Vitest before any run.
-    const chain = old.map(({project}) => `vitest run${root(project)}`).join(' && ');
-    const wrote = old.length === 0 ? [] : [...(old.length === 1 ? [`vitest${root(old[0].project)}`] : []), chain, ...['ng test', 'ng test --no-watch', 'ng test --watch=false'].map((ng) => `${chain} && ${ng}`)];
+    const chain = prior.map(({project}) => `vitest run${root(project)}`).join(' && ');
+    const wrote = prior.length === 0 ? [] : [...(prior.length === 1 ? [`vitest${root(prior[0].project)}`] : []), chain, ...['ng test', 'ng test --no-watch', 'ng test --watch=false'].map((ng) => `${chain} && ${ng}`)];
     const earlierScript = test !== undefined && wrote.includes(test);
     const mine = test === undefined || test === 'ng test' || once || earlierScript;
     // What runs a project that stays on `ng test`: the script as it was.
     const ngTest = once ? test : ((earlierScript ? / && (ng test.*)$/.exec(test)?.[1] : undefined) ?? 'ng test');
-    if (all.length === 1) {
+    // A script for each old target that's still there.
+    if (all.length === 1 && all[0].legacy) {
       scripts['test:legacy'] = pkg.scripts?.['test:legacy'] ?? `ng run ${all[0].project.name}:${all[0].legacy}`;
-    } else {
-      for (const {project, legacy, plan} of all) {
-        scripts[`test:${project.name}`] = pkg.scripts?.[`test:${project.name}`] ?? `vitest${plan.once ? ' run' : ''}${root(project)}`;
+    }
+    for (const {project, legacy, once} of all.length === 1 ? [] : all) {
+      scripts[`test:${project.name}`] = pkg.scripts?.[`test:${project.name}`] ?? `vitest${once ? ' run' : ''}${root(project)}`;
+      if (legacy) {
         scripts[`test:${project.name}:legacy`] = pkg.scripts?.[`test:${project.name}:legacy`] ?? `ng run ${project.name}:${legacy}`;
       }
     }
@@ -383,7 +477,7 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
       // On its own `vitest` watches in a terminal and runs once on CI, as `ng test` did.
       scripts['test'] =
         all.length === 1 && !stillNg
-          ? `vitest${once || all[0].plan.once || /^vitest run\b/.test(test ?? '') ? ' run' : ''}${root(all[0].project)}`
+          ? `vitest${once || all[0].once || /^vitest run\b/.test(test ?? '') ? ' run' : ''}${root(all[0].project)}`
           : [...all.map(({project}) => `vitest run${root(project)}`), ...(stillNg ? [ngTest] : [])].join(' && ');
     }
     // A script that was there under the name may run something else: the command is named then.
@@ -405,38 +499,49 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
       return {key: key(candidate.project), name: candidate.project.name, settings: {...candidate.plan.settings, setupFiles: [first, ...candidate.plan.settings.setupFiles]}};
     };
     const setupFile = configFile.replace(/config\.mts$/, 'setup.ts');
-    const legacyOf = (old[0] ?? able[0]).legacy;
 
-    const before = old.map((c) => withSetup(c, setupFile));
+    const before = [...old.map((c) => withSetup(c, setupFile)), ...recorded];
     const all = [...before, ...able.map((c) => withSetup(c, setupFile))];
-    if (existing === undefined || (!gone && before.length > 0 && existing === renderConfig({kind, projects: before, legacy: legacyOf}))) {
-      write(configFile, renderConfig({kind, projects: all, legacy: legacyOf}));
+    if (existing === undefined || unedited) {
+      write(configFile, renderConfig({kind, projects: all}));
+      // A line of the config for a folder no converted project is in any more goes out with this.
+      const dropped = [...(record?.own.keys() ?? [])].filter((k) => !all.some((p) => p.key === k));
+      if (dropped.length > 0) {
+        generalNotes.push(`${configFile} had a line for ${dropped.join(', ')}, where no converted project is any more, and it's out. A project that moved runs on what most projects set until its line is back under the new folder.`);
+      }
+      if (atConfig === undefined && earlier.length > 0) {
+        const names = earlier.map((e) => e.project.name);
+        generalNotes.push(`${configFile} was gone, and is written from the projects converted now. ${names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ')} ran it before and run on what it says for most projects.`);
+      }
     } else {
       lines.push(
-        gone
-          ? `${configFile} was written for projects whose old targets are gone, so it stays as it is.`
-          : `${configFile} isn't what the generator would write today for the projects converted before, so it stays as it is: it was edited, or what their old targets and the workspace say has changed.`,
+        record === undefined
+          ? `${configFile} doesn't end in the lines the generator wrote there, which say what each project set, so it stays as it is.`
+          : `${configFile} isn't what the generator wrote, so it stays as it is: it was edited.`,
       );
-      const common = gone || before.length === 0 ? undefined : commonSettings(before);
+      // What the config has as most projects' settings: its own last lines say, where it still has them.
+      const common = record?.common ?? (gone || before.length === 0 ? undefined : commonSettings(before));
+      // The config's code: a word in the lines behind it says nothing of what the code does.
+      const source = withoutRecord(existing);
       const additions = able.map((c) => withSetup(c, setupFile)).flatMap((p) => {
         const own = common ? ownSettings(p.settings, common) : allSettings(p.settings);
         return Object.keys(own).length > 0 ? [`  ${renderOwn(kind, p.key, own)},`] : [];
       });
       if (additions.length > 0) {
         lines.push(
-          gone
-            ? 'Check that it says this for the projects converted now, in its PROJECTS table or for every project:'
+          common === undefined
+            ? "Check that it says this for the projects converted now, in its PROJECTS table or for every project. What a line leaves out, Vitest's default is right for: check that the config doesn't set it for them."
             : "These projects set what the others it was written for don't. Give each a line in its PROJECTS table, and read the setting from `own` where the config uses it:",
           ...additions,
         );
-        if (additions.some((line) => line.includes('coverageConfigDefaults')) && !existing.includes('coverageConfigDefaults')) {
+        if (additions.some((line) => line.includes('coverageConfigDefaults')) && !source.includes('coverageConfigDefaults')) {
           lines.push("`coverageConfigDefaults` comes from 'vitest/config'.");
         }
       }
       // What a config says once for every project, and a table line can't.
       const needs = (what: (settings: Settings) => boolean, said: string, code: string, why: string): void => {
         const who = able.filter((c) => what(c.plan.settings)).map((c) => c.project.name);
-        if (who.length > 0 && !existing.includes(said)) {
+        if (who.length > 0 && !source.includes(said)) {
           lines.push(`The config also needs \`${code}\`: ${why} (${who.length > 4 ? `${who.slice(0, 3).join(', ')} and ${who.length - 3} more` : who.join(', ')}).`);
         }
       };
@@ -444,7 +549,7 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
       needs((settings) => settings.decoratorMetadata, 'emitDecoratorMetadata', 'oxc: {decorator: {legacy: true, emitDecoratorMetadata: false}}', 'the tsconfig has `emitDecoratorMetadata`');
     }
     if (all.some((p) => p.settings.setupFiles[0] === `workspace:${setupFile}`)) {
-      if (host.exists(setupFile) && host.read(setupFile) !== renderSetup(setupFile, undefined)) {
+      if (host.exists(setupFile) && !sameCode(host.read(setupFile), renderSetup(setupFile, undefined))) {
         lines.push(`${setupFile} exists and stays as it is. It has to call setupTestBed() from @push-based/vite-plugin-ngp/testing.`);
       } else {
         write(setupFile, renderSetup(setupFile, undefined));
@@ -504,22 +609,24 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
 
       if (shared && !isOurs(byName)) {
         edit('nx.json', (text) => {
-          if (copied) {
+          // The old default is replaced where nothing keeps it: its targets are deleted, or have a copy of it.
+          if (copied || !keep) {
             return setProperty(text, 'nx.json', ['targetDefaults'], name, definition);
           }
           const renamed = byName ? renameProperty(text, 'nx.json', ['targetDefaults'], name, legacy) : text;
           return insertProperty(renamed, 'nx.json', ['targetDefaults'], name, definition, legacy);
         });
-        // What that earlier run wrote out in each project is the default now, but for what the project said itself.
-        for (const candidate of old.filter((c) => c.name === name)) {
-          const {project} = candidate;
+        // What an earlier run wrote out in each project is the default now, but for what the project said itself:
+        // its old target has that, where it's still there.
+        const wroteOut = [...old.filter((c) => c.name === name).map((c) => ({project: c.project, own: ownOf(c.project.targets[c.legacy])})), ...earlier.filter((e) => e.name === name).map(({project}) => ({project, own: {}}))];
+        for (const {project, own} of wroteOut) {
           const now = project.targets[name] as Record<string, unknown>;
           const untouched = JSON.stringify(now['options']) === JSON.stringify(definition['options']) && Object.keys(now).every((k) => k === 'executor' || k === 'options' || (RUNS as readonly string[]).includes(k));
           if (untouched) {
-            edit(project.file, (text) => setProperty(text, project.file, project.targetsPath, name, below(now, ownOf(project.targets[candidate.legacy]))));
+            edit(project.file, (text) => setProperty(text, project.file, project.targetsPath, name, below(now, own)));
           }
         }
-      } else if (!shared && oldDefault && workspace.targetDefaults[legacy] === undefined) {
+      } else if (!shared && keep && oldDefault && workspace.targetDefaults[legacy] === undefined) {
         // The renamed targets keep the default they had under the old name, as it's written.
         edit('nx.json', (text) => copyProperty(text, 'nx.json', ['targetDefaults'], name, legacy));
       }
@@ -529,13 +636,21 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
         // Where the default isn't taken, the target says all of it, and says away what a default that stays would add.
         const said = Object.fromEntries(Object.entries(UNSAID).filter(([k]) => stay?.value[k as keyof Target] !== undefined && full[k] === undefined));
         const now = shared ? below(full, ownOf(project.targets[name])) : {...full, ...said};
-        edit(project.file, (text) => insertProperty(renameProperty(text, project.file, project.targetsPath, name, legacy), project.file, project.targetsPath, name, now, legacy));
+        edit(project.file, (text) =>
+          keep ? insertProperty(renameProperty(text, project.file, project.targetsPath, name, legacy), project.file, project.targetsPath, name, now, legacy) : setProperty(text, project.file, project.targetsPath, name, now),
+        );
       }
     }
     if (workspace.unknownPlugins.length > 0) {
       generalNotes.push(
         `nx.json registers ${workspace.unknownPlugins.join(', ')}, and a plugin can give projects a target no project.json shows. So nx.json's default stays as it is, and each converted project says its target in full.`,
       );
+    }
+    // A default written for the builder itself, with every target that ran the builder deleted.
+    const builders = Object.keys(workspace.targetDefaults).filter((executor) => isUnitTest({executor}));
+    const left = workspace.projects.some((p) => Object.keys(p.targets).some((n) => !able.some((c) => c.project === p && c.name === n) && isUnitTest(resolveTarget(workspace, p, n))));
+    if (!keep && builders.length > 0 && !left) {
+      generalNotes.push(`nx.json has a default for ${builders.join(' and ')}, and no project.json has a target left that runs it. Delete it, unless a project the generator doesn't read runs it.`);
     }
     next.push(`nx ${able[0].name} ${able[0].project.name}`);
   }
@@ -589,7 +704,12 @@ export function convert(host: Host, kind: Workspace['kind'], options: ConvertOpt
   if (able.length > 0) {
     lines.unshift(
       `Converted ${able.length} unit-test target${able.length === 1 ? '' : 's'} to Vitest with vite-plugin-ngp:`,
-      ...group(able.map((c) => ({project: c.project, message: `\`${c.name}\` runs Vitest, and the old target is \`${c.legacy}\``}))),
+      ...group(
+        able.map((c) => ({
+          project: c.project,
+          message: keep ? `\`${c.name}\` runs Vitest, and the old target is \`${c.legacy}\`` : kind === 'nx' ? `\`${c.name}\` runs Vitest now` : `Vitest runs its specs, and \`${c.name}\` is out of angular.json`,
+        })),
+      ),
     );
   }
   if (skipped.length > 0) {

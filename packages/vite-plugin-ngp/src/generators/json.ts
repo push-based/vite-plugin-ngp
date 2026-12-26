@@ -257,3 +257,92 @@ export function setProperty(text: string, file: string, path: readonly string[],
   }
   return text.slice(0, property.value.start) + render(value, text, indentOf(text, property.start)) + text.slice(property.value.end);
 }
+
+/** The offset of what follows `at`, past blanks and comments. */
+function skipBlank(text: string, at: number): number {
+  for (;;) {
+    const ch = text[at];
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+      at++;
+    } else if (ch === '/' && text[at + 1] === '/') {
+      const end = text.indexOf('\n', at);
+      at = end === -1 ? text.length : end;
+    } else if (ch === '/' && text[at + 1] === '*') {
+      at = text.indexOf('*/', at + 2) + 2;
+    } else {
+      return at;
+    }
+  }
+}
+
+/** The offset behind a comma that follows `at`, or `at` itself. */
+function skipComma(text: string, at: number): number {
+  const comma = skipBlank(text, at);
+  return text[comma] === ',' ? comma + 1 : at;
+}
+
+/** The comments from `from` to `to`, where the text between two tokens has nothing else in it. */
+function commentsBetween(text: string, from: number, to: number): {start: number; end: number}[] {
+  const found: {start: number; end: number}[] = [];
+  for (let at = from; at < to; ) {
+    if (text[at] === '/' && (text[at + 1] === '/' || text[at + 1] === '*')) {
+      const close = text[at + 1] === '/' ? text.indexOf('\n', at) : text.indexOf('*/', at + 2) + 2;
+      const end = close < at + 2 ? to : Math.min(close, to);
+      // A line comment ends ahead of its line's end, which may be a carriage return.
+      found.push({start: at, end: text[at + 1] === '/' && text[end - 1] === '\r' ? end - 1 : end});
+      at = end;
+    } else {
+      at++;
+    }
+  }
+  return found;
+}
+
+/**
+ * Removes the property `name` of the object at `path`, with its comma, and with its lines and the
+ * comment above them where it has them to itself. Returns the text unchanged when the object has
+ * no such property.
+ */
+export function removeProperty(text: string, file: string, path: readonly string[], name: string): string {
+  const object = objectAt(text, file, path);
+  const index = object ? object.properties.findIndex((p) => p.name === name) : -1;
+  if (!object || index === -1) {
+    return text;
+  }
+  const property = object.properties[index];
+  const previous = object.properties[index - 1];
+  const comma = skipBlank(text, property.value.end);
+  const end = text[comma] === ',' ? comma + 1 : property.value.end;
+  // The last property of an object written without a trailing comma takes the comma ahead of it along.
+  const lead = text[comma] !== ',' && previous ? skipBlank(text, previous.value.end) : -1;
+
+  const lineStart = text.lastIndexOf('\n', property.start - 1) + 1;
+  const newline = text.indexOf('\n', end);
+  // After it on its last line: nothing, or one comment.
+  const ownLines = newline !== -1 && text.slice(lineStart, property.start).trim() === '' && /^[ \t]*(\/\/.*|\/\*(?:(?!\*\/).)*\*\/[ \t]*)?\r?$/.test(text.slice(end, newline));
+  let from = ownLines ? lineStart : property.start;
+  let to = ownLines ? newline + 1 : end;
+  // A comment on the lines right above is about the property, and goes with it: each comment between
+  // the property before and this one that has its lines to itself and ends on the line above what goes.
+  const comments = ownLines ? commentsBetween(text, previous ? skipComma(text, previous.value.end) : object.start + 1, property.start) : [];
+  for (const comment of comments.reverse()) {
+    const start = text.lastIndexOf('\n', comment.start - 1) + 1;
+    if (text.slice(start, comment.start).trim() !== '' || !/^[ \t]*\r?\n$/.test(text.slice(comment.end, from))) {
+      break;
+    }
+    from = start;
+  }
+  if (!ownLines && lead !== -1) {
+    from = lead;
+  } else if (!ownLines) {
+    while (text[to] === ' ' || text[to] === '\t') {
+      to++;
+    }
+  }
+  // An object left with nothing in it closes where it opens. A comment in it stays.
+  if (object.properties.length === 1 && (text.slice(object.start + 1, from) + text.slice(to, object.end - 1)).trim() === '') {
+    return `${text.slice(0, object.start)}{}${text.slice(object.end)}`;
+  }
+  const head = ownLines && lead !== -1 ? text.slice(0, lead) + text.slice(lead + 1, from) : text.slice(0, from);
+  return head + text.slice(to);
+}

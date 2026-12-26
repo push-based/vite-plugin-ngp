@@ -11,7 +11,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Migrating
 
-- One command moves a workspace's unit tests to the plugin. `nx g @push-based/vite-plugin-ngp:convert`, or `ng g` in an Angular CLI workspace, reads every `@angular/build:unit-test` and `@nx/angular:unit-test` target and writes the Vitest config, the setup file, the target or scripts and the packages that say the same. The old target stays as `test-legacy`, and a target it can't carry over is named and left alone. `--dry-run` shows the changes first. See [Converting a workspace](converting-a-workspace)
+- One command moves a workspace's unit tests to the plugin. `nx g @push-based/vite-plugin-ngp:convert`, or `ng g` in an Angular CLI workspace, reads every `@angular/build:unit-test` and `@nx/angular:unit-test` target and writes the Vitest config, the setup file, the target or scripts and the packages that say the same. The old target is deleted, or kept as `test-legacy` with `--keepLegacy`, and a target it can't carry over is named and left alone. `--dry-run` shows the changes first. See [Converting a workspace](converting-a-workspace)
 
 ### Testing
 
