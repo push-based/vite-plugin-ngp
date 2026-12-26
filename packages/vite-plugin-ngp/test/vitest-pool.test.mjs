@@ -1,7 +1,8 @@
-// The pool specs run in. Without a choice in the config the plugin picks Vitest's `vmThreads`
-// (docs/decisions.md, "Run specs in Vitest's vmThreads pool unless the config chooses"). Each
-// case is a real Vitest run on a copy of test/fixtures/vitest-specs, with a reporter that writes
-// down the pool Vitest resolved. Run `pnpm build` first; needs an ngp toolchain build.
+// The pool specs run in. On jsdom, without a choice in the config, the plugin picks Vitest's
+// `vmThreads` (docs/decisions.md, "Run specs in Vitest's vmThreads pool unless the config
+// chooses"). Each case is a real Vitest run on a copy of test/fixtures/vitest-setup, with a
+// reporter that writes down the pool Vitest resolved. Run `pnpm build` first; needs an ngp
+// toolchain build.
 
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -23,62 +24,93 @@ export default class {
 }
 `;
 
-/** Runs two specs of the fixture with `extra` added to the config's `test` block, and returns the pool they ran in. */
-async function poolOf(label, extra = '', {args = [], testOptions = {}} = {}) {
-  const root = await copyFixture('vitest-specs', label);
-  const configFile = path.join(root, 'vitest.config.mjs');
-  const config = await fs.readFile(configFile, 'utf8');
-  const block = "test: {environment: 'node', setupFiles: ['src/setup.ts']}";
-  assert.ok(config.includes(block), 'the fixture config changed: update this test');
-  await fs.writeFile(configFile, config.replace(block, block.replace(/\}$/, `${extra}}`)));
+const SERVER = {environment: 'node', setupFiles: ['src/setup-server.ts']};
+
+/**
+ * Runs two spec files of the fixture, which tests on jsdom, and returns the pool they ran in.
+ * `vitest` is added to the config's `test` block, `plugin` is the plugin's options and `args` go
+ * on the command line.
+ */
+async function poolOf(label, vitest = {}, {args = [], plugin = {}} = {}) {
+  const root = await copyFixture('vitest-setup', label);
   await fs.writeFile(path.join(root, 'pool-reporter.mjs'), REPORTER);
   let output;
   try {
-    const {stdout, stderr} = await promisify(execFile)(process.execPath, [vitestBin, 'run', 'src/counter.spec.ts', 'src/projection.spec.ts', '--reporter', 'default', '--reporter', './pool-reporter.mjs', ...args], {
+    const {stdout, stderr} = await promisify(execFile)(process.execPath, [vitestBin, 'run', 'src/testbed.spec.ts', 'src/document.spec.ts', '--reporter', 'default', '--reporter', './pool-reporter.mjs', ...args], {
       cwd: root,
-      env: {...process.env, NO_COLOR: '1', NGP_TOOLCHAIN: toolchain, NGP_TEST_OPTIONS: JSON.stringify(testOptions)},
+      env: {...process.env, NO_COLOR: '1', NGP_TOOLCHAIN: toolchain, NGP_SETUP_CASE: JSON.stringify({plugin, test: {...vitest, provide: {zone: false}}})},
     });
     output = stdout + stderr;
   } catch (error) {
     assert.fail(`${error.stdout}${error.stderr}`);
   }
-  assert.match(output, /2 passed/, output);
+  assert.match(output, /10 passed/, output);
   return fs.readFile(path.join(root, 'pool.txt'), 'utf8');
 }
 
-test('specs run in vmThreads when the config chooses no pool', async () => {
+test('specs on jsdom run in vmThreads when the config chooses no pool', async () => {
   assert.equal(await poolOf('pool-default'), 'vmThreads');
 });
 
+test('specs in the node environment keep Vitest\'s own pool: zone.js/node fails in a vm pool', async () => {
+  assert.equal(await poolOf('pool-node', SERVER), 'forks');
+});
+
 test('a pool the config or the command line names is the one that runs', async () => {
-  assert.equal(await poolOf('pool-config', ", pool: 'forks'"), 'forks');
-  assert.equal(await poolOf('pool-cli', '', {args: ['--pool', 'threads']}), 'threads');
+  assert.equal(await poolOf('pool-config', {pool: 'forks'}), 'forks');
+  assert.equal(await poolOf('pool-cli', {}, {args: ['--pool', 'threads']}), 'threads');
 });
 
 test('isolate: false keeps Vitest\'s own pool: a vm pool gives every file a context of its own', async () => {
-  assert.equal(await poolOf('pool-no-isolate', ', isolate: false'), 'forks');
+  assert.equal(await poolOf('pool-no-isolate', {isolate: false, maxWorkers: 1}), 'forks');
 });
 
 test('test.externalLibraries keeps Vitest\'s own pool: a vm pool loads libraries past the hook', async () => {
-  assert.equal(await poolOf('pool-external', '', {testOptions: {externalLibraries: true}}), 'forks');
+  assert.equal(await poolOf('pool-external', {}, {plugin: {test: {externalLibraries: true}}}), 'forks');
 });
 
-test('browser mode gets no pool from the plugin', () => {
-  // The plugin reads VITEST when it's created, which a Vitest run sets.
+/** The plugin reads VITEST when it's created, which a Vitest run sets. Returns what puts it back. */
+function underVitest() {
   const before = process.env.VITEST;
   process.env.VITEST = 'true';
-  try {
-    const plugin = [ngp({toolchain})].flat().find((p) => typeof p.configureVitest === 'function');
-    const pool = (test) => plugin.config({root: import.meta.dirname, test}, {command: 'serve', mode: 'test'}).test.pool;
-    assert.equal(pool({browser: {enabled: true}}), undefined);
-    assert.equal(pool({browser: {enabled: false}}), 'vmThreads');
-    assert.equal(pool(undefined), 'vmThreads');
-    assert.equal(pool({pool: 'vmForks'}), undefined, 'the config\'s own stays: the hook adds nothing over it');
-  } finally {
+  return () => {
     if (before === undefined) {
       delete process.env.VITEST;
     } else {
       process.env.VITEST = before;
     }
+  };
+}
+
+/** The pool the plugin's `config` hook answers for a `test` block. */
+function hookPool() {
+  const plugin = [ngp({toolchain})].flat().find((p) => typeof p.configureVitest === 'function');
+  return (test) => plugin.config({root: import.meta.dirname, test}, {command: 'serve', mode: 'test'}).test.pool;
+}
+
+test('browser mode gets no pool from the plugin', () => {
+  const restore = underVitest();
+  try {
+    const pool = hookPool();
+    assert.equal(pool({environment: 'jsdom', browser: {enabled: true}}), undefined);
+    assert.equal(pool({environment: 'jsdom', browser: {enabled: false}}), 'vmThreads');
+    assert.equal(pool({environment: 'jsdom', pool: 'vmForks'}), undefined, 'the config\'s own stays: the hook adds nothing over it');
+  } finally {
+    restore();
+  }
+});
+
+test('only jsdom gets the pool: zone.js specs fail in a vm pool in node and on happy-dom', () => {
+  const restore = underVitest();
+  try {
+    const pool = hookPool();
+    assert.equal(pool({environment: 'jsdom'}), 'vmThreads');
+    assert.equal(pool({environment: 'happy-dom'}), undefined);
+    assert.equal(pool({environment: 'node'}), undefined);
+    assert.equal(pool({environment: 'edge-runtime'}), undefined);
+    assert.equal(pool({}), undefined, 'Vitest\'s default environment is node');
+    assert.equal(pool(undefined), undefined);
+  } finally {
+    restore();
   }
 });

@@ -1554,16 +1554,20 @@ function isAppModule(id: string): boolean {
 }
 
 /**
- * The pool specs run in when the config doesn't choose: Vitest's `vmThreads`. Vitest's own default
- * builds a jsdom window for every spec file, which on a large suite is a third of the run and
- * more. `vmThreads` builds one per worker and runs each file in a new VM context on it.
+ * The pool specs run in when they run on jsdom and the config doesn't choose: Vitest's
+ * `vmThreads`. Vitest's own default builds a jsdom window for every spec file, which on a large
+ * suite is a third of the run and more. `vmThreads` builds one per worker and runs each file in a
+ * new VM context on it.
  *
  * The config's own choice stands, and so does what amounts to one: `isolate: false` asks for one
- * context per worker, which a vm pool doesn't do, and browser mode has no pool.
+ * context per worker, which a vm pool doesn't do, and browser mode has no pool. Any other
+ * environment keeps Vitest's pool, because a zone.js app's specs fail in a vm pool there. In
+ * `node`, zone.js/node patches `process.nextTick`, which the files of a worker share, and the
+ * second file of a worker stops with "Zone is not defined". On happy-dom they stop the same way.
  */
 function defaultPool(userConfig: UserConfig): {pool?: 'vmThreads'} {
-  const test = (userConfig as {test?: {pool?: unknown; isolate?: boolean; browser?: {enabled?: boolean}}}).test;
-  return test?.pool === undefined && test?.isolate !== false && !test?.browser?.enabled ? {pool: 'vmThreads'} : {};
+  const test = (userConfig as {test?: {pool?: unknown; isolate?: boolean; environment?: unknown; browser?: {enabled?: boolean}}}).test;
+  return test?.environment === 'jsdom' && test?.pool === undefined && test?.isolate !== false && !test?.browser?.enabled ? {pool: 'vmThreads'} : {};
 }
 
 /** Vitest sets VITEST in the process that runs Vite and in every worker. */

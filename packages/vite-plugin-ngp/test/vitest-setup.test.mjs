@@ -94,7 +94,9 @@ test('zone.js: on the server platform the specs get zone.js/node', async () => {
 });
 
 for (const [label, vitest, plugin] of [
-  // Without a pool the specs above ran in vmThreads, the plugin's default.
+  // Without a pool the jsdom specs above ran in vmThreads, the plugin's default. One worker makes
+  // every file after the first run where another left its patches, on any number of cores.
+  ['vmThreads and one worker', {maxWorkers: 1}, {}],
   ['forks', {pool: 'forks'}, {}],
   ['vmForks', {pool: 'vmForks'}, {}],
   ['threads', {pool: 'threads'}, {}],
