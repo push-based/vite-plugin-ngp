@@ -37,15 +37,21 @@
     "./testing/server": {
       "types": "./dist/testing/server.d.ts",
       "default": "./dist/testing/server.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "bin": {
     "ngp-extract-i18n": "./bin/ngp-extract-i18n.js",
     "ngp-generate": "./bin/ngp-generate.js"
   },
+  "generators": "./generators.json",
+  "schematics": "./collection.json",
   "files": [
     "bin",
+    "collection.json",
     "dist",
+    "generators",
+    "generators.json",
     "ngp"
   ],
   "scripts": {
