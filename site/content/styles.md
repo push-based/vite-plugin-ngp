@@ -17,7 +17,7 @@ Install the preprocessor, as for any Vite app:
 pnpm add -D sass
 ```
 
-That's all for stylesheet files. Vite's `css` options apply to component stylesheets too, so a Sass load path goes in `css.preprocessorOptions.scss`, where angular.json had `stylePreprocessorOptions`. Global stylesheets work the Vite way: import them from `main.ts` or link them from `index.html`.
+That's all for stylesheet files. Vite's `css` options apply to component stylesheets too, so a Sass load path goes in `css.preprocessorOptions.scss`, where angular.json had `stylePreprocessorOptions`. A load path doesn't reach [a Sass file a package doesn't export](styles#unexported-sass-files), though. Global stylesheets work the Vite way: import them from `main.ts` or link them from `index.html`.
 
 Inline `styles` go through Vite as well. Sass or Less in them needs one option more, [below](styles#inline-styles).
 
@@ -89,6 +89,51 @@ Your PostCSS config then never sees an inline style, and an `@import` in one rea
 
 The cost depends on what your PostCSS config does. On 200 generated components with a four-line plain-CSS inline style each, compiling them all in the dev server took 211 ms with `processInlineCss: false` and 213 ms by default, 241 ms with autoprefixer 10.7.1 in the PostCSS config, 224 ms with `@tailwindcss/postcss` 4.3.5 and styles that use nothing of Tailwind's, and 498 ms when each style started with `@reference "tailwindcss"` and used `@apply`. So the path itself costs nothing we could measure, autoprefixer about 0.15 ms a style, Tailwind about 0.06 ms on a style that doesn't use it, and about 1.4 ms on one that does. An `@import` of a file cost about 0.15 ms a style in an earlier run. Those are medians of five runs with Vite 8.3.4 on an Apple M4 Max.
 
+## Sass files a package doesn't export {#unexported-sass-files}
+
+Under `ng build`, a stylesheet can `@use` any Sass file in a package, whether or not the package's `exports` list it:
+
+```scss
+@use '@ng-select/ng-select/scss/mixins';
+```
+
+Under Vite that line stops the dev server, the build, and a spec run with `test.css: true`:
+
+```text
+[sass] "./scss/_mixins" is not exported under the conditions ["sass", "style", "production", "import"] from package …/node_modules/@ng-select/ng-select
+```
+
+**Why.** Vite resolves a Sass URL that names a package the way it resolves a JavaScript import: through the package's `exports`. `@ng-select/ng-select` 24.2.6 lists its three themes there, and not `scss/mixins`. Vite's Sass importer throws on that, and Sass tries its load paths only after every importer has passed. So `loadPaths: ['node_modules']`, where `stylePreprocessorOptions.includePaths: ['node_modules']` would go, changes nothing: the error is the same. The Angular CLI didn't need that include path either: a component with the `@use` above built under `ng build` 22.3.2 with it and without it.
+
+A file the package does export, a package with no `exports`, and a load path of your own such as `src/styles` all resolve under Vite without any of this.
+
+**What to do.** Alias the folder to where it is on disk, one entry for each package you reach into:
+
+```ts
+import path from 'node:path';
+
+export default defineConfig({
+  resolve: {
+    alias: [
+      {
+        find: /^@ng-select\/ng-select\/scss\//,
+        replacement: path.join(import.meta.dirname, 'node_modules/@ng-select/ng-select/scss/'),
+      },
+    ],
+  },
+});
+```
+
+Or write the path out in the stylesheet. That needs no config and builds under `ng build` too, so you can change it before you move:
+
+```scss
+@use '../../node_modules/@ng-select/ng-select/scss/mixins';
+```
+
+Don't fix it with a Sass `importers` entry that sends every bare URL to `node_modules/<url>`. It builds, but Vite rewrites `url()` paths only in the files its own importer loads. In a test build, a package stylesheet with `url("./img.png")` kept that path, and Vite warned that it didn't resolve. With the alias and with the relative path, Vite emitted the image and rewrote the path.
+
+Checked with Vite 8.3.4 and sass 1.105.2, on a component whose `styleUrl` file has the `@use` above. The error and the alias were run in the dev server, in `vite build` and in a spec run with `test.css: true`. The relative path was run in `vite build` only, and the `url()` comparison in `vite build` on a global stylesheet. None of it was run with `sass-embedded`, or with Less.
+
 ## In the dev server
 
 Angular's runtime adds a `<link>` for each of a component's stylesheets, with the component's encapsulation id in the query: `card.ngp-de07cd19.css?ngcomp=ng-c1189429506&e=0`. Vite compiles the file, and the plugin scopes the result to that id with Angular's own encapsulation code. Components with `ViewEncapsulation.None` or `ShadowDom` get the CSS unscoped. The name is the file's name plus a hash of its path, with no directory, because Angular only reuses server-rendered `<link>`s whose URL has no directory in it.
@@ -150,6 +195,7 @@ Inline `styles` aren't stubbed: they're in the component's code, compiled with `
 | Preprocessor in a template's `<style>` element | With `inlineStyleLanguage` | No |
 | PostCSS and `@import` inlining in plain-CSS inline `styles` | Yes | Yes, unless [`processInlineCss`](configuration#processinlinecss) is `false` |
 | Preprocessor options | `stylePreprocessorOptions` | Vite's `css.preprocessorOptions` |
+| A Sass `@use` of a package file its `exports` don't list | Works | Fails, with `loadPaths: ['node_modules']` too. Needs [an alias or a relative path](styles#unexported-sass-files) |
 | Global stylesheets | `styles` in `angular.json` | Imported from `main.ts` or linked from `index.html` |
 | Editing a stylesheet of a `ShadowDom` component | Reloads the page | Updates in place |
 | Changing which file `styleUrl` points to | Updates in place | Reloads the page |
