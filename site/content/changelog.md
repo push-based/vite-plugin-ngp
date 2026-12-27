@@ -13,6 +13,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - `vite build` can build an Angular library. With `library: true` the plugin compiles the library with ngp's partial compilation mode and writes the package ng-packagr writes, from the same `ng-package.json`: `fesm2022/` bundles, flattened declarations in `types/`, a `package.json` with `exports`, secondary entry points and assets. It needs `rolldown-plugin-dts` installed. On one library, built both ways and compared by hand, the files were the same as ng-packagr `22.4.0-next.0`'s, and the code the same apart from comments and whitespace. That's one library: an import cycle ng-packagr reports isn't reported, `url()` in styles isn't inlined, and Windows wasn't tried. It's on `next` only, since ngp got partial compilation in Angular `22.4.0-next.2`. [Building a library](libraries), [`library`](configuration#library)
 
+### Fixes
+
+- The build's type-check no longer fails with `TS5069` when your tsconfig sets `declarationMap`, `declarationDir` or `isolatedDeclarations`. The check turns `declaration` off, which TypeScript doesn't allow next to those three, so it now turns them off too. [Type-checking](type-checking)
+
 ### Docs
 
 - Component styles now covers a Sass import that builds under `ng build` and fails under Vite: a `@use` of a package file its `exports` don't list, such as `@use '@ng-select/ng-select/scss/mixins'`. Vite stops with "is not exported under the conditions", and `loadPaths: ['node_modules']` doesn't help. A `resolve.alias` entry for the package's folder fixes it, or a relative path in the stylesheet. [Component styles](styles#unexported-sass-files)

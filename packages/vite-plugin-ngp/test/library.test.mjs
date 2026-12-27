@@ -166,6 +166,18 @@ test('an app builds against the package, and its type-check reads the library’
   await assert.rejects(build(app, {}, {logger: recordingLogger().logger}), /TS2322[^]*'number' is not assignable to type 'string'/);
 });
 
+test('the tsconfig `ng generate library` writes builds, with declarationMap on', async () => {
+  const root = await copyFixture('library', 'declaration-map');
+  const tsconfig = JSON.parse(await read(root, 'tsconfig.lib.json'));
+  // TypeScript rejects each of these without `declaration`, which the type-check turns off.
+  Object.assign(tsconfig.compilerOptions, {declaration: true, declarationMap: true, declarationDir: 'out-tsc'});
+  await fs.writeFile(path.join(root, 'tsconfig.lib.json'), JSON.stringify(tsconfig));
+  const {logger, messages} = recordingLogger();
+  await build(root, {library: true}, {logger});
+  assert.deepEqual(messages, {warnings: [], errors: []});
+  assert.ok((await filesIn(path.join(root, 'dist'))).includes('types/acme-widgets.d.ts'));
+});
+
 test('a type error in a template fails the library build', async () => {
   const root = await copyFixture('library', 'type-error');
   await fs.writeFile(path.join(root, 'src/lib/panel.component.html'), '<lib-card [title]="heading.nope"></lib-card>\n');
