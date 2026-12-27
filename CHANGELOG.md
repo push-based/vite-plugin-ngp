@@ -1,3 +1,13 @@
+## 22.4.0-next.2.5 (2026-12-27)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** build libraries with ngp's partial mode ([#268](https://github.com/push-based/vite-plugin-ngp/pull/268))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
 ## 22.3.4 (2026-12-26)
 
 ### 🚀 Features

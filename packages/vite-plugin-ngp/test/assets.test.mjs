@@ -424,3 +424,13 @@ test('under Vitest the option adds nothing', () => {
     }
   }
 });
+
+test('a library build copies none of them: its assets are the ones ng-package.json lists', async () => {
+  const root = await copyFixture('library', 'assets-option');
+  const {logger, messages} = recordingLogger();
+  await build(root, {library: true, assets: [{glob: 'README.md', input: '.', output: 'copied'}]}, {logger});
+  assert.deepEqual(messages, {warnings: [], errors: []});
+  // What ng-package.json's `assets` names is there, and what the option names isn't.
+  await fs.access(path.join(root, 'dist/assets/note.txt'));
+  await assert.rejects(fs.access(path.join(root, 'dist/copied/README.md')));
+});

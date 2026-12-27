@@ -80,6 +80,28 @@ export async function writeFullTsconfig(options: {tsconfig: string; outDir: stri
   );
 }
 
+/**
+ * Writes the tsconfig a library build compiles with, and returns its path. It extends the
+ * library's and replaces `paths`, so that the library's own entry points resolve to their source:
+ * `paths` in a config that extends another replaces the other's whole map, so the caller passes
+ * every entry, as absolute paths. With `entries` it lists only those files, like
+ * `writeEntryTsconfig`, for the analyzer; with `null` it selects what the library's tsconfig
+ * does, for the type-check.
+ */
+export async function writeLibraryTsconfig(options: {
+  tsconfig: string;
+  paths: Record<string, string[]>;
+  entries: string[] | null;
+  outDir: string;
+}): Promise<string> {
+  const content = {
+    extends: options.tsconfig,
+    compilerOptions: {paths: options.paths},
+    ...(options.entries ? {files: options.entries, include: []} : {}),
+  };
+  return writeTsconfig(options.outDir, options.entries ? 'library' : 'library-check', content);
+}
+
 function toPosix(file: string): string {
   return file.split(path.sep).join('/');
 }
