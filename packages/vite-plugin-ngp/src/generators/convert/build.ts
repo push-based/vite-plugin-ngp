@@ -623,22 +623,6 @@ export function planLibrary(host: Host, project: Project, target: Target, instal
     problems.add(`its default configuration is several (${defaults.join(', ')}), and a mode of Vite is one name`);
   }
   const usualMode = defaults[0] ?? '';
-  const tsconfigOf = (configuration: string): Ref | null => {
-    const options = targetOptions(target, project, configuration);
-    for (const option of Object.keys(options)) {
-      if (!known.has(option)) {
-        problems.add(`\`${option}\` is an option the generator doesn't know`);
-      }
-    }
-    const file = options['tsConfig'];
-    if (typeof file === 'string' && !host.isFile(file)) {
-      problems.add(`its tsconfig, ${file}, doesn't exist`);
-    }
-    return typeof file === 'string' ? toRef(project, path.normalize(file)) : null;
-  };
-  const usual = tsconfigOf(usualMode);
-  const byMode = new Map(Object.keys(target.configurations ?? {}).map((configuration) => [configuration, tsconfigOf(configuration)]));
-
   const said = targetOptions(target, project, usualMode)['project'];
   const file = typeof said === 'string' ? path.normalize(said) : path.join(project.root, 'ng-package.json');
   let ngPackage: {inlineStyleLanguage?: string; lib?: {styleIncludePaths?: string[]; cssUrl?: string; sass?: unknown}} | undefined;
@@ -653,6 +637,26 @@ export function planLibrary(host: Host, project: Project, target: Target, instal
       problems.add(`its package file can't be read: ${(error as Error).message}`);
     }
   }
+  // The tsconfig the library build finds when the target names none: one in Vite's root, which is
+  // the project's folder. One beside an ng-package.json somewhere else has to be named.
+  const names = ['tsconfig.lib.prod.json', 'tsconfig.lib.json', 'tsconfig.json'];
+  const inRoot = names.map((name) => path.join(project.root, name)).find((candidate) => host.isFile(candidate));
+  const beside = inRoot ? undefined : names.map((name) => path.join(path.dirname(file), name)).find((candidate) => host.isFile(candidate));
+  const tsconfigOf = (configuration: string): Ref | null => {
+    const options = targetOptions(target, project, configuration);
+    for (const option of Object.keys(options)) {
+      if (!known.has(option)) {
+        problems.add(`\`${option}\` is an option the generator doesn't know`);
+      }
+    }
+    const named = options['tsConfig'];
+    if (typeof named === 'string' && !host.isFile(named)) {
+      problems.add(`its tsconfig, ${named}, doesn't exist`);
+    }
+    return typeof named === 'string' ? toRef(project, path.normalize(named)) : beside ? toRef(project, beside) : null;
+  };
+  const usual = tsconfigOf(usualMode);
+  const byMode = new Map(Object.keys(target.configurations ?? {}).map((configuration) => [configuration, tsconfigOf(configuration)]));
   if (!host.isFile(path.join(path.dirname(file), 'package.json'))) {
     problems.add(`${path.dirname(file) || 'the workspace root'} has no package.json beside its ng-package.json, which names the package`);
   }
@@ -666,11 +670,9 @@ export function planLibrary(host: Host, project: Project, target: Target, instal
     notes.add("`lib.sass` in ng-package.json isn't carried over: Sass's options go in the config's `css.preprocessorOptions`");
   }
 
-  // The tsconfig the plugin finds when the target names none.
-  const found = ['tsconfig.lib.prod.json', 'tsconfig.lib.json', 'tsconfig.json'].map((name) => path.join(path.dirname(file), name)).find((candidate) => host.isFile(candidate));
-  const tsconfigFile = usual ? (usual.startsWith('project:') ? path.join(project.root, usual.slice('project:'.length)) : usual.slice(usual.indexOf(':') + 1)) : found;
+  const tsconfigFile = usual ? (usual.startsWith('project:') ? path.join(project.root, usual.slice('project:'.length)) : usual.slice(usual.indexOf(':') + 1)) : inRoot;
   if (!tsconfigFile) {
-    problems.add('it has no tsconfig: no `tsConfig`, and no tsconfig.lib.prod.json, tsconfig.lib.json or tsconfig.json beside its ng-package.json');
+    problems.add("it has no tsconfig: no `tsConfig`, and no tsconfig.lib.prod.json, tsconfig.lib.json or tsconfig.json in the project's folder or beside its ng-package.json");
   }
   return {
     kind: 'library',

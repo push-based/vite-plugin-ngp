@@ -2655,6 +2655,26 @@ test('build: a library that ng-packagr builds gets the plugin\'s library build, 
   assert.match(cliReport.lines.join('\n'), /lib: Vite builds its package, and `build` is out of angular\.json[^]*Build with: npm run build\./);
   assert.deepEqual(cli.json('package.json').scripts, {build: 'vite build projects/lib'});
   assert.deepEqual(viteConfig(cli.read('projects/lib/vite.config.mts'), 'development', '/ws/projects/lib').plugins, {library: true, tsconfig: 'tsconfig.lib.json'});
+
+  // A target that names no tsconfig. The library build looks in Vite's root, the project's folder:
+  // one it finds there is left to it, and one beside an ng-package.json elsewhere is named.
+  const bare = (files) =>
+    memory({
+      'package.json': {name: 'ws', devDependencies: {'ng-packagr': '^22.0.0'}},
+      'angular.json': {version: 1, projects: {lib: {projectType: 'library', root: 'projects/lib', sourceRoot: 'projects/lib/src', architect: {build: {builder: '@angular/build:ng-packagr', ...files.target}}}}},
+      ...files.files,
+    });
+  const inRoot = bare({target: {}, files: {'projects/lib/ng-package.json': {}, 'projects/lib/package.json': {name: 'lib'}, 'projects/lib/tsconfig.lib.json': {compilerOptions: {}}}});
+  build(inRoot, 'angular');
+  assert.deepEqual(viteConfig(inRoot.read('projects/lib/vite.config.mts'), 'production', '/ws/projects/lib').plugins, {library: true});
+  const elsewhere = bare({
+    target: {options: {project: 'projects/lib/package/ng-package.json'}},
+    files: {'projects/lib/package/ng-package.json': {}, 'projects/lib/package/package.json': {name: 'lib'}, 'projects/lib/package/tsconfig.lib.json': {compilerOptions: {}}},
+  });
+  build(elsewhere, 'angular');
+  assert.deepEqual(viteConfig(elsewhere.read('projects/lib/vite.config.mts'), 'production', '/ws/projects/lib').plugins, {library: {project: 'package'}, tsconfig: 'package/tsconfig.lib.json'});
+  const none = bare({target: {}, files: {'projects/lib/ng-package.json': {}, 'projects/lib/package.json': {name: 'lib'}}});
+  assert.match(build(none, 'angular').lines.join('\n'), /lib: `build`: it has no tsconfig: no `tsConfig`, and no tsconfig\.lib\.prod\.json, tsconfig\.lib\.json or tsconfig\.json in the project's folder or beside its ng-package\.json/);
 });
 
 test('build: what is in the way stops a project, and a conversion undone is done again', () => {

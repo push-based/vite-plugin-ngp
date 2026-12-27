@@ -117,7 +117,7 @@ A component's styles ship inside its code. `styleUrl` files and inline `styles` 
 
 ## In an Nx workspace
 
-Nothing on this page was run inside an Nx workspace. A target that runs Vite's CLI, like [the one for an app](nx#nx-targets), should be all it takes:
+A target that runs Vite's CLI, like [the one for an app](nx#nx-targets), is all it takes. The [`convert` generator](converting-a-workspace#libraries) writes it, and the config, from a target that runs ng-packagr: `@nx/angular:package`, or `@angular/build:ng-packagr` in an Angular CLI workspace. One library was built this way inside Nx: the plugin's test converts a fixture workspace and runs `nx run ui:build` through Nx 23.3's CLI, on a library with one component and a Sass stylesheet. Written by hand, the target is:
 
 ```json title="libs/widgets/project.json"
 {
@@ -131,7 +131,7 @@ Nothing on this page was run inside an Nx workspace. A target that runs Vite's C
 }
 ```
 
-The package goes to `dest` from `ng-package.json`, which is where `nx build` with ng-packagr writes it too, so `outputs` names that folder. The `@nx/vite:build` executor wasn't tried with a library either.
+The package goes to `dest` from `ng-package.json`, which is where `nx build` with ng-packagr writes it too, so `outputs` names that folder. The `@nx/vite:build` executor wasn't tried with a library.
 
 ## How it works
 

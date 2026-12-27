@@ -7,7 +7,7 @@ description: A generator for Nx and the Angular CLI that moves build, dev-server
 
 Your app builds with `@angular/build:application`, is served by its dev server, and is tested through `@angular/build:unit-test`, or through the `@nx/angular` executors of the same names. None of them reads a `vite.config`, so the plugin can't compile for them. The `convert` generator reads what each of those targets says and writes the Vite and Vitest setup that says the same with the plugin: the config, the page or the setup file, the target or the script, and the packages. The old target is deleted. With `--keepLegacy` it stays under another name instead, so both run on the same sources while you compare.
 
-This page is for you if you have such targets and want them on the plugin. [Build and dev-server targets](converting-a-workspace#build-and-dev-server-targets) come first, then [unit-test targets](converting-a-workspace#unit-test-targets). A target on webpack, Karma or Jest isn't converted, and a library's build converts only where the plugin can build a library. Each half says what stays, and the report names it per project. To do the same by hand, or to see why a line is in a config the generator wrote, read [Migrating from ng build](migrating-from-ng-build), [Migrating inside an Nx workspace](nx) and [Testing with Vitest](testing).
+This page is for you if you have such targets and want them on the plugin. [Build and dev-server targets](converting-a-workspace#build-and-dev-server-targets) come first, then [unit-test targets](converting-a-workspace#unit-test-targets). A target on webpack, Karma or Jest isn't converted, and a library's build converts only on a release of the plugin that can [build a library](libraries). Each half says what stays, and the report names it per project. To do the same by hand, or to see why a line is in a config the generator wrote, read [Migrating from ng build](migrating-from-ng-build), [Migrating inside an Nx workspace](nx) and [Testing with Vitest](testing).
 
 ## Run it
 
@@ -185,7 +185,7 @@ A project without a script for one of the two gets one: `build` and `start`, or 
 
 ### Libraries
 
-A build target that runs ng-packagr (`@angular/build:ng-packagr`, `@angular-devkit/build-angular:ng-packagr`, `@nx/angular:package` or `@nx/angular:ng-packagr-lite`) converts to the plugin's library build, in a release of the plugin that has one. No release has one yet. The library build is on its way for Angular 22.4, whose ngp has the partial compilation mode a library needs, so it can't come to the plugin's 22.3 releases. The generator looks for it in the plugin it's part of. Without it the target stays as it is, and the report says why:
+A build target that runs ng-packagr (`@angular/build:ng-packagr`, `@angular-devkit/build-angular:ng-packagr`, `@nx/angular:package` or `@nx/angular:ng-packagr-lite`) converts to the plugin's [library build](libraries), in a release of the plugin that has one: `22.4.0-next.2.5` and later, which is `next` today. The library build needs the partial compilation mode ngp has from Angular 22.4, so the plugin's 22.3 releases don't have it. The generator looks for it in the plugin it's part of. Without it the target stays as it is, and the report says why:
 
 ```text
 Left 1 as it is:
@@ -217,7 +217,8 @@ export default defineConfig(({mode}) => ({
 }));
 ```
 
-- **The target's `tsConfig` is the plugin's `tsconfig`,** by mode where the configurations differ. `project` is `library: {project}` when `ng-package.json` isn't in the project's folder.
+- **The target's `tsConfig` is the plugin's `tsconfig`,** by mode where the configurations differ. `project` is `library: {project}` when `ng-package.json` isn't in the project's folder. A target that names no tsconfig gets none in the config when the project's folder has one the library build finds itself, and otherwise the one beside `ng-package.json`.
+- **What the package then is, and how it differs from ng-packagr's,** is on [Building a library](libraries#what-it-writes): build with both and compare the two folders before you publish from the new target.
 - **`lib.styleIncludePaths` in `ng-package.json` goes to Sass as `loadPaths`** in the config's `css.preprocessorOptions`, since the library build doesn't read include paths from that file.
 - **`rolldown-plugin-dts` is added to `package.json`.** The library build flattens the declarations with it.
 - **The package goes where it went:** `dest` in `ng-package.json`, which is what the Nx target's `outputs` named.
@@ -474,7 +475,7 @@ Each run decides for the targets it converts, so one project can keep its old ta
 For build and dev-server targets:
 
 - **The repo's tests** convert three fixture workspaces and then run Vite on what was written. An app as `ng new` leaves it: `vite build` in both modes, checked for the file replacement, the global stylesheet, both asset folders, the source maps and the `define`, and the dev server for the page, a module and the assets. An Nx app, through Nx 23.3's CLI: `nx run shop:build` with `cwd: '{projectRoot}'`, a Sass include path, a stylesheet outside the app's folder and a JSON proxy file. An app on `@angular/ssr`: the build prerenders, and the built `server.js` answers a route rendered on request and serves the browser's files from `browser/`.
-- **A library**, once, by hand: the fixture's `@nx/angular:package` target converted, and `nx run ui:build` wrote the package to `dest`, against the library build as it is in its pull request, which isn't released. The same test runs in the repo wherever the plugin has a library build.
+- **A library**, in the same Nx fixture: its `@nx/angular:package` target converts, and `nx run ui:build` writes the package to `dest`, with a partially compiled component that has its Sass stylesheet in it, and the flattened declarations. That's one library with one component. An Angular CLI library's config is only read back in a test, and not built.
 - **Read, not built:** the generator was run on four workspaces without writing, to see what it converts. [Kavita](https://github.com/Kareadita/Kavita)'s app converts, with five of its seven scripts that call `ng build` or `ng serve`; the two with `--stats-json` and `--proxy-config` stay. [Ghostfolio](https://github.com/ghostfolio/ghostfolio)'s client stops on `serviceWorker` and [paperless-ngx](https://github.com/paperless-ngx/paperless-ngx)'s app on `loader`. On [large-angular-vite-demo](https://github.com/push-based/large-angular-vite-demo), with `--keepLegacy` and a library build assumed, it planned all 707 library targets, each on `@nx/angular:ng-packagr-lite`, in 4.4 to 4.8 seconds over three runs on an Apple M4 Max. Without `--keepLegacy` it planned 506 and left 201, whose kept `test-legacy` target reads `build`. None of the four was built from what the generator wrote.
 - **200 generated targets** with random options and configurations: each mode of the written config has what that configuration's options say.
 
