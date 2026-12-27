@@ -178,6 +178,32 @@ test('the tsconfig `ng generate library` writes builds, with declarationMap on',
   assert.ok((await filesIn(path.join(root, 'dist'))).includes('types/acme-widgets.d.ts'));
 });
 
+test('class fields compile as the library’s own tsconfig says, not the nearest tsconfig.json', async () => {
+  const root = await copyFixture('library', 'class-fields');
+  const tsconfig = JSON.parse(await read(root, 'tsconfig.lib.json'));
+  tsconfig.compilerOptions.useDefineForClassFields = false;
+  await fs.writeFile(path.join(root, 'tsconfig.lib.json'), JSON.stringify(tsconfig));
+  // The one Vite finds by itself. It says nothing about class fields.
+  await fs.writeFile(path.join(root, 'tsconfig.json'), JSON.stringify({compilerOptions: {target: 'es2022'}}));
+  await fs.appendFile(path.join(root, 'src/public-api.ts'), "export * from './lib/late';\n");
+  await fs.writeFile(path.join(root, 'src/lib/late.ts'), 'export class Late {\n  readonly size = this.text.length;\n  constructor(private readonly text: string) {}\n}\n');
+  await build(root, {library: true}, {logger: recordingLogger().logger});
+  const code = await read(path.join(root, 'dist'), 'fesm2022/acme-widgets.mjs');
+  // As a class field it would run before the constructor sets `text`, and throw.
+  assert.match(code, /this\.text = text;\s+this\.size = this\.text\.length;/);
+});
+
+test('component styles get the vendor prefixes their browsers need', async () => {
+  const root = await copyFixture('library', 'prefixes');
+  await fs.writeFile(path.join(root, 'src/lib/panel.component.scss'), ':host { user-select: none; }\n');
+  const bundle = async (config) => {
+    await build(root, {library: true}, {logger: recordingLogger().logger, config});
+    return read(path.join(root, 'dist'), 'fesm2022/acme-widgets.mjs');
+  };
+  assert.ok((await bundle({})).includes('styles: [":host{-webkit-user-select:none;user-select:none}\\n"]'));
+  assert.ok((await bundle({build: {cssTarget: 'chrome120'}})).includes('styles: [":host{user-select:none}\\n"]'));
+});
+
 test('a type error in a template fails the library build', async () => {
   const root = await copyFixture('library', 'type-error');
   await fs.writeFile(path.join(root, 'src/lib/panel.component.html'), '<lib-card [title]="heading.nope"></lib-card>\n');

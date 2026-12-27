@@ -38,6 +38,15 @@ export interface LibraryOptions {
 }
 
 const TS_MODULE = /\.[cm]?ts$/;
+/** The tsconfigs a library build looks for in Vite's root, the first that exists. */
+const TSCONFIGS = ['tsconfig.lib.prod.json', 'tsconfig.lib.json', 'tsconfig.json'];
+/**
+ * The browsers component styles are minified for, unless `build.cssTarget` names others: the
+ * oldest of each that ng-packagr 22.4.0-next.0 supports without a browserslist config. esbuild
+ * adds the vendor prefixes they need, such as `-webkit-user-select` for Safari, and no step of a
+ * consumer's build could add them later.
+ */
+const CSS_TARGET = ['chrome119', 'edge119', 'firefox119', 'safari17.0', 'ios17.0'];
 type InlineStyleLanguage = (typeof INLINE_STYLE_LANGUAGES)[number];
 
 /**
@@ -83,7 +92,7 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       }
       // Minified with esbuild, as ng-packagr and the Angular CLI minify a component's styles: the
       // CSS ships inside the component's code, where no later step of a consumer's build sees it.
-      const minify = async (css: string) => (await esbuildTransform(css, {loader: 'css', minify: true})).code;
+      const minify = async (css: string) => (await esbuildTransform(css, {loader: 'css', minify: true, target: config.build.cssTarget || undefined})).code;
       const stylesheet: StylesheetPreprocessor = async (code, file) => {
         const result = await preprocessCSS(code, file, config);
         return {css: await minify(result.code), dependencies: [...(result.deps ?? [])]};
@@ -135,7 +144,17 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       const root = path.resolve(userConfig.root ?? process.cwd());
       library = readLibrary(path.resolve(root, libraryOptions.project ?? '.'));
       ownPaths = Object.fromEntries(library.entryPoints.map((entry) => [entry.moduleId, [vitePath(entry.entryFile)]]));
+      const candidates = options.tsconfig ? [options.tsconfig] : TSCONFIGS;
+      const found = candidates.map((candidate) => path.resolve(root, candidate)).find((file) => fs.existsSync(file));
+      if (!found) {
+        throw new Error(`vite-plugin-ngp: no tsconfig found in ${root} (tried ${candidates.join(', ')})` + seeTroubleshooting('no-tsconfig'));
+      }
+      tsconfig = found;
       return {
+        // Vite strips the types with the options of the nearest tsconfig.json, which may not be the
+        // library's: a `useDefineForClassFields: false` in tsconfig.lib.json would be checked but
+        // not compiled, and a field initializer that reads a constructor parameter would throw.
+        tsconfig,
         build: {
           lib: {
             entry: Object.fromEntries(library.entryPoints.map((entry) => [entry.flatModuleFile, entry.entryFile])),
@@ -148,6 +167,7 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
           // The consumer's build minifies, and lowers syntax for its own browsers.
           minify: false,
           target: 'es2022',
+          cssTarget: userConfig.build?.cssTarget ?? CSS_TARGET,
           sourcemap: true,
           copyPublicDir: false,
           rolldownOptions: {
@@ -164,12 +184,6 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
 
     configResolved(resolved) {
       config = resolved;
-      const candidates = options.tsconfig ? [options.tsconfig] : ['tsconfig.lib.prod.json', 'tsconfig.lib.json', 'tsconfig.json'];
-      const found = candidates.map((candidate) => path.resolve(config.root, candidate)).find((file) => fs.existsSync(file));
-      if (!found) {
-        throw new Error(`vite-plugin-ngp: no tsconfig found in ${config.root} (tried ${candidates.join(', ')})` + seeTroubleshooting('no-tsconfig'));
-      }
-      tsconfig = found;
     },
 
     async buildStart() {
