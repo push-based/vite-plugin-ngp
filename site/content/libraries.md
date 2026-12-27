@@ -159,4 +159,4 @@ The build is Vite's library mode with one plugin in it. The app plugins, the lin
 - **No output cache.** [`cache`](configuration#cache) doesn't apply: every library build compiles every module.
 - **`vite build --watch` misses edits to templates and stylesheets.** It rebuilds after one, but writes the old template or styles into the package. An edit to a `.ts` file is picked up. Run `vite build` again instead.
 - **`rolldown-plugin-dts` `0.30.5` is the one version run.** `0.31` asks for a newer Rolldown than Vite 8.3.4 brings, so the plugin accepts `^0.30.0` only.
-- **Not read from an app's options:** `fileReplacements`, `budgets`, `polyfills`, `i18n`, `ssr` and `entries` do nothing in a library build.
+- **Not read from an app's options:** `fileReplacements`, `budgets`, `polyfills`, `assets`, `i18n`, `ssr` and `entries` do nothing in a library build. A package's assets are the ones `ng-package.json` lists.
