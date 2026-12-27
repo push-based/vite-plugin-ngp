@@ -74,7 +74,7 @@ The generator reads the target's options, the defaults `nx.json` gives it, and t
 Three things are in every config the generator writes, because the builder does them without being asked:
 
 - **`globals: true`.** Specs written for the builder call `describe`, `it` and `expect` without importing them.
-- **`css: true`.** The builder compiles each component's `styleUrl` file. Vitest empties stylesheet files unless told not to, and a spec that looks at what CSS hides then fails: on the 202 projects below, 11 tests in 7 projects did until the generator wrote it.
+- **`css: true`.** The builder compiles each component's `styleUrl` file. Vitest empties stylesheet files unless told not to, and a spec that looks at what CSS hides then fails: on the 202 projects below, 11 tests in 7 projects did until the generator wrote it. With stylesheets compiled, a `@use` of [a Sass file a package doesn't export](styles#unexported-sass-files) fails the spec file, and the generator doesn't write the fix for it.
 - **A setup file that calls [`setupTestBed()`](testing#setup-node-on-the-server-platform).** It starts TestBed once, resets it around every test, and fails a test on an unknown element or property, as the builder's does.
 
 `watch`, `ui`, `debug` and the other options that only say how one run goes aren't settings of a config. Pass them to Vitest: `vitest --ui`, `nx test shop --watch`. A target's `configurations` aren't either, apart from the default one, which is read with `options`: the report names the others under `To check`, and a flag or a Vitest mode takes their place.
