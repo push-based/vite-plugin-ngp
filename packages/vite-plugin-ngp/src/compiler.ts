@@ -374,7 +374,7 @@ export class NgpCompiler {
       ? {
           code: (this.staticDefer ? blankHmrInitializers(processed.magicString.toString(), file) : processed.magicString.toString()) + scopes,
           map: this.sourceMaps ? processed.magicString.generateMap({hires: 'boundary', source: file, includeContent: true}).toString() : '',
-          diagnostics: [...(processed.diagnostics ?? []), ...(await this.missingTemplates(file, metadata))],
+          diagnostics: [...(processed.diagnostics ?? []), ...(await this.missingResources(file, metadata))],
         }
       : null;
     if (key) {
@@ -588,21 +588,28 @@ export class NgpCompiler {
   }
 
   /**
-   * ngp compiles a component whose `templateUrl` file doesn't exist into an empty template, with
-   * no diagnostic, even in a fresh compiler. ngc fails with NG2008, so report it the same way.
+   * ngp compiles a component whose `templateUrl` file doesn't exist into an empty template, and
+   * one whose `styleUrl` or `styleUrls` file doesn't exist into a reference to that file, with no
+   * diagnostic, even in a fresh compiler. ngc fails with NG2008, so report both the same way.
    */
-  private async missingTemplates(file: string, metadata: FileMetadata): Promise<NgpDiagnostic[]> {
+  private async missingResources(file: string, metadata: FileMetadata): Promise<NgpDiagnostic[]> {
     const missing: NgpDiagnostic[] = [];
     for (const cls of metadata?.classes ?? []) {
-      const templateUrl = cls.component?.templateUrl;
-      if (templateUrl && !(await fs.access(templateUrl.resolvedPath).then(() => true, () => false))) {
-        missing.push({
-          filePath: file,
-          category: 1, // ts.DiagnosticCategory.Error
-          code: 2008,
-          messageText: `Could not find template file '${templateUrl.url}'.`,
-          span: templateUrl.stringLiteralSpan,
-        });
+      const component = cls.component;
+      const resources = [
+        ...(component?.templateUrl ? [{kind: 'template', ...component.templateUrl}] : []),
+        ...(component?.styleUrls ?? []).map((url) => ({kind: 'stylesheet', ...url})),
+      ];
+      for (const resource of resources) {
+        if (!(await fs.access(resource.resolvedPath).then(() => true, () => false))) {
+          missing.push({
+            filePath: file,
+            category: 1, // ts.DiagnosticCategory.Error
+            code: 2008,
+            messageText: `Could not find ${resource.kind} file '${resource.url}'.`,
+            span: resource.stringLiteralSpan,
+          });
+        }
       }
     }
     return missing;
@@ -617,13 +624,15 @@ export class NgpCompiler {
    * re-streams every file in the program after each edit. Vite re-requests what the page still
    * uses, so dropping the stale files from the cache is enough.
    *
-   * From a transform, `readAt` is when Vite read the file, as for `transform`.
+   * From a transform, `readAt` is when Vite read the file, as for `transform`. The content can be a
+   * promise: the update still takes its place in the queue now, and waits for the content there.
    */
-  update(file: string, content: string, origin: 'transform' | 'watcher', readAt?: number): Promise<FileUpdate> {
+  update(file: string, pending: string | Promise<string>, origin: 'transform' | 'watcher', readAt?: number): Promise<FileUpdate> {
     if (origin === 'watcher') {
       this.edited.set(file, performance.now());
     }
     return this.enqueue(async () => {
+      const content = await pending;
       // A replaced file's content comes from its replacement on disk: once at startup, then from
       // the watcher. A transform's code can be older than the last watcher edit, when Vite loaded
       // the module just before it, and sending it would undo that edit.

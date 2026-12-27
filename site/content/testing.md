@@ -5,9 +5,9 @@ description: Run Angular TestBed specs under Vitest, compiled AOT by vite-plugin
 
 # Testing with Vitest
 
-vite-plugin-ngp runs your Angular specs under Vitest with TestBed. It compiles them ahead of time with ngp, the same way it compiles your app in the dev server. A run compiles only the specs you asked for and what they import: run one spec, and ngp compiles that spec's components, not the whole app. Specs run one of three ways: in Node on Domino, the DOM Angular renders with on the server, which is the default here; on jsdom; or in a real Chromium through Vitest's browser mode. Setup is the plugin in `vitest.config.ts` plus one setup file per way, and the playground runs its specs all three ways. An app from [`npm create @push-based/ngp`](creating-an-app) comes with the server-platform setup below, and under Vite+ [`vp test`](vite-plus#the-toolchain-with-angular) runs it unchanged.
+vite-plugin-ngp runs your Angular specs under Vitest with TestBed. It compiles them ahead of time with ngp, the same way it compiles your app in the dev server. A run compiles only the specs you asked for and what they import: run one spec, and ngp compiles that spec's components, not the whole app. Specs run one of three ways: in Node on Domino, the DOM Angular renders with on the server, which is the default here; on jsdom; or in a real Chromium through Vitest's browser mode. Setup is the plugin in `vitest.config.ts` plus a setup file that calls `setupTestBed()`, and the playground runs its specs all three ways. An app from [`npm create @push-based/ngp`](creating-an-app) comes with the server-platform setup below, and under Vite+ [`vp test`](vite-plus#the-toolchain-with-angular) runs it unchanged.
 
-This page is for someone who already builds an app with the plugin and wants to test it. It covers the three setups, which to pick, what the plugin changes when Vitest runs it, and what hasn't been tried yet.
+This page is for someone who already builds an app with the plugin and wants to test it. If your specs run through `@angular/build:unit-test` or `@nx/angular:unit-test` today, the [`convert` generator](converting-a-workspace) writes the jsdom or browser setup below from what that target says. It covers the three setups, which to pick, what an app on zone.js needs, what the plugin changes when Vitest runs it, and what hasn't been tried yet.
 
 ## Setup: Node on the server platform
 
@@ -40,7 +40,42 @@ export default defineConfig({
 
 Leave out `ssr`: the plugin ignores it under Vitest anyway. Vitest reads this file instead of `vite.config.ts`, so options you set there, such as `fileReplacements`, don't reach specs from here. Merge the two to share them, as [One config or two](configuration#one-config-or-two) shows.
 
-`src/test-setup.ts` installs Domino's DOM as globals, starts TestBed on the server platform once per test file, and resets it after every test:
+`src/test-setup.ts` is two lines:
+
+```ts
+import {setupTestBed} from '@push-based/vite-plugin-ngp/testing/server';
+
+setupTestBed();
+```
+
+Keep that import first. Before it loads anything else from Angular, the module copies Domino's `Element`, `Node`, `Event` and the rest onto `globalThis`, the same way the server entry gets them, so a spec can write `new Event('click')` and `instanceof HTMLElement`. `document` and `window` stay undefined: each TestBed gets its own document, as each server render does.
+
+`setupTestBed()` then does what the CLI's `unit-test` builder does before your specs run:
+
+- **It starts TestBed on the platform, once.** With `isolate: false`, where a worker keeps TestBed between spec files, the later files find it started and don't start it again.
+- **It resets TestBed around every test.** Angular registers that reset itself, but only when `beforeEach` is a global, and Vitest's globals are off by default. Without it every test in a file shares one TestBed, and the second `configureTestingModule` fails with "the test module has already been instantiated".
+- **It turns on `errorOnUnknownElements` and `errorOnUnknownProperties`,** so a template that uses an element or a property nothing declares fails its test instead of logging. Angular applies the two when a test calls `TestBed.configureTestingModule`, not before.
+- **It provides zone change detection when zone.js is loaded,** and leaves TestBed zoneless otherwise. [Zone.js and fakeAsync](testing#zone-js-and-fakeasync) has the rest of what a zone.js app needs, which is one option.
+
+It takes four options:
+
+| Option | Default | What it does |
+|---|---|---|
+| `providers` | `[]` | Providers every test gets, as if each `configureTestingModule` listed them |
+| `errorOnUnknownElements` | `true` | `false` logs an unknown element instead of failing the test |
+| `errorOnUnknownProperties` | `true` | `false` logs an unknown property binding instead of failing the test |
+| `teardown` | Angular's own: destroy the test module after each test | Angular's `teardown` option, passed to `initTestEnvironment` |
+
+```ts
+setupTestBed({providers: [provideHttpClient(), provideHttpClientTesting()]});
+```
+
+Call it in a setup file of a Vitest config that has `ngp()` in its plugins. The plugin hands it Vitest's `beforeEach` and `afterEach`, so the same file works under Vite+, where they come from `vite-plus/test`.
+
+<details>
+<summary>The same setup written by hand</summary>
+
+This is what the page documented before 25 December 2026, and it still works. It leaves out the two strict settings, the providers, the zone.js check and the guard for `isolate: false`:
 
 ```ts
 import '@angular/platform-server/init';
@@ -53,11 +88,9 @@ getTestBed().initTestEnvironment(ServerTestingModule, platformServerTesting());
 afterEach(() => getTestBed().resetTestingModule());
 ```
 
-The first import matters. `@angular/platform-server/init` copies Domino's `Element`, `Node`, `Event` and the rest onto `globalThis`, the same way the server entry gets them, so a spec can write `new Event('click')` and `instanceof HTMLElement`. `document` and `window` stay undefined: each TestBed gets its own document, as each server render does.
+</details>
 
-Don't skip the `afterEach`. Angular would register that reset itself, but only when `afterEach` is a global, and Vitest's globals are off by default. Without it, every test in a file shares one TestBed, and the second `configureTestingModule` fails with "the test module has already been instantiated".
-
-TestBed runs zoneless, Angular's default, so there's no `zone.js` import. Wait for rendering with `await fixture.whenStable()`.
+TestBed runs zoneless, Angular's default, unless your app is on zone.js. Wait for rendering with `await fixture.whenStable()`.
 
 If you keep a `tsconfig.spec.json`, the plugin reads your Angular compiler options from it under Vitest, and from `tsconfig.app.json` otherwise. Add a script:
 
@@ -105,11 +138,11 @@ await harness.navigateByUrl('/router/signals');
 
 TestBed overrides work too. `TestBed.overrideComponent(Rating, {set: {template: '...'}})` recompiles that one component with the JIT compiler, which `@angular/core/testing` always loads. ngp emits the class metadata that needs, in `ɵsetClassMetadata` calls, and they run because `ngDevMode` stays on in tests. An override of a component that imports an NgModule, such as `CommonModule`, needs [`test.jitCompat`](testing#specs-written-for-jit) as well.
 
-The playground's specs are in its `src/` folder, next to the files they test: a component spec, a service spec and a routed spec, 11 tests in all. Its three setup files are in `src/testing/`, one per project.
+The playground's specs are in its `src/` folder, next to the files they test: a component spec, a service spec and a routed spec, 11 tests in all. Its two setup files are in `src/testing/`: one for the server platform, and one that the jsdom and Chromium projects share.
 
 ## What the plugin does under Vitest
 
-The plugin knows Vitest is running from the `VITEST` environment variable, and changes five things from how it works in the dev server. In browser mode, where Vite serves the specs to a browser, only the first, third and fifth apply: Angular's libraries are pre-bundled by Vite's dependency optimizer and linked there, as in the dev server.
+The plugin knows Vitest is running from the `VITEST` environment variable, and changes seven things from how it works in the dev server. In browser mode, where Vite serves the specs to a browser, only the first, third, fifth and sixth apply: Angular's libraries are pre-bundled by Vite's dependency optimizer and linked there, as in the dev server.
 
 **Specs compile on demand.** In the dev server, ngp's analyzer starts from `src/main.ts`. Under Vitest it starts from nothing. Vitest asks for a spec, the plugin compiles it, and the analyzer follows that spec's imports. So a run filtered to one file compiles only that file's dependency tree. To see it, set `DEBUG=vite-plugin-ngp`:
 
@@ -132,7 +165,67 @@ That's 3 of the playground's 29 modules. All three specs together load 10. The r
 
 **No HMR, no SSR.** Compiled components carry no HMR code, and the `ssr` option is ignored. `ngDevMode` stays on, as in the dev server, and `ngJitMode` is `false`, unless [`test.jitCompat`](testing#specs-written-for-jit) is on. `ngServerMode` follows Vitest's environment: `true` under `node`, where Vitest runs specs in a server environment, undefined under jsdom, which Vitest treats as a client, and `false` in browser mode. So on the server platform Angular takes the same code paths it takes in `main.server.ts`, and in a browser the ones it takes in `main.ts`.
 
-**Watch mode follows edits Angular cares about.** `vitest` without `run` reruns the specs that depend on what you saved. Edit a template, and the plugin tells Vitest its component changed, so that component's specs rerun with the new template. That holds for a template outside Vitest's root too, like a library's in `libs/ui` next to the app: Vitest watches only its root, so the plugin adds each such template to its watcher when it compiles the component, and a test edits one under `vitest` and sees the spec rerun. Edit a child component, and the parents that use it are compiled again too, so a renamed input fails the parent's spec with `NG8002: Can't bind to 'eyebrow'` instead of passing on stale code.
+**Watch mode follows edits Angular cares about.** `vitest` without `run` reruns the specs that depend on what you saved. Edit a template, and the plugin tells Vitest its component changed, so that component's specs rerun with the new template. That holds for a template outside Vitest's root too, like a library's in `libs/ui` next to the app: Vitest watches only its root, so the plugin adds each such template to its watcher when it compiles the component, and a test edits one under `vitest` and sees the spec rerun. A file read empty in the middle of a save waits for the save to finish, up to 100 ms, as Vite's dev server does, so a spec never reruns against a template the save hadn't written yet. Edit a child component, and the parents that use it are compiled again too, so a renamed input fails the parent's spec with `NG8002: Can't bind to 'eyebrow'` instead of passing on stale code.
+
+**Polyfills come from a setup file.** The dev server and the build import [`polyfills`](configuration#polyfills) at the top of each entry module, and a spec run has no entry module. So the plugin writes a setup file of its own into Vite's cache directory and puts it ahead of yours in every project. It imports each polyfill in order, as the CLI's `unit-test` builder does with the build target's. Where there's no DOM, which is Vitest's `node` environment, it imports what a server entry gets instead: `zone.js/node` for `zone.js`, and `@angular/localize/init`. With the [`i18n`](configuration#i18n) option it imports `@angular/localize/init` too, so components with `i18n` text find `$localize`. The same file leaves Vitest's `beforeEach` and `afterEach` where `setupTestBed()` picks them up. [`test.polyfills: false`](configuration#test-polyfills) keeps the file from importing anything.
+
+**Specs on jsdom run in Vitest's `vmThreads` pool.** Vitest's own default, `forks`, sets up the test environment again for every spec file, and with jsdom that's a new window each time. `vmThreads` sets it up once per worker and runs each file in a new VM context on it. The plugin sets `test.pool` to `vmThreads` when `test.environment` is `jsdom` and your config doesn't choose a pool. Specs in any other environment keep Vitest's pool, `node` and happy-dom among them, because [a zone.js app's specs fail there in a vm pool](testing#zone-js-and-fakeasync). The plugin also leaves the pool alone in three cases: you set `test.pool`, you set `isolate: false`, which asks for one context per worker and which a vm pool doesn't do, or you turned on [`test.externalLibraries`](testing#libraries-left-to-node). `--pool forks` on the command line wins over it too. [The pool specs run in](testing#the-pool-specs-run-in) has what it costs and how to go back.
+
+## Zone.js and fakeAsync
+
+An app on zone.js says so in `polyfills`, in the Vitest config as in the Vite config:
+
+```ts title="vitest.config.ts"
+ngp({polyfills: ['zone.js']});
+```
+
+That's the whole setup. `fakeAsync`, `tick`, `flush` and `waitForAsync` then work in your specs, and components get zone change detection. From that one option the plugin does five things for specs:
+
+- **It loads zone.js ahead of your setup files:** `zone.js`, or `zone.js/node` where there's no DOM, then `zone.js/testing`.
+- **It runs every test and hook in zone.js's ProxyZone,** which `fakeAsync` and `waitForAsync` look for. `zone.js/testing` does that for Jasmine, Jest and Mocha, not for Vitest. The plugin's setup file wraps Vitest's `it`, `test`, `beforeEach`, `afterEach`, `beforeAll` and `afterAll`, so the body you pass them runs in that zone. Everything else about them stays Vitest's: `it.each`, `it.skip.each`, `test.fails`, `test.extend` and its fixtures, `it(name, options, body)`.
+- **It gives specs that import from `vitest` the wrapped functions.** A setup file can replace Vitest's globals, and Vitest's globals are off by default: a spec that starts with `import {it} from 'vitest'` gets a function no setup file can reach. So the plugin resolves `vitest` in your own files to a module that exports the wrapped six, and everything else as it is. Under Vite+ it does the same for `vite-plus/test`.
+- **It rewrites `async` functions** so zone.js sees what runs after an `await`, as the CLI does for a zone.js app. Without that, `fakeAsync` after an `await` fails with "Expected to be running in ProxyZone". On Super Productivity's Karma specs, run under Vitest for the [real-app benchmarks](benchmarks#running-the-specs), it made 35 of 44 failures pass.
+- **`setupTestBed()` provides zone change detection,** because zone.js is loaded when it runs.
+
+A zoneless app gets none of this: without `zone.js` in `polyfills`, nothing loads it. One case sits between the two. An app whose `polyfills` name a file counts as a zone.js app, as it does in builds, since the file may import zone.js: its `async` functions are rewritten, and where the file loaded no zone.js its specs get Vitest's own functions back.
+
+One thing changes in how a spec waits. Under zone change detection a fixture renders when the spec calls `fixture.detectChanges()`, or after `fixture.autoDetectChanges()`, as under `ng test`. `await fixture.whenStable()` alone renders nothing there: the repo's zone.js specs failed on it until they called `detectChanges()`.
+
+The repo's tests run seventeen specs that pass only in the ProxyZone and on zone change detection. Seven are what a zone.js app does: `fakeAsync` in a `beforeEach` and in a test, `fakeAsync` after an `await`, `waitForAsync`, a timer inside `NgZone.run`, TestBed's `NgZone` being a real one, and an `it.each` with two cases. Ten go through the rest of Vitest's API: a body after its options, a test and a hook from `test.extend` with a fixture, `it.concurrent.each`, `test.fails`, a class as a test's name, a class among the cases of an `it.each` table, `it.fn`, a suite whose body is `async`, and a call through `apply()` and through `call()`, which is how a patch on top of the plugin's reaches Vitest. They run once on Vitest's globals and once on imports from `vitest`, on Vitest 5.0.4 with zone.js 0.16.3, and all pass in each of these:
+
+- on jsdom in `vmThreads`, the plugin's default, and in `forks`, `threads` and `vmForks`;
+- with `isolate: false` and one worker for every file;
+- with [`test.externalLibraries`](testing#libraries-left-to-node);
+- in Node on the server platform;
+- in Chromium through browser mode;
+- with `globals: false`, where only the importing spec runs;
+- with Vite+ installed beside a Vitest of the project's own, which is the one that runs.
+
+Under Vite+, CI runs one `fakeAsync` spec that imports `it` from `vite-plus/test`, on jsdom and in Chromium. Run by hand, not in the repo's tests, an earlier thirteen of the seventeen also passed on zone.js 0.15.1, on jsdom and on the server platform. Angular 22 accepts zone.js 0.15 and 0.16.
+
+<details>
+<summary>Why the plugin doesn't load zone.js's own patch for Vitest</summary>
+
+zone.js has had one since 0.16.2, `zone.js/plugins/vitest-patch`. The plugin loaded it at first, and these runs on Vitest 5.0.4 with zone.js 0.16.3 are why it stopped:
+
+- The patch replaces the global `it` and `test` with functions that have ten of Vitest's modifiers and nothing else. `test.extend`, `test.fails`, `test.scoped` and chains like `it.skip.each` are `undefined` on them, so a spec that uses one fails with a `TypeError` before any test runs.
+- It wraps the second argument, so the body of `it(name, {timeout: 5000}, body)` runs outside the ProxyZone, and `fakeAsync` in it fails with "Expected to be running in 'ProxyZone'".
+- It runs a suite's body in a zone that forbids promises, so `describe('...', async () => {...})`, which Vitest takes, throws "Cannot call Promise.then from within a sync test".
+- It patches globals only, and only when a global named `vitest` exists.
+- zone.js 0.15 and 0.16.0 to 0.16.1 don't have it.
+
+The plugin's wrapper is a `Proxy` over each of Vitest's own functions. A call passes through with its body wrapped: the last function among its arguments, unless the first argument is a list, which is how `each` and `for` take their cases. Whatever the call returns that is a function, such as what `it.each(cases)` or `test.extend(fixtures)` return, is wrapped the same way. The wrapped body reports the original's source, because Vitest reads the fixtures a test uses from it.
+
+</details>
+
+Where it's weak:
+
+- **A suite's body runs outside any test zone,** as in plain Vitest. zone.js's patches for Jasmine and Jest fail a `describe` that starts async work, and this doesn't.
+- **A test with fixtures can't take the function `fakeAsync` returns,** as its body or as a hook around it. Vitest reads the parameters of the body and of every hook around a test made with `test.extend`, and stops at that function's `...args`, with "The 1st argument inside a fixture must use object destructuring pattern". That's Vitest and Angular without the plugin too. Call `fakeAsync` inside the body, `({answer}) => fakeAsync(() => {...})()`, which passed here, and put such tests in a suite without `fakeAsync` hooks.
+- **The plugin's setup file has to run first.** Vitest runs setup files in the order of the list unless you set `sequence.setupFiles: 'parallel'`. With that setting the specs above still passed in three runs of three, and nothing guarantees the order any more.
+- **zone.js loads before your setup files.** A suite that sets zone.js flags first, `__Zone_disable_*` and the like, lists that file ahead of `zone.js` in `polyfills`, as angular.json does. A suite whose own setup loads zone.js in an order it depends on sets [`test: {polyfills: false}`](configuration#test-polyfills) and keeps doing so: the plugin then loads nothing and wraps nothing, and still rewrites `async` functions.
+- **Off jsdom, zone.js fails in a vm pool.** On the server platform `zone.js/node` patches `process.nextTick`, which every spec file of a worker shares in `vmThreads` and `vmForks`, and the second file a worker runs stops with "Zone is not defined". With one worker, the specs above failed in both pools in three runs of three, and passed in `forks` and `threads`. On happy-dom 21.0.4 they failed the same way in both vm pools, three of three, and passed in `forks`. The plugin picks a vm pool for jsdom only, so this takes a `pool` of your own. On jsdom the same specs pass in both vm pools with one worker.
+- **Analog's `setup-zone` isn't needed any more.** A setup file that still imports `@analogjs/vitest-angular/setup-zone` keeps working with `globals: true`, as far as that file goes: it replaces the globals with functions that have `each`, `only`, `skip` and `todo`. Run by hand with that file's patch on top of the plugin's, the seven specs of a zone.js app passed on Vitest's globals and on imports, with seven TestBed specs: 21 of 21, also with one worker for every file. Specs that import from `vitest` don't go through Analog's patch. With `globals: false` that file fails on its own, as it did before.
 
 ## Specs written for JIT
 
@@ -211,30 +304,60 @@ Domino is the DOM `@angular/platform-server` renders with, and it implements wha
 
 ## Setup: jsdom
 
-For an app that only runs in the browser, jsdom gives it a browser-shaped DOM in Node, and it was the setup documented before 6 November 2026. Install it, set `environment: 'jsdom'`, and start TestBed on the browser platform:
+For an app that only runs in the browser, jsdom gives it a browser-shaped DOM in Node, and it was the setup documented before 6 November 2026. Install it, set `environment: 'jsdom'`, and start TestBed on the browser platform, with `setupTestBed` from the entry without `/server`:
 
 ```bash
 pnpm add -D jsdom@30.1.2
 ```
 
 ```ts
-import {getTestBed} from '@angular/core/testing';
-import {BrowserTestingModule, platformBrowserTesting} from '@angular/platform-browser/testing';
-import {afterEach} from 'vitest';
+import {setupTestBed} from '@push-based/vite-plugin-ngp/testing';
 
-getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
-
-afterEach(() => getTestBed().resetTestingModule());
+setupTestBed();
 ```
 
-Everything else on this page applies the same way. Under Vite+, `afterEach` comes from `vite-plus/test`: see [Specs on jsdom and in a browser](vite-plus#specs-on-jsdom-and-in-a-browser).
+Everything else on this page applies the same way, [`setupTestBed()`'s options](testing#setup-node-on-the-server-platform) included. Under Vite+ the file is the same: see [Specs on jsdom and in a browser](vite-plus#specs-on-jsdom-and-in-a-browser).
 
-For a suite of more than a few dozen files, try `pool: 'vmForks'` in the `test` block. Vitest's default pool builds a new jsdom window for every spec file; `vmForks` builds one per worker process and runs each file in a fresh VM context on it. On paperless-ngx's 200 spec files, 4 workers, measured on 9 December 2026 on a 16-core laptop for the [real-app benchmarks](benchmarks-method#jest-against-vitests-default-pool), the same 1,944 tests took 31.5 seconds in the default pool and 10.2 in `vmForks`. Building jsdom was more than a third of the default pool's run. The catches:
+A jsdom suite is where the pool matters most: see [The pool specs run in](testing#the-pool-specs-run-in).
 
-- **Your spec files share a window.** Jest gives each file its own jsdom, and so does Vitest's default pool. In `vmForks`, what one file leaves on `window` or `document`, a redefined `location` or a stubbed `matchMedia`, the next file in that worker sees. Bitwarden's suite fails 279 of its 964 files that way, so run the whole suite once before you keep it.
-- **Forks, not threads, if a spec changes `process.env.TZ`.** In a worker thread that doesn't change the time zone, so `vmThreads` fails those specs.
-- **Vitest warns that the VM pools can leak memory** and break `instanceof` checks against Node's built-in objects.
-- **[Libraries left to Node](testing#libraries-left-to-node) needs `forks` or `threads`.** Pick one of the two.
+## The pool specs run in
+
+Unless your config says otherwise, specs on jsdom run in Vitest's `vmThreads` pool ([What the plugin does under Vitest](testing#what-the-plugin-does-under-vitest)). The plugin goes by the config's `test.environment`, so a spec file that names its environment in a `@vitest-environment` comment gets the pool of the config's. It's there for speed. Vitest's default pool builds a new jsdom window for every spec file; a vm pool builds one per worker and runs each file in a fresh VM context on it.
+
+The specs of two apps that test on jsdom, each timed in three pools on 26 December 2026, on 4-core GitHub runners. Each run got a runner of its own with its own CPU, so every row has Jest's time on that same runner beside it, and the last column is the one to compare down the table:
+
+| App | Pool | Cold | Warm | Jest, same runner | Against Jest, cold |
+|---|---|---:|---:|---:|---|
+| Ghostfolio, 183 tests | `forks`, Vitest's default | 7.81 s | 7.70 s | 11.7 s cold, 6.14 s warm | 1.5 times faster |
+| | `vmForks` | 3.40 s | 3.12 s | 13.0 s, 6.58 s | 3.8 times faster |
+| | `vmThreads` | 2.33 s | 2.16 s | 9.56 s, 4.01 s | 4.1 times faster |
+| paperless-ngx, 1,944 tests | `forks`, Vitest's default | 123.9 s | 121.0 s | 78.7 s, 70.7 s | 1.6 times slower |
+| | `vmForks` | 43.2 s | 38.9 s | 68.7 s, 61.0 s | 1.6 times faster |
+| | `vmThreads` | 63.8 s | 56.6 s | 108.7 s, 93.9 s | 1.7 times faster |
+
+- **A vm pool turns a loss against Jest into a win** on paperless-ngx, and more than doubles the lead on Ghostfolio.
+- **`vmThreads` and `vmForks` can't be told apart here.** Against Jest on their own runners they come out at 1.7 and 1.6 times on paperless-ngx and 4.1 and 3.8 on Ghostfolio, which is inside what one runner differs from the next.
+- **A vm pool holds more memory on the larger suite.** A cold run's whole process tree peaked at 2.60 GB in `forks`, 3.69 GB in `vmForks` and 3.36 GB in `vmThreads` on paperless-ngx. On Ghostfolio it went the other way: 1.73, 1.15 and 1.03 GB.
+- **Two of paperless-ngx's warm runs in `vmForks` ended with no test run** and passed when run again.
+
+Medians of five runs each, from process start to exit; cold deletes every cache first. The runs are [51916715407](https://github.com/push-based/vite-plugin-ngp/actions/runs/51916715407) for `forks`, [51916724555](https://github.com/push-based/vite-plugin-ngp/actions/runs/51916724555) for `vmForks` and [51916733652](https://github.com/push-based/vite-plugin-ngp/actions/runs/51916733652) for `vmThreads`, and [how the apps are measured](benchmarks-method#jest-against-vitests-default-pool) says what Jest's side is.
+
+What it costs:
+
+- **Your spec files share a window.** Jest gives each file its own jsdom, and so does Vitest's default pool. In a vm pool, what one file leaves on `window` or `document`, a redefined `location` or a stubbed `matchMedia`, the next file in that worker sees. Bitwarden's suite fails 279 of its 964 files that way in `vmForks`.
+- **A spec that changes `process.env.TZ` fails.** In a worker thread that doesn't change the time zone. `process.chdir()` isn't there either. `pool: 'vmForks'` keeps the speed and runs on processes.
+- **Vitest warns that the vm pools can leak memory** and break `instanceof` checks against Node's built-in objects.
+
+To go back to Vitest's own default, name it:
+
+```ts
+export default defineConfig({
+  plugins: [ngp()],
+  test: {pool: 'forks'},
+});
+```
+
+Do that when a suite that passed before fails on one of the three above and you'd rather not fix the specs. A suite that was already on `isolate: false`, a pool of its own or `test.externalLibraries` runs as it did, and so do specs in the `node` environment or on happy-dom.
 
 ## Setup: browser mode
 
@@ -259,7 +382,7 @@ export default defineConfig({
 });
 ```
 
-The setup file is the jsdom one: `BrowserTestingModule` and `platformBrowserTesting()`, on the browser's own DOM. Nothing in the specs changes. In this mode the plugin treats the run as a browser: Angular's libraries come pre-bundled and linked through Vite's dependency optimizer, as in the dev server, and `ngServerMode` is `false`.
+The setup file is the jsdom one: `setupTestBed()` from `@push-based/vite-plugin-ngp/testing`, on the browser's own DOM. Nothing in the specs changes. In this mode the plugin treats the run as a browser: Angular's libraries come pre-bundled and linked through Vite's dependency optimizer, as in the dev server, and `ngServerMode` is `false`.
 
 On CI, install the browser before the tests. The repo's workflow runs `npx playwright install --with-deps chromium` on Ubuntu.
 
@@ -280,7 +403,8 @@ Pick the server platform if your app renders on the server, or might: it's the f
 ## Limits
 
 - **Browser mode has been tried on Chromium only.** Firefox and WebKit should work the same way through Playwright, and happy-dom like jsdom, but nobody has run them.
-- **`fakeAsync` needs Analog's Zone.js setup.** It needs `zone.js`, and a patch that runs each Vitest test in Zone.js's ProxyZone, which `zone.js/testing` does for Jasmine, Jest and Mocha but not for Vitest. `@analogjs/vitest-angular/setup-zone` does it, and with that file `fakeAsync`, `tick`, `flush` and `waitForAsync` passed under the plugin ([Zone.js and fakeAsync](migrating-from-analog#zone-js-and-fakeasync)). Tell the plugin the app uses Zone.js too, with `polyfills: ['zone.js']` in its options, even when a setup file loads Zone.js: that's what makes it lower `async` functions for Zone.js, as the CLI does, and without it `fakeAsync` after an `await` fails with "Expected to be running in ProxyZone". On Super Productivity's Karma specs, run under Vitest for the [real-app benchmarks](benchmarks#running-the-specs), it made 35 of 44 failures pass. The setups above are zoneless: use Vitest's fake timers and `await fixture.whenStable()` there.
+- **`fakeAsync` and `waitForAsync` need zone.js.** They work in an app with `zone.js` in `polyfills`: see [Zone.js and fakeAsync](testing#zone-js-and-fakeasync). The setups above are zoneless unless you add it: use Vitest's fake timers and `await fixture.whenStable()` there.
+- **`setupTestBed()` in browser mode under a strict install is untried.** The package's testing entries import `@angular/core` and `@angular/platform-browser`, which it doesn't list as peers. In Node the plugin resolves them from your project. In browser mode Vite pre-bundles the entries from the package's own folder, which finds Angular in a flat or hoisted `node_modules`, pnpm's default included, and wasn't tried with pnpm's `hoist: false`. The setup written by hand has no such import.
 - **No type-checking.** Vitest strips types without checking them, as Vite does. Template errors ngp finds, like the `NG8002` above, do fail the spec file, but type errors elsewhere in a spec don't. Run `tsc` on your specs separately.
 - **Your code is analyzed again on every run.** The plugin's cache skips ngp's code generation for an unchanged module, but the analyzer still reads every module a run imports, to compute the key. In the playground compiling cost 2–20 ms per module before the cache; what a run saves on a large app hasn't been measured under Vitest.
 - **By default every Vitest project transforms Angular's libraries for itself.** Vitest's module cache is keyed on the project, and the plugin's output cache sits in a directory per project, because Vitest gives each project its own `cacheDir`. In a workspace with many projects, three options change that. `cache: {dir}` lets them share the linking: about 0.1 s of the roughly 0.75 s a project's first run costs over its second, in the one case measured. [`test.externalLibraries`](testing#libraries-left-to-node) removes most of the rest, which is Vitest's own transform of the libraries. And `workspaceRoot` lets projects with the same compiler options share the modules they compile from your own libraries. See [Sharing one directory between projects](how-it-works#sharing-one-directory-between-projects).

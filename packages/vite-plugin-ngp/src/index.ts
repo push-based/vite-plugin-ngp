@@ -39,6 +39,7 @@ import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDA
 import {resolveToolchain, type Engine} from './ngp-api.js';
 import {cacheScope, OutputCache} from './output-cache.js';
 import {polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
+import {vitestSetupPlugin} from './vitest-setup.js';
 import {
   buildReport,
   FIRST_CHECK_QUIET_MS,
@@ -244,6 +245,13 @@ export interface TestOptions {
    * real errors elsewhere, so leave it off unless specs need it.
    */
   runtimeScopes?: boolean;
+  /**
+   * Whether specs get the `polyfills`: imported ahead of the setup files, and with `zone.js`
+   * among them every test run in zone.js's ProxyZone. Defaults to `true`. `false` is for a suite
+   * whose own setup file loads zone.js, in an order it depends on. `polyfills` then only tells
+   * the plugin the app runs on zone.js, so it rewrites `async` functions for it.
+   */
+  polyfills?: boolean;
 }
 
 /** What the compiler plugin shares with the other plugins. */
@@ -351,6 +359,9 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     optimizerPlugin(compiler.api),
     ...(polyfills.length > 0 ? [polyfillsPlugin(polyfills, () => compiler.api.entries())] : []),
     ...(usesZone(polyfills) ? [zoneAsyncPlugin()] : []),
+    // Specs have no entry module to put the polyfills in front of, and no `$localize` from the
+    // i18n option's dev server: a setup file loads them.
+    ...(isVitest() ? [vitestSetupPlugin(options.test?.polyfills === false ? [] : options.i18n ? [...polyfills, '@angular/localize/init'] : polyfills)] : []),
     ...(i18n ? [i18n] : []),
     ...(options.ssr && !isVitest()
       ? [
@@ -612,8 +623,12 @@ function compilerPlugin(
     if (!(TS_MODULE.test(file) || file.endsWith('.html')) || compilers.size === 0 || replacements.byFile.has(file)) {
       return;
     }
-    // Read synchronously, so the update is queued before Vitest's debounced rerun transforms.
-    const content = fs.readFileSync(file, 'utf8');
+    // Read synchronously, so the update is queued before Vitest's debounced rerun transforms. An
+    // empty read may be a save caught halfway: saving empties the file, then writes it, and the
+    // watcher can report the first step and drop the second, as it does within 50 ms on Linux. So
+    // the update waits for the write, the way Vite's `read()` does, from its place in the queue.
+    const read = fs.readFileSync(file, 'utf8');
+    const content = read === '' ? readWritten(file).then((text) => text ?? '') : read;
     let owner: string | null = null;
     for (const [consumer, compiler] of compilers) {
       const ngp = await compiler;
@@ -810,7 +825,7 @@ function compilerPlugin(
           /[\\/]node_modules[\\/]@angular[\\/]/,
           ...findAngularLibraries(root, {devDependencies: true}).map(packagePathPattern),
         ];
-        return {define, test: {server: {deps: {inline}}}} as UserConfig;
+        return {define, test: {...defaultPool(userConfig), server: {deps: {inline}}}} as UserConfig;
       }
       return {
         define: {
@@ -1107,11 +1122,15 @@ function compilerPlugin(
           const what = result?.cached ? 'reused' : result ? 'compiled' : 'unchanged';
           process.stderr.write(`vite-plugin-ngp ${what} ${path.relative(config.root, file)} (${ms} ms)\n`);
         }
-        // Freshly compiled code already contains any pending template update.
-        const prefix = decodeURIComponent(ngp.componentId(file, ''));
-        for (const componentId of componentUpdates.keys()) {
-          if (componentId.startsWith(prefix)) {
-            componentUpdates.delete(componentId);
+        // Freshly compiled code already contains any pending template update. Only the browser's
+        // does: a server compile has no HMR code, and the browser may not have fetched its update
+        // yet (#258).
+        if (this.environment.config.consumer === 'client') {
+          const prefix = decodeURIComponent(ngp.componentId(file, ''));
+          for (const componentId of componentUpdates.keys()) {
+            if (componentId.startsWith(prefix)) {
+              componentUpdates.delete(componentId);
+            }
           }
         }
         if (!result) {
@@ -1556,6 +1575,23 @@ function resolveTsconfig(root: string, configured: string | undefined, testing: 
 function isAppModule(id: string): boolean {
   const file = cleanId(id);
   return TS_MODULE.test(file) && !/\.d\.[cm]?ts$/.test(file) && !/[\\/]node_modules[\\/]/.test(file);
+}
+
+/**
+ * The pool specs run in when they run on jsdom and the config doesn't choose: Vitest's
+ * `vmThreads`. Vitest's own default builds a jsdom window for every spec file, which on a large
+ * suite is a third of the run and more. `vmThreads` builds one per worker and runs each file in a
+ * new VM context on it.
+ *
+ * The config's own choice stands, and so does what amounts to one: `isolate: false` asks for one
+ * context per worker, which a vm pool doesn't do, and browser mode has no pool. Any other
+ * environment keeps Vitest's pool, because a zone.js app's specs fail in a vm pool there. In
+ * `node`, zone.js/node patches `process.nextTick`, which the files of a worker share, and the
+ * second file of a worker stops with "Zone is not defined". On happy-dom they stop the same way.
+ */
+function defaultPool(userConfig: UserConfig): {pool?: 'vmThreads'} {
+  const test = (userConfig as {test?: {pool?: unknown; isolate?: boolean; environment?: unknown; browser?: {enabled?: boolean}}}).test;
+  return test?.environment === 'jsdom' && test?.pool === undefined && test?.isolate !== false && !test?.browser?.enabled ? {pool: 'vmThreads'} : {};
 }
 
 /** Vitest sets VITEST in the process that runs Vite and in every worker. */

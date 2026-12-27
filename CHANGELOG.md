@@ -1,3 +1,55 @@
+## 22.3.4 (2026-12-26)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** add setupTestBed, spec polyfills and fakeAsync under vitest ([#274](https://github.com/push-based/vite-plugin-ngp/pull/274))
+- **vite-plugin-ngp:** add a generator that converts unit-test targets to vitest ([#275](https://github.com/push-based/vite-plugin-ngp/pull/275))
+- **vite-plugin-ngp:** run jsdom specs in vitest's vmThreads pool by default ([#277](https://github.com/push-based/vite-plugin-ngp/pull/277))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
+## 22.4.0-next.2.4 (2026-12-26)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** add setupTestBed, spec polyfills and fakeAsync under vitest ([#274](https://github.com/push-based/vite-plugin-ngp/pull/274))
+- **vite-plugin-ngp:** add a generator that converts unit-test targets to vitest ([#275](https://github.com/push-based/vite-plugin-ngp/pull/275))
+- **vite-plugin-ngp:** run jsdom specs in vitest's vmThreads pool by default ([#277](https://github.com/push-based/vite-plugin-ngp/pull/277))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
+## 22.3.3 (2026-12-23)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** keep vitest watch from compiling a template read mid-save ([#267](https://github.com/push-based/vite-plugin-ngp/pull/267), [#266](https://github.com/push-based/vite-plugin-ngp/issues/266))
+- **vite-plugin-ngp:** keep a browser's pending update when the server compiles the component ([#260](https://github.com/push-based/vite-plugin-ngp/pull/260), [#258](https://github.com/push-based/vite-plugin-ngp/issues/258))
+- **vite-plugin-ngp:** report a missing styleUrl file as ng2008 ([#265](https://github.com/push-based/vite-plugin-ngp/pull/265), [#263](https://github.com/push-based/vite-plugin-ngp/issues/263))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+- ChristopherPHolder
+- Shuaib Hasan Akib @MeAkib
+
+## 22.4.0-next.2.3 (2026-12-23)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** keep vitest watch from compiling a template read mid-save ([#267](https://github.com/push-based/vite-plugin-ngp/pull/267), [#266](https://github.com/push-based/vite-plugin-ngp/issues/266))
+- **vite-plugin-ngp:** keep a browser's pending update when the server compiles the component ([#260](https://github.com/push-based/vite-plugin-ngp/pull/260), [#258](https://github.com/push-based/vite-plugin-ngp/issues/258))
+- **vite-plugin-ngp:** report a missing styleUrl file as ng2008 ([#265](https://github.com/push-based/vite-plugin-ngp/pull/265), [#263](https://github.com/push-based/vite-plugin-ngp/issues/263))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+- ChristopherPHolder
+- Shuaib Hasan Akib @MeAkib
+
 ## 22.3.2 (2026-12-22)
 
 ### 🩹 Fixes

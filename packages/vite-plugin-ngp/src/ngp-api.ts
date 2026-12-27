@@ -82,7 +82,8 @@ export interface ClassMetadata {
     encapsulation?: number;
     /** Inline `styles`, as written. */
     styles?: string[];
-    styleUrls?: {url: string; resolvedPath: string}[];
+    /** `styleUrl` has its string literal's span; the entries of a `styleUrls` array don't. */
+    styleUrls?: {url: string; resolvedPath: string; stringLiteralSpan?: {start: number; end: number}}[];
   };
   directive?: {declaringNgModule?: DeclaringNgModule};
   pipe?: {declaringNgModule?: DeclaringNgModule};

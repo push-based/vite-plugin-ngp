@@ -1,0 +1,11 @@
+{
+  "$schema": "http://json-schema.org/schema",
+  "name": "@push-based/vite-plugin-ngp",
+  "generators": {
+    "convert": {
+      "factory": "./dist/generators/convert/nx.js",
+      "schema": "./generators/convert/schema.json",
+      "description": "Move the unit-test targets of an Nx workspace to Vitest with vite-plugin-ngp."
+    }
+  }
+}

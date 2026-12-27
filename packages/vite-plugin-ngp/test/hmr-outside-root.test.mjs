@@ -17,8 +17,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const toolchain = process.env.NGP_TOOLCHAIN ?? path.join(repo, 'toolchain/out');
 
-async function until(condition) {
-  const deadline = Date.now() + 10_000;
+async function until(condition, timeout = 10_000) {
+  const deadline = Date.now() + timeout;
   while (!condition() && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
@@ -62,6 +62,14 @@ async function start(options = () => ({})) {
     optimizeDeps: {noDiscovery: true},
   });
   const sent = [];
+  // Vite reloads the page itself when a tsconfig.json changes. On a busy machine the watcher can
+  // report the setup's writes above after the test's edit, so each test counts those reports.
+  const tsconfigChanges = [];
+  server.watcher.on('change', (file) => {
+    if (path.basename(file) === 'tsconfig.json') {
+      tsconfigChanges.push(file);
+    }
+  });
   const hot = server.environments.client.hot;
   const send = hot.send.bind(hot);
   hot.send = (payload, ...rest) => {
@@ -72,6 +80,7 @@ async function start(options = () => ({})) {
     server,
     button,
     sent,
+    tsconfigChanges,
     async close() {
       await server.close();
       await fs.rm(workspace, {recursive: true, force: true, maxRetries: 3, retryDelay: 50});
@@ -80,7 +89,7 @@ async function start(options = () => ({})) {
 }
 
 /** Edits the button's template, and resolves to the id its component listens for and the ids sent. */
-async function editTemplate({server, button, sent}) {
+async function editTemplate({server, button, sent, tsconfigChanges}) {
   const compiled = await server.environments.client.transformRequest(`/@fs${button}`);
   // The HMR initializer: `const id = "<encoded id>"`, then a listener for `d.id === id`.
   const listened = /const id = "([^"]+)";\s*function Button_HmrLoad/.exec(compiled.code)?.[1];
@@ -91,11 +100,30 @@ async function editTemplate({server, button, sent}) {
   assert.ok(server.watcher.getWatched()[lib]?.includes('button.html'), 'the template outside the root is watched');
 
   sent.length = 0;
-  await fs.writeFile(path.join(path.dirname(button), 'button.html'), '<span>after</span>\n');
+  tsconfigChanges.length = 0;
+  // On macOS the watcher lists a file as watched one async step before it listens for the file's
+  // events, and drops an edit reported in between. So write until the watcher reports the edit.
+  const template = path.join(lib, 'button.html');
+  const reported = [];
+  const onChange = (file) => {
+    if (file === template) {
+      reported.push(file);
+    }
+  };
+  server.watcher.on('change', onChange);
+  for (let attempt = 0; attempt < 10 && reported.length === 0; attempt++) {
+    await fs.writeFile(template, '<span>after</span>\n');
+    await until(() => reported.length > 0, 1_000);
+  }
+  server.watcher.off('change', onChange);
+  assert.ok(reported.length > 0, 'the watcher reports the edit to the template');
   const updates = () => sent.filter((p) => p.type === 'custom' && p.event === 'angular:component-update');
   await until(() => updates().length > 0);
-  assert.equal(sent.filter((p) => p.type === 'full-reload').length, 0);
-  return {listened: decodeURIComponent(listened), updated: updates().map((p) => decodeURIComponent(p.data.id))};
+  // No reload but the ones Vite sends for a late report of the setup's tsconfig.json.
+  assert.equal(sent.filter((p) => p.type === 'full-reload').length, tsconfigChanges.length);
+  // A second write can send a second update, for the same component.
+  const updated = [...new Set(updates().map((p) => decodeURIComponent(p.data.id)))];
+  return {listened: decodeURIComponent(listened), updated};
 }
 
 test('a template edit outside the app root sends the id its component listens for', async () => {

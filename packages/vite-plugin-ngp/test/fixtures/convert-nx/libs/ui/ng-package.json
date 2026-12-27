@@ -1,0 +1,5 @@
+{
+  "dest": "../../dist/libs/ui",
+  "lib": {"entryFile": "src/index.ts", "styleIncludePaths": ["src/styles"]},
+  "inlineStyleLanguage": "scss"
+}

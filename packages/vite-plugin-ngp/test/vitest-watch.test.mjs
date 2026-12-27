@@ -60,7 +60,8 @@ test('the badge renders its template', async () => {
   return {dir, app, template: path.join(lib, 'badge.html')};
 }
 
-test('vitest watch reruns a spec when a template outside its root is edited', async () => {
+/** Runs `vitest --watch`, waits for the first run, calls `edit(template)`, then waits for the rerun. */
+async function rerunAfter(edit) {
   const {dir, app, template} = await workspace();
   const vitest = spawn(process.execPath, [vitestBin, '--watch'], {
     cwd: app,
@@ -82,7 +83,7 @@ test('vitest watch reruns a spec when a template outside its root is edited', as
     await waitFor(/Tests\s+1 passed/);
     await waitFor(/Waiting for file changes/);
     const before = output.length;
-    await fs.writeFile(template, '<span>after</span>\n');
+    await edit(template);
     // The rerun compiles the component again with the new template, so the spec now fails on it.
     await waitFor(/Tests\s+1 failed/, before);
     assert.match(output.slice(before), /Expected: "before"\s+Received: "after"/);
@@ -91,4 +92,16 @@ test('vitest watch reruns a spec when a template outside its root is edited', as
     await new Promise((resolve) => (vitest.exitCode === null ? vitest.once('exit', resolve) : resolve()));
     await fs.rm(dir, {recursive: true, force: true, maxRetries: 3, retryDelay: 50});
   }
-});
+}
+
+test('vitest watch reruns a spec when a template outside its root is edited', () =>
+  rerunAfter((template) => fs.writeFile(template, '<span>after</span>\n')));
+
+test('a template read halfway through a save reruns the spec with what the save wrote', () =>
+  // A save empties the file, then writes it. Here the two steps are far enough apart for the
+  // watcher to report the empty file, and close enough that it drops the second report.
+  rerunAfter(async (template) => {
+    await fs.truncate(template);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await fs.writeFile(template, '<span>after</span>\n');
+  }));

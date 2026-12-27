@@ -1,0 +1,496 @@
+{
+  "environment": {
+    "date": "2026-12-26T07:41:47.182Z",
+    "commit": "658796b",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1024-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/159.0.8154.58",
+    "versions": {
+      "@angular/core": "22.3.2",
+      "@angular/compiler-cli": "22.3.2",
+      "@angular/build": "22.3.0",
+      "@angular/cli": "22.3.0",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.3.1",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/51916733652",
+      "runner": "GitHub Actions 1000016308",
+      "image": "ubuntu26 20261214.36.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from. 7450d55 is the commit Angular's 22.4.0-next.2 tag points at.\nANGULAR_SHA=7450d550b5c02fa36f915849469bf4d785826986\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.4.0-next.2, so it's on the\n# CLI's newest 22.4 prerelease (packages/vite-plugin-ngp/package.json holds that version). On a\n# prerelease the plugin's peer range accepts exactly this version; on a stable minor it's wider.\n# site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.4.0-next.2\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "658796b"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null,
+    "nodeOptions": null
+  },
+  "apps": [
+    {
+      "id": "ghostfolio",
+      "label": "Ghostfolio",
+      "kind": "real",
+      "components": 157,
+      "repo": "https://github.com/ghostfolio/ghostfolio.git",
+      "sha": "204f0d857ef258a2c090780bce8b69429a094f95",
+      "angularVersion": "22.3.2",
+      "angularCliVersion": "22.3.0",
+      "nxVersion": "23.3.3",
+      "cli": "Nx",
+      "patch": "real/ghostfolio.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "api-stub.mjs",
+        "bench-specs.txt",
+        "info.json",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "npm install --legacy-peer-deps --min-release-age=0 --no-audit --no-fund"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "ghostfolio",
+      "label": "Ghostfolio",
+      "kind": "real",
+      "components": 157,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 2329.596290999998,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            2.93,
+            1.12,
+            0.41
+          ],
+          "memory": {
+            "peak": 1106763776,
+            "peakProcesses": 2
+          }
+        },
+        {
+          "ms": 2342.742742000002,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.03,
+            1.23,
+            0.46
+          ],
+          "memory": {
+            "peak": 1101701120,
+            "peakProcesses": 2
+          }
+        },
+        {
+          "ms": 2325.681856999996,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.48,
+            1.38,
+            0.52
+          ],
+          "memory": {
+            "peak": 1056800768,
+            "peakProcesses": 2
+          }
+        },
+        {
+          "ms": 2322.0206779999935,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.32,
+            1.42,
+            0.54
+          ],
+          "memory": {
+            "peak": 1070723072,
+            "peakProcesses": 2
+          }
+        },
+        {
+          "ms": 2440.589347000001,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.6,
+            1.58,
+            0.61
+          ],
+          "memory": {
+            "peak": 1100918784,
+            "peakProcesses": 2
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 2329.596290999998,
+        "min": 2322.0206779999935,
+        "max": 2440.589347000001,
+        "madPct": 0.32518994940332047
+      },
+      "passed": 183,
+      "files": 6,
+      "memoryPeak": {
+        "n": 5,
+        "median": 1100918784,
+        "min": 1056800768,
+        "max": 1106763776,
+        "madPct": 0.5309194542728413
+      }
+    },
+    {
+      "app": "ghostfolio",
+      "label": "Ghostfolio",
+      "kind": "real",
+      "components": 157,
+      "tool": "nx",
+      "toolLabel": "Nx",
+      "metric": "test-cold",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 9839.027087999999,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            2.78,
+            1.12,
+            0.41
+          ],
+          "memory": {
+            "peak": 1835433984,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 9287.084388,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.03,
+            1.23,
+            0.46
+          ],
+          "memory": {
+            "peak": 1741524992,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 9572.520077999994,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.48,
+            1.38,
+            0.52
+          ],
+          "memory": {
+            "peak": 1781403648,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 9400.165160000004,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.38,
+            1.46,
+            0.56
+          ],
+          "memory": {
+            "peak": 1790660608,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 9564.004318,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.6,
+            1.58,
+            0.61
+          ],
+          "memory": {
+            "peak": 1796550656,
+            "peakProcesses": 6
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 9564.004318,
+        "min": 9287.084388,
+        "max": 9839.027087999999,
+        "madPct": 1.7130811797276233
+      },
+      "passed": 183,
+      "files": 6,
+      "memoryPeak": {
+        "n": 5,
+        "median": 1790660608,
+        "min": 1741524992,
+        "max": 1835433984,
+        "madPct": 0.5169578176145371
+      }
+    },
+    {
+      "app": "ghostfolio",
+      "label": "Ghostfolio",
+      "kind": "real",
+      "components": 157,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 2180.031686000002,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.28,
+            1.68,
+            0.67
+          ],
+          "memory": {
+            "peak": 1135878144,
+            "peakProcesses": 2
+          }
+        },
+        {
+          "ms": 2152.646736999988,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.5,
+            1.75,
+            0.7
+          ],
+          "memory": {
+            "peak": 1082707968,
+            "peakProcesses": 2
+          }
+        },
+        {
+          "ms": 2159.733917999998,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.3,
+            1.74,
+            0.7
+          ],
+          "memory": {
+            "peak": 1092186112,
+            "peakProcesses": 2
+          }
+        },
+        {
+          "ms": 2199.652384999994,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.43,
+            1.79,
+            0.72
+          ],
+          "memory": {
+            "peak": 1119797248,
+            "peakProcesses": 2
+          }
+        },
+        {
+          "ms": 2152.524411000006,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.43,
+            1.85,
+            0.75
+          ],
+          "memory": {
+            "peak": 1098670080,
+            "peakProcesses": 2
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 2159.733917999998,
+        "min": 2152.524411000006,
+        "max": 2199.652384999994,
+        "madPct": 0.3338145935434768
+      },
+      "passed": 183,
+      "files": 6,
+      "memoryPeak": {
+        "n": 5,
+        "median": 1098670080,
+        "min": 1082707968,
+        "max": 1135878144,
+        "madPct": 1.4528576221899117
+      }
+    },
+    {
+      "app": "ghostfolio",
+      "label": "Ghostfolio",
+      "kind": "real",
+      "components": 157,
+      "tool": "nx",
+      "toolLabel": "Nx",
+      "metric": "test-warm",
+      "ok": true,
+      "errors": [],
+      "retried": [],
+      "samples": [
+        {
+          "ms": 3970.219900000011,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.28,
+            1.68,
+            0.67
+          ],
+          "memory": {
+            "peak": 1198772224,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 4027.5709799999895,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.5,
+            1.75,
+            0.7
+          ],
+          "memory": {
+            "peak": 1199751168,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 4007.2502550000063,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.43,
+            1.79,
+            0.72
+          ],
+          "memory": {
+            "peak": 1202257920,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 3991.3272350000043,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.56,
+            1.84,
+            0.74
+          ],
+          "memory": {
+            "peak": 1190494208,
+            "peakProcesses": 6
+          }
+        },
+        {
+          "ms": 4025.414693999992,
+          "passed": 183,
+          "files": 6,
+          "load": [
+            3.43,
+            1.85,
+            0.75
+          ],
+          "memory": {
+            "peak": 1199837184,
+            "peakProcesses": 6
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 4007.2502550000063,
+        "min": 3970.219900000011,
+        "max": 4027.5709799999895,
+        "madPct": 0.45328935913900265
+      },
+      "passed": 183,
+      "files": 6,
+      "memoryPeak": {
+        "n": 5,
+        "median": 1199751168,
+        "min": 1190494208,
+        "max": 1202257920,
+        "madPct": 0.08159558632744753
+      }
+    }
+  ]
+}

@@ -31,10 +31,11 @@ import app from './vite.config.ngp.mjs';
 // TestBed.overrideComponent calls (314 files override something), runtimeScopes for spec-declared
 // test hosts, extendedDiagnostics as warnings, since JIT never ran them.
 //
-// polyfills: ['zone.js'] adds nothing to the page under Vitest (there is no entry to put it in front
-// of; the setup file loads zone.js), but it tells the plugin the app runs on zone.js, so it rewrites
-// async/await into generators as the CLI does for ng test. Without it fakeAsync can't flush a
-// native await, and specs that tick() past one fail under Vitest only.
+// polyfills: ['zone.js'] tells the plugin the app runs on zone.js, so it rewrites async/await into
+// generators as the CLI does for ng test. Without it fakeAsync can't flush a native await, and
+// specs that tick() past one fail under Vitest only. The plugin also loads zone.js ahead of the
+// setup file and runs Vitest's own test functions in the ProxyZone; the setup file below loads
+// zone.js again, to no effect, and its Jasmine shim keeps running the bodies it takes there itself.
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const CHROMES = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'];

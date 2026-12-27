@@ -49,7 +49,7 @@ The plugin always uses ngp's **optimize mode**, in development and in production
 
 When a file changes, the plugin sends the new content to the analyzer. The analyzer answers with every file whose output may have changed. The plugin drops those files from ngp's cache and invalidates them in Vite's module graph. Vite then asks again for the ones the page still uses.
 
-Adding, renaming and deleting files works the same way. The analyzer finds a new file through the import that adds it. When you delete a file, the plugin tells the analyzer it's gone and recompiles everything that imports it. An importer that still uses the file fails with an error, and recovers when the file is back. If a component's `templateUrl` points at a file that doesn't exist, the plugin reports `NG2008: Could not find template file`, as `ng build` would. ngp on its own would compile it to an empty template.
+Adding, renaming and deleting files works the same way. The analyzer finds a new file through the import that adds it. When you delete a file, the plugin tells the analyzer it's gone and recompiles everything that imports it. An importer that still uses the file fails with an error, and recovers when the file is back. If a component's `templateUrl`, `styleUrl` or `styleUrls` points at a file that doesn't exist, the plugin reports `NG2008: Could not find template file` or `Could not find stylesheet file`, as `ng build` would. ngp on its own would compile it to an empty template, or to a reference to the missing stylesheet.
 
 The Angular CLI's path runs a "delta" pass after each edit, which streams every file in the program again: 465 ms at 5,000 components. The plugin skips it, because Vite's module graph already knows which modules the page still uses.
 
@@ -66,6 +66,8 @@ In the dev server, ngp compiles each component with the same HMR code the Angula
 1. The plugin asks ngp for that component's update module, strips its types, and stores it.
 2. It sends `angular:component-update` over Vite's HMR channel.
 3. Angular's runtime fetches the update from `/@ng/component?c=<id>`, which the plugin serves, and swaps the new template into the running component.
+
+The plugin keeps the update until the browser compiles that component's file again, which a reload does, since the new code already contains the edit. With [`ssr`](server-rendering), the server compiles the file too, for its next render; until 22 December 2026 that compile deleted an update the browser hadn't fetched yet, and the edit was lost without a reload ([#258](https://github.com/push-based/vite-plugin-ngp/issues/258)).
 
 The component keeps its state: a counter at 2 stays at 2 while its heading changes. If the runtime can't apply an update, it says so, and the plugin reloads the page.
 

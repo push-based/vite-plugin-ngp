@@ -49,6 +49,7 @@ export const DOCS: DocEntry[] = [
   {path: 'migrating-from-ng-build', label: 'Migrating from ng build', section: 'Guide', load: () => import('../../content/migrating-from-ng-build.md').then((m) => m.default)},
   {path: 'migrating-from-analog', label: 'Migrating from Analog', section: 'Guide', load: () => import('../../content/migrating-from-analog.md').then((m) => m.default)},
   {path: 'nx', label: 'Migrating inside Nx', section: 'Guide', load: () => import('../../content/nx.md').then((m) => m.default)},
+  {path: 'converting-a-workspace', label: 'Converting a workspace', section: 'Guide', load: () => import('../../content/converting-a-workspace.md').then((m) => m.default)},
   {path: 'server-rendering', label: 'Server rendering', section: 'Guide', load: () => import('../../content/server-rendering.md').then((m) => m.default)},
   {path: 'troubleshooting', label: 'Troubleshooting', section: 'Guide', load: () => import('../../content/troubleshooting.md').then((m) => m.default)},
   {path: 'generating-code', label: 'Generating code', section: 'Features', load: () => import('../../content/generating-code.md').then((m) => m.default)},

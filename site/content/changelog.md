@@ -7,17 +7,47 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
-## 23 December 2026
+## 27 December 2026
 
 ### Libraries
 
 - `vite build` can build an Angular library. With `library: true` the plugin compiles the library with ngp's partial compilation mode and writes the package ng-packagr writes, from the same `ng-package.json`: `fesm2022/` bundles, flattened declarations in `types/`, a `package.json` with `exports`, secondary entry points and assets. It needs `rolldown-plugin-dts` installed. On one library, built both ways and compared by hand, the files were the same as ng-packagr `22.4.0-next.0`'s, and the code the same apart from comments and whitespace. That's one library: an import cycle ng-packagr reports isn't reported, `url()` in styles isn't inlined, and Windows wasn't tried. It's on `next` only, since ngp got partial compilation in Angular `22.4.0-next.2`. [Building a library](libraries), [`library`](configuration#library)
+
+### Docs
+
+- Component styles now covers a Sass import that builds under `ng build` and fails under Vite: a `@use` of a package file its `exports` don't list, such as `@use '@ng-select/ng-select/scss/mixins'`. Vite stops with "is not exported under the conditions", and `loadPaths: ['node_modules']` doesn't help. A `resolve.alias` entry for the package's folder fixes it, or a relative path in the stylesheet. [Component styles](styles#unexported-sass-files)
+
+## 26 December 2026
+
+### Testing
+
+- Specs on jsdom run in Vitest's `vmThreads` pool unless your config chooses: the plugin sets `test.pool` when you don't. Vitest's own default builds a jsdom window for every spec file, and a vm pool builds one per worker: on a GitHub runner paperless-ngx's 1,944 tests took 123.9 seconds in the default pool, 1.6 times Jest's time, and 63.8 in `vmThreads`, 1.7 times faster than Jest on that runner. Spec files then share a window, and a spec that changes `process.env.TZ` fails in a worker thread, so a suite can fail that passed before: `test: {pool: 'forks'}` puts it back. A config with `test.pool`, `isolate: false`, browser mode, `test.externalLibraries` or another environment than jsdom runs as it did. See [The pool specs run in](testing#the-pool-specs-run-in)
+
+## 25 December 2026
+
+### Migrating
+
+- One command moves a workspace's unit tests to the plugin. `nx g @push-based/vite-plugin-ngp:convert`, or `ng g` in an Angular CLI workspace, reads every `@angular/build:unit-test` and `@nx/angular:unit-test` target and writes the Vitest config, the setup file, the target or scripts and the packages that say the same. The old target is deleted, or kept as `test-legacy` with `--keepLegacy`, and a target it can't carry over is named and left alone. `--dry-run` shows the changes first. See [Converting a workspace](converting-a-workspace)
+
+### Testing
+
+- A test setup file is two lines. `setupTestBed()` from `@push-based/vite-plugin-ngp/testing`, or from `/testing/server` for the server platform, starts TestBed, resets it around every test, fails a test on an unknown element or property as the CLI does, and takes `providers`. Apps from `create-ngp` use it. A setup file written by hand keeps working. See [Testing with Vitest](testing#setup-node-on-the-server-platform)
+- `fakeAsync` and `waitForAsync` work with `polyfills: ['zone.js']` and nothing else: no Analog setup file, no `zone.js/testing` import, no `globals: true`. The plugin loads zone.js ahead of your setup files and runs every test in zone.js's ProxyZone, for specs on Vitest's globals and for specs that import `it` from `vitest`, on jsdom, on the server platform and in browser mode. See [Zone.js and fakeAsync](testing#zone-js-and-fakeasync)
+- Specs get the app's `polyfills`, as under `ng test`: the plugin imports them ahead of your setup files, and `@angular/localize/init` with the `i18n` option, so a component with `i18n` text renders in a spec. Before, the option only told the plugin to rewrite `async` functions. A suite whose own setup file loads zone.js in an order it depends on sets `test: {polyfills: false}`. See [`test.polyfills`](configuration#test-polyfills)
+
+## 23 December 2026
+
+### Fixes
+
+- Under `vitest --watch`, a spec no longer reruns with an empty template when the plugin reads the template in the middle of a save. On Linux the watcher could report the save's first step, which empties the file, and drop its report of the second, so the spec ran against nothing until the next save. See [Testing with Vitest](testing)
+- A `styleUrl` or `styleUrls` entry that names a missing file fails with `NG2008: Could not find stylesheet file`, as under `ng build`. The dev server served the component unstyled with no error, and `vite build` failed on an import of the file with the plugin's internal query in it. See [Troubleshooting](troubleshooting#styles-missing)
 
 ## 22 December 2026
 
 ### Fixes
 
 - `fileReplacements`, `polyfills`, i18n and `bundle` budgets named after an entry work on Windows. The plugin compared the paths it resolved, with backslashes, to Vite's, with forward slashes, so a replaced file kept its content, no entry imported its polyfills or i18n's setup, and a zone.js app failed with `NG0908`. CI now runs their tests on Windows. [#249](https://github.com/push-based/vite-plugin-ngp/issues/249), [Paths on Windows](how-it-works#paths-on-windows)
+- With `ssr` in the dev server, a template edit is no longer lost when the server compiles the component between the edit and the browser's fetch of the update, as a server render can. The page kept the old template, with no reload and no message. [#258](https://github.com/push-based/vite-plugin-ngp/issues/258), [Component HMR](how-it-works#component-hmr)
 - The plugin finds Angular libraries that a project's `package.json` lists under `peerDependencies`. In a monorepo whose projects list nothing else, NgRx and the like weren't inlined under Vitest or bundled on the server, so Node loaded them unlinked. [#39](https://github.com/push-based/vite-plugin-ngp/issues/39), [Testing with Vitest](testing#what-the-plugin-does-under-vitest)
 - With `@angular/ssr` on Windows, the dev server renders the first page when its dependency cache is empty. It answered with a 500, "There is a new version of the pre-bundle", because Vite's dependency scan got the server entry's path with backslashes and found nothing; a reload worked. Builds weren't affected. CI now runs the `@angular/ssr` tests on Windows. [Paths on Windows](how-it-works#paths-on-windows)
 

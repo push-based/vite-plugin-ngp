@@ -1,0 +1,12 @@
+{
+  "namedInputs": {"default": ["{projectRoot}/**/*"], "production": ["default", "!{projectRoot}/**/*.spec.ts"]},
+  "targetDefaults": {
+    // Every project's unit tests.
+    "test": {
+      "cache": true,
+      "executor": "@nx/angular:unit-test",
+      "inputs": ["default", "^production", "{workspaceRoot}/tools/test-setup.ts"],
+      "options": {"setupFiles": ["tools/test-setup.ts"], "watch": false}
+    }
+  }
+}

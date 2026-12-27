@@ -89,9 +89,9 @@ A `fileReplacements` entry's `with` file is missing. The path resolves from Vite
 
 You deleted a component another template still uses. Angular's error names the element, not the missing file. Search your templates for the selector, and remove the use or restore the component. [Status](status#where-its-weakest)
 
-### A component's styles are gone, with no error {#styles-missing}
+### `NG2008: Could not find stylesheet file` {#styles-missing}
 
-A `styleUrl` that names a missing file isn't reported. Check the path in the decorator, relative to the component's `.ts` file. [Status](status#where-its-weakest)
+A component's `styleUrl` or `styleUrls` names a file that doesn't exist. Check the path in the decorator: it's relative to the component's `.ts` file. The dev server fails the component with this error, and `vite build` stops on it, as `ng build` does. Once the file is there, the component compiles again.
 
 ### A file under `libs/` answers 403 {#libs-403}
 
@@ -268,7 +268,19 @@ An extended diagnostic your tsconfig makes an error, such as an unused standalon
 
 ### `the test module has already been instantiated` {#testbed-already-instantiated}
 
-The second `configureTestingModule` in a file found the first test's TestBed. Add `afterEach(() => getTestBed().resetTestingModule())` to your setup file: Angular registers that itself only when `afterEach` is a global, and Vitest's globals are off by default. [Testing with Vitest](testing#setup-node-on-the-server-platform)
+The second `configureTestingModule` in a file found the first test's TestBed. Nothing resets it between tests: Angular registers that itself only when `afterEach` is a global, and Vitest's globals are off by default. Start TestBed with `setupTestBed()` in your setup file, which registers the reset, or add `afterEach(() => getTestBed().resetTestingModule())` to a setup file you wrote by hand. [Testing with Vitest](testing#setup-node-on-the-server-platform)
+
+### `setupTestBed() runs in a Vitest setup file, with ngp() in the plugins of the Vitest config` {#setup-testbed-outside-vitest}
+
+`setupTestBed()` gets Vitest's `beforeEach` and `afterEach` from a setup file the plugin puts ahead of yours, and didn't find them. Either the config Vitest read has no `ngp()` in its `plugins`, which happens when a project has a `vitest.config.ts` and only `vite.config.ts` calls the plugin, or something other than a Vitest setup file called it. Add `ngp()` to that config and list your file in `test.setupFiles`. [Testing with Vitest](testing#setup-node-on-the-server-platform), [One config or two](configuration#one-config-or-two)
+
+### `Expected to be running in 'ProxyZone', but it was not found` {#not-in-proxy-zone}
+
+`fakeAsync` or `waitForAsync` ran in a test that isn't in zone.js's ProxyZone. The plugin puts every test there when `zone.js` is in `polyfills`, so check three things. The config Vitest reads has to carry the option, not only `vite.config.ts`. `test.polyfills` has to be on, its default: with `false` your own setup file is in charge of the zone. And a setup file of yours that imports `zone.js/plugins/vitest-patch` replaces Vitest's globals with functions that cover fewer calls: the body of `it(name, options, body)` runs outside the zone. Remove that import, since the plugin does the work. [Zone.js and fakeAsync](testing#zone-js-and-fakeasync)
+
+### `The 1st argument inside a fixture must use object destructuring pattern`, with `fakeAsync` {#fake-async-hook-with-fixtures}
+
+A test made with `test.extend` has a `fakeAsync(...)` as its body, or a `beforeEach` or `afterEach` around it has. Vitest reads the parameters of the body and of every hook around such a test to find the fixtures it uses, and the function `fakeAsync` returns takes `...args`. Call `fakeAsync` inside instead: `({answer}) => fakeAsync(() => {...})()` for the body, `beforeEach(() => fakeAsync(() => {...})())` for a hook. [Zone.js and fakeAsync](testing#zone-js-and-fakeasync)
 
 ### `Component '...' has unresolved metadata` {#unresolved-metadata}
 
@@ -276,7 +288,7 @@ The spec overrides a component used only inside `@defer`. Such a component gets 
 
 ### `$localize is not defined`, in a spec {#localize-not-defined}
 
-The `i18n` option sets up `$localize` through your app's entry modules, which specs don't import. Add `import '@angular/localize/init';` at the top of your test setup file. [Internationalization](i18n#limits)
+A spec rendered a component with `i18n` text and nothing loaded `$localize`. With the `i18n` option, or `@angular/localize/init` in `polyfills`, the plugin imports it ahead of your setup files, so the config Vitest reads is missing the option, or sets `test.polyfills: false`. Add the option there, or `import '@angular/localize/init';` at the top of your test setup file. [Internationalization](i18n#specs), [One config or two](configuration#one-config-or-two)
 
 ### A type error in a spec doesn't fail it {#spec-type-errors}
 

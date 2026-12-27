@@ -6,6 +6,9 @@
     "strict": true,
     "declaration": true,
     "sourceMap": true,
+    // The package ships dist/ without src/. Vite reads the map of a file it serves, such as the
+    // testing entries, and warns on every run when the sources a map names are missing.
+    "inlineSources": true,
     "outDir": "dist",
     "rootDir": "src",
     "skipLibCheck": true,

@@ -138,7 +138,7 @@ The build is Vite's library mode with one plugin in it. The app plugins, the lin
 3. **Declarations.** In partial mode ngp gives every Angular class a typed static field, such as `static ɵcmp: i0.ɵɵComponentDeclaration<Card, 'lib-card', ...>`. A consumer's compiler reads the selector, inputs and outputs from that type, so the declarations have to come from ngp's output, not from your source. TypeScript emits them from a program that reads each compiled module in place of its file, and Rolldown flattens each entry point's tree into one file with `rolldown-plugin-dts`, the package ng-packagr uses for the same step.
 4. **The package.** `package.json`, the nested ones, `.npmignore` and the assets are written with the bundles.
 
-[Decision 120](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#120-build-libraries-with-ngps-partial-mode-in-ng-packagrs-layout) has the reasoning.
+[Decision 135](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#135-build-libraries-with-ngps-partial-mode-in-ng-packagrs-layout) has the reasoning.
 
 </details>
 
