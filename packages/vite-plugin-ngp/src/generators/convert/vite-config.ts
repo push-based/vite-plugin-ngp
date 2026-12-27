@@ -244,6 +244,8 @@ function appConfig(input: ViteConfigInput, plan: AppPlan, paths: Paths): {config
       resolve !== '' && `resolve: {${resolve}}`,
       ...shared(plan, loadPaths, sass).slice(1),
       entry('define', value((s) => s.define, {})),
+      // What `deployUrl` did: its URL in front of every file the build names.
+      entry('experimental', value((s) => (s.deployUrl === null ? {} : {renderBuiltUrl: new Code(`(file: string) => ${quote(s.deployUrl)} + file`)}), {})),
       `build: ${build}`,
       // Where the old target wrote each bundle. The plugin's own folders are client/ and server/.
       ssr && `environments: {client: {build: {outDir: ${modes.code((s) => paths.ref(s.outDir))}}}, ssr: {build: {outDir: ${modes.code((s) => paths.ref(s.serverOutDir!))}}}}`,
@@ -317,6 +319,8 @@ export interface IndexInput {
   links: string[];
   /** Stylesheets outside the project's folder, which a module script imports: relative to the page. */
   imports: string[];
+  /** Classic scripts the page loads, as the URLs they're copied to: relative, as the old target wrote its own. */
+  scripts: string[];
   /** Whether Vite's `base` is the page's `<base>`. */
   base: boolean;
 }
@@ -362,5 +366,9 @@ export function renderIndexHtml(html: string, input: IndexInput): string {
     ...(input.imports.length > 0 ? [`<script type="module">\n  ${input.imports.map((file) => `import ${quote(file)};`).join('\n  ')}\n</script>`] : []),
   ];
   page = before(page, '</head>', head, eol);
-  return before(page, '</body>', [`<script type="module" src="/${encodeURI(input.entry)}"></script>`], eol);
+  // `vite-ignore` tells Vite the file isn't one it builds: it's copied, and served from where it is.
+  // No `defer`: Vite moves the entry's tag to the head, and deferred scripts run in the order of
+  // their tags, so a deferred script down here would run after the app, which it ran ahead of.
+  const scripts = input.scripts.map((url) => `<script src="${encodeURI(url)}" vite-ignore></script>`);
+  return before(page, '</body>', [...scripts, `<script type="module" src="/${encodeURI(input.entry)}"></script>`], eol);
 }

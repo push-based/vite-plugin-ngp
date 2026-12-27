@@ -1956,7 +1956,7 @@ function viteConfig(text, mode = 'production', dir = '/ws') {
   assert.notEqual(head, -1, text);
   const before = text.slice(0, head).replace(/^import .*$/gm, '');
   const body = text.slice(text.indexOf('export default defineConfig(') + 'export default defineConfig('.length, text.lastIndexOf(');'));
-  const code = `${before}\nreturn (${body});`.replaceAll('import.meta.dirname', '__dir').replaceAll('(path: string)', '(path)');
+  const code = `${before}\nreturn (${body});`.replaceAll('import.meta.dirname', '__dir').replaceAll('(path: string)', '(path)').replaceAll('(file: string)', '(file)');
   // A proxy file that is a script is an import, which the text above lost.
   const imported = /^import proxy from /m.test(text) ? "const proxy = 'the proxy file';\n" : '';
   const value = new Function('ngp', 'join', 'readFileSync', '__dir', `${imported}${code}`)((options = {}) => options, path.posix.join, (file) => `<${file}>`, dir);
@@ -2123,9 +2123,8 @@ test('build: every option with a place in a Vite config lands there, in the mode
 
 test('build: an option without a place in a Vite config stops the project, and nothing is written', () => {
   const cases = [
-    [{scripts: ['src/legacy.js']}, /app: `build`: `scripts` loads classic scripts into the page, which Vite doesn't bundle/],
+    [{scripts: ['src/legacy.js']}, /app: `build`: its script src\/legacy\.js isn't a file of the workspace/],
     [{loader: {'.svg': 'text'}}, /`loader` says how files of an extension load/],
-    [{deployUrl: 'https://cdn.example/'}, /`deployUrl` has no option of Vite that does the same/],
     [{serviceWorker: 'ngsw-config.json'}, /it builds a service worker \(`serviceWorker`\)/],
     [{subresourceIntegrity: true}, /`subresourceIntegrity` is on/],
     [{security: {autoCsp: true}}, /`security\.autoCsp` is on/],
@@ -2184,6 +2183,53 @@ test('build: what a Vite config has no line for is named, and the project is con
     assert.equal(report.converted, 1, report.lines.join('\n'));
     assert.match(report.lines.join('\n'), note);
     assert.ok(host.isFile('vite.config.mts'));
+  }
+});
+
+test('build: classic scripts are copied for the page to load, and `deployUrl` goes in front of what the build names', () => {
+  const host = ngApp({
+    root: 'projects/app',
+    options: {
+      scripts: ['projects/app/src/vendor/legacy.js', 'jquery/dist/jquery.min.js', {input: 'projects/app/src/vendor/lazy.js', inject: false}, {input: 'node_modules/chart/chart.js', inject: false, bundleName: 'chart'}],
+    },
+    configurations: {production: {deployUrl: 'https://cdn.example/app/'}, development: {}},
+    files: {'projects/app/src/vendor/legacy.js': '', 'projects/app/src/vendor/lazy.js': '', 'node_modules/jquery/dist/jquery.min.js': '', 'node_modules/chart/chart.js': ''},
+  });
+  const report = build(host, 'angular');
+  assert.equal(report.converted, 1, report.lines.join('\n'));
+  assert.match(
+    report.lines.join('\n'),
+    /app: `scripts` are copied as they are, to scripts\/ in the output, and the page loads each with a tag of its own: they aren't joined into one file, minified or given a hash\. lazy\.js, chart\.js are at the output's root under their own name, for what loads them/,
+  );
+  assert.match(report.lines.join('\n'), /app: `deployUrl` is `experimental\.renderBuiltUrl` in the config, which puts it in front of every file the build names, and not in front of the page's own scripts in scripts\//);
+
+  // The page loads the two the old target injected, in their order, ahead of the entry.
+  assert.match(
+    host.read('projects/app/index.html'),
+    /<app-root><\/app-root>\n {2}<script src="scripts\/legacy\.js" vite-ignore><\/script>\n {2}<script src="scripts\/jquery\.min\.js" vite-ignore><\/script>\n {2}<script type="module" src="\/src\/main\.ts"><\/script>\n<\/body>/,
+  );
+  // Each file is copied from where it is: a path of the workspace, or one into a package.
+  const production = viteConfig(host.read('projects/app/vite.config.mts'), 'production', '/ws/projects/app');
+  assert.deepEqual(production.plugins.assets, [
+    {glob: 'legacy.js', input: 'src/vendor', output: 'scripts'},
+    {glob: 'jquery.min.js', input: '/ws/node_modules/jquery/dist', output: 'scripts'},
+    {glob: 'lazy.js', input: 'src/vendor'},
+    {glob: 'chart.js', input: '/ws/node_modules/chart'},
+  ]);
+  assert.equal(production.experimental.renderBuiltUrl('assets/main-abc.js'), 'https://cdn.example/app/assets/main-abc.js');
+  assert.equal(viteConfig(host.read('projects/app/vite.config.mts'), 'development', '/ws/projects/app').experimental.renderBuiltUrl, undefined);
+
+  // What a copy can't do stops the project: a file under another name, two files with one name, a script per configuration.
+  const cases = [
+    [{scripts: [{input: 'src/a.js', inject: false, bundleName: 'legacy'}]}, {}, /`scripts` has an entry with `inject: false` and the `bundleName` legacy: the file is copied under its own name, a\.js, and what loads it asks for legacy\.js/],
+    [{scripts: ['src/a.js', 'src/more/a.js']}, {}, /`scripts` names two files called a\.js, and they are copied to one folder/],
+    [{scripts: ['src/a.js']}, {development: {scripts: []}}, /its configuration development sets `scripts` differently, and an app has one index\.html and one layout/],
+  ];
+  for (const [options, configurations, reason] of cases) {
+    const stopped = ngApp({options, configurations: {production: {}, development: {}, ...configurations}, files: {'src/a.js': '', 'src/more/a.js': ''}});
+    const lines = build(stopped, 'angular').lines.join('\n');
+    assert.match(lines, reason);
+    assert.ok(!stopped.isFile('vite.config.mts'), lines);
   }
 });
 
@@ -2365,6 +2411,24 @@ test('build, angular cli: each script runs what it ran, and one the generator ca
     {'start:admin': 'vite projects/admin', 'build:admin': 'vite build projects/admin'},
   );
   assert.match(second.lines.join('\n'), /Build and serve with: npm run build:admin, npm run start:admin\./);
+
+  // An app at the workspace root beside a library that builds too, as `ng new` and `ng g library`
+  // leave them: `ng build` without a name is the app's, the project of the folder the script runs in.
+  const beside = ngApp({scripts: {start: 'ng serve', build: 'ng build', watch: 'ng build --watch --configuration development'}});
+  const withLibrary = beside.json('angular.json');
+  withLibrary.projects.ui = {projectType: 'library', root: 'projects/ui', sourceRoot: 'projects/ui', architect: {build: {builder: '@angular/build:library', options: {tsConfig: 'projects/ui/tsconfig.lib.json'}}}};
+  beside.write('angular.json', `${JSON.stringify(withLibrary, null, 2)}\n`);
+  const besideReport = build(beside, 'angular');
+  assert.deepEqual(beside.json('package.json').scripts, {start: 'vite', build: 'vite build', watch: 'vite build --mode development --watch'});
+  assert.match(besideReport.lines.join('\n'), /Left 1 as it is:\n {2}- ui: `build`: it builds with `@angular\/build:library`/);
+  assert.match(besideReport.lines.join('\n'), /Build and serve with: npm run build, npm start\./);
+  // With both in folders of their own, the Angular CLI can't tell either, and the script stays.
+  const neither = ngApp({root: 'projects/app', scripts: {build: 'ng build'}});
+  const twoFolders = neither.json('angular.json');
+  twoFolders.projects.ui = withLibrary.projects.ui;
+  neither.write('angular.json', `${JSON.stringify(twoFolders, null, 2)}\n`);
+  build(neither, 'angular');
+  assert.equal(neither.json('package.json').scripts.build, 'ng build');
 
   // A script that runs the build among other commands is the one to name, where no other runs it.
   const chained = ngApp({scripts: {build: 'npm run codegen && ng build', start: 'npm run codegen && ng serve --host 0.0.0.0'}});
@@ -2796,7 +2860,7 @@ test('ng g: converts the build and dev-server targets of an app, and Vite builds
   });
 
   // `vite build` is the production configuration: its file replacement, hashed names, no source maps.
-  await viteBuild(root);
+  const output = await viteBuild(root);
   const production = await built(path.join(root, 'dist/convert-ng/browser'));
   assert.match(production.html, /<link rel="stylesheet"[^>]* href="\/assets\/index-[\w-]+\.css">/);
   assert.match(production.html, /<script type="module"[^>]* src="\/assets\/index-[\w-]+\.js"><\/script>/);
@@ -2810,6 +2874,19 @@ test('ng g: converts the build and dev-server targets of an app, and Vite builds
   assert.ok(production.names.includes('favicon.svg'), production.names.join(' '));
   assert.ok(production.names.includes('assets/logo.svg'), production.names.join(' '));
   assert.ok(!production.names.some((name) => name.endsWith('.map')), production.names.join(' '));
+  // `scripts`: the one the page loads and the one the app loads by name. Vite says nothing about
+  // either. The page's has no `defer`, so it still runs ahead of the entry, which Vite moved to the head.
+  assert.match(production.html, /<body>[^]*<script src="scripts\/legacy\.js"\s*><\/script>\s*<\/body>/);
+  assert.doesNotMatch(production.html, /vite-ignore/);
+  assert.equal(await fs.readFile(path.join(root, 'dist/convert-ng/browser/scripts/legacy.js'), 'utf8'), await fs.readFile(path.join(root, 'src/vendor/legacy.js'), 'utf8'));
+  assert.ok(production.names.includes('lazy.js'), production.names.join(' '));
+  assert.doesNotMatch(output, /can't be bundled|warning/i);
+
+  // `--mode cdn` is the configuration with `deployUrl`: its URL is in front of what the build names.
+  await viteBuild(root, '--mode', 'cdn');
+  const cdn = await built(path.join(root, 'dist/convert-ng/browser'));
+  assert.match(cdn.html, /<script type="module"[^>]* src="https:\/\/cdn\.example\/app\/assets\/index-[\w-]+\.js"><\/script>/);
+  assert.match(cdn.html, /<link rel="stylesheet"[^>]* href="https:\/\/cdn\.example\/app\/assets\/index-[\w-]+\.css">/);
 
   // `--mode development` is the development configuration: no replacement, not minified, source maps.
   await viteBuild(root, '--mode', 'development');
@@ -2839,6 +2916,10 @@ test('ng g: converts the build and dev-server targets of an app, and Vite builds
     assert.match((await get('/src/styles.css', {accept: 'text/css'})).body, /rgb\(4, 5, 6\)/);
     assert.equal((await get('/favicon.svg')).type, 'image/svg+xml');
     assert.equal((await get('/assets/logo.svg')).type, 'image/svg+xml');
+    // The page's classic script, from where it is.
+    assert.match(page.body, /<script src="scripts\/legacy\.js"\s*><\/script>\s*<script type="module" src="\/src\/main\.ts">/);
+    assert.match((await get('/scripts/legacy.js')).body, /window\.legacyLoaded = true/);
+    assert.match((await get('/lazy.js')).body, /window\.lazyLoaded = true/);
   } finally {
     await server.close();
   }

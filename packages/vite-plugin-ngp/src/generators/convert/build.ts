@@ -70,6 +70,8 @@ export interface BuildSettings {
   /** `baseHref`. `null` where the target leaves the page's own `<base>` as it is. */
   base: string | null;
   define: Record<string, string>;
+  /** `deployUrl`: what goes in front of the URL of every built file. */
+  deployUrl: string | null;
   /** Where the browser's files go. */
   outDir: Ref;
   /** Where the server's go, for an app that renders on one. */
@@ -95,8 +97,13 @@ export interface Shape {
   index: Ref;
   /** The global stylesheets the page loads, in order. */
   styles: Ref[];
+  /** `scripts`: classic scripts, copied as they are. The page loads the ones with `inject`, in order. */
+  scripts: {file: Ref; name: string; inject: boolean}[];
   ssr: {entry: Ref; server: Ref | null; allowedHosts: string[] | null} | null;
 }
+
+/** The folder of the output the page's classic scripts are copied to. */
+export const SCRIPTS_FOLDER = 'scripts';
 
 export interface ProxyEntry {
   /** The path Vite matches: a prefix, or a regular expression when it starts with `^`. */
@@ -304,14 +311,8 @@ function appSettings(host: Host, project: Project, executor: string, options: Op
       problems.add(`\`${option}\` names ${option === 'plugins' ? 'esbuild plugins' : 'a transformer'} of @nx/angular, which Vite doesn't run`);
     }
   }
-  if (isSet(options['scripts'])) {
-    problems.add("`scripts` loads classic scripts into the page, which Vite doesn't bundle: Migrating from ng build says where they go");
-  }
   if (isSet(options['loader'])) {
     problems.add('`loader` says how files of an extension load, which a Vite config says with `?raw`, `?url` and `assetsInclude`');
-  }
-  if (isSet(options['deployUrl'])) {
-    problems.add('`deployUrl` has no option of Vite that does the same: `base`, or `experimental.renderBuiltUrl` for a CDN, takes its place');
   }
   if (isSet(options['serviceWorker']) || isSet(options['ngswConfigPath'])) {
     problems.add('it builds a service worker (`serviceWorker`), and the plugin writes no manifest for one');
@@ -365,6 +366,41 @@ function appSettings(host: Host, project: Project, executor: string, options: Op
     }
   }
 
+  // Classic scripts. Vite bundles none, so each is copied as it is: to a folder of their own for
+  // the page to load, or to the output's root under its own name for what loads it later.
+  const scripts: Shape['scripts'] = [];
+  const scriptAssets: Asset[] = [];
+  for (const entry of Array.isArray(options['scripts']) ? (options['scripts'] as unknown[]) : []) {
+    const said = isObject(entry) ? entry : {input: entry};
+    const input = path.normalize(String(said['input']));
+    // A path from the workspace root, or one into a package.
+    const file = [input, path.join('node_modules', input)].find((candidate) => host.isFile(candidate));
+    const inject = said['inject'] !== false;
+    const name = path.basename(input);
+    if (file === undefined) {
+      problems.add(`its script ${input} isn't a file of the workspace`);
+    } else if (!inject && typeof said['bundleName'] === 'string' && `${said['bundleName']}.js` !== name) {
+      problems.add(`\`scripts\` has an entry with \`inject: false\` and the \`bundleName\` ${said['bundleName']}: the file is copied under its own name, ${name}, and what loads it asks for ${said['bundleName']}.js`);
+    } else if (scripts.some((other) => other.inject === inject && other.name === name)) {
+      problems.add(`\`scripts\` names two files called ${name}, and they are copied to one folder`);
+    } else {
+      scripts.push({file: toRef(project, file), name, inject});
+      scriptAssets.push({glob: name, input: toRef(project, path.dirname(file)), ...(inject ? {output: SCRIPTS_FOLDER} : {})});
+    }
+  }
+  if (scripts.length > 0) {
+    const lazy = scripts.filter((script) => !script.inject).map((script) => script.name);
+    notes.add(
+      `\`scripts\` are copied as they are, ${scripts.some((script) => script.inject) ? `to ${SCRIPTS_FOLDER}/ in the output, and the page loads each with a tag of its own` : 'and the page loads none'}: they aren't joined into one file, minified or given a hash${lazy.length > 0 ? `. ${lazy.join(', ')} ${lazy.length === 1 ? 'is' : 'are'} at the output's root under ${lazy.length === 1 ? 'its' : 'their'} own name, for what loads ${lazy.length === 1 ? 'it' : 'them'}` : ''}`,
+    );
+  }
+  const deployUrl = typeof options['deployUrl'] === 'string' && options['deployUrl'] !== '' ? options['deployUrl'] : null;
+  if (deployUrl !== null) {
+    notes.add(
+      `\`deployUrl\` is \`experimental.renderBuiltUrl\` in the config, which puts it in front of every file the build names${scripts.some((script) => script.inject) ? `, and not in front of the page's own scripts in ${SCRIPTS_FOLDER}/` : ''}. Vite calls the option experimental, and the dev server doesn't read it`,
+    );
+  }
+
   // Rendering on a server: the entry the server renders with, and the server itself.
   const localized = i18nOf(project, options, notes);
   let ssr: Shape['ssr'] = null;
@@ -416,11 +452,12 @@ function appSettings(host: Host, project: Project, executor: string, options: Op
     inlineStyleLanguage: String(options['inlineStyleLanguage'] ?? 'css'),
     fileReplacements: replacements.map((r) => ({replace: toRef(project, r['replace'] ?? r['src']), with: toRef(project, r['with'] ?? r['replaceWith'])})),
     budgets: Array.isArray(options['budgets']) ? options['budgets'] : [],
-    assets: all.filter((asset) => asset !== publicAsset),
+    assets: [...all.filter((asset) => asset !== publicAsset), ...scriptAssets],
     publicDir: publicAsset?.input ?? (host.exists(ownPublic) && !host.isFile(ownPublic) ? false : 'project:public'),
     i18n: localized,
     base: typeof options['baseHref'] === 'string' ? options['baseHref'] : null,
     define: isObject(options['define']) ? (options['define'] as Record<string, string>) : {},
+    deployUrl,
     outDir: toRef(project, application ? folder('browser') : base),
     serverOutDir: ssr ? toRef(project, folder('server')) : null,
     emptyOutDir: options['deleteOutputPath'] !== false,
@@ -434,7 +471,7 @@ function appSettings(host: Host, project: Project, executor: string, options: Op
     conditions: strings(options['conditions']),
     external: strings(options['externalDependencies']),
   };
-  return {settings, shape: {entry: toRef(project, path.normalize(entryFile)), index: toRef(project, path.normalize(indexFile)), styles, ssr}};
+  return {settings, shape: {entry: toRef(project, path.normalize(entryFile)), index: toRef(project, path.normalize(indexFile)), styles, scripts, ssr}};
 }
 
 /** A proxy file's entries as Vite takes them. The builder converts the same three things before it hands the file to Vite. */
@@ -558,8 +595,8 @@ export function planApp(host: Host, workspace: Workspace, project: Project, name
   for (const configuration of Object.keys(target.configurations ?? {})) {
     const {settings, shape} = configuration === usualMode ? usual : read(configuration);
     byMode.set(configuration, settings);
-    const differs = (['entry', 'index', 'styles', 'ssr'] as const).filter((key) => JSON.stringify(shape[key]) !== JSON.stringify(usual.shape[key]));
-    const said = {entry: 'browser', index: 'index', styles: 'styles', ssr: 'ssr'};
+    const differs = (['entry', 'index', 'styles', 'scripts', 'ssr'] as const).filter((key) => JSON.stringify(shape[key]) !== JSON.stringify(usual.shape[key]));
+    const said = {entry: 'browser', index: 'index', styles: 'styles', scripts: 'scripts', ssr: 'ssr'};
     if (differs.length > 0) {
       problems.add(`its configuration ${configuration} sets ${differs.map((key) => `\`${said[key]}\``).join(' and ')} differently, and an app has one index.html and one layout`);
     }

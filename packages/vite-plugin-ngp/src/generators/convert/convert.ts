@@ -5,7 +5,7 @@
 import * as path from 'node:path/posix';
 import {copyProperty, insertProperty, parseJson, removeProperty, renameProperty, setProperty} from '../json.js';
 import {type ConfigProject, SHARED, allSettings, commonSettings, configSource, fromRecord, isConfigOf, ownSettings, readRecord, renderConfig, renderOwn, renderSetup, withoutRecord} from './render.js';
-import {type BuildPlan, buildKind, isDevServer, namesTarget, otherBuild, planApp, planLibrary} from './build.js';
+import {type BuildPlan, SCRIPTS_FOLDER, buildKind, isDevServer, namesTarget, otherBuild, planApp, planLibrary} from './build.js';
 import {type Plan, type Ref, type Settings, planUnitTest, toRef} from './unit-test.js';
 import {isViteConfigOf, pageBase, renderIndexHtml, renderViteConfig} from './vite-config.js';
 import {type Host, type Options, type Project, type Target, type Workspace, isUnitTest, readAngularWorkspace, readNxWorkspace, resolveTarget, targetDefault, targetOptions, unreadDefault} from './workspace.js';
@@ -928,6 +928,7 @@ function convertBuilds(context: Context, {found, earlier}: ReturnType<typeof bui
         // A stylesheet outside Vite's root has no URL, so a module script imports them all, in the same order.
         imports: inFolder ? [] : plan.shape.styles.map((style) => (style.startsWith('project:') ? `./${style.slice('project:'.length)}` : path.relative(project.root || '.', fileOf(project, style)))),
         base: [plan.usual, ...plan.byMode.values()].some((settings) => settings.base !== null),
+        scripts: plan.shape.scripts.filter((script) => script.inject).map((script) => `${SCRIPTS_FOLDER}/${script.name}`),
       });
       pages.set(candidate, {source, page: rendered, base: pageBase(html)});
       if (source === file && keep) {
@@ -1095,7 +1096,16 @@ function convertBuilds(context: Context, {found, earlier}: ReturnType<typeof bui
       }
       // No target is left for `ng build` and `ng serve` to run, so the scripts call Vite.
       const root = project.root ? ` ${word(project.root)}` : '';
-      const sole = (targetName: string): boolean => workspace.projects.filter((p) => p.targets[targetName]).length === 1;
+      /**
+       * Whether `ng build` without a project's name is this project's, as the Angular CLI picks one
+       * for a command that runs on a single project: the only project with the target, or else
+       * the one whose folder the command runs in, which for a script is the workspace root.
+       */
+      const sole = (targetName: string): boolean => {
+        const having = workspace.projects.filter((p) => p.targets[targetName]);
+        const here = workspace.projects.filter((p) => p.root === '');
+        return having.length === 1 ? having[0] === project : here.length === 1 && here[0] === project && having.includes(project);
+      };
       /** One call of `ng` that runs one of the two targets with flags Vite has too, as the command that does the same. */
       const call = (command: string): {command: string; serves: boolean} | undefined => {
         const [ng, verb, ...rest] = command.trim().split(/\s+/);

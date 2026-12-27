@@ -7,7 +7,7 @@ description: Where each angular.json build option goes when an app moves from ng
 
 You have an app that `ng build` builds from angular.json, with the `@angular/build:application` builder, and you want to know whether it can move to Vite with this plugin. Most of angular.json's build options become Vite config you'd write for any Vite app. Four have no Vite equivalent, so the plugin takes them, under the same names and in the same shapes: `fileReplacements`, `budgets`, `polyfills` and `assets`. The project's `i18n` block and the `localize` option become the plugin's `i18n` option. A handful of options can't move at all yet. `ng serve`'s options become Vite's `server` options, and the scripts in `package.json` call Vite and Vitest. Then there's your code: `ng build` compiles the app as one program and Vite one file at a time, and a few patterns only the first can compile.
 
-The [`convert` generator](converting-a-workspace) does the move for you where it can: `ng g @push-based/vite-plugin-ngp:convert`, or `nx g`, reads the `build` and `serve` targets and writes the Vite config, the `index.html` and the scripts this page describes. It leaves a target alone when the target says something from [Can't move yet](migrating-from-ng-build#cant-move-yet), or sets `scripts` or `loader`, and names the option. This page is then the reference for what it wrote, and the way to do the rest by hand.
+The [`convert` generator](converting-a-workspace) does the move for you where it can: `ng g @push-based/vite-plugin-ngp:convert`, or `nx g`, reads the `build` and `serve` targets and writes the Vite config, the `index.html` and the scripts this page describes. It leaves a target alone when the target says something from [Can't move yet](migrating-from-ng-build#cant-move-yet), or sets `loader`, and names the option. This page is then the reference for what it wrote, and the way to do the rest by hand.
 
 Read in this order:
 
@@ -126,7 +126,7 @@ Every option of `@angular/build:application`, as of Angular 22.3:
 | `budgets` | The plugin's [`budgets`](migrating-from-ng-build#budgets) |
 | `assets` | Vite's `public/` directory, which is what `ng new`'s default `{"glob": "**/*", "input": "public"}` copies. Every other entry goes in the plugin's [`assets`](migrating-from-ng-build#assets) |
 | `styles` | `import './styles.css'` in `main.ts`, or a `<link rel="stylesheet" href="/src/styles.css">` in `index.html`. Vite compiles `.scss` once `sass` is installed |
-| `scripts` | Put them in `public/` and add a plain `<script src>` to `index.html`. Vite leaves classic scripts as they are |
+| `scripts` | Put them in `public/` and add a plain `<script src>` to `index.html`. Vite leaves classic scripts as they are. For one that lives in `node_modules`, copy it with [`assets`](configuration#assets) and give its tag the `vite-ignore` attribute, which is what the [generator](converting-a-workspace#what-the-new-config-keeps) writes |
 | `baseHref` | Vite's `base`, plus `<base href="%BASE_URL%">` in `index.html`. Vite fills in `%BASE_URL%` from `base` |
 | `deployUrl` | Vite's `base`, or `experimental.renderBuiltUrl` for a CDN. The CLI deprecated it |
 | `define` | Vite's `define`, in the same format: each value is a string of code |
@@ -156,9 +156,9 @@ Every option of `@angular/build:application`, as of Angular 22.3:
 | `server`, `ssr`, `prerender`, `outputMode` | With `@angular/ssr`, `ssr: true` in the plugin. It finds `src/main.server.ts` and `src/server.ts` by name, and `vite build` prerenders what your server routes ask for, as `outputMode: 'server'` does. Change `browserDistFolder` in `server.ts` to `../client`. See [Server rendering](server-rendering#with-angular-ssr) |
 | `security.allowedHosts` | `ssr: {allowedHosts: [...]}` |
 | `appShell` | Not supported |
-| `serviceWorker` | Not supported. `ngsw-config` from `@angular/service-worker` can generate the manifest from the built output, but that's untested here |
-| `subresourceIntegrity` | Not supported |
-| `security` (`autoCsp`) | Not supported |
+| `serviceWorker` | Not supported ([#292](https://github.com/push-based/vite-plugin-ngp/issues/292)). `ngsw-config` from `@angular/service-worker` can generate the manifest from the built output, but that's untested here |
+| `subresourceIntegrity` | Not supported ([#293](https://github.com/push-based/vite-plugin-ngp/issues/293)) |
+| `security` (`autoCsp`) | Not supported ([#294](https://github.com/push-based/vite-plugin-ngp/issues/294)) |
 
 The CLI also reads `.browserslistrc` for its syntax target. Vite doesn't: set `build.target` yourself if you support older browsers than Vite's default, which is the "widely available" Baseline.
 

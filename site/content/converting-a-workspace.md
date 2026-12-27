@@ -88,6 +88,8 @@ export default defineConfig(({mode}) => ({
 | `browser`, or `main` under `browser-esbuild` | The `<script type="module">` in `index.html`. Also the plugin's [`entries`](configuration#entries), when the file isn't `src/main.ts` |
 | `index` | The page, copied to the project's folder: [The page Vite builds from](converting-a-workspace#the-page-vite-builds-from) |
 | `styles` | `<link rel="stylesheet">` tags in that page, in the order listed. With a stylesheet outside the project's folder, one module script in the page imports them all instead: a file outside Vite's root has no URL to link to |
+| `scripts` | Copied as they are, with the plugin's [`assets`](configuration#assets): to `scripts/` in the output, with a `<script src>` in the page for each, in the order listed and ahead of the entry. One with `inject: false` goes to the output's root under its own name, for the code that loads it. A path that isn't in the workspace is looked up in `node_modules` |
+| `deployUrl` | `experimental.renderBuiltUrl`, which puts the URL in front of every file the build names |
 | `tsConfig` | The plugin's [`tsconfig`](configuration#tsconfig). Left out when it's `tsconfig.app.json` in the project's folder, which the plugin finds itself |
 | `polyfills`, `inlineStyleLanguage`, `fileReplacements`, `budgets` | The plugin's options of the same names, with paths from the project's folder |
 | `assets` | The plugin's [`assets`](configuration#assets). A string becomes the glob the builder reads it as: `"src/assets"` is `{glob: '**/*', input: 'src/assets', output: 'assets'}`. One whole folder copied to the output's root, `public` first, is Vite's `publicDir` instead |
@@ -105,6 +107,8 @@ export default defineConfig(({mode}) => ({
 | `hmr: false`, `poll`, `watch: false`, `prebundle.exclude` | The plugin's [`hmr: false`](configuration#hmr), `server.watch`, `optimizeDeps.exclude` |
 
 - **Paths start at the project's folder.** That's Vite's root. A file elsewhere in the workspace is written as `join(workspace, '…')`.
+- **Classic scripts aren't bundled.** `ng build` joined `scripts` into one file, minified it and gave it a hash. Vite bundles modules only, so each script is copied under its own name, unminified. The page loads them without `defer`: Vite moves the entry's tag to the head, and a deferred script further down would run after the app it used to run ahead of.
+- **`deployUrl` rests on an option Vite calls experimental,** and the dev server doesn't read it. The page's own `scripts/` tags don't get the URL in front.
 - **What one run does isn't in the config.** `watch`, `progress`, `verbose`, `statsJson` and `namedChunks` are flags of Vite's CLI or have no counterpart.
 - **Some options convert with a line under `To check`.** `aot: false`, `webWorkerTsConfig`, `crossOrigin`, `buildLibsFromSource: false`, an `outputHashing` other than `all`, and the dev server's own `define`, `liveReload: false`, `servePath`, `prebundle: false` and `ssl` without a key each get one, with what takes its place.
 
@@ -120,7 +124,7 @@ fileReplacements: mode === 'development' ? [] : [{replace: 'src/environments/env
 
 A target without a `defaultConfiguration` built its options alone. `vite build` runs in the mode `production`, so where a configuration has that name, the new target and scripts run `vite build --mode default` to build the options alone, and the report says it.
 
-A configuration can't change which entry, page, stylesheets or server entry the app has, because those are in `index.html` and in the app's layout, and not in a setting. A target whose configurations differ there is left as it is.
+A configuration can't change which entry, page, stylesheets, scripts or server entry the app has, because those are in `index.html` and in the app's layout, and not in a setting. A target whose configurations differ there is left as it is.
 
 ### The page Vite builds from
 
@@ -175,7 +179,7 @@ The `build` and `serve` targets are taken out of `angular.json`, and the scripts
 
 | The script ran | It runs now |
 |---|---|
-| `ng serve`, `ng build` | `vite`, `vite build`. For a project below the workspace root, with its folder: `vite build projects/admin` |
+| `ng serve`, `ng build` | `vite`, `vite build`. For a project below the workspace root, with its folder: `vite build projects/admin`. A call without a project's name is the project's when the Angular CLI would pick it: it's the only one with the target, or the one at the workspace root |
 | `--configuration staging`, `-c staging`, `ng run app:build:staging` | `--mode staging` |
 | `--watch` on a build, `--port`, `--host` and `--open` on the dev server | The same flags |
 | `npm run codegen && ng build && cp -r dist/app ../server` | `npm run codegen && vite build && cp -r dist/app ../server`: each call for the project among commands joined by `&&` |
@@ -223,7 +227,7 @@ export default defineConfig(({mode}) => ({
 - **`rolldown-plugin-dts` is added to `package.json`.** The library build flattens the declarations with it.
 - **The package goes where it went:** `dest` in `ng-package.json`, which is what the Nx target's `outputs` named.
 - **`@nx/angular:ng-packagr-lite` converts with a line under `To check`.** It built a library incrementally for an app that read it from `dist/`. The new target writes the whole package, which an app on the plugin doesn't need: it compiles the library from its source.
-- **`@angular/build:library` and `@nx/angular:library` don't convert.** They find the entry points in `package.json`'s `exports`, and the library build reads an `ng-package.json`.
+- **`@angular/build:library` and `@nx/angular:library` don't convert.** They find the entry points in `package.json`'s `exports`, and the library build reads an `ng-package.json`. `ng generate library` writes `@angular/build:library` as of Angular CLI 22.4.0-next.1, so a library made with it stays on its builder ([#297](https://github.com/push-based/vite-plugin-ngp/issues/297)).
 
 ### Targets that read a converted one
 
@@ -248,15 +252,14 @@ A target that says something a Vite config can't is left exactly as it is, and n
 | The target has | Why it stays |
 |---|---|
 | A webpack builder: `@angular-devkit/build-angular:browser`, `@nx/angular:webpack-browser` | Its options are webpack's. Move it to the application builder first, with `ng update @angular/cli --name use-application-builder` |
-| `scripts` | Vite doesn't bundle classic scripts. [Where every option goes](migrating-from-ng-build#where-every-option-goes) says where they go |
-| `loader` | A Vite config says it with `?raw`, `?url` and `assetsInclude`, in the importing file |
-| `deployUrl` | No option of Vite does the same |
-| `serviceWorker`, `subresourceIntegrity`, `security.autoCsp`, `appShell` | The plugin writes none of them |
-| `outputMode: "static"`, or `prerender` without `ssr` | The plugin prerenders as part of a server build |
-| `ssr` with `localize`, `ssr.platform: "neutral"`, `prerender.routesFile`, or `ssr` without `@angular/ssr` installed | [Server rendering](server-rendering) and [Status](status) say what the plugin renders |
+| `loader` | A Vite config says it with `?raw`, `?url` and `assetsInclude`, in the importing file ([#291](https://github.com/push-based/vite-plugin-ngp/issues/291)) |
+| `scripts` with `inject: false` and a `bundleName` other than the file's name, or two scripts with one file name | A script is copied under its own name, to one folder |
+| `serviceWorker`, `subresourceIntegrity`, `security.autoCsp`, `appShell` | The plugin writes none of them ([#292](https://github.com/push-based/vite-plugin-ngp/issues/292), [#293](https://github.com/push-based/vite-plugin-ngp/issues/293), [#294](https://github.com/push-based/vite-plugin-ngp/issues/294), [#295](https://github.com/push-based/vite-plugin-ngp/issues/295)) |
+| `outputMode: "static"`, or `prerender` without `ssr` | The plugin prerenders as part of a server build ([#295](https://github.com/push-based/vite-plugin-ngp/issues/295)) |
+| `ssr` with `localize`, `ssr.platform: "neutral"`, `prerender.routesFile`, or `ssr` without `@angular/ssr` installed | [Server rendering](server-rendering) and [Status](status) say what the plugin renders. More than one locale with `@angular/ssr` is [#296](https://github.com/push-based/vite-plugin-ngp/issues/296) |
 | `styles` with `inject: false`, `index: false`, an `index.output` other than `index.html` | Vite builds one page, `index.html`, with every stylesheet it names |
 | `plugins`, `indexHtmlTransformer`, `esbuildMiddleware` (`@nx/angular`) | They name code for esbuild and the old dev server |
-| Configurations that differ in `browser`, `index`, `styles` or `ssr`, or several default configurations | [A configuration is a mode](converting-a-workspace#a-configuration-is-a-mode) |
+| Configurations that differ in `browser`, `index`, `styles`, `scripts` or `ssr`, or several default configurations | [A configuration is a mode](converting-a-workspace#a-configuration-is-a-mode) |
 | An entry outside the project's folder, or an entry, page, tsconfig or proxy file that doesn't exist | The page can't load it, or there is nothing to read |
 | An `assets` entry with `followSymlinks` | The plugin's `assets` doesn't follow them |
 | A proxy path with a glob in the middle, such as `/api/*/items` | It has no prefix or regular expression the generator can write for Vite |
@@ -476,7 +479,9 @@ For build and dev-server targets:
 
 - **The repo's tests** convert three fixture workspaces and then run Vite on what was written. An app as `ng new` leaves it: `vite build` in both modes, checked for the file replacement, the global stylesheet, both asset folders, the source maps and the `define`, and the dev server for the page, a module and the assets. An Nx app, through Nx 23.3's CLI: `nx run shop:build` with `cwd: '{projectRoot}'`, a Sass include path, a stylesheet outside the app's folder and a JSON proxy file. An app on `@angular/ssr`: the build prerenders, and the built `server.js` answers a route rendered on request and serves the browser's files from `browser/`.
 - **A library**, in the same Nx fixture: its `@nx/angular:package` target converts, and `nx run ui:build` writes the package to `dest`, with a partially compiled component that has its Sass stylesheet in it, and the flattened declarations. That's one library with one component. An Angular CLI library's config is only read back in a test, and not built.
+- **A new app, through the Angular CLI itself**, once by hand: `ng new` with Angular CLI 22.4.0-next.1 on Angular 22.4.0-next.2, Sass, with a library from `ng generate library` beside it. `ng g @push-based/vite-plugin-ngp:convert` converted the app's build and dev server and both projects' tests, left the library's `@angular/build:library` target with its reason, and rewrote the `start`, `build` and `watch` scripts. `npm run build` then built the app in both modes with Vite 8.4.6, `npm test` passed the three specs, and the dev server answered the page, its modules, the stylesheet and the favicon. It found one bug, since fixed: with the library in the workspace, `ng build` in a script wasn't read as the app's.
+- **`scripts` and `deployUrl`**, in the `ng new` fixture: the build copies both kinds of script without a warning from Vite, the dev server serves them, and `vite build --mode cdn` puts the URL in front of the entry and the stylesheet in the page.
 - **Read, not built:** the generator was run on four workspaces without writing, to see what it converts. [Kavita](https://github.com/Kareadita/Kavita)'s app converts, with five of its seven scripts that call `ng build` or `ng serve`; the two with `--stats-json` and `--proxy-config` stay. [Ghostfolio](https://github.com/ghostfolio/ghostfolio)'s client stops on `serviceWorker` and [paperless-ngx](https://github.com/paperless-ngx/paperless-ngx)'s app on `loader`. On [large-angular-vite-demo](https://github.com/push-based/large-angular-vite-demo), with `--keepLegacy` and a library build assumed, it planned all 707 library targets, each on `@nx/angular:ng-packagr-lite`, in 4.4 to 4.8 seconds over three runs on an Apple M4 Max. Without `--keepLegacy` it planned 506 and left 201, whose kept `test-legacy` target reads `build`. None of the four was built from what the generator wrote.
 - **200 generated targets** with random options and configurations: each mode of the written config has what that configuration's options say.
 
-Not checked: Windows, happy-dom, and the install step under pnpm and Yarn. Browsers were run through Playwright's Chromium only. For a build: no real app was built from a config the generator wrote, `i18n` and a proxy file that is a script were only read back from the config, and nothing was run under `@nx/vite/plugin` or the Angular CLI's own `ng g`.
+Not checked: Windows, happy-dom, and the install step under pnpm and Yarn. Browsers were run through Playwright's Chromium only. For a build: no existing app with its own history was built from a config the generator wrote, only fixtures and a new one. `i18n` and a proxy file that is a script were only read back from the config, a classic script wasn't run in a browser ahead of an app, and nothing was run under `@nx/vite/plugin`. [#300](https://github.com/push-based/vite-plugin-ngp/issues/300) lists these checks.
