@@ -31,6 +31,8 @@ export interface Target {
   dependsOn?: unknown[];
   cache?: boolean;
   parallelism?: boolean;
+  /** Nx's mark of a target that doesn't end, such as a dev server. */
+  continuous?: boolean;
 }
 
 export interface Project {
@@ -43,6 +45,8 @@ export interface Project {
   /** Where the targets object is in that file. */
   targetsPath: string[];
   targets: Record<string, Target>;
+  /** The project's `i18n` block, as angular.json and project.json both hold it. */
+  i18n?: unknown;
 }
 
 export interface Workspace {
@@ -73,6 +77,8 @@ export interface Workspace {
    * generator's root config only loads for one project at a time, so it needs another name there.
    */
   readsVitestConfigs: boolean;
+  /** Whether a plugin of Nx infers targets from each project's Vite config. */
+  readsViteConfigs: boolean;
 }
 
 const UNIT_TEST = new Set(['@angular/build:unit-test', '@nx/angular:unit-test']);
@@ -113,6 +119,7 @@ interface ProjectJson {
   name?: string;
   sourceRoot?: string;
   targets?: Record<string, Target>;
+  i18n?: unknown;
 }
 
 interface ProjectPackageJson {
@@ -236,7 +243,7 @@ const OTHER_PLUGINS = new Set([
 ]);
 
 interface AngularJson {
-  projects?: Record<string, {root?: string; sourceRoot?: string; architect?: Record<string, AngularTarget>; targets?: Record<string, AngularTarget>}>;
+  projects?: Record<string, {root?: string; sourceRoot?: string; i18n?: unknown; architect?: Record<string, AngularTarget>; targets?: Record<string, AngularTarget>}>;
 }
 
 type AngularTarget = Target & {builder?: string};
@@ -272,6 +279,7 @@ export function readNxWorkspace(host: Host): Workspace {
       file,
       targetsPath: ['targets'],
       targets: json.targets ?? {},
+      i18n: json.i18n,
     };
   });
 
@@ -334,7 +342,8 @@ export function readNxWorkspace(host: Host): Workspace {
     }
   }
   const readsVitestConfigs = (nx.plugins ?? []).some((entry) => ['@nx/vitest', '@nx/vitest/plugin', '@nx/vite/plugin'].includes((typeof entry === 'string' ? entry : entry.plugin) ?? ''));
-  return {kind: 'nx', projects, targetDefaults, namedInputs: nx.namedInputs ?? {}, unseenTargets, unknownPlugins, unreadDefaults, readsVitestConfigs};
+  const readsViteConfigs = (nx.plugins ?? []).some((entry) => (typeof entry === 'string' ? entry : entry.plugin) === '@nx/vite/plugin');
+  return {kind: 'nx', projects, targetDefaults, namedInputs: nx.namedInputs ?? {}, unseenTargets, unknownPlugins, unreadDefaults, readsVitestConfigs, readsViteConfigs};
 }
 
 export function readAngularWorkspace(host: Host): Workspace {
@@ -345,9 +354,9 @@ export function readAngularWorkspace(host: Host): Workspace {
     const targets = Object.fromEntries(
       Object.entries(project[key] ?? {}).map(([target, {builder, ...rest}]) => [target, {...rest, executor: rest.executor ?? builder}]),
     );
-    return {name, root, sourceRoot: clean(project.sourceRoot ?? path.join(root, 'src')), file: 'angular.json', targetsPath: ['projects', name, key], targets};
+    return {name, root, sourceRoot: clean(project.sourceRoot ?? path.join(root, 'src')), file: 'angular.json', targetsPath: ['projects', name, key], targets, i18n: project.i18n};
   });
-  return {kind: 'angular', projects, targetDefaults: {}, namedInputs: {}, unseenTargets: new Set(), unknownPlugins: [], unreadDefaults: [], readsVitestConfigs: false};
+  return {kind: 'angular', projects, targetDefaults: {}, namedInputs: {}, unseenTargets: new Set(), unknownPlugins: [], unreadDefaults: [], readsVitestConfigs: false, readsViteConfigs: false};
 }
 
 /** nx.json's default for a target: the one under its executor, else the one under its name. */

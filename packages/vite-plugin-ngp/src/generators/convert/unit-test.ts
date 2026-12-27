@@ -83,7 +83,7 @@ const RUN_ONLY = new Set(['watch', 'debug', 'ui', 'quiet', 'progress', 'listTest
 
 const PLAYWRIGHT: Record<string, string> = {chrome: 'chromium', chromium: 'chromium', edge: 'chromium', firefox: 'firefox', safari: 'webkit', webkit: 'webkit'};
 
-function strings(value: unknown): string[] {
+export function strings(value: unknown): string[] {
   return value === undefined || value === null ? [] : [value].flat().map(String);
 }
 
@@ -95,7 +95,7 @@ export function toRef(project: Project, file: string): Ref {
 }
 
 /** A compiler option of a tsconfig, looked up through its `extends`. */
-function compilerOption(host: Host, file: string, name: string, seen = new Set<string>()): unknown {
+export function compilerOption(host: Host, file: string, name: string, seen = new Set<string>()): unknown {
   if (seen.has(file)) {
     return undefined;
   }

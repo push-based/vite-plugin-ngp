@@ -1,13 +1,13 @@
 ---
 title: Converting a workspace
-description: A generator for Nx and the Angular CLI that moves unit-test targets to Vitest with vite-plugin-ngp, and names every target it left alone.
+description: A generator for Nx and the Angular CLI that moves build, dev-server and unit-test targets to Vite and Vitest with the plugin, and names what it left.
 ---
 
 # Converting a workspace
 
-Your specs run through `@angular/build:unit-test`, or `@nx/angular:unit-test` in an Nx workspace. That builder bundles the specs with esbuild and runs the bundle in Vitest, so it never reads a `vite.config`, and the plugin can't compile for it. The `convert` generator reads what each of those targets says and writes the Vitest setup that says the same with the plugin: the config, the setup file, the target or the script, and the packages. The old target is deleted. With `--keepLegacy` it stays under another name instead, so both run on the same sources while you compare.
+Your app builds with `@angular/build:application`, is served by its dev server, and is tested through `@angular/build:unit-test`, or through the `@nx/angular` executors of the same names. None of them reads a `vite.config`, so the plugin can't compile for them. The `convert` generator reads what each of those targets says and writes the Vite and Vitest setup that says the same with the plugin: the config, the page or the setup file, the target or the script, and the packages. The old target is deleted. With `--keepLegacy` it stays under another name instead, so both run on the same sources while you compare.
 
-This page is for you if you have such a target and want it on the plugin. It moves test targets only. `build` and `serve` are still done by hand: [Migrating from ng build](migrating-from-ng-build) and [Migrating inside an Nx workspace](nx) say how. A target on Karma or Jest isn't converted either; [Testing with Vitest](testing) has the setup to write for those.
+This page is for you if you have such targets and want them on the plugin. [Build and dev-server targets](converting-a-workspace#build-and-dev-server-targets) come first, then [unit-test targets](converting-a-workspace#unit-test-targets). A target on webpack, Karma or Jest isn't converted, and a library's build converts only where the plugin can build a library. Each half says what stays, and the report names it per project. To do the same by hand, or to see why a line is in a config the generator wrote, read [Migrating from ng build](migrating-from-ng-build), [Migrating inside an Nx workspace](nx) and [Testing with Vitest](testing).
 
 ## Run it
 
@@ -27,24 +27,257 @@ ng g @push-based/vite-plugin-ngp:convert --dry-run
 
 | Option | What it does |
 |---|---|
-| `--project=<name>` | Converts one project, or several with a comma between the names. The name can also be the first argument: `nx g @push-based/vite-plugin-ngp:convert ui`. Without it, every project with a unit-test target is converted |
-| `--keepLegacy` | Keeps each old target beside the new one, as `test-legacy` for a target named `test`. Without it the old target is deleted, and your version control has what it said. `--keep-legacy` under the Angular CLI. See [Keeping the old targets](converting-a-workspace#keeping-the-old-targets) |
+| `--project=<name>` | Converts one project, or several with a comma between the names. The name can also be the first argument: `nx g @push-based/vite-plugin-ngp:convert ui`. Without it, every project with a target to convert is converted |
+| `--targets=<kinds>` | `test` converts the unit-test targets only, `build` the build targets and the dev-server targets that serve them. Without it, both |
+| `--keepLegacy` | Keeps each old target beside the new one, as `build-legacy`, `serve-legacy` and `test-legacy`. Without it the old target is deleted, and your version control has what it said. `--keep-legacy` under the Angular CLI. See [Keeping the old targets](converting-a-workspace#keeping-the-old-targets) |
 | `--skipInstall` | Writes `package.json` and leaves the install to you. `--skip-install` under the Angular CLI |
 | `--dry-run` | Nx's and the Angular CLI's own flag: prints the changes and writes nothing |
 
 The report says what it did, per project, and what it didn't:
 
 ```text
-Converted 2 unit-test targets to Vitest with vite-plugin-ngp:
-  - shop, ui: `test` runs Vitest now
-Wrote vitest.config.mts, vitest.setup.ts, libs/ui/src/test-setup.ts, nx.json, apps/shop/project.json, libs/ui/project.json.
-Run them with: nx test shop.
+Converted 1 unit-test target to Vitest with vite-plugin-ngp:
+  - app: Vitest runs its specs, and `test` is out of angular.json
+Converted 1 build target to Vite with vite-plugin-ngp:
+  - app: Vite builds and serves it, and `build` and `serve` are out of angular.json
+To check:
+  - app: src/index.html isn't read any more: Vite builds from the index.html in its folder, which has the stylesheets and the entry in it. Delete it once nothing else names it
+Wrote vitest.config.mts, src/test-setup.ts, index.html, vite.config.mts, angular.json, package.json.
+Added to package.json: @push-based/vite-plugin-ngp 22.4.0-next.2.4, vite ^8.3.0.
+Run them with: npm test (`ng test` has no target left).
+Build and serve with: npm run build, npm start.
 What to check after a conversion: https://push-based.github.io/vite-plugin-ngp/converting-a-workspace/
 ```
 
-It has up to three more parts: `Left 2 as they are`, with the reason for each project it didn't touch; `To check`, for what it converted with a difference you should know about; and `Added to package.json`. In `package.json` it changes only the lines it adds or replaces. `vitest` on version 4 moves to 5, which the plugin's setup needs, and so do the packages released with it, such as `@vitest/coverage-v8` and `@vitest/ui`. A package with versions of its own, `@vitest/eslint-plugin` for one, stays where it is.
+`To check` lists what it converted with a difference you should know about. When something stayed, the report has one more part, `Left 2 as they are`, with the reason for each project it didn't touch. In `package.json` it changes only the lines it adds or replaces. `vitest` on version 4 moves to 5, which the plugin's setup needs, and so do the packages released with it, such as `@vitest/coverage-v8` and `@vitest/ui`. A package with versions of its own, `@vitest/eslint-plugin` for one, stays where it is.
 
-## What a converted target keeps
+## Build and dev-server targets
+
+A project's build target converts when it runs the application builder (`@angular/build:application`, `@angular-devkit/build-angular:application` or `@nx/angular:application`) or `browser-esbuild`. The dev-server target that serves it converts with it. Both go into one `vite.config.mts` in the project's folder, which becomes Vite's root, and an app gets its `index.html` there too. For an app as `ng new` leaves it, on Sass, the config is:
+
+```ts title="vite.config.mts"
+import {ngp} from '@push-based/vite-plugin-ngp';
+import {defineConfig} from 'vite';
+
+// The build and dev server of app. Written by `ng g @push-based/vite-plugin-ngp:convert` from what
+// the `build` and `serve` targets in angular.json said. A configuration there is a mode here:
+// `vite build --mode <configuration>`.
+export default defineConfig(({mode}) => ({
+  build: {
+    outDir: 'dist/app/browser',
+    sourcemap: mode === 'development',
+    minify: mode !== 'development',
+    license: mode !== 'development',
+  },
+  server: {
+    port: 4200,
+  },
+  plugins: [
+    ngp({
+      inlineStyleLanguage: 'scss',
+      budgets: mode === 'development' ? [] : [{type: 'initial', maximumWarning: '500kB', maximumError: '1MB'}],
+    }),
+  ],
+}));
+```
+
+### What the new config keeps
+
+| The old target said | The new config says |
+|---|---|
+| `browser`, or `main` under `browser-esbuild` | The `<script type="module">` in `index.html`. Also the plugin's [`entries`](configuration#entries), when the file isn't `src/main.ts` |
+| `index` | The page, copied to the project's folder: [The page Vite builds from](converting-a-workspace#the-page-vite-builds-from) |
+| `styles` | `<link rel="stylesheet">` tags in that page, in the order listed. With a stylesheet outside the project's folder, one module script in the page imports them all instead: a file outside Vite's root has no URL to link to |
+| `tsConfig` | The plugin's [`tsconfig`](configuration#tsconfig). Left out when it's `tsconfig.app.json` in the project's folder, which the plugin finds itself |
+| `polyfills`, `inlineStyleLanguage`, `fileReplacements`, `budgets` | The plugin's options of the same names, with paths from the project's folder |
+| `assets` | The plugin's [`assets`](configuration#assets). A string becomes the glob the builder reads it as: `"src/assets"` is `{glob: '**/*', input: 'src/assets', output: 'assets'}`. One whole folder copied to the output's root, `public` first, is Vite's `publicDir` instead |
+| `outputPath` | `build.outDir`: `<outputPath>/browser` for the application builder, and `dist/<project>/browser` when unset. For a project in a folder of its own also `build.emptyOutDir`, which Vite wants said for an output folder outside its root |
+| `baseHref` | `base`, and `<base href="%BASE_URL%">` in the page |
+| `sourceMap`, `optimization`, `extractLicenses`, `deleteOutputPath` | `build.sourcemap`, `build.minify` and `build.cssMinify`, `build.license`, `build.emptyOutDir`. The licenses go where Vite writes them, `.vite/license.md` in the output, and not to `3rdpartylicenses.txt` |
+| `define`, `preserveSymlinks`, `conditions`, `externalDependencies` | `define`, `resolve.preserveSymlinks`, `resolve.conditions`, `build.rolldownOptions.external` |
+| `stylePreprocessorOptions` | `css.preprocessorOptions`: `includePaths` as Sass's `loadPaths`, and as Less's `paths` when Less is installed, and `sass` as written |
+| `localize`, with the project's `i18n` block | The plugin's [`i18n`](i18n): the locales that configuration builds, each with its files and `subPath`, and `i18nMissingTranslation` |
+| `server`, `ssr`, `outputMode: "server"` | The plugin's [`ssr`](server-rendering), with `security.allowedHosts`. `environments.client` and `environments.ssr` name the old `browser/` and `server/` folders, where a `server.ts` written for `ng build` looks for the browser's files |
+| `paths` or `emitDecoratorMetadata` in the tsconfig | `resolve: {tsconfigPaths: true}`, and `oxc.decorator` with the metadata off: see [Decorator metadata](migrating-from-ng-build#decorator-metadata) |
+| The dev server's `port`, `host`, `open`, `headers`, `allowedHosts` | `server.port` and the others of the same names. The port is written as 4200 when the target names none, because Vite's own is 5173 |
+| `ssl` with `sslKey` and `sslCert` | `server.https`, which reads both files |
+| `proxyConfig` | `server.proxy` and `preview.proxy`. A JSON file is written into the config as Vite takes it: `/api/**` becomes `/api`, the array form becomes one key per `context`, `pathRewrite` becomes a `rewrite` function and `logLevel` is dropped. A script is imported as it is, and the report says so, since those three are then yours to change: [The proxy](migrating-from-ng-build#the-proxy) |
+| `hmr: false`, `poll`, `watch: false`, `prebundle.exclude` | The plugin's [`hmr: false`](configuration#hmr), `server.watch`, `optimizeDeps.exclude` |
+
+- **Paths start at the project's folder.** That's Vite's root. A file elsewhere in the workspace is written as `join(workspace, '…')`.
+- **What one run does isn't in the config.** `watch`, `progress`, `verbose`, `statsJson` and `namedChunks` are flags of Vite's CLI or have no counterpart.
+- **Some options convert with a line under `To check`.** `aot: false`, `webWorkerTsConfig`, `crossOrigin`, `buildLibsFromSource: false`, an `outputHashing` other than `all`, and the dev server's own `define`, `liveReload: false`, `servePath`, `prebundle: false` and `ssl` without a key each get one, with what takes its place.
+
+### A configuration is a mode
+
+The old target had one set of options per configuration. A Vite config has one per mode, so each configuration becomes the mode of its name, and what it set differently is an expression in `mode`:
+
+```ts
+fileReplacements: mode === 'development' ? [] : [{replace: 'src/environments/environment.ts', with: 'src/environments/environment.prod.ts'}],
+```
+
+`vite build` builds what `ng build` built, the default configuration. `vite build --mode staging` is `ng build --configuration staging`. A mode that names no configuration gets the default one's settings. The dev server runs in the mode `development`, which is the configuration `ng serve` served in a new app; where the dev-server target served another, the new command says so, as in `vite --mode production`.
+
+A target without a `defaultConfiguration` built its options alone. `vite build` runs in the mode `production`, so where a configuration has that name, the new target and scripts run `vite build --mode default` to build the options alone, and the report says it.
+
+A configuration can't change which entry, page, stylesheets or server entry the app has, because those are in `index.html` and in the app's layout, and not in a setting. A target whose configurations differ there is left as it is.
+
+### The page Vite builds from
+
+`ng build` reads `src/index.html` and adds the stylesheets and the entry script as it builds. Vite builds from an `index.html` in its root that already has them. So the generator copies the page to the project's folder and adds what the old target added: a `<link>` for each of `styles` and the entry `<script type="module">`. With a `baseHref` in any configuration, the page's `<base>` becomes `<base href="%BASE_URL%">`, which Vite fills in from `base`.
+
+The old page stays where it was. Nothing reads it once the old target is gone, and the report says to delete it when nothing else names it. With `--keepLegacy` the old target still builds from it, so a change to one page is yours to make in the other. An `index.html` already in the project's folder that isn't the target's page stops the project.
+
+### Build targets in an Nx workspace
+
+Each converted target is written in full in its `project.json`, under the name it had:
+
+```json title="apps/shop/project.json"
+{
+  "targets": {
+    "build": {
+      "cache": true,
+      "executor": "nx:run-commands",
+      "options": {"command": "vite build", "cwd": "{projectRoot}"},
+      "configurations": {
+        "production": {},
+        "development": {"command": "vite build --mode development"}
+      },
+      "defaultConfiguration": "production",
+      "dependsOn": ["^build"],
+      "inputs": ["production", "^production"],
+      "outputs": ["{workspaceRoot}/dist/apps/shop"]
+    },
+    "serve": {
+      "executor": "nx:run-commands",
+      "options": {"command": "vite", "cwd": "{projectRoot}"},
+      "configurations": {
+        "production": {"command": "vite --mode production"},
+        "development": {}
+      },
+      "defaultConfiguration": "development",
+      "continuous": true
+    }
+  }
+}
+```
+
+- **`nx build shop --configuration development` still works.** Every configuration of the old target is one of the new target's, with the command for its mode.
+- **The target keeps when the old one ran and what it left.** `cache`, `dependsOn`, `inputs`, `outputs`, `parallelism` and `continuous` are the old target's, whether it set them itself or took them from `nx.json`. `{options.outputPath}` in `outputs` is written out as the folder, since the new target has no such option, and a target without `outputs` gets the folder Nx took from `outputPath`. In `inputs`, `vite` and the plugin take the place of the builder's packages.
+- **`nx.json` keeps its defaults.** The old executor's default, `"@nx/angular:application": {…}`, stays there for the projects that still run it. Delete it when none does. The one edit a build makes to `nx.json` is with `--keepLegacy`: a default written for the target's name, `"build": {…}`, is copied to `build-legacy`, so the old target resolves to what it was.
+- **`dependsOn: ["^build"]` is carried over as it was.** With `buildLibsFromSource: false` it built the libraries the old target read from `dist/`. The app now compiles them from their source, and the dependency is yours to drop: [Buildable and publishable libraries](nx#buildable-and-publishable-libraries).
+- **A default in `nx.json` that would give the new target options stops the project,** as it does for a test target: one for `nx:run-commands` with options, or one for `build` with options and no executor. The report says which.
+- **With `@nx/vite/plugin` registered,** Nx infers targets from the new `vite.config.mts` as well. The report says so and asks you to look at `nx show project <name>`. It wasn't tried.
+
+### Build targets in an Angular CLI workspace
+
+The `build` and `serve` targets are taken out of `angular.json`, and the scripts in `package.json` run Vite, because the Angular CLI has no builder that runs a command. `ng build` and `ng serve` then have no target for that project.
+
+| The script ran | It runs now |
+|---|---|
+| `ng serve`, `ng build` | `vite`, `vite build`. For a project below the workspace root, with its folder: `vite build projects/admin` |
+| `--configuration staging`, `-c staging`, `ng run app:build:staging` | `--mode staging` |
+| `--watch` on a build, `--port`, `--host` and `--open` on the dev server | The same flags |
+| `npm run codegen && ng build && cp -r dist/app ../server` | `npm run codegen && vite build && cp -r dist/app ../server`: each call for the project among commands joined by `&&` |
+| A call with another flag, such as `--stats-json` or `--proxy-config` | Itself. The script stays as it is, and the report names it with the commands that run Vite |
+
+A project without a script for one of the two gets one: `build` and `start`, or `build:<project>` and `start:<project>` when the workspace has several projects. A name that's taken is left alone, and the report then gives the `npx vite` command.
+
+### Libraries
+
+A build target that runs ng-packagr (`@angular/build:ng-packagr`, `@angular-devkit/build-angular:ng-packagr`, `@nx/angular:package` or `@nx/angular:ng-packagr-lite`) converts to the plugin's library build, in a release of the plugin that has one. No release has one yet. The library build is on its way for Angular 22.4, whose ngp has the partial compilation mode a library needs, so it can't come to the plugin's 22.3 releases. The generator looks for it in the plugin it's part of. Without it the target stays as it is, and the report says why:
+
+```text
+Left 1 as it is:
+  - ui: `build`: it builds a library with ng-packagr, and this release of the plugin has no `library` option to build one with: it comes with the plugin for Angular 22.4
+```
+
+With it, the config is short, because the library build reads `ng-package.json` and the library's `package.json` itself:
+
+```ts title="libs/ui/vite.config.mts"
+import {join} from 'node:path';
+import {ngp} from '@push-based/vite-plugin-ngp';
+import {defineConfig} from 'vite';
+
+const workspace = join(import.meta.dirname, '../..');
+
+// The package build of ui. Written by `nx g @push-based/vite-plugin-ngp:convert` from what
+// the `build` target in libs/ui/project.json said. A configuration there is a mode here:
+// `vite build --mode <configuration>`.
+export default defineConfig(({mode}) => ({
+  root: import.meta.dirname,
+  cacheDir: join(workspace, 'node_modules/.vite', 'ui'),
+  resolve: {tsconfigPaths: true},
+  plugins: [
+    ngp({
+      library: true,
+      tsconfig: mode === 'development' ? 'tsconfig.lib.json' : 'tsconfig.lib.prod.json',
+    }),
+  ],
+}));
+```
+
+- **The target's `tsConfig` is the plugin's `tsconfig`,** by mode where the configurations differ. `project` is `library: {project}` when `ng-package.json` isn't in the project's folder.
+- **`lib.styleIncludePaths` in `ng-package.json` goes to Sass as `loadPaths`** in the config's `css.preprocessorOptions`, since the library build doesn't read include paths from that file.
+- **`rolldown-plugin-dts` is added to `package.json`.** The library build flattens the declarations with it.
+- **The package goes where it went:** `dest` in `ng-package.json`, which is what the Nx target's `outputs` named.
+- **`@nx/angular:ng-packagr-lite` converts with a line under `To check`.** It built a library incrementally for an app that read it from `dist/`. The new target writes the whole package, which an app on the plugin doesn't need: it compiles the library from its source.
+- **`@angular/build:library` and `@nx/angular:library` don't convert.** They find the entry points in `package.json`'s `exports`, and the library build reads an `ng-package.json`.
+
+### Targets that read a converted one
+
+Other targets name the build target or the dev server: a unit-test target builds with `build`, `extract-i18n` reads it, an e2e target starts `serve`. Before it converts, the generator looks through every target of every project for an option that names one of them, as `shop:build` or `shop:build:development`.
+
+| A target that stays names a converted one | What happens |
+|---|---|
+| With `--keepLegacy` | The reference is rewritten to the old target's new name, `shop:build-legacy:development`, and the target runs as it did |
+| A unit-test target converted in the same run | Nothing: it no longer reads the build target |
+| A builder of Angular's, such as a `unit-test` target the generator left alone | The build isn't converted, and the report names the target. Angular's builders read the options of the target they name, which would be gone |
+| `extract-i18n` | The build converts. The report says the target reads nothing any more, and that [`ngp-extract-i18n`](i18n) extracts the messages |
+| `@nx/web:file-server`, in Nx | The build converts, and the target gets `staticFilePath`, the folder it used to take from `outputPath` |
+| Another executor, in Nx | The build converts, since the new target has the old one's name and still runs. The report asks you to check that the executor reads none of the old options |
+| Another builder, in an Angular CLI workspace | The build isn't converted: the target it names would be gone |
+
+So `--targets=build` alone converts nothing for an app whose `unit-test` target stays, unless you pass `--keepLegacy`: that builder builds with the `build` target's options even when it doesn't name the target. Convert both kinds in one run, which is the default.
+
+### What stops a build target
+
+A target that says something a Vite config can't is left exactly as it is, and nothing is written for its project. The report names the project and the reason:
+
+| The target has | Why it stays |
+|---|---|
+| A webpack builder: `@angular-devkit/build-angular:browser`, `@nx/angular:webpack-browser` | Its options are webpack's. Move it to the application builder first, with `ng update @angular/cli --name use-application-builder` |
+| `scripts` | Vite doesn't bundle classic scripts. [Where every option goes](migrating-from-ng-build#where-every-option-goes) says where they go |
+| `loader` | A Vite config says it with `?raw`, `?url` and `assetsInclude`, in the importing file |
+| `deployUrl` | No option of Vite does the same |
+| `serviceWorker`, `subresourceIntegrity`, `security.autoCsp`, `appShell` | The plugin writes none of them |
+| `outputMode: "static"`, or `prerender` without `ssr` | The plugin prerenders as part of a server build |
+| `ssr` with `localize`, `ssr.platform: "neutral"`, `prerender.routesFile`, or `ssr` without `@angular/ssr` installed | [Server rendering](server-rendering) and [Status](status) say what the plugin renders |
+| `styles` with `inject: false`, `index: false`, an `index.output` other than `index.html` | Vite builds one page, `index.html`, with every stylesheet it names |
+| `plugins`, `indexHtmlTransformer`, `esbuildMiddleware` (`@nx/angular`) | They name code for esbuild and the old dev server |
+| Configurations that differ in `browser`, `index`, `styles` or `ssr`, or several default configurations | [A configuration is a mode](converting-a-workspace#a-configuration-is-a-mode) |
+| An entry outside the project's folder, or an entry, page, tsconfig or proxy file that doesn't exist | The page can't load it, or there is nothing to read |
+| An `assets` entry with `followSymlinks` | The plugin's `assets` doesn't follow them |
+| A proxy path with a glob in the middle, such as `/api/*/items` | It has no prefix or regular expression the generator can write for Vite |
+| An option the generator doesn't know | A newer builder may have added it, and dropping it would change the build |
+| A `vite.config` in the project's folder already, an `index.html` there that isn't the target's page, or a target named `build-legacy` with `--keepLegacy` | The generator overwrites nothing of yours |
+| A folder it shares with a project converted in the same run | A folder holds one `vite.config.mts` |
+
+To convert such a project anyway, take the option out of the target, do by hand what the table or [Migrating from ng build](migrating-from-ng-build) says takes its place, and run the generator again. A project with several build targets gets its `build` target converted, or the first one a builder above runs, and the report names the others: a project has one Vite config.
+
+### What changes for your app
+
+The generator aims at the same app from the same sources. These differ from `ng build` all the same:
+
+- **File names.** Vite puts a hash in every file name and writes scripts and styles to `assets/`. A script that looks for `main-*.js` in the output won't find it.
+- **Global stylesheets are separate requests in the dev server,** and one stylesheet in a build, as before.
+- **The plugin's own differences from `ng build` apply:** [What your sources may need](migrating-from-ng-build#what-your-sources-may-need) and [Status](status).
+
+## Unit-test targets
+
+A target converts when it runs `@angular/build:unit-test` or `@nx/angular:unit-test` on the Vitest runner. That builder bundles the specs with esbuild and runs the bundle in Vitest, so it never reads a `vite.config`. A target on Karma or Jest isn't converted; [Testing with Vitest](testing) has the setup to write for those.
+
+### What a converted target keeps
 
 The generator reads the target's options, the defaults `nx.json` gives it, and the build target it names in `buildTarget`, as the builder does. Each of these lands in the new config:
 
@@ -79,7 +312,7 @@ Three things are in every config the generator writes, because the builder does 
 
 `watch`, `ui`, `debug` and the other options that only say how one run goes aren't settings of a config. Pass them to Vitest: `vitest --ui`, `nx test shop --watch`. A target's `configurations` aren't either, apart from the default one, which is read with `options`: the report names the others under `To check`, and a flag or a Vitest mode takes their place.
 
-## In an Nx workspace
+### In an Nx workspace
 
 Nx gets one config for every project, at the workspace root, and one target default:
 
@@ -181,7 +414,7 @@ Things to know:
 - **A default for the builder itself is yours to delete.** A workspace that keys a default by executor, `"@nx/angular:unit-test": {…}`, keeps that entry in `nx.json`, since a project the generator doesn't read may still run the builder. When no `project.json` does any more, the report says so.
 - **A root `vitest.config` of your own is left alone.** The generator then writes `vitest.ngp.config.mts` and `vitest.ngp.setup.ts`, and the targets run `vitest run --config vitest.ngp.config.mts`. It picks that name as well where `nx.json` registers `@nx/vitest`: that plugin loads every `vitest.config` in the workspace to infer targets, and the generator's config throws without a project. With `vitest.config.mts` at the root, Nx 24.1 with the plugin stopped at "Failed to process project graph"; with the other name it loaded. A `vitest.ngp.config.mts` that isn't the generator's stops the run.
 
-## In an Angular CLI workspace
+### In an Angular CLI workspace
 
 Each project gets its own `vitest.config.mts` in its folder and a `test-setup.ts` in its source root, or `test-setup.testbed.ts` where that name is taken. In `angular.json` the `test` target is taken out, with a comment on the lines right above it, and everything else in the file stays as it was. No target replaces it, because the Angular CLI has no builder that runs a command, so the scripts in `package.json` take over:
 
@@ -195,16 +428,7 @@ A `test` script that says more than `ng test` is yours and stays. So does one yo
 
 A later run knows a converted project by the `vitest.config.mts` in its folder, whose first comment names the project. Convert one project, try it, and run the generator again for the rest: the `test` script then runs all of them. One thing is lost with the old target: a project converted alone, whose target said `watch: false`, gets a `test:<project>` script that watches once a second project joins.
 
-## Keeping the old targets
-
-`--keepLegacy` renames each old target instead of deleting it: `test` becomes `test-legacy`, and the new `test` goes in its place. Use it to run the two side by side, on the same sources, before you trust the new one.
-
-- **Nx.** `nx test-legacy ui` runs what `nx test ui` ran before. The default the old target had in `nx.json` moves to `test-legacy` with it, or is copied there while other projects still use it, so the old target resolves to exactly what it was. A project that already has a target named `test-legacy` is left as it is.
-- **Angular CLI.** `test:legacy` is `ng run <project>:test-legacy`, or `test:<project>:legacy` with several projects.
-
-Each run decides for the targets it converts, so one project can keep its old target while the rest don't. When every spec passes under the new target and CI runs it, delete the `test-legacy` targets, their default in `nx.json`, and the `test:legacy` scripts. Nothing the generator wrote refers to them, and a later run doesn't need them.
-
-## What it leaves alone
+### What stops a unit-test target
 
 A target with something the generator can't carry over into a config is left exactly as it is, and nothing is written for that project. The report names the project and the reason:
 
@@ -222,7 +446,7 @@ A target with something the generator can't carry over into a config is left exa
 
 Some things convert with a line under `To check` instead: the build target's `loader`, `conditions` and `externalDependencies`, which [Where every option goes](migrating-from-ng-build#where-every-option-goes) places in a Vite config; `browserViewport`, which is `viewport` on a browser instance; configurations other than the default; and a second unit-test target in one project, which stays as it is because a project has one set of settings.
 
-## What changes for your specs
+### What changes for your specs
 
 The generator aims at the same tests passing. Three things differ from the builder all the same:
 
@@ -230,10 +454,28 @@ The generator aims at the same tests passing. Three things differ from the build
 - **Specs aren't type-checked.** The builder type-checks what it bundles. Vitest strips types, so a type error in a spec no longer fails the run; template errors still do. Run `tsc` on the specs in CI: see [Limits](testing#limits).
 - **The plugin's own differences from JIT and from `ng build` apply:** [Specs written for JIT](testing#specs-written-for-jit) and [What your sources may need](migrating-from-ng-build#what-your-sources-may-need).
 
+## Keeping the old targets
+
+`--keepLegacy` renames each old target instead of deleting it: `test` becomes `test-legacy`, `build` becomes `build-legacy` and `serve` becomes `serve-legacy`. In Nx the new target goes in the old one's place. Use it to run the two side by side, on the same sources, before you trust the new one.
+
+- **Nx.** `nx test-legacy ui` runs what `nx test ui` ran before. The default the old target had in `nx.json` moves to `test-legacy` with it, or is copied there while other projects still use it, so the old target resolves to exactly what it was. A project that already has a target named `test-legacy` is left as it is.
+- **Angular CLI.** `test:legacy` is `ng run <project>:test-legacy`, or `test:<project>:legacy` with several projects. `build:legacy` and `start:legacy` run the old build and dev server the same way.
+- **What named the old target follows it.** `serve-legacy` serves `build-legacy`, and a unit-test or e2e target that stays reads the old target under its new name: [Targets that read a converted one](converting-a-workspace#targets-that-read-a-converted-one).
+- **An app has two pages then.** The old target builds from `src/index.html` and Vite from the copy in the project's folder. A page that is already in the project's folder can't be both, and stops the project.
+
+Each run decides for the targets it converts, so one project can keep its old target while the rest don't. When the new targets do what the old ones did and CI runs them, delete the `-legacy` targets, their default in `nx.json`, and the `:legacy` scripts. Nothing the generator wrote refers to them, and a later run doesn't need them.
+
 ## What it was checked on
 
 - **[large-angular-vite-demo](https://github.com/push-based/large-angular-vite-demo)**, an Nx 24.1 workspace on Angular 22.3 with 708 projects, 202 of them with a `@nx/angular:unit-test` target once its own migration is undone. A dry run took 8.4 seconds on an Apple M4 Max. With `--keepLegacy` the real run converted all 202 and wrote 205 files, and every `project.json` came out byte for byte as the one that workspace's authors wrote by hand, who kept the old targets. Without the flag it converted the same 202 and wrote four files: the config, the setup file, `nx.json` and the one `project.json` whose target had options, since the other 201 targets were `{}` already. The config is the same file either way, and its record is two lines: what most projects set, and the one project that differs. `package.json` wasn't touched: everything was installed. A second real run took 8.5 seconds. With the generated config, `nx run-many -t test` passed all 202 projects, 1,702 spec files and 8,588 tests, in 4 minutes 33 seconds with four projects at a time and Nx's cache off. That run had the old targets kept. Without them the config is the same file, and it was run three times on a machine busy with other work: one, one and five projects failed, each on tests that timed out, and each of those projects passed when run again on its own.
 - **A new `ng new` app on zone.js**, with Angular CLI 22.4.0-next.1: the seven specs above, with the old target kept and with it deleted, and in Chromium nine of nine, two of them reading a component stylesheet and the global one through `getComputedStyle`. The old target passed six of the nine there.
 - **By hand:** the Angular CLI 22.3.2 and Nx 24.2.1, with `--dry-run`, one project and then the rest; and Nx 24.1.1 with `@nx/vitest` registered, where the project graph loads after the conversion and a second run changes nothing. The repo's tests run the generator through Nx 23.3's CLI and through a stand-in for the Angular CLI's tree, then run the converted specs. Configs the generator wrote were run through Prettier 3.6 with six sets of options, and each still counted as unedited in the next run.
 
-Not checked: Windows, happy-dom, and the install step under pnpm and Yarn. Browsers were run through Playwright's Chromium only.
+For build and dev-server targets:
+
+- **The repo's tests** convert three fixture workspaces and then run Vite on what was written. An app as `ng new` leaves it: `vite build` in both modes, checked for the file replacement, the global stylesheet, both asset folders, the source maps and the `define`, and the dev server for the page, a module and the assets. An Nx app, through Nx 23.3's CLI: `nx run shop:build` with `cwd: '{projectRoot}'`, a Sass include path, a stylesheet outside the app's folder and a JSON proxy file. An app on `@angular/ssr`: the build prerenders, and the built `server.js` answers a route rendered on request and serves the browser's files from `browser/`.
+- **A library**, once, by hand: the fixture's `@nx/angular:package` target converted, and `nx run ui:build` wrote the package to `dest`, against the library build as it is in its pull request, which isn't released. The same test runs in the repo wherever the plugin has a library build.
+- **Read, not built:** the generator was run on four workspaces without writing, to see what it converts. [Kavita](https://github.com/Kareadita/Kavita)'s app converts, with five of its seven scripts that call `ng build` or `ng serve`; the two with `--stats-json` and `--proxy-config` stay. [Ghostfolio](https://github.com/ghostfolio/ghostfolio)'s client stops on `serviceWorker` and [paperless-ngx](https://github.com/paperless-ngx/paperless-ngx)'s app on `loader`. On [large-angular-vite-demo](https://github.com/push-based/large-angular-vite-demo), with `--keepLegacy` and a library build assumed, it planned all 707 library targets, each on `@nx/angular:ng-packagr-lite`, in 4.4 to 4.8 seconds over three runs on an Apple M4 Max. Without `--keepLegacy` it planned 506 and left 201, whose kept `test-legacy` target reads `build`. None of the four was built from what the generator wrote.
+- **200 generated targets** with random options and configurations: each mode of the written config has what that configuration's options say.
+
+Not checked: Windows, happy-dom, and the install step under pnpm and Yarn. Browsers were run through Playwright's Chromium only. For a build: no real app was built from a config the generator wrote, `i18n` and a proxy file that is a script were only read back from the config, and nothing was run under `@nx/vite/plugin` or the Angular CLI's own `ng g`.
