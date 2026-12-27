@@ -86,7 +86,7 @@ The [docs site](https://push-based.github.io/vite-plugin-ngp/) is built from [si
 | Type-checking: what it checks, where errors show, what it costs | `site/content/type-checking.md` |
 | Running specs under Vitest | `site/content/testing.md` |
 | i18n: marking, extraction, translation, per-locale builds | `site/content/i18n.md` |
-| An `ng build` option: `fileReplacements`, `budgets`, `polyfills`, or what can't move | `site/content/migrating-from-ng-build.md` |
+| An `ng build` option: `fileReplacements`, `budgets`, `polyfills`, `assets`, or what can't move | `site/content/migrating-from-ng-build.md` |
 | A number measured with `bench/` on the generated apps | `site/content/performance.md`, and the figures: `node bench/charts.mjs` redraws `site/content/charts/` from the result files |
 | A number measured with `bench/` on a real app | `site/content/benchmarks.md` and its figures (same command) |
 | How the real apps are measured, or a new run behind the published numbers | `site/content/benchmarks-method.md` |

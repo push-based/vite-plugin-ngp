@@ -93,8 +93,14 @@ export interface I18nApi {
  * @param ssrDeps Whether the `ssr` environment pre-bundles its dependencies in the dev server, so
  * the prelude's imports are pre-bundled there too, in the first run rather than when the first
  * render discovers them.
+ * @param isCopiedAsset Whether the `assets` option put this file in the bundle.
  */
-export function i18nPlugin(options: I18nOptions, getEntries: (root: string) => string[], ssrDeps = false): Plugin {
+export function i18nPlugin(
+  options: I18nOptions,
+  getEntries: (root: string) => string[],
+  ssrDeps = false,
+  isCopiedAsset: (fileName: string) => boolean = () => false,
+): Plugin {
   const source = typeof options.sourceLocale === 'object' ? options.sourceLocale : {code: options.sourceLocale ?? 'en-US'};
   let config: ResolvedConfig;
   let locales: Locale[] = [];
@@ -266,9 +272,10 @@ export function i18nPlugin(options: I18nOptions, getEntries: (root: string) => s
               if (mapFiles.has(file.fileName)) {
                 continue;
               }
-              const html = file.fileName.endsWith('.html');
               // Each index.html gets its language, and a <base href> that both the relative asset
-              // URLs and Angular's router resolve against.
+              // URLs and Angular's router resolve against. A page the `assets` option copied is
+              // not the app's: it goes to each locale as it is, as it does for the CLI.
+              const html = file.fileName.endsWith('.html') && !isCopiedAsset(file.fileName);
               emit(file.fileName, html ? localizeHtml(String(file.source), locale.code, joinBase(deployBase, locale.subPath)) : file.source);
               continue;
             }
@@ -317,7 +324,12 @@ export function i18nPlugin(options: I18nOptions, getEntries: (root: string) => s
             emit(file.fileName, code);
           }
           for (const file of publicFiles) {
-            emit(path.relative(config.publicDir, file).split(path.sep).join('/'), fs.readFileSync(file));
+            const fileName = path.relative(config.publicDir, file).split(path.sep).join('/');
+            // A copied file at the same path stays, as it does where Vite copies the public
+            // directory itself: before the bundle is written over it.
+            if (!isCopiedAsset(fileName)) {
+              emit(fileName, fs.readFileSync(file));
+            }
           }
         }
       },

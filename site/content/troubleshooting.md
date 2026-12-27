@@ -50,6 +50,13 @@ An option has a value it doesn't take. The message names the option and quotes w
 | `test.extendedDiagnostics must be 'warning'` | `'warning'`, or nothing |
 | `cache.dir must be a path` | A string that isn't empty, relative to Vite's root or absolute |
 | `workspaceRoot must be a path` | The same |
+| `assets[...] must be an object, not "..."` | An object for each entry. angular.json's string form isn't read: a folder is `{glob: '**/*', input: 'src/assets', output: 'assets'}` and a file is `{glob: 'favicon.ico', input: 'src'}` |
+| `assets[...].glob must be a string`, `assets[...].input must be a string` | Both, on every entry: the files as a glob, and the folder the glob starts in |
+| `assets[...].glob must be made of **, *, ?, [abc] and {a,b}` | A glob with no extglob such as `!(*.md)` and no `!` in front. Leave files out with the entry's `ignore` |
+| `assets[...].glob must stay inside input` | A glob with no `..` in it. Point `input` at the folder the files are in |
+| `assets[...].output must be a folder inside the build's output` | A path with no `..` in it |
+| `assets[...].ignore must be an array of globs` | An array of strings |
+| `assets[...].followSymlinks must be left out` | Nothing: the plugin never follows a symlink below `input` |
 
 Fix the value. [Configuration](configuration#options) has every option's type.
 
@@ -136,6 +143,14 @@ With `emitDecoratorMetadata: true` in a tsconfig, Vite's per-file transform emit
 ### The build's output looks stale {#stale-output}
 
 Build once with `cache: false`. If that fixes it, the cache served a module whose key is missing an input, which is a bug: [file it](troubleshooting#file-a-bug). Deleting `node_modules/.vite/vite-plugin-ngp/cache` clears the cache once. [Configuration](configuration#cache)
+
+### `assets: input "..." is not a folder (...), so nothing is copied from it` {#assets-input-missing}
+
+A warning, from `vite build` and when the dev server starts. An [`assets`](configuration#assets) entry's `input` names a folder that isn't there, so the entry copies and serves nothing. The message gives the path as you wrote it and, in brackets, where it resolved to. Most often the path was copied from angular.json, where it starts at the workspace root. Here it starts at Vite's root: with `root: 'apps/shop'`, `apps/shop/src/assets` is `src/assets`. `ng build` says nothing in this case, so an entry that never copied anything under the CLI warns here for the first time. [Migrating from ng build](migrating-from-ng-build#assets)
+
+### `assets: ... is not copied to ..., which the build writes itself` {#assets-not-copied}
+
+A warning from `vite build`. An [`assets`](configuration#assets) entry matched a file whose output path is one of the build's own files, such as `index.html` or a chunk, and the build's file was kept. Change the entry's `output`, or leave the file out with `ignore`. The dev server doesn't know what a build would write, so there the copied file is the one served. [Configuration](configuration#assets)
 
 ### `... budgets exceeded: ...` {#budgets-exceeded}
 

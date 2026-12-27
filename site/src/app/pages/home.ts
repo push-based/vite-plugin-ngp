@@ -87,7 +87,7 @@ export class Home {
     {
       path: 'migrating-from-ng-build',
       title: 'Migrating from ng build',
-      body: 'fileReplacements, budgets and polyfills keep their angular.json names and shapes. The page says where every other build option goes.',
+      body: 'fileReplacements, budgets, polyfills and assets keep their angular.json names and shapes. The page says where every other build option goes.',
     },
   ];
 
