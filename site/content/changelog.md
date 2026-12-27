@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 27 December 2026
+
+### Docs
+
+- Component styles now covers a Sass import that builds under `ng build` and fails under Vite: a `@use` of a package file its `exports` don't list, such as `@use '@ng-select/ng-select/scss/mixins'`. Vite stops with "is not exported under the conditions", and `loadPaths: ['node_modules']` doesn't help. A `resolve.alias` entry for the package's folder fixes it, or a relative path in the stylesheet. [Component styles](styles#unexported-sass-files)
+
 ## 26 December 2026
 
 ### Testing
