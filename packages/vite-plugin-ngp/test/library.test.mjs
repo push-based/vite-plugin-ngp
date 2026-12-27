@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {test} from 'node:test';
+import {createBuilder} from 'vite';
 import {ngp} from '../dist/index.js';
 import {assetFiles, packageFiles, readLibrary} from '../dist/library-package.js';
 import {build, copyFixture, recordingLogger, toolchain} from './fixture.mjs';
@@ -164,6 +165,56 @@ test('an app builds against the package, and its type-check reads the library’
   const source = await read(app, 'src/app.ts');
   await fs.writeFile(path.join(app, 'src/app.ts'), source.replace('[title]="title"', '[title]="5"'));
   await assert.rejects(build(app, {}, {logger: recordingLogger().logger}), /TS2322[^]*'number' is not assignable to type 'string'/);
+});
+
+/**
+ * Every build the watcher finishes, in order: `next()` resolves with the next one, and the ones
+ * that finished before the call are kept for it.
+ */
+function watchedBuilds(watcher) {
+  const finished = [];
+  const waiting = [];
+  watcher.on('event', (event) => {
+    if (event.code !== 'END' && event.code !== 'ERROR') {
+      return;
+    }
+    const resolve = waiting.shift();
+    if (resolve) {
+      resolve(event);
+    } else {
+      finished.push(event);
+    }
+  });
+  return () => (finished.length > 0 ? Promise.resolve(finished.shift()) : new Promise((resolve) => waiting.push(resolve)));
+}
+
+test('vite build --watch writes an edited template and stylesheet', {timeout: 120_000}, async () => {
+  const root = await copyFixture('library', 'watch');
+  const {logger, messages} = recordingLogger();
+  // `build()` in fixture.mjs waits for the build, which in watch mode never ends; this is the same
+  // builder, kept until the test closes the watcher.
+  const builder = await createBuilder({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', customLogger: logger, plugins: ngp({toolchain, library: true}), build: {watch: {}}});
+  const watcher = await builder.build(builder.environments.client);
+  const next = watchedBuilds(watcher);
+  try {
+    assert.equal((await next()).code, 'END', `${messages.errors}`);
+    const dist = path.join(root, 'dist');
+    const before = await read(dist, 'fesm2022/acme-widgets.mjs');
+    assert.ok(before.includes('<em>projected</em>') && before.includes('margin:8px'), 'the first build has the fixture’s panel');
+
+    await fs.writeFile(path.join(root, 'src/lib/panel.component.html'), '<lib-card [title]="heading"><em>edited</em></lib-card>\n');
+    await fs.writeFile(path.join(root, 'src/lib/panel.component.scss'), "@use './tokens';\n\n:host {\n  display: block;\n\n  em {\n    margin: tokens.$panel-gap * 3;\n  }\n}\n");
+    const rebuilt = await next();
+    assert.equal(rebuilt.code, 'END', `${messages.errors}`);
+
+    const code = await read(dist, 'fesm2022/acme-widgets.mjs');
+    assert.ok(code.includes('<em>edited</em>'), 'the rebuilt package has the old template');
+    assert.ok(!code.includes('<em>projected</em>'), 'the rebuilt package has the old template');
+    assert.ok(code.includes('styles: [":host{display:block}:host em{margin:12px}\\n"]'), 'the rebuilt package has the old stylesheet');
+    assert.deepEqual(messages.errors, []);
+  } finally {
+    await watcher.close();
+  }
 });
 
 test('the tsconfig `ng generate library` writes builds, with declarationMap on', async () => {

@@ -71,6 +71,8 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
   const compiled = new Map<string, string | null>();
   /** The library's entry points by the name they're imported under, for `paths`. */
   let ownPaths: Record<string, string[]> = {};
+  /** The templates and stylesheets ngp reads, which the build watches for its modules. */
+  const resources = new Set<string>();
 
   /**
    * The tsconfig's `paths`, restated as absolute paths so a config in another folder can extend
@@ -209,6 +211,7 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
         }
         // ngp reads these itself, so Vite doesn't know the module depends on them.
         for (const dependency of [...(result.templates ?? []), ...(result.styleDependencies ?? [])]) {
+          resources.add(dependency);
           this.addWatchFile(dependency);
         }
         const read = readEachOnce();
@@ -223,6 +226,19 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
         }
         return {code: result.code, map: result.map === '' ? {mappings: ''} : result.map};
       },
+    },
+
+    // `vite build --watch` transforms the component that reads an edited template or stylesheet
+    // again, but ngp still holds the analysis of the old file. Sending the new content to ngp drops
+    // that analysis, as the dev server's hotUpdate does, before the rebuild transforms the component.
+    async watchChange(id, {event}) {
+      if (event === 'delete' || !resources.has(id)) {
+        return;
+      }
+      const content = await fs.promises.readFile(id, 'utf8').catch(() => null);
+      if (content !== null) {
+        await (await getCompiler()).update(id, content, 'watcher');
+      }
     },
 
     // Type errors fail the build. The check starts once every module is transformed, and runs

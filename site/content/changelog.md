@@ -34,10 +34,11 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Libraries
 
-- `vite build` can build an Angular library. With `library: true` the plugin compiles the library with ngp's partial compilation mode and writes the package ng-packagr writes, from the same `ng-package.json`: `fesm2022/` bundles, flattened declarations in `types/`, a `package.json` with `exports`, secondary entry points and assets. It needs `rolldown-plugin-dts` installed. On one library, built both ways and compared by hand, the files were the same as ng-packagr `22.4.0-next.0`'s, and the code the same apart from comments and whitespace. A second small library came out the same but for a chunk's name and how an enum is spelled. An import cycle ng-packagr reports isn't reported, `url()` in styles isn't inlined, `vite build --watch` misses template and stylesheet edits, and Windows wasn't tried. It's on `next` only, since ngp got partial compilation in Angular `22.4.0-next.2`. [Building a library](libraries), [`library`](configuration#library)
+- `vite build` can build an Angular library. With `library: true` the plugin compiles the library with ngp's partial compilation mode and writes the package ng-packagr writes, from the same `ng-package.json`: `fesm2022/` bundles, flattened declarations in `types/`, a `package.json` with `exports`, secondary entry points and assets. It needs `rolldown-plugin-dts` installed. On one library, built both ways and compared by hand, the files were the same as ng-packagr `22.4.0-next.0`'s, and the code the same apart from comments and whitespace. A second small library came out the same but for a chunk's name and how an enum is spelled. An import cycle ng-packagr reports isn't reported, `url()` in styles isn't inlined, and Windows wasn't tried. It's on `next` only, since ngp got partial compilation in Angular `22.4.0-next.2`. [Building a library](libraries), [`library`](configuration#library)
 
 ### Fixes
 
+- `vite build --watch` of a library writes an edited template or stylesheet into the package. It wrote the old one, while an edit to a `.ts` file was picked up. [Building a library](libraries#what-it-writes)
 - The build's type-check no longer fails with `TS5069` when your tsconfig sets `declarationMap`, `declarationDir` or `isolatedDeclarations`. The check turns `declaration` off, which TypeScript doesn't allow next to those three, so it now turns them off too. [Type-checking](type-checking)
 
 ### Docs
