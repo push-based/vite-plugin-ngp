@@ -264,6 +264,6 @@ If your production build relies on any of these, it can't move to the plugin tod
 - **The service worker.** `@angular/service-worker`'s manifest isn't generated.
 - **Critical CSS inlining, subresource integrity and `autoCsp`.**
 
-A library project is no longer on that list. `ng build my-lib` runs ng-packagr, and [`library: true`](configuration#library) makes `vite build` write the same package from the same `ng-package.json`. It's new and was checked on one small library, so build with both and compare before you publish from it: [Building a library](libraries). A library an app imports from source needs none of that; it compiles with the app.
+A library project is no longer on that list. `ng build my-lib` runs ng-packagr, and [`library: true`](configuration#library) makes `vite build` write the same package from the same `ng-package.json`. It's new and was checked on two small libraries, so build with both and compare before you publish from it: [Building a library](libraries). A library an app imports from source needs none of that; it compiles with the app.
 
 [Status and limits](status) has the full list of what the plugin doesn't do yet, beyond build options.

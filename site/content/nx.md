@@ -82,7 +82,7 @@ A library the app reaches through an alias is source to the plugin, like any fil
 
 ## Buildable and publishable libraries
 
-Nx can also build a library on its own: `@nx/angular:package` runs ng-packagr and writes an Angular Package Format bundle to `dist/libs/<name>`, and `@nx/angular:ng-packagr-lite` does a lighter version of that for incremental builds. On `next`, the plugin writes that package too: with [`library: true`](configuration#library), `vite build` reads the library's `ng-package.json` and writes partially compiled bundles, declarations and a `package.json` in ng-packagr's layout. [Building a library](libraries) has the setup and what was checked, which is one small library outside Nx. The plugin's 22.3 releases can't do it, because their ngp has no partial compilation mode: there a library you build keeps ng-packagr.
+Nx can also build a library on its own: `@nx/angular:package` runs ng-packagr and writes an Angular Package Format bundle to `dist/libs/<name>`, and `@nx/angular:ng-packagr-lite` does a lighter version of that for incremental builds. On `next`, the plugin writes that package too: with [`library: true`](configuration#library), `vite build` reads the library's `ng-package.json` and writes partially compiled bundles, declarations and a `package.json` in ng-packagr's layout. [Building a library](libraries) has the setup and what was checked, which is two small libraries outside Nx. The plugin's 22.3 releases can't do it, because their ngp has no partial compilation mode: there a library you build keeps ng-packagr.
 
 What to do depends on why the library is buildable:
 
@@ -167,4 +167,4 @@ Plus the two source patches the Benchmarks page describes: one `export type`, an
 
 - **One workspace, two libraries, 157 components.** A workspace with fifty libraries, or one where apps import each other's code through aliases, hasn't been tried. `tsconfigPaths` and the alias function were each run on its six `paths` and nothing larger.
 - **Nx's own Vite integration is barely tested.** `@nx/vite`'s inferred targets ran one app without libraries; its executors haven't been run at all. Nx's cache needs `outputs` and `inputs` that the example above only starts on.
-- **No library was built inside Nx.** [Building a library](libraries) was checked on a library outside a workspace. A `vite build` target for a library, the `@nx/vite:build` executor with one, and ng-packagr itself haven't been run in an Nx workspace here.
+- **No library was built inside Nx.** [Building a library](libraries) was checked on libraries outside an Nx workspace. A `vite build` target for a library, the `@nx/vite:build` executor with one, and ng-packagr itself haven't been run in an Nx workspace here.

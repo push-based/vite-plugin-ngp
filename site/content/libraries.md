@@ -7,7 +7,7 @@ description: Build an Angular library with vite build. Partially compiled, in ng
 
 This page is for you if you publish an Angular library, or build one for another app to install, and want it built by the same tool as your apps. With [`library: true`](configuration#library), `vite build` writes the package ng-packagr writes, from the same `ng-package.json`: partially compiled code in `fesm2022/`, flattened declarations in `types/`, and a `package.json` with `exports` for each entry point.
 
-It's new, and it's on `next` only: ngp got its partial compilation mode in Angular `22.4.0-next.2`, and the 22.3 releases of the plugin don't have it. It was checked on one small library. Before you publish a release built with it, build the same commit with ng-packagr and compare the two folders. [Limits](libraries#limits) says what wasn't tried.
+It's new, and it's on `next` only: ngp got its partial compilation mode in Angular `22.4.0-next.2`, and the 22.3 releases of the plugin don't have it. It was checked on two small libraries. Before you publish a release built with it, build the same commit with ng-packagr and compare the two folders. [Limits](libraries#limits) says what wasn't tried.
 
 A library inside a workspace that only your own apps import needs none of this: point its path at the source and it compiles with the app. See [Buildable and publishable libraries](nx#buildable-and-publishable-libraries).
 
@@ -52,7 +52,7 @@ dist/
   README.md  LICENSE  testing/README.md
 ```
 
-One library was built both ways, with the plugin and with ng-packagr `22.4.0-next.0`, and the two folders compared by hand, once. The plugin's tests build that library and check the files below, but they don't run ng-packagr:
+That library was built both ways, with the plugin and with ng-packagr `22.4.0-next.0`, and the two folders compared by hand, once. The plugin's tests build that library and check the files below, but they don't run ng-packagr:
 
 | | Compared with ng-packagr |
 |---|---|
@@ -68,6 +68,13 @@ One library was built both ways, with the plugin and with ng-packagr `22.4.0-nex
 - **Nothing is minified**, and `ngDevMode` isn't replaced. Both are the consuming app's job.
 
 That library has six Angular classes: two components, a directive, a pipe, a service and an NgModule. It has a Sass file with a partial, an inline style, a type-only import, assets, and one secondary entry point. An app is then built against the package, and its type-check rejects a wrong type for one of the library's inputs.
+
+A second library, in a workspace laid out like the Angular CLI's, was compared the same way on 27 December 2026. It has eleven Angular classes, and adds what the first one lacks: a `@defer` block, host directives, i18n messages, a generic component, constructor injection and `@Input` with a `transform`. An app built against that package, with the plugin installed from a tarball by npm, rendered in jsdom. The differences:
+
+- **A lazily loaded chunk has another name.** The `@defer` block's component is in `fesm2022/heavy-<hash>.mjs`, where ng-packagr writes `acme-kit-heavy-<hash>.mjs`. Nothing imports it but the bundle next to it.
+- **An enum and a top-level constant are spelled differently**, `var Tone = function(Tone) {...}({})` for `(function(Tone) {...})(Tone || (Tone = {}))` and `var` for `const`.
+- **`exports` lists the entry points in another order.**
+- **No `.d.ts.map` files.** ng-packagr writes them when the tsconfig sets `declarationMap`. This build doesn't, whatever the tsconfig says.
 
 ## What it reads
 
@@ -88,7 +95,7 @@ That library has six Angular classes: two components, a directive, a pipe, a ser
 
 **`package.json`**, next to it. It needs a `name`. The build copies it, adds `module`, `typings`, `exports` and `sideEffects: false`, sets `type` to `module` if it has none, and drops `scripts`, `devDependencies` and tool configuration, as ng-packagr does. Your own `exports` entries are kept.
 
-**A tsconfig**: the [`tsconfig`](configuration#tsconfig) option, or else `tsconfig.lib.prod.json`, `tsconfig.lib.json` or `tsconfig.json` in Vite's root, the first that exists. `compilationMode` in it doesn't matter: a library build is always partial.
+**A tsconfig**: the [`tsconfig`](configuration#tsconfig) option, or else `tsconfig.lib.prod.json`, `tsconfig.lib.json` or `tsconfig.json` in Vite's root, the first that exists. `compilationMode` in it doesn't matter: a library build is always partial. Your code is compiled with that file's options, `useDefineForClassFields` among them, even when a `tsconfig.json` sits closer to it. With `project`, the lookup still starts in Vite's root, not in the library's folder, so set `tsconfig: 'libs/widgets/tsconfig.lib.json'` as well.
 
 ## Secondary entry points
 
@@ -100,7 +107,7 @@ You don't need a `paths` entry for those names. The build maps each of the libra
 
 ## Styles
 
-A component's styles ship inside its code. `styleUrl` files and inline `styles` go through Vite's CSS pipeline, so Sass, Less and PostCSS work as in an app, with [`inlineStyleLanguage`](configuration#inlinestylelanguage) for inline ones. The result is minified with esbuild. ng-packagr minifies component styles too.
+A component's styles ship inside its code. `styleUrl` files and inline `styles` go through Vite's CSS pipeline, so Sass, Less and PostCSS work as in an app, with [`inlineStyleLanguage`](configuration#inlinestylelanguage) for inline ones. The result is minified with esbuild, which also adds the vendor prefixes your browsers need, such as `-webkit-user-select` for Safari. The browsers are the oldest ng-packagr `22.4.0-next.0` supports by default: Chrome, Edge and Firefox 119, and Safari 17. Set Vite's `build.cssTarget` for others; a browserslist config isn't read.
 
 `url()` references in a stylesheet are left as written. ng-packagr inlines them as data URIs by default (`lib.cssUrl`). If your styles reference files, check them in the built package.
 
@@ -145,11 +152,11 @@ The build is Vite's library mode with one plugin in it. The app plugins, the lin
 ## Limits
 
 - **Next only.** It needs the ngp built from Angular `22.4.0-next.2` or later. On a 22.3 release of the plugin the option doesn't exist.
-- **Checked on one small library**, on macOS, with the native engine and once with wasm. Not tried: Windows, a library with i18n messages, `@defer` blocks or host directives, a large library, and a package published to npm and installed from there.
-- **ngp's partial mode is new.** It has one spec file upstream, and Angular's compliance suite doesn't run it yet. One comparison with ng-packagr's output, on one library, is the evidence there is.
+- **Checked on two small libraries**, on macOS, with the native engine, and the first once with wasm. Not tried: Windows, a large library, and a package published to npm and installed from there.
+- **ngp's partial mode is new.** It has one spec file upstream, and Angular's compliance suite doesn't run it yet. Two comparisons with ng-packagr's output, one on each library, are the evidence there is.
 - **An import cycle isn't reported.** When an NgModule-declared component's template uses a component whose file imports it back, ng-packagr stops with `NG3003`. This build writes the package, and whether it works depends on the order the two files end up in.
 - **`url()` in styles isn't inlined**, as [Styles](libraries#styles) says.
 - **No output cache.** [`cache`](configuration#cache) doesn't apply: every library build compiles every module.
-- **`vite build --watch` wasn't tried.**
+- **`vite build --watch` misses edits to templates and stylesheets.** It rebuilds after one, but writes the old template or styles into the package. An edit to a `.ts` file is picked up. Run `vite build` again instead.
 - **`rolldown-plugin-dts` `0.30.5` is the one version run.** `0.31` asks for a newer Rolldown than Vite 8.3.4 brings, so the plugin accepts `^0.30.0` only.
 - **Not read from an app's options:** `fileReplacements`, `budgets`, `polyfills`, `i18n`, `ssr` and `entries` do nothing in a library build.
