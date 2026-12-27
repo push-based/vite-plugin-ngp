@@ -9,10 +9,18 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 27 December 2026
 
+### Libraries
+
+- `vite build` can build an Angular library. With `library: true` the plugin compiles the library with ngp's partial compilation mode and writes the package ng-packagr writes, from the same `ng-package.json`: `fesm2022/` bundles, flattened declarations in `types/`, a `package.json` with `exports`, secondary entry points and assets. It needs `rolldown-plugin-dts` installed. On one library, built both ways and compared by hand, the files were the same as ng-packagr `22.4.0-next.0`'s, and the code the same apart from comments and whitespace. A second small library came out the same but for a chunk's name and how an enum is spelled. An import cycle ng-packagr reports isn't reported, `url()` in styles isn't inlined, `vite build --watch` misses template and stylesheet edits, and Windows wasn't tried. It's on `next` only, since ngp got partial compilation in Angular `22.4.0-next.2`. [Building a library](libraries), [`library`](configuration#library)
+
 ### Migrating
 
 - The `convert` generator moves the build and the dev server too. `nx g @push-based/vite-plugin-ngp:convert`, or `ng g`, now reads each app's `build` and `serve` targets and writes a `vite.config.mts` and an `index.html` in the project's folder, with every configuration as a Vite mode: `vite build --mode staging` builds what `ng build --configuration staging` built. In Nx the targets run Vite under their old names. In an Angular CLI workspace the scripts in `package.json` do. A target with an option a Vite config can't say, such as `scripts`, `loader` or `serviceWorker`, is named and left alone. `--targets=test` or `--targets=build` converts one kind only. A run without it now converts builds as well, so look at `--dry-run` first. See [Build and dev-server targets](converting-a-workspace#build-and-dev-server-targets)
 - The plugin takes angular.json's `assets`, in its object form: `assets: [{glob: '**/*', input: 'src/assets', output: 'assets'}]` copies the files into `vite build`'s output and serves them in the dev server from where they are. It's for what `public/` can't do: files next to your sources or in `node_modules`, a subfolder of the output, part of a folder. `input` starts at Vite's root, and the string form (`"src/assets"`) is an error that says how to write the entry. With `i18n` every locale gets the files, and a copied script counts toward no budget. See [`assets`](configuration#assets) and [Migrating from ng build](migrating-from-ng-build#assets).
+
+### Fixes
+
+- The build's type-check no longer fails with `TS5069` when your tsconfig sets `declarationMap`, `declarationDir` or `isolatedDeclarations`. The check turns `declaration` off, which TypeScript doesn't allow next to those three, so it now turns them off too. [Type-checking](type-checking)
 
 ### Docs
 
