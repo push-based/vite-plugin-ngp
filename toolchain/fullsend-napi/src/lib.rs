@@ -132,11 +132,20 @@ struct Compiler {
     remote_scoped_classes: RwLock<HashSet<String>>,
     /// With `emitTcb`: the type-check block each compile generated on its way, by file.
     compiled_tcbs: Mutex<HashMap<String, Option<String>>>,
+    /// The options other type-check blocks are generated with: the project's, with whitespace
+    /// preserved unless a component says otherwise, as the plugin's `typeCheckHybrid` has them.
+    tcb_options: TransformOptions,
+    tcb_cache: tcb::TcbCache,
 }
 
 impl Compiler {
     /// `Project::open`, or the same project on the host that hands `transform_style` out.
     fn open(tsconfig_path: &Path, config: ProjectConfig, root_dir: &Path, req: &OpenRequest) -> Result<Self> {
+        let tcb_options = TransformOptions {
+            preserve_whitespaces: Some(true),
+            enable_hmr: false,
+            ..config.options.clone()
+        };
         let (project, host) = if req.transform_styles {
             // As `Project::open` sets the analyzer up.
             let analyzer_options = AnalyzerOptions {
@@ -184,6 +193,8 @@ impl Compiler {
             stamp: req.angular_version.clone().filter(|_| req.partial),
             remote_scoped_classes: RwLock::default(),
             compiled_tcbs: Mutex::default(),
+            tcb_options,
+            tcb_cache: tcb::TcbCache::default(),
         })
     }
 
@@ -191,6 +202,22 @@ impl Compiler {
         self.project
             .analyzer()
             .get_metadata_for_file_checked(file_path.to_string())
+            .map_err(Error::from_reason)
+    }
+
+    fn type_check_block(&self, file_path: &str, code: Option<String>) -> Result<Option<String>> {
+        if let Some(tcb) = self.compiled_tcbs.lock().unwrap().get(file_path) {
+            return Ok(tcb.clone());
+        }
+        let code = match code {
+            Some(code) => code,
+            None => match self.project.read_file(Path::new(file_path)) {
+                Ok(code) => code,
+                Err(_) => return Ok(None),
+            },
+        };
+        self.tcb_cache
+            .get(self.project.analyzer(), &self.tcb_options, file_path, &code)
             .map_err(Error::from_reason)
     }
 
@@ -277,10 +304,6 @@ pub struct FullSendCompiler {
     hmr: Option<Compiler>,
     /// The file `hmr` was last pointed at.
     hmr_entry: RefCell<Option<String>>,
-    /// The options type-check blocks are generated with: the project's, with whitespace preserved
-    /// unless a component says otherwise, as the plugin's `typeCheckHybrid` has them.
-    tcb_options: TransformOptions,
-    tcb_cache: RefCell<tcb::TcbCache>,
 }
 
 impl FullSendCompiler {
@@ -317,11 +340,6 @@ impl FullSendCompiler {
         options.i18n_normalize_line_endings_in_icus =
             req.i18n_normalize_line_endings_in_icus.unwrap_or(false);
         options.i18n_use_external_ids = req.i18n_use_external_ids;
-        let tcb_options = TransformOptions {
-            preserve_whitespaces: Some(true),
-            enable_hmr: false,
-            ..config.options.clone()
-        };
         let hmr = req
             .enable_hmr
             .then(|| Compiler::open(&tsconfig_path, config.clone(), root_dir, &req))
@@ -331,8 +349,6 @@ impl FullSendCompiler {
             compiler: Some(Arc::new(compiler)),
             hmr,
             hmr_entry: RefCell::new(None),
-            tcb_options,
-            tcb_cache: RefCell::new(tcb::TcbCache::default()),
         })
     }
 
@@ -490,25 +506,11 @@ impl FullSendCompiler {
     /// The file's type-check block (`.ngtypecheck.ts` content), or null when it has nothing to
     /// check: hybrid's `getTcbForFile`. Generated without compiling the file, and reused until
     /// the file, or a component whose `<ng-content>` it reads, is edited. `code` is the file's
-    /// text, read through the analyzer when left out.
-    #[napi]
-    pub fn get_tcb_for_file(&self, file_path: String, code: Option<String>) -> Result<Option<String>> {
-        let compiler = self.compiler()?;
-        if let Some(tcb) = compiler.compiled_tcbs.lock().unwrap().get(&file_path) {
-            return Ok(tcb.clone());
-        }
-        let project = &compiler.project;
-        let code = match code {
-            Some(code) => code,
-            None => match project.read_file(Path::new(&file_path)) {
-                Ok(code) => code,
-                Err(_) => return Ok(None),
-            },
-        };
-        self.tcb_cache
-            .borrow_mut()
-            .get(project.analyzer(), &self.tcb_options, &file_path, &code)
-            .map_err(Error::from_reason)
+    /// text, read through the analyzer when left out. Made on a compile thread.
+    #[napi(ts_return_type = "Promise<string | null>")]
+    pub fn get_tcb_for_file<'env>(&self, env: &'env Env, file_path: String, code: Option<String>) -> Result<Object<'env>> {
+        let compiler = self.compiler()?.clone();
+        on_thread(env, move || compiler.type_check_block(&file_path, code))
     }
 
     /// The update module for one component, as TypeScript, or null with HMR off or for a class
@@ -570,7 +572,7 @@ impl FullSendCompiler {
             .unwrap()
             .retain(|path, _| !paths.contains(path) && !invalidated.contains(path));
         let stale: Vec<String> = paths.iter().chain(invalidated).cloned().collect();
-        self.tcb_cache.borrow_mut().invalidate(project.analyzer(), &stale);
+        self.compiler()?.tcb_cache.invalidate(project.analyzer(), &stale);
         Ok(())
     }
 }

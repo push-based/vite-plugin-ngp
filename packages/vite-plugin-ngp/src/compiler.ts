@@ -1,4 +1,5 @@
 import * as fs from 'node:fs/promises';
+import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {readConfiguration} from '@angular/compiler-cli';
 import {hmrCandidates} from './hmr-candidates.js';
@@ -175,6 +176,8 @@ export class NgpCompiler {
   private updates: Promise<unknown> = Promise.resolve();
   /** Type-check blocks as last generated, null for files without one. Stale files are dropped. */
   private readonly tcbs = new Map<string, string | null>();
+  /** Counts the edits, for a type-check block that was being made during one. */
+  private edits = 0;
   /**
    * The modules `hybrid` compiled in a one-shot build, by the path Vite names them by. It holds
    * the type-check block of each: `processFile` generates one to report the template's errors.
@@ -219,6 +222,8 @@ export class NgpCompiler {
      * their update modules, without `dependencies`. Null when the compiler emits no HMR code.
      */
     private readonly remoteScoped: Set<string> | null,
+    /** How many type-check blocks to ask for at a time. See generateAtOnce. */
+    private readonly blocksAtOnce: number,
   ) {}
 
   /**
@@ -373,6 +378,8 @@ export class NgpCompiler {
       options.sourceMaps !== false,
       options.preprocessInlineStyle ?? null,
       remoteScoped,
+      // A dev server's check runs beside the page's own compiles, and leaves them most threads.
+      fullSend ? Math.max(1, Math.floor(availableParallelism() / (options.oneShot ? 1 : 4))) : 1,
     );
     // The analyzer follows imports on disk, so it would read the replaced file. Giving it the
     // replacement's content under the replaced file's path makes every file that imports it, and
@@ -784,6 +791,7 @@ export class NgpCompiler {
   private dropStale(file: string, invalidated: string[]): string[] {
     const stale = invalidated.filter((f) => f.endsWith('.ts')).map(vitePath);
     const dropped = [...stale, file];
+    this.edits++;
     this.hybrid.applyInvalidations([], dropped);
     this.typeCheckHybrid.applyInvalidations([], dropped);
     for (const f of dropped) {
@@ -811,11 +819,14 @@ export class NgpCompiler {
     // tsconfig's file list spells them with backslashes on Windows; elsewhere they're in that form
     // already, and resolving each one again would cost every check about 0.5 µs a file.
     const named = path.sep === '/' ? files : new Set(Array.from(files, vitePath));
+    if (this.blocksAtOnce > 1) {
+      await this.generateAtOnce([...named].filter((file) => !this.tcbs.has(file)));
+    }
     for (const file of named) {
       let tcb = this.tcbs.get(file);
       if (tcb === undefined) {
         await new Promise((resolve) => setImmediate(resolve));
-        tcb = await (this.compiled.has(file) ? this.hybrid : this.typeCheckHybrid).getTcbForFile(file);
+        tcb = await this.typeCheckBlock(file);
         this.tcbs.set(file, tcb);
       }
       if (tcb) {
@@ -823,6 +834,27 @@ export class NgpCompiler {
       }
     }
     return blocks;
+  }
+
+  private typeCheckBlock(file: string): Promise<string | null> {
+    return (this.compiled.has(file) ? this.hybrid : this.typeCheckHybrid).getTcbForFile(file);
+  }
+
+  /** Full-send makes blocks on threads of its own, so several are asked for at a time. */
+  private async generateAtOnce(files: string[]): Promise<void> {
+    let next = 0;
+    const worker = async () => {
+      while (next < files.length) {
+        const file = files[next++]!;
+        const edits = this.edits;
+        const tcb = await this.typeCheckBlock(file);
+        // An edit since then may have made it stale: the caller's loop makes that one again.
+        if (edits === this.edits) {
+          this.tcbs.set(file, tcb);
+        }
+      }
+    };
+    await Promise.all(Array.from({length: this.blocksAtOnce}, worker));
   }
 
   /** Every file the analyzer has been sent, by a transform or an edit. */

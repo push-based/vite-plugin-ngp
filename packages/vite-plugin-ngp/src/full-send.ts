@@ -25,7 +25,7 @@ interface FullSendCompiler {
    * The type-check block: the one the file's compile generated, with `emitTcb`, else one made on
    * its own and reused until the file or a component it uses is edited.
    */
-  getTcbForFile(filePath: string, code?: string): string | null;
+  getTcbForFile(filePath: string, code?: string): Promise<string | null>;
   emitHmrUpdateModule(filePath: string, className: string, stylesJson?: string): string | null;
   close(): void;
 }

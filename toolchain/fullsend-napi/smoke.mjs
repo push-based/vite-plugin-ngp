@@ -183,6 +183,18 @@ console.log(`processFile, both compilers: ${compileMs.toFixed(1)} ms`);
 await compareTcbs('(cold)');
 await compareTcbs('(again, full-send from its cache)');
 
+// A build that reads its modules from the output cache asks for every block at once.
+const atOnce = new FullSendCompiler(JSON.stringify({...options, tsconfigPath: tsconfig}));
+const [blocks, blocksMs] = await timed(() => Promise.all(files.map((file) => atOnce.getTcbForFile(file))));
+for (const [i, file] of files.entries()) {
+  if (blocks[i] !== (await fullSend.getTcbForFile(file))) {
+    failures++;
+    console.log(`DIFF tcb at once ${path.relative(repo, file)}`);
+  }
+}
+atOnce.close();
+console.log(`every block at once: ${blocksMs.toFixed(1)} ms`);
+
 // A one-shot build keeps the block each compile generates. With every file compiled at once, on
 // the compile threads, both the blocks and the code have to match what one file at a time gave.
 const oneShot = new FullSendCompiler(JSON.stringify({...options, tsconfigPath: tsconfig, emitTcb: true}));
@@ -194,7 +206,7 @@ for (const [i, file] of files.entries()) {
     differ++;
     console.log(`DIFF at once ${path.relative(repo, file)}`);
   }
-  if (oneShot.getTcbForFile(file) !== fullSend.getTcbForFile(file, code)) {
+  if ((await oneShot.getTcbForFile(file)) !== (await fullSend.getTcbForFile(file, code))) {
     differ++;
     console.log(`DIFF compiled tcb ${path.relative(repo, file)}`);
   }
@@ -228,7 +240,7 @@ if (!(await compile(fullSend, edited, content)).code?.includes('smokeEdit')) {
   console.log('FAIL the edited file compiled without the edit');
   failures++;
 }
-if (!fullSend.getTcbForFile(edited, content)?.includes('smokeEdit')) {
+if (!(await fullSend.getTcbForFile(edited, content))?.includes('smokeEdit')) {
   console.log('FAIL the type-check block kept the old template');
   failures++;
 }

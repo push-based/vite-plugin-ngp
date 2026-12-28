@@ -11,6 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::Mutex;
 
 use ng_analyze::analyzer::class_data::{ComponentData, DecoratorData};
 use ng_analyze::query::QueryContext;
@@ -42,60 +43,77 @@ struct CachedTcb {
     dependencies: HashSet<FileId>,
 }
 
+/// `<ng-content>` selectors of source-file components, as `DependencySelectorsCache`.
+#[derive(Default)]
+struct Selectors {
+    known: HashMap<DependencyKey, Vec<String>>,
+    /// Counts the edits. What a block read before an edit isn't kept after it.
+    edits: u64,
+}
+
 /// Type-check blocks per file, reused until the file or a file it read from is invalidated.
+/// Shared by the compile threads: neither lock is held while a block is generated.
 #[derive(Default)]
 pub struct TcbCache {
-    files: HashMap<String, CachedTcb>,
-    /// `<ng-content>` selectors of source-file components, as `DependencySelectorsCache`.
-    selectors: HashMap<DependencyKey, Vec<String>>,
+    files: Mutex<HashMap<String, CachedTcb>>,
+    selectors: Mutex<Selectors>,
 }
 
 impl TcbCache {
     /// Forgets what `invalidated` changes: their own blocks, the blocks of files that read their
     /// selectors, and their selectors.
-    pub fn invalidate(&mut self, analyzer: &Analyzer, invalidated: &[String]) {
+    pub fn invalidate(&self, analyzer: &Analyzer, invalidated: &[String]) {
         let engine = analyzer.engine();
         let ids: HashSet<FileId> = invalidated
             .iter()
             .map(|path| engine.intern_path(Path::new(path)))
             .collect();
-        self.files.retain(|path, cached| {
+        // Selectors first: `get` holds that lock while it adds a block, so a block from before the
+        // edit is either already in `files` below, or not added.
+        let mut selectors = self.selectors.lock().unwrap();
+        selectors.edits += 1;
+        selectors.known.retain(|(file_id, _, _), _| !ids.contains(file_id));
+        self.files.lock().unwrap().retain(|path, cached| {
             !invalidated.contains(path) && cached.dependencies.is_disjoint(&ids)
         });
-        self.selectors.retain(|(file_id, _, _), _| !ids.contains(file_id));
     }
 
     /// The type-check code of `file_path`, whose text is `content`: from the cache when neither
     /// changed since, else generated.
     pub fn get(
-        &mut self,
+        &self,
         analyzer: &Analyzer,
         options: &TransformOptions,
         file_path: &str,
         content: &str,
     ) -> Result<Option<String>, String> {
-        if let Some(cached) = self.files.get(file_path) {
+        if let Some(cached) = self.files.lock().unwrap().get(file_path) {
             if cached.content == content {
                 return Ok(cached.code.clone());
             }
         }
+        let edits = self.selectors.lock().unwrap().edits;
         let mut dependencies = HashSet::new();
         let code = futures::executor::block_on(generate(
             analyzer,
             options,
             Path::new(file_path),
             content,
-            &mut self.selectors,
+            &self.selectors,
+            edits,
             &mut dependencies,
         ))?;
-        self.files.insert(
-            file_path.to_string(),
-            CachedTcb {
-                content: content.to_string(),
-                code: code.clone(),
-                dependencies,
-            },
-        );
+        let selectors = self.selectors.lock().unwrap();
+        if selectors.edits == edits {
+            self.files.lock().unwrap().insert(
+                file_path.to_string(),
+                CachedTcb {
+                    content: content.to_string(),
+                    code: code.clone(),
+                    dependencies,
+                },
+            );
+        }
         Ok(code)
     }
 }
@@ -107,7 +125,8 @@ async fn generate(
     options: &TransformOptions,
     path: &Path,
     source_text: &str,
-    selectors: &mut HashMap<DependencyKey, Vec<String>>,
+    selectors: &Mutex<Selectors>,
+    edits: u64,
     dependencies: &mut HashSet<FileId>,
 ) -> Result<Option<String>, String> {
     let file_path = path.to_string_lossy().into_owned();
@@ -197,7 +216,7 @@ async fn generate(
     );
     tcb_config.disabled_extended_diagnostics =
         !ng_transform::transform::option_diagnostics(options).is_empty();
-    seed_selectors(selectors, file_id, source_text, &wire.classes, &tcb_templates);
+    seed_selectors(selectors, edits, file_id, source_text, &wire.classes, &tcb_templates);
     let resolved_declarations = resolve_ng_content_selectors(
         analyzer,
         &file_path,
@@ -208,6 +227,7 @@ async fn generate(
         options,
         tcb_config.use_poisoned_data,
         selectors,
+        edits,
         dependencies,
     )
     .await;
@@ -425,7 +445,8 @@ fn to_utf16_offset(offsets: &Utf8ToUtf16, mut byte_offset: u32) -> u32 {
 
 /// `seed_cache_from_file`.
 fn seed_selectors(
-    selectors: &mut HashMap<DependencyKey, Vec<String>>,
+    selectors: &Mutex<Selectors>,
+    edits: u64,
     file_id: FileId,
     source_text: &str,
     classes: &[ClassMetadata],
@@ -444,10 +465,13 @@ fn seed_selectors(
             continue;
         };
         let name_start = to_utf16_offset(&offsets, name_span.start);
-        selectors.insert(
-            (file_id, class_name.clone(), name_start),
-            parsed.ng_content_selectors.clone(),
-        );
+        let mut selectors = selectors.lock().unwrap();
+        if selectors.edits == edits {
+            selectors.known.insert(
+                (file_id, class_name.clone(), name_start),
+                parsed.ng_content_selectors.clone(),
+            );
+        }
     }
 }
 
@@ -470,7 +494,8 @@ async fn resolve_ng_content_selectors(
     tcb_templates: &HashMap<u32, TcbTemplate>,
     options: &TransformOptions,
     use_poisoned_data: bool,
-    cache: &mut HashMap<DependencyKey, Vec<String>>,
+    cache: &Mutex<Selectors>,
+    edits: u64,
     dependencies: &mut HashSet<FileId>,
 ) -> HashMap<u32, Vec<DeclarationMetadata>> {
     let eligible_components: Vec<&ClassMetadata> = classes
@@ -489,6 +514,9 @@ async fn resolve_ng_content_selectors(
     }
     let engine = analyzer.engine();
 
+    // The selectors this block reads, from the shared cache or parsed below.
+    let mut read: HashMap<DependencyKey, Vec<String>> = HashMap::new();
+
     // 1. Missing cross-file source component dependencies, grouped by declaring file.
     let mut missing: HashMap<FileId, HashSet<(String, u32)>> = HashMap::new();
     for cls in &eligible_components {
@@ -504,7 +532,11 @@ async fn resolve_ng_content_selectors(
             }
             dependencies.insert(decl.file_id);
             let key = (decl.file_id, decl.name.clone(), decl.name_span.start);
-            if cache.contains_key(&key) {
+            if read.contains_key(&key) {
+                continue;
+            }
+            if let Some(known) = cache.lock().unwrap().known.get(&key) {
+                read.insert(key, known.clone());
                 continue;
             }
             missing
@@ -546,7 +578,12 @@ async fn resolve_ng_content_selectors(
     }))
     .await;
     for ((dep_file_id, name, name_start, _, _), selectors) in pending.into_iter().zip(parsed) {
-        cache.insert((dep_file_id, name, name_start), selectors);
+        let key = (dep_file_id, name, name_start);
+        let mut cache = cache.lock().unwrap();
+        if cache.edits == edits {
+            cache.known.insert(key.clone(), selectors.clone());
+        }
+        read.insert(key, selectors);
     }
 
     // 3. Each eligible component's declarations, with the selectors filled in.
@@ -594,7 +631,7 @@ async fn resolve_ng_content_selectors(
                     None => None,
                 }
             } else {
-                cache
+                read
                     .get(&(decl.file_id, decl.name.clone(), decl.name_span.start))
                     .cloned()
             };
