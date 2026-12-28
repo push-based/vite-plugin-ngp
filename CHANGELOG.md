@@ -1,3 +1,14 @@
+## 22.3.5 (2026-12-28)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** add an assets option that copies and serves files like angular.json's ([#288](https://github.com/push-based/vite-plugin-ngp/pull/288))
+- **vite-plugin-ngp:** convert build and dev-server targets to vite ([#289](https://github.com/push-based/vite-plugin-ngp/pull/289))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
 ## 22.4.0-next.2.6 (2026-12-28)
 
 ### 🚀 Features
