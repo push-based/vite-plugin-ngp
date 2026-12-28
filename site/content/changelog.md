@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 27 December 2026
 
+### Migrating
+
+- The plugin takes angular.json's `assets`, in its object form: `assets: [{glob: '**/*', input: 'src/assets', output: 'assets'}]` copies the files into `vite build`'s output and serves them in the dev server from where they are. It's for what `public/` can't do: files next to your sources or in `node_modules`, a subfolder of the output, part of a folder. `input` starts at Vite's root, and the string form (`"src/assets"`) is an error that says how to write the entry. With `i18n` every locale gets the files, and a copied script counts toward no budget. See [`assets`](configuration#assets) and [Migrating from ng build](migrating-from-ng-build#assets).
+
 ### Docs
 
 - Component styles now covers a Sass import that builds under `ng build` and fails under Vite: a `@use` of a package file its `exports` don't list, such as `@use '@ng-select/ng-select/scss/mixins'`. Vite stops with "is not exported under the conditions", and `loadPaths: ['node_modules']` doesn't help. A `resolve.alias` entry for the package's folder fixes it, or a relative path in the stylesheet. [Component styles](styles#unexported-sass-files)

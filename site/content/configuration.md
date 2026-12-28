@@ -23,6 +23,7 @@ description: Every option vite-plugin-ngp accepts, its default, and when to chan
 | [`typeChecker`](configuration#typechecker) | `'tsgo' \| 'tsrs'`<br>Default `'tsgo'` | Picks which TypeScript 7 runs that check |
 | [`fileReplacements`](configuration#filereplacements) | `{replace: string; with: string}[]`<br>Default `[]` | Swaps one source file for another, as angular.json does |
 | [`budgets`](configuration#budgets) | `Budget[]`<br>Default `[]` | Checks angular.json's size budgets after `vite build` |
+| [`assets`](configuration#assets) | `AssetPattern[]`<br>Default `[]` | Copies files into the build and serves them in dev, as angular.json's `assets` does |
 | [`polyfills`](configuration#polyfills) | `string[]`<br>Default `[]` | Imports packages or files before your app, zone.js among them |
 | [`inlineStyleLanguage`](configuration#inlinestylelanguage) | `'css' \| 'scss' \| 'sass' \| 'less'`<br>Default `'css'` | Compiles Sass or Less in components' inline `styles`, as angular.json does |
 | [`processInlineCss`](configuration#processinlinecss) | `boolean`<br>Default `true` | Runs PostCSS on plain-CSS inline `styles` and inlines their `@import`s, as the CLI does |
@@ -51,6 +52,7 @@ export default defineConfig({
       typeChecker: 'tsgo',
       fileReplacements: [],
       budgets: [],
+      assets: [],
       polyfills: [],
       inlineStyleLanguage: 'css',
       processInlineCss: true,
@@ -278,6 +280,63 @@ Each entry is one of angular.json's budgets, with the same fields:
 
 A size is a number with `b`, `kb`, `mb` or `gb`, in any case, in powers of 1,000 as the CLI counts them: `'500kB'`, `'1MB'`. A plain number is bytes, and `'10%'` is a share of `baseline`. Only the browser build is measured, after `vite build`. `styleUrl` files are measured as `ng build` measures them, minified. Inline `styles` are measured as written, so they come out larger. [Budgets](migrating-from-ng-build#budgets) says where the sizes differ from `ng build`'s.
 
+### `assets`
+
+- Type: `AssetPattern[]`
+- Default: `[]`
+
+angular.json's `assets`, in its object form: files copied into the build as they are, and served by the dev server from where they are. Use it for what Vite's `public/` folder can't do: files that live next to your sources or in `node_modules`, files that go to a subfolder of the output, and folders you copy only part of.
+
+```ts
+ngp({
+  assets: [
+    {glob: '**/*', input: 'src/assets', output: 'assets'},
+    {glob: 'favicon.ico', input: 'src'},
+    {glob: '**/*', input: 'node_modules/some-icons/svg', output: 'icons', ignore: ['**/*.md']},
+  ],
+});
+```
+
+A file `<input>/<path>` that `glob` matches is built to `<outDir>/<output>/<path>` and served at `<base><output>/<path>`. The first entry above puts `src/assets/img/logo.svg` at `assets/img/logo.svg`.
+
+| Field | What it does |
+|---|---|
+| `glob` | The files to copy, as a glob relative to `input`: `**`, `*`, `?`, `[abc]`, `[^abc]` and `{a,b}`. Dot files match |
+| `input` | The folder the glob starts in, relative to Vite's root, or absolute. It may be outside the root |
+| `output` | The folder the files go to, relative to the build's output folder. Left out, it's the output's root. A `/` at either end changes nothing |
+| `ignore` | Globs, relative to `input`, of files to leave out. An entry that names a folder leaves out everything below it |
+
+An entry copies over from angular.json once two things are checked:
+
+- **`input` starts at Vite's root, not at the workspace root.** With `root: 'apps/shop'`, angular.json's `apps/shop/src/assets` is `src/assets`. A path left as it was names a folder that isn't there, and the plugin warns that it copied nothing from it.
+- **A string becomes an object.** angular.json also takes a path as a string and works out the output folder from the project's source root, which the plugin doesn't know. So a string is an error that says how to write the entry. With a source root of `src`, `"src/favicon.ico"` is `{glob: 'favicon.ico', input: 'src'}`, and `"src/assets"` is `{glob: '**/*', input: 'src/assets', output: 'assets'}`.
+
+What gets copied follows `@angular/build` 22.3.2, checked by giving its own asset resolver and the plugin's the same folder and seven lists of patterns:
+
+- Dot files and dot folders match, so `.well-known/` and `.htaccess` are copied.
+- `.gitkeep`, `.DS_Store` and `Thumbs.db` never are.
+- Only files are copied. An empty folder isn't made.
+- A symlink below `input` is neither followed nor copied. `input` itself can be one, as a package's folder is under pnpm. `followSymlinks` isn't supported, and setting it to `true` is an error.
+- An `input` that isn't a folder copies nothing. The CLI says nothing about it. The plugin warns, because a path left relative to the workspace is the mistake a migration makes.
+
+Where the plugin had to choose, because the CLI's answer depends on which file it happens to write last:
+
+- **Two entries that copy to the same path:** the later entry's file.
+- **A path the build writes itself**, such as `index.html` or a chunk: the build's file, and a warning naming the one that wasn't copied. The dev server has no list of what a build would write, so there the copied file is served.
+- **A file in `public/` at the same path:** the copied one, in the build and in the dev server.
+
+In `vite build` the files go to the browser build only, also with [`ssr`](configuration#ssr). With [`i18n`](configuration#i18n) every locale's folder gets its own copy, as with `ng build --localize`, and a copied `.html` file is left as it is. A copied `.js` or `.css` file counts toward no [budget](configuration#budgets), as in the CLI. Each copied file is a line in Vite's build log.
+
+In the dev server the files aren't copied: a middleware ahead of Vite's own answers `GET` and `HEAD` requests with the file on disk, looked up on each request, so a file you add is served without a restart. It sets `Content-Type` for 30 common extensions and `application/octet-stream` for the rest, sends `Cache-Control: no-cache` and your `server.headers`, and answers a single byte range, which a `<video>` asks for. A copied script or stylesheet is served as written, not transformed as a module of your app. A request with `?import`, which is how Vite marks an import from your code, is left to Vite.
+
+Three limits:
+
+- **`vite build --watch` doesn't watch the files.** An edit to one didn't start a rebuild when we tried it. The next rebuild, started by an edit to a source file, copied the edited file.
+- **Extglobs and negation aren't read.** A `glob` such as `!(*.md)` or `*.+(png|jpg)` is an error. Use `{png,jpg}` and `ignore`.
+- **Not tried on Windows.** The option's tests run on Linux in CI and ran on macOS when it was written. CI's Windows job doesn't run them.
+
+Under Vitest the option does nothing, since specs load no page.
+
 ### `polyfills`
 
 - Type: `string[]`
@@ -448,7 +507,7 @@ The other way is one file: move the `test` block into `vite.config.ts`, add `///
 
 Sharing is safe for most options, because the plugin knows when it runs under Vitest:
 
-- **Ignored under Vitest:** `ssr`, `hmr` and `budgets`. Keep them in the shared file.
+- **Ignored under Vitest:** `ssr`, `hmr`, `budgets` and `assets`. Keep them in the shared file.
 - **Ignored outside Vitest:** `test`. It can sit in the shared file too.
 - **Applied to both:** `fileReplacements`, `inlineStyleLanguage`, `processInlineCss`, `engine`, `toolchain`, `cache` and `workspaceRoot`, which is what you want.
 - **A different default under Vitest:** `tsconfig`, where Vitest looks for `tsconfig.spec.json` first; `entries`, none; and `typeCheck`, off. Setting one of these in the shared file sets it for specs too. `tsconfig: 'tsconfig.app.json'` hands specs a tsconfig that leaves them out, and `typeCheck: true` runs the type-check under Vitest too. Set them where they apply, or leave them out.
@@ -464,6 +523,7 @@ import {
   type I18nOptions,
   type TestOptions,
   type Budget,
+  type AssetPattern,
   type ExtractOptions,
 } from '@push-based/vite-plugin-ngp';
 ```
@@ -472,7 +532,7 @@ import {
 |---|---|
 | `ngp(options?)` | The plugin. It returns an array of Vite plugins, which goes in `plugins` as it is |
 | `NgpPluginOptions` | The options object. Type a config you share between files or projects with it |
-| `SsrOptions`, `I18nOptions`, `TestOptions`, `Budget` | The types of [`ssr`](configuration#ssr), [`i18n`](configuration#i18n), [`test`](configuration#test) and each of [`budgets`](configuration#budgets) |
+| `SsrOptions`, `I18nOptions`, `TestOptions`, `Budget`, `AssetPattern` | The types of [`ssr`](configuration#ssr), [`i18n`](configuration#i18n), [`test`](configuration#test), each of [`budgets`](configuration#budgets) and each of [`assets`](configuration#assets) |
 | `extractMessages(options?)` | What the `ngp-extract-i18n` command runs, for a script of your own. It resolves to `{outFile, messages}`: the file it wrote and how many messages are in it |
 | `ExtractOptions` | `extractMessages`'s options, below |
 
@@ -531,7 +591,8 @@ The plugin takes these from your Vite config. None of them needs a value for the
 | `build.sourcemap` | When no environment of a `vite build` sets it, or `sourcemap` on a Rolldown output, the plugin generates no source map for the modules it compiles and optimizes. The output cache keeps the two kinds of build apart, so turning it on compiles each module once more |
 | `build.outDir` | With `ssr`, the parent of `client/` and `server/`. With `i18n`, the parent of one folder per locale, below each of those |
 | `environments.client.build.outDir`, `environments.ssr.build.outDir` | Win over the folders the plugin picks, when you set them |
-| `base` | With `@angular/ssr`, the app's base href in the server's manifest. With `i18n`, the plugin sets it to `'./'` for `vite build` and `vite preview` |
+| `base` | With `@angular/ssr`, the app's base href in the server's manifest. With `i18n`, the plugin sets it to `'./'` for `vite build` and `vite preview`. With `assets`, the start of every copied file's URL in the dev server |
+| `server.headers` | With `assets`, sent with every copied file the dev server answers with, as Vite sends them with its own files |
 | `server.hmr` | `false`, or `{overlay: false}`, keeps type errors out of the browser's overlay: the plugin leaves its overlay script out of `index.html` |
 | `server.allowedHosts` | With `@angular/ssr`, the dev server's `Host` check. `ssr.allowedHosts` only goes into the build |
 
@@ -572,6 +633,7 @@ You don't configure these, but they explain what you see when you debug:
 - With `fileReplacements`: a `load` hook that returns the replacement's content for the replaced file, and watches the replacement.
 - With `polyfills`: one import per polyfill at the top of each module in `entries`, and under Vitest the setup file above. With `zone.js`, a `transform` in the dev server and a `renderChunk` in builds that rewrite `async` functions with esbuild.
 - With `budgets`: on the browser build, a `transform` that measures each component stylesheet after `vite:css`, and a `generateBundle` hook that checks the sizes and logs the CLI's messages.
+- With `assets`: a dev-server middleware, ahead of Vite's own, that answers a request for a copied file's URL with the file on disk, and on the browser build a `generateBundle` hook with `order: 'post'` that emits each file into the bundle under its output path. Nothing under Vitest.
 - With `i18n`: any `@angular/localize` entry in `polyfills` is dropped. In the dev server: `optimizeDeps.include` with `@angular/localize`, its `init` entry and the dev locale's data, for the `ssr` environment too when `ssr` is on, and an import added to the top of each entry module that sets up `$localize`. In `vite build` and `vite preview`: `base: './'` and `build.copyPublicDir: false`, because the plugin writes every file below `<outDir>/<locale>/` itself, including the public directory. `vite preview` gets a middleware that serves each locale's `index.html` and redirects `/` to a locale. See [Internationalization](i18n).
 
 To watch the plugin work, set `DEBUG=vite-plugin-ngp`. It logs every module ngp compiles, and how long each took, to stderr. For each template update it also logs how long each step took, from the watcher's report to sending the update:
