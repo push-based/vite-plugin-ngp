@@ -1,0 +1,116 @@
+# bench/full-send-refresh only: times a large app's own full build (browser bundle, server bundle
+# and type check) with ngp and with full-send, on GitHub's runners. Nothing is published: the packed
+# plugin goes from the first job to the others in the cache, not as an artifact.
+name: bench-full-build
+
+on:
+  push:
+    branches: [bench/full-send-refresh]
+    paths: [bench/full-build/**, .github/workflows/bench-full-build.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: |
+            toolchain/.cache/rust
+            toolchain/.cache/target
+          key: ngp-${{ runner.os }}-${{ hashFiles('toolchain/versions.env') }}
+      - run: bash toolchain/build.sh native wasm fullsend-native
+      - run: node toolchain/fullsend-napi/smoke.mjs
+      - name: Pack the plugin with this machine's engines
+        run: |
+          pnpm build
+          node toolchain/bundle.mjs --host-only
+          cd packages/vite-plugin-ngp
+          npm pkg set private=true --json
+          mkdir -p ../../packed
+          npm pack --ignore-scripts --pack-destination ../../packed
+          mv ../../packed/*.tgz ../../packed/plugin.tgz
+          tar -tzf ../../packed/plugin.tgz | grep -x package/ngp/engines/fullsend-native/ng_fullsend.node
+      - uses: actions/cache/save@v4
+        with:
+          path: packed
+          key: full-build-plugin-${{ github.run_id }}-${{ github.run_attempt }}
+
+  build:
+    needs: pack
+    # 4 cores and 16 GB of memory for a public repository: what the app's own CI runs on.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [0, 1, 2, 3, 4]
+    env:
+      # As in the app's own CI.
+      NODE_OPTIONS: --max-old-space-size=20480
+    steps:
+      - name: More swap, as in the app's own CI
+        run: |
+          sudo fallocate -l 16G /mnt/more-swap
+          sudo chmod 600 /mnt/more-swap
+          sudo mkswap /mnt/more-swap
+          sudo swapon /mnt/more-swap
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ChristopherPHolder/angular-marketplace
+          ref: dc0b529d799312d9f57f48768242f343e1ee3713
+          path: app/today
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: actions/cache/restore@v4
+        with:
+          path: packed
+          key: full-build-plugin-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+      - name: Install the app twice, as it is and on the packed plugin
+        run: |
+          cp -a app/today app/next
+          node bench/full-build/pin.mjs app/next packed/plugin.tgz
+          (cd app/today && npm ci --no-audit --no-fund)
+          (cd app/next && npm install --force --no-audit --no-fund)
+      - name: Build
+        run: >-
+          node bench/full-build/run.mjs --today app/today --next app/next
+          --rounds 3 --offset ${{ matrix.runner }} --out "$RUNNER_TEMP/full-build-${{ matrix.runner }}.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-build-${{ matrix.runner }}
+          path: ${{ runner.temp }}/full-build-${{ matrix.runner }}.json
+
+  report:
+    needs: build
+    if: always() && needs.build.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: full-build-*
+          path: results
+          merge-multiple: true
+      - run: node bench/full-build/report.mjs results/*.json | tee -a "$GITHUB_STEP_SUMMARY"
