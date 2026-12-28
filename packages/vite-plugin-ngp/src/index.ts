@@ -24,6 +24,7 @@ import {
   usesAngularSsr,
   type AngularSsrFiles,
 } from './angular-ssr.js';
+import {assetsPlugin, validateAssets, type AssetPattern} from './assets.js';
 import {budgetsPlugin, type Budget} from './budgets.js';
 import {NgpCompiler, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
 import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
@@ -61,6 +62,7 @@ import {
 import {seeTroubleshooting} from './troubleshooting.js';
 import {vitePath} from './windows-paths.js';
 
+export type {AssetPattern} from './assets.js';
 export type {Budget} from './budgets.js';
 
 export interface NgpPluginOptions {
@@ -133,6 +135,13 @@ export interface NgpPluginOptions {
    * fails the build, a `maximumWarning` breach logs a warning.
    */
   budgets?: Budget[];
+  /**
+   * Files copied into the build and served by the dev server, like angular.json's `assets`, in
+   * its object form: every file `glob` matches below `input` goes to `output`, at the same path
+   * below it. `input` is relative to Vite's root. Ignored under Vitest. The string form isn't
+   * taken: write `"src/favicon.ico"` as `{glob: 'favicon.ico', input: 'src'}`.
+   */
+  assets?: AssetPattern[];
   /**
    * Modules imported before the app, like angular.json's `polyfills`: package names or files
    * relative to Vite's root. `zone.js` also loads `zone.js/node` on the server, and makes the
@@ -340,12 +349,20 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   // With i18n, the plugin loads `$localize` itself in dev, and builds translate it away, so a
   // `@angular/localize` polyfill is dropped, as the CLI drops it when it inlines translations.
   const polyfills = (options.polyfills ?? []).filter((p) => !(options.i18n && p.startsWith('@angular/localize')));
-  const i18n = options.i18n ? i18nPlugin(options.i18n, () => compiler.api.entries(), !!options.ssr && !isVitest()) : null;
+  validateAssets(options.assets);
+  // Specs load no page, so there is nothing to serve the files to.
+  const assets = options.assets?.length && !isVitest() ? assetsPlugin(options.assets) : null;
+  const i18n = options.i18n
+    ? i18nPlugin(options.i18n, () => compiler.api.entries(), !!options.ssr && !isVitest(), (fileName) => assets?.api.copied(fileName) ?? false)
+    : null;
   return [
     compiler,
     ...(options.fileReplacements?.length ? [fileReplacementsPlugin(options.fileReplacements, replacements)] : []),
     // Measures component stylesheets before the styles plugin scopes them.
     ...(options.budgets?.length ? [budgetsPlugin(options.budgets, compiler.api)] : []),
+    // Ahead of the i18n plugin: both write in `generateBundle` with `order: 'post'`, and i18n has
+    // to find the copied files in the bundle to put them in every locale's folder.
+    ...(assets ? [assets] : []),
     stylesPlugin(compiler.api),
     linkerPlugin(compiler.api, jitCompat),
     optimizerPlugin(compiler.api),

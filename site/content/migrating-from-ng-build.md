@@ -5,7 +5,7 @@ description: Where each angular.json build option goes when an app moves from ng
 
 # Migrating from ng build
 
-You have an app that `ng build` builds from angular.json, with the `@angular/build:application` builder, and you want to know whether it can move to Vite with this plugin. Most of angular.json's build options become Vite config you'd write for any Vite app. Three have no Vite equivalent, so the plugin takes them, under the same names and in the same shapes: `fileReplacements`, `budgets` and `polyfills`. The project's `i18n` block and the `localize` option become the plugin's `i18n` option. A handful of options can't move at all yet. `ng serve`'s options become Vite's `server` options, and the scripts in `package.json` call Vite and Vitest. Then there's your code: `ng build` compiles the app as one program and Vite one file at a time, and a few patterns only the first can compile.
+You have an app that `ng build` builds from angular.json, with the `@angular/build:application` builder, and you want to know whether it can move to Vite with this plugin. Most of angular.json's build options become Vite config you'd write for any Vite app. Four have no Vite equivalent, so the plugin takes them, under the same names and in the same shapes: `fileReplacements`, `budgets`, `polyfills` and `assets`. The project's `i18n` block and the `localize` option become the plugin's `i18n` option. A handful of options can't move at all yet. `ng serve`'s options become Vite's `server` options, and the scripts in `package.json` call Vite and Vitest. Then there's your code: `ng build` compiles the app as one program and Vite one file at a time, and a few patterns only the first can compile.
 
 Read in this order:
 
@@ -86,6 +86,30 @@ One thing catches zone.js apps out on any build tool: in Angular 22.3, component
 
 Under Vitest, specs have no entry module, so the plugin imports the polyfills from a setup file of its own, ahead of yours, as the CLI's `unit-test` builder does with the build target's. With `zone.js` it also loads `zone.js/testing` and runs every test in zone.js's ProxyZone, so `fakeAsync` and `waitForAsync` work, and it still rewrites `async` functions. See [Zone.js and fakeAsync](testing#zone-js-and-fakeasync).
 
+## Assets
+
+`ng new` copies one folder, `public/`, and Vite copies a folder of that name on its own. So `{"glob": "**/*", "input": "public"}` needs nothing.
+
+Everything else goes in the plugin's `assets`, which takes angular.json's object form with the same fields. Two things change on the way:
+
+```ts
+ngp({
+  assets: [
+    // angular.json: "src/favicon.ico"
+    {glob: 'favicon.ico', input: 'src'},
+    // angular.json: "src/assets"
+    {glob: '**/*', input: 'src/assets', output: 'assets'},
+    // angular.json: {"glob": "**/*", "input": "node_modules/some-icons/svg", "output": "icons"}
+    {glob: '**/*', input: 'node_modules/some-icons/svg', output: 'icons'},
+  ],
+});
+```
+
+- **A string becomes an object.** The CLI turns `"src/assets"` into a glob and an output folder, and the output folder is the path below the project's `sourceRoot`. The plugin doesn't read angular.json, so it has no source root to measure from, and a string is an error. For a folder, write `{glob: '**/*', input: <the folder>, output: <its path below sourceRoot>}`. For a file, write `{glob: <its name>, input: <its folder>, output: <the folder's path below sourceRoot>}`, and leave `output` out when the folder is the source root. For a path outside the source root, the CLI measures from the project's root, and outside that from the workspace root.
+- **`input` starts at Vite's root.** angular.json's paths start at the workspace root. In a workspace with one app at its top they're the same folder. In a monorepo, with `root: 'apps/shop'`, `apps/shop/src/assets` becomes `src/assets` and `node_modules/some-icons` becomes `../../node_modules/some-icons`. A path left as it was copies nothing, and the plugin warns about it by name.
+
+`followSymlinks` has no equivalent: the plugin never follows a symlink below `input`. A glob the CLI reads and the plugin doesn't, an extglob such as `!(*.md)`, is an error too, and `ignore` usually says the same. [Configuration](configuration#assets) has what's copied, what's served and what happens when two files want one path.
+
 ## Where every option goes
 
 Every option of `@angular/build:application`, as of Angular 22.3:
@@ -98,7 +122,7 @@ Every option of `@angular/build:application`, as of Angular 22.3:
 | `polyfills` | The plugin's [`polyfills`](migrating-from-ng-build#polyfills-and-zone-js) |
 | `fileReplacements` | The plugin's [`fileReplacements`](migrating-from-ng-build#file-replacements) |
 | `budgets` | The plugin's [`budgets`](migrating-from-ng-build#budgets) |
-| `assets` | Vite's `public/` directory, which is what `ng new`'s default `{"glob": "**/*", "input": "public"}` copies. Other globs need a copy plugin |
+| `assets` | Vite's `public/` directory, which is what `ng new`'s default `{"glob": "**/*", "input": "public"}` copies. Every other entry goes in the plugin's [`assets`](migrating-from-ng-build#assets) |
 | `styles` | `import './styles.css'` in `main.ts`, or a `<link rel="stylesheet" href="/src/styles.css">` in `index.html`. Vite compiles `.scss` once `sass` is installed |
 | `scripts` | Put them in `public/` and add a plain `<script src>` to `index.html`. Vite leaves classic scripts as they are |
 | `baseHref` | Vite's `base`, plus `<base href="%BASE_URL%">` in `index.html`. Vite fills in `%BASE_URL%` from `base` |
