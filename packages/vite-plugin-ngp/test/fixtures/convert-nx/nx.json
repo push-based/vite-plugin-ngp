@@ -1,6 +1,8 @@
 {
   "namedInputs": {"default": ["{projectRoot}/**/*"], "production": ["default", "!{projectRoot}/**/*.spec.ts"]},
   "targetDefaults": {
+    "@nx/angular:application": {"cache": true, "dependsOn": ["^build"], "inputs": ["production", "^production"]},
+    "@nx/angular:package": {"cache": true, "dependsOn": ["^build"], "inputs": ["production", "^production"]},
     // Every project's unit tests.
     "test": {
       "cache": true,

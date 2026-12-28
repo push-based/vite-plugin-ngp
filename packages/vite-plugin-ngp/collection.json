@@ -4,7 +4,7 @@
     "convert": {
       "factory": "./dist/generators/convert/ng.js",
       "schema": "./generators/convert/schema.json",
-      "description": "Move the unit-test targets of an Angular CLI workspace to Vitest with vite-plugin-ngp."
+      "description": "Move the build, dev-server and unit-test targets of an Angular CLI workspace to Vite and Vitest with vite-plugin-ngp."
     }
   }
 }

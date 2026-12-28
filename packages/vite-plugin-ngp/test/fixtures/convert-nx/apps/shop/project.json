@@ -6,15 +6,33 @@
   "targets": {
     "build": {
       "executor": "@nx/angular:application",
+      "outputs": ["{options.outputPath}"],
       "options": {
+        "outputPath": "dist/apps/shop",
         "browser": "apps/shop/src/main.ts",
         "polyfills": ["zone.js"],
         "tsConfig": "apps/shop/tsconfig.app.json",
         "inlineStyleLanguage": "scss",
+        "assets": [{"glob": "**/*", "input": "apps/shop/public"}],
+        "styles": ["libs/ui/src/styles/reset.css", "apps/shop/src/styles.scss"],
         "stylePreprocessorOptions": {"includePaths": ["libs/ui/src/styles"]}
       },
-      "configurations": {"production": {}, "development": {"optimization": false}},
+      "configurations": {"production": {"outputHashing": "all"}, "development": {"optimization": false, "sourceMap": true}},
       "defaultConfiguration": "production"
+    },
+    "serve": {
+      "continuous": true,
+      "executor": "@nx/angular:dev-server",
+      "options": {"port": 4310, "proxyConfig": "apps/shop/proxy.conf.json"},
+      "configurations": {
+        "production": {"buildTarget": "shop:build:production"},
+        "development": {"buildTarget": "shop:build:development"}
+      },
+      "defaultConfiguration": "development"
+    },
+    "serve-static": {
+      "executor": "@nx/web:file-server",
+      "options": {"buildTarget": "shop:build", "spa": true}
     },
     "test": {}
   }

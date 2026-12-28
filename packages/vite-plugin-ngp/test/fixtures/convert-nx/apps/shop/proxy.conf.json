@@ -1,0 +1,3 @@
+{
+  "/api/**": {"target": "http://127.0.0.1:9", "secure": false, "pathRewrite": {"^/api": ""}, "logLevel": "debug"}
+}

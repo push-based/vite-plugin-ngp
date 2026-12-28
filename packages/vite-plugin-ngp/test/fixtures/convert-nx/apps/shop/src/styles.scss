@@ -1,0 +1,8 @@
+// Found through the build target's include path, as the components' styles are.
+@use 'tokens';
+
+body {
+  margin: 0;
+  font-weight: tokens.$price-weight;
+  color: rgb(7, 8, 9);
+}
