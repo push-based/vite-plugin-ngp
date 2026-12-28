@@ -50,6 +50,13 @@ An option has a value it doesn't take. The message names the option and quotes w
 | `test.extendedDiagnostics must be 'warning'` | `'warning'`, or nothing |
 | `cache.dir must be a path` | A string that isn't empty, relative to Vite's root or absolute |
 | `workspaceRoot must be a path` | The same |
+| `assets[...] must be an object, not "..."` | An object for each entry. angular.json's string form isn't read: a folder is `{glob: '**/*', input: 'src/assets', output: 'assets'}` and a file is `{glob: 'favicon.ico', input: 'src'}` |
+| `assets[...].glob must be a string`, `assets[...].input must be a string` | Both, on every entry: the files as a glob, and the folder the glob starts in |
+| `assets[...].glob must be made of **, *, ?, [abc] and {a,b}` | A glob with no extglob such as `!(*.md)` and no `!` in front. Leave files out with the entry's `ignore` |
+| `assets[...].glob must stay inside input` | A glob with no `..` in it. Point `input` at the folder the files are in |
+| `assets[...].output must be a folder inside the build's output` | A path with no `..` in it |
+| `assets[...].ignore must be an array of globs` | An array of strings |
+| `assets[...].followSymlinks must be left out` | Nothing: the plugin never follows a symlink below `input` |
 
 Fix the value. [Configuration](configuration#options) has every option's type.
 
@@ -59,7 +66,7 @@ Fix the value. [Configuration](configuration#options) has every option's type.
 
 ### `no tsconfig found in ...` {#no-tsconfig}
 
-The plugin looks in Vite's root for `tsconfig.app.json`, then `tsconfig.json`, and under Vitest for `tsconfig.spec.json` before both. The message lists the files it tried. It most often means Vite's root isn't your app's folder, such as a `vite.config.ts` at the top of a monorepo with no `root` set. Set `root`, or name the file with the `tsconfig` option, relative to Vite's root. [Configuration](configuration#options)
+The plugin looks in Vite's root for `tsconfig.app.json`, then `tsconfig.json`, and under Vitest for `tsconfig.spec.json` before both. A [library build](libraries#what-it-reads) looks for `tsconfig.lib.prod.json`, `tsconfig.lib.json`, then `tsconfig.json`. The message lists the files it tried. It most often means Vite's root isn't your app's folder, such as a `vite.config.ts` at the top of a monorepo with no `root` set. Set `root`, or name the file with the `tsconfig` option, relative to Vite's root. [Configuration](configuration#options)
 
 ### `ssr.server is ..., and ... does not exist` {#ssr-server-missing}
 
@@ -89,9 +96,9 @@ A `fileReplacements` entry's `with` file is missing. The path resolves from Vite
 
 You deleted a component another template still uses. Angular's error names the element, not the missing file. Search your templates for the selector, and remove the use or restore the component. [Status](status#where-its-weakest)
 
-### A component's styles are gone, with no error {#styles-missing}
+### `NG2008: Could not find stylesheet file` {#styles-missing}
 
-A `styleUrl` that names a missing file isn't reported. Check the path in the decorator, relative to the component's `.ts` file. [Status](status#where-its-weakest)
+A component's `styleUrl` or `styleUrls` names a file that doesn't exist. Check the path in the decorator: it's relative to the component's `.ts` file. The dev server fails the component with this error, and `vite build` stops on it, as `ng build` does. Once the file is there, the component compiles again.
 
 ### A file under `libs/` answers 403 {#libs-403}
 
@@ -137,6 +144,14 @@ With `emitDecoratorMetadata: true` in a tsconfig, Vite's per-file transform emit
 
 Build once with `cache: false`. If that fixes it, the cache served a module whose key is missing an input, which is a bug: [file it](troubleshooting#file-a-bug). Deleting `node_modules/.vite/vite-plugin-ngp/cache` clears the cache once. [Configuration](configuration#cache)
 
+### `assets: input "..." is not a folder (...), so nothing is copied from it` {#assets-input-missing}
+
+A warning, from `vite build` and when the dev server starts. An [`assets`](configuration#assets) entry's `input` names a folder that isn't there, so the entry copies and serves nothing. The message gives the path as you wrote it and, in brackets, where it resolved to. Most often the path was copied from angular.json, where it starts at the workspace root. Here it starts at Vite's root: with `root: 'apps/shop'`, `apps/shop/src/assets` is `src/assets`. `ng build` says nothing in this case, so an entry that never copied anything under the CLI warns here for the first time. [Migrating from ng build](migrating-from-ng-build#assets)
+
+### `assets: ... is not copied to ..., which the build writes itself` {#assets-not-copied}
+
+A warning from `vite build`. An [`assets`](configuration#assets) entry matched a file whose output path is one of the build's own files, such as `index.html` or a chunk, and the build's file was kept. Change the entry's `output`, or leave the file out with `ignore`. The dev server doesn't know what a build would write, so there the copied file is the one served. [Configuration](configuration#assets)
+
 ### `... budgets exceeded: ...` {#budgets-exceeded}
 
 At least one budget's `error` size was exceeded. The lines above the message, marked `✘ [ERROR]`, say which and by how much. Lines marked `▲ [WARNING]` are budgets over their `warning` size, which don't stop the build. Make that part of the app smaller, or raise the budget in `budgets`. [Migrating from ng build](migrating-from-ng-build#budgets)
@@ -144,6 +159,30 @@ At least one budget's `error` size was exceeded. The lines above the message, ma
 ### `Failed to link ... in ...: ...` {#failed-to-link}
 
 The plugin runs Angular's linker over every Angular library the app imports, and the linker couldn't turn one declaration into code. The message names the declaration and the library's file; the text after the last colon is the linker's. When it says `This application depends upon a library published using Angular version ..., which requires Angular version ... or newer`, the library was built with a newer Angular than yours: move your Angular up, or the library down. For anything else, [file a bug](troubleshooting#file-a-bug) naming the library and its version. [How it works](how-it-works#linking-libraries)
+
+## Library builds
+
+These come from `vite build` with [`library`](configuration#library) on.
+
+### `library: ... doesn't exist`, `... has to exist and name the package`, `can't read ...` {#library-project}
+
+The plugin couldn't read the library. It reads three things from the library's folder: `ng-package.json`, the `package.json` next to it, which needs a `name`, and each entry point's entry file, `src/public_api.ts` unless `lib.entryFile` names another. The message names the file it wanted. When the folder itself is wrong, the Vite config probably sits somewhere other than the library: name the library's folder with `library: {project: 'libs/widgets'}`, relative to Vite's root. An `ng-package.js` config isn't read, so move its options into `ng-package.json`. The same entry covers an asset that reads from outside the library's folder or writes outside the package: `assets` only copies from one into the other. [Building a library](libraries#what-it-reads)
+
+### `library: ... is in "dependencies"` {#library-dependencies}
+
+The library's `package.json` lists a package under `dependencies`, and the build stopped, as ng-packagr's does. An app that installs the library would install that package a second time, next to its own copy. Move it to `peerDependencies`, so the app's copy is the one the library uses. If the library really should bring it along, name it in `allowedNonPeerDependencies` in `ng-package.json`; each entry there is a regular expression. [Building a library](libraries#what-it-reads)
+
+### `library: TypeScript can't write the declarations` {#library-declarations}
+
+TypeScript couldn't write a `.d.ts` file for one of the library's modules. Its own errors follow the message, with the file and line. The usual cause is an exported value with no type annotation, whose inferred type names something the declaration file can't import (`TS2742`, and the `TS4...` errors): give that export an explicit type. The declarations are written from the modules ngp compiled, not from your sources, so if the error points at code you didn't write, or ng-packagr builds the same library without it, [file a bug](troubleshooting#file-a-bug). [Building a library](libraries#how-it-works)
+
+### `library: a library build needs rolldown-plugin-dts`, `the installed rolldown-plugin-dts has no createFakeJsPlugin` {#library-rolldown-plugin-dts}
+
+A library's declarations are flattened into one file per entry point by `rolldown-plugin-dts`, the package ng-packagr uses for that step. It's an optional peer of the plugin: an app never needs it, so a library's project installs it itself, with `npm install -D rolldown-plugin-dts@^0.30.0`. The second message means the installed version isn't one the plugin was written against; install one in the range [Compatibility](compatibility#what-the-package-accepts) gives.
+
+### `ng-package.json sets ..., which a library build with vite-plugin-ngp doesn't read` {#library-unread-option}
+
+A warning: the build goes on. `lib.cssUrl`, `lib.styleIncludePaths` and `lib.sass` are ng-packagr's options for stylesheets, and the plugin compiles stylesheets with Vite. Include paths and Sass options go in `css.preprocessorOptions` in the Vite config. `lib.cssUrl` has no counterpart: `url()` references stay as you wrote them, where ng-packagr would inline the files. [Building a library](libraries#styles)
 
 ## Type-checking
 
@@ -244,7 +283,19 @@ An extended diagnostic your tsconfig makes an error, such as an unused standalon
 
 ### `the test module has already been instantiated` {#testbed-already-instantiated}
 
-The second `configureTestingModule` in a file found the first test's TestBed. Add `afterEach(() => getTestBed().resetTestingModule())` to your setup file: Angular registers that itself only when `afterEach` is a global, and Vitest's globals are off by default. [Testing with Vitest](testing#setup-node-on-the-server-platform)
+The second `configureTestingModule` in a file found the first test's TestBed. Nothing resets it between tests: Angular registers that itself only when `afterEach` is a global, and Vitest's globals are off by default. Start TestBed with `setupTestBed()` in your setup file, which registers the reset, or add `afterEach(() => getTestBed().resetTestingModule())` to a setup file you wrote by hand. [Testing with Vitest](testing#setup-node-on-the-server-platform)
+
+### `setupTestBed() runs in a Vitest setup file, with ngp() in the plugins of the Vitest config` {#setup-testbed-outside-vitest}
+
+`setupTestBed()` gets Vitest's `beforeEach` and `afterEach` from a setup file the plugin puts ahead of yours, and didn't find them. Either the config Vitest read has no `ngp()` in its `plugins`, which happens when a project has a `vitest.config.ts` and only `vite.config.ts` calls the plugin, or something other than a Vitest setup file called it. Add `ngp()` to that config and list your file in `test.setupFiles`. [Testing with Vitest](testing#setup-node-on-the-server-platform), [One config or two](configuration#one-config-or-two)
+
+### `Expected to be running in 'ProxyZone', but it was not found` {#not-in-proxy-zone}
+
+`fakeAsync` or `waitForAsync` ran in a test that isn't in zone.js's ProxyZone. The plugin puts every test there when `zone.js` is in `polyfills`, so check three things. The config Vitest reads has to carry the option, not only `vite.config.ts`. `test.polyfills` has to be on, its default: with `false` your own setup file is in charge of the zone. And a setup file of yours that imports `zone.js/plugins/vitest-patch` replaces Vitest's globals with functions that cover fewer calls: the body of `it(name, options, body)` runs outside the zone. Remove that import, since the plugin does the work. [Zone.js and fakeAsync](testing#zone-js-and-fakeasync)
+
+### `The 1st argument inside a fixture must use object destructuring pattern`, with `fakeAsync` {#fake-async-hook-with-fixtures}
+
+A test made with `test.extend` has a `fakeAsync(...)` as its body, or a `beforeEach` or `afterEach` around it has. Vitest reads the parameters of the body and of every hook around such a test to find the fixtures it uses, and the function `fakeAsync` returns takes `...args`. Call `fakeAsync` inside instead: `({answer}) => fakeAsync(() => {...})()` for the body, `beforeEach(() => fakeAsync(() => {...})())` for a hook. [Zone.js and fakeAsync](testing#zone-js-and-fakeasync)
 
 ### `Component '...' has unresolved metadata` {#unresolved-metadata}
 
@@ -252,7 +303,7 @@ The spec overrides a component used only inside `@defer`. Such a component gets 
 
 ### `$localize is not defined`, in a spec {#localize-not-defined}
 
-The `i18n` option sets up `$localize` through your app's entry modules, which specs don't import. Add `import '@angular/localize/init';` at the top of your test setup file. [Internationalization](i18n#limits)
+A spec rendered a component with `i18n` text and nothing loaded `$localize`. With the `i18n` option, or `@angular/localize/init` in `polyfills`, the plugin imports it ahead of your setup files, so the config Vitest reads is missing the option, or sets `test.polyfills: false`. Add the option there, or `import '@angular/localize/init';` at the top of your test setup file. [Internationalization](i18n#specs), [One config or two](configuration#one-config-or-two)
 
 ### A type error in a spec doesn't fail it {#spec-type-errors}
 

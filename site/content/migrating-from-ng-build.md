@@ -5,7 +5,9 @@ description: Where each angular.json build option goes when an app moves from ng
 
 # Migrating from ng build
 
-You have an app that `ng build` builds from angular.json, with the `@angular/build:application` builder, and you want to know whether it can move to Vite with this plugin. Most of angular.json's build options become Vite config you'd write for any Vite app. Three have no Vite equivalent, so the plugin takes them, under the same names and in the same shapes: `fileReplacements`, `budgets` and `polyfills`. The project's `i18n` block and the `localize` option become the plugin's `i18n` option. A handful of options can't move at all yet. `ng serve`'s options become Vite's `server` options, and the scripts in `package.json` call Vite and Vitest. Then there's your code: `ng build` compiles the app as one program and Vite one file at a time, and a few patterns only the first can compile.
+You have an app that `ng build` builds from angular.json, with the `@angular/build:application` builder, and you want to know whether it can move to Vite with this plugin. Most of angular.json's build options become Vite config you'd write for any Vite app. Four have no Vite equivalent, so the plugin takes them, under the same names and in the same shapes: `fileReplacements`, `budgets`, `polyfills` and `assets`. The project's `i18n` block and the `localize` option become the plugin's `i18n` option. A handful of options can't move at all yet. `ng serve`'s options become Vite's `server` options, and the scripts in `package.json` call Vite and Vitest. Then there's your code: `ng build` compiles the app as one program and Vite one file at a time, and a few patterns only the first can compile.
+
+The [`convert` generator](converting-a-workspace) does the move for you where it can: `ng g @push-based/vite-plugin-ngp:convert`, or `nx g`, reads the `build` and `serve` targets and writes the Vite config, the `index.html` and the scripts this page describes. It leaves a target alone when the target says something from [Can't move yet](migrating-from-ng-build#cant-move-yet), or sets `loader`, and names the option. This page is then the reference for what it wrote, and the way to do the rest by hand.
 
 Read in this order:
 
@@ -84,7 +86,31 @@ The plugin decides your app uses zone.js the way the CLI does: `zone.js` is in `
 
 One thing catches zone.js apps out on any build tool: in Angular 22.3, components are `OnPush` unless they say otherwise. A component that relies on zone.js to re-render after a plain field changes needs `changeDetection: ChangeDetectionStrategy.Eager`.
 
-Under Vitest, the plugin imports no polyfills, because specs have no entry module, but it still rewrites `async` functions. A zone.js test setup imports `zone.js` and `zone.js/testing` in its setup file. See [Testing with Vitest](testing).
+Under Vitest, specs have no entry module, so the plugin imports the polyfills from a setup file of its own, ahead of yours, as the CLI's `unit-test` builder does with the build target's. With `zone.js` it also loads `zone.js/testing` and runs every test in zone.js's ProxyZone, so `fakeAsync` and `waitForAsync` work, and it still rewrites `async` functions. See [Zone.js and fakeAsync](testing#zone-js-and-fakeasync).
+
+## Assets
+
+`ng new` copies one folder, `public/`, and Vite copies a folder of that name on its own. So `{"glob": "**/*", "input": "public"}` needs nothing.
+
+Everything else goes in the plugin's `assets`, which takes angular.json's object form with the same fields. Two things change on the way:
+
+```ts
+ngp({
+  assets: [
+    // angular.json: "src/favicon.ico"
+    {glob: 'favicon.ico', input: 'src'},
+    // angular.json: "src/assets"
+    {glob: '**/*', input: 'src/assets', output: 'assets'},
+    // angular.json: {"glob": "**/*", "input": "node_modules/some-icons/svg", "output": "icons"}
+    {glob: '**/*', input: 'node_modules/some-icons/svg', output: 'icons'},
+  ],
+});
+```
+
+- **A string becomes an object.** The CLI turns `"src/assets"` into a glob and an output folder, and the output folder is the path below the project's `sourceRoot`. The plugin doesn't read angular.json, so it has no source root to measure from, and a string is an error. For a folder, write `{glob: '**/*', input: <the folder>, output: <its path below sourceRoot>}`. For a file, write `{glob: <its name>, input: <its folder>, output: <the folder's path below sourceRoot>}`, and leave `output` out when the folder is the source root. For a path outside the source root, the CLI measures from the project's root, and outside that from the workspace root.
+- **`input` starts at Vite's root.** angular.json's paths start at the workspace root. In a workspace with one app at its top they're the same folder. In a monorepo, with `root: 'apps/shop'`, `apps/shop/src/assets` becomes `src/assets` and `node_modules/some-icons` becomes `../../node_modules/some-icons`. A path left as it was copies nothing, and the plugin warns about it by name.
+
+`followSymlinks` has no equivalent: the plugin never follows a symlink below `input`. A glob the CLI reads and the plugin doesn't, an extglob such as `!(*.md)`, is an error too, and `ignore` usually says the same. [Configuration](configuration#assets) has what's copied, what's served and what happens when two files want one path.
 
 ## Where every option goes
 
@@ -98,9 +124,9 @@ Every option of `@angular/build:application`, as of Angular 22.3:
 | `polyfills` | The plugin's [`polyfills`](migrating-from-ng-build#polyfills-and-zone-js) |
 | `fileReplacements` | The plugin's [`fileReplacements`](migrating-from-ng-build#file-replacements) |
 | `budgets` | The plugin's [`budgets`](migrating-from-ng-build#budgets) |
-| `assets` | Vite's `public/` directory, which is what `ng new`'s default `{"glob": "**/*", "input": "public"}` copies. Other globs need a copy plugin |
+| `assets` | Vite's `public/` directory, which is what `ng new`'s default `{"glob": "**/*", "input": "public"}` copies. Every other entry goes in the plugin's [`assets`](migrating-from-ng-build#assets) |
 | `styles` | `import './styles.css'` in `main.ts`, or a `<link rel="stylesheet" href="/src/styles.css">` in `index.html`. Vite compiles `.scss` once `sass` is installed |
-| `scripts` | Put them in `public/` and add a plain `<script src>` to `index.html`. Vite leaves classic scripts as they are |
+| `scripts` | Put them in `public/` and add a plain `<script src>` to `index.html`. Vite leaves classic scripts as they are. For one that lives in `node_modules`, copy it with [`assets`](configuration#assets) and give its tag the `vite-ignore` attribute, which is what the [generator](converting-a-workspace#what-the-new-config-keeps) writes |
 | `baseHref` | Vite's `base`, plus `<base href="%BASE_URL%">` in `index.html`. Vite fills in `%BASE_URL%` from `base` |
 | `deployUrl` | Vite's `base`, or `experimental.renderBuiltUrl` for a CDN. The CLI deprecated it |
 | `define` | Vite's `define`, in the same format: each value is a string of code |
@@ -123,16 +149,16 @@ Every option of `@angular/build:application`, as of Angular 22.3:
 | `crossOrigin` | Vite adds `crossorigin` to the module scripts it injects |
 | `webWorkerTsConfig` | Vite's `new Worker(new URL('./app.worker.ts', import.meta.url), {type: 'module'})`. Untested with the plugin |
 | `statsJson` | No equivalent. `build.manifest` lists the chunks; a bundle visualizer plugin shows their contents |
-| `stylePreprocessorOptions` | Vite's `css.preprocessorOptions`, for example `scss: {loadPaths: ['src/styles']}`. `styleUrl` files go through Vite's CSS pipeline. See [Component styles](styles) |
+| `stylePreprocessorOptions` | Vite's `css.preprocessorOptions`, for example `scss: {loadPaths: ['src/styles']}`. `styleUrl` files go through Vite's CSS pipeline. A load path of `node_modules` doesn't reach a package's Sass file that its `exports` don't list: that `@use` builds under `ng build`, fails under Vite, and needs [an alias or a relative path](styles#unexported-sass-files). See [Component styles](styles) |
 | `inlineStyleLanguage` | The plugin's [`inlineStyleLanguage`](configuration#inlinestylelanguage), with the same values. `<style>` elements in templates stay plain CSS. Your PostCSS config runs on inline styles here too, as under `ng build`; [`processInlineCss: false`](configuration#processinlinecss) turns that off for plain CSS. See [Inline styles](styles#inline-styles) |
 | `localize`, `i18nMissingTranslation` | The plugin's `i18n` option: `locales` names the locales to build, `missingTranslation` replaces `i18nMissingTranslation`. See [Internationalization](i18n) |
 | `i18nDuplicateTranslation` | No equivalent. A message id that appears twice in one translation file is an error. When a locale has several files, the last file's translation wins, with no warning |
 | `server`, `ssr`, `prerender`, `outputMode` | With `@angular/ssr`, `ssr: true` in the plugin. It finds `src/main.server.ts` and `src/server.ts` by name, and `vite build` prerenders what your server routes ask for, as `outputMode: 'server'` does. Change `browserDistFolder` in `server.ts` to `../client`. See [Server rendering](server-rendering#with-angular-ssr) |
 | `security.allowedHosts` | `ssr: {allowedHosts: [...]}` |
 | `appShell` | Not supported |
-| `serviceWorker` | Not supported. `ngsw-config` from `@angular/service-worker` can generate the manifest from the built output, but that's untested here |
-| `subresourceIntegrity` | Not supported |
-| `security` (`autoCsp`) | Not supported |
+| `serviceWorker` | Not supported ([#292](https://github.com/push-based/vite-plugin-ngp/issues/292)). `ngsw-config` from `@angular/service-worker` can generate the manifest from the built output, but that's untested here |
+| `subresourceIntegrity` | Not supported ([#293](https://github.com/push-based/vite-plugin-ngp/issues/293)) |
+| `security` (`autoCsp`) | Not supported ([#294](https://github.com/push-based/vite-plugin-ngp/issues/294)) |
 
 The CLI also reads `.browserslistrc` for its syntax target. Vite doesn't: set `build.target` yourself if you support older browsers than Vite's default, which is the "widely available" Baseline.
 
@@ -200,7 +226,7 @@ The scripts in `package.json` call Vite and Vitest instead of `ng`:
 
 The CLI's `index.html` sits in `src/` and has no script tag: `ng build` adds the script and style tags. Vite's sits in Vite's root, your project root, and has to load the app. Move it up out of `src/` and add `<script type="module" src="/src/main.ts"></script>` at the end of `<body>`. [Getting started](getting-started#3-point-vite-at-your-app) has the whole file. Keep `<base href="/">`. Global styles go in with an import or a `<link>`, as [the table above](migrating-from-ng-build#where-every-option-goes) says under `styles`.
 
-The `test` target is `@angular/build:unit-test` in a recent app, which runs Vitest, or Karma in an older one. Neither reads your `vite.config.ts`. With the plugin you run Vitest yourself, from a `vitest.config.ts` with `ngp()` in its plugins and a setup file that starts TestBed. [Testing with Vitest](testing) has the setup, which DOM to pick, and the switches for specs written for Karma's JIT compile.
+The `test` target is `@angular/build:unit-test` in a recent app, which runs Vitest, or Karma in an older one. Neither reads your `vite.config.ts`. With the plugin you run Vitest yourself, from a `vitest.config.ts` with `ngp()` in its plugins and a setup file that calls the plugin's `setupTestBed()`. For a `unit-test` target on the Vitest runner, `ng g @push-based/vite-plugin-ngp:convert` writes both from what the target says, in the same run that converts the build, and takes the old target out, or keeps it as `test-legacy` with `--keep-legacy`: see [Converting a workspace](converting-a-workspace#unit-test-targets). Written by hand, the rest of this paragraph applies. Carry the build target's `polyfills` into that config: with `zone.js` among them, `fakeAsync` and `waitForAsync` work as they did under `ng test`. [Testing with Vitest](testing) has the setup, which DOM to pick, [what a zone.js app gets](testing#zone-js-and-fakeasync), and the switches for specs written for Karma's JIT compile.
 
 ## What your sources may need
 
@@ -263,6 +289,7 @@ If your production build relies on any of these, it can't move to the plugin tod
 - **Sass or Less in a template's `<style>` element.** Inline `styles`, `styleUrl` files and global styles are fine: Vite compiles those ([Inline styles](styles#inline-styles)).
 - **The service worker.** `@angular/service-worker`'s manifest isn't generated.
 - **Critical CSS inlining, subresource integrity and `autoCsp`.**
-- **A library project.** `ng build my-lib` runs ng-packagr, and the plugin doesn't replace it: it compiles apps, and a library an app imports compiles with the app. Keep ng-packagr for a library you publish. See [Buildable and publishable libraries](nx#buildable-and-publishable-libraries).
+
+A library project is no longer on that list. `ng build my-lib` runs ng-packagr, and [`library: true`](configuration#library) makes `vite build` write the same package from the same `ng-package.json`. It's new and was checked on two small libraries, so build with both and compare before you publish from it: [Building a library](libraries). A library an app imports from source needs none of that; it compiles with the app.
 
 [Status and limits](status) has the full list of what the plugin doesn't do yet, beyond build options.

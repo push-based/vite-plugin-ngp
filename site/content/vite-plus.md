@@ -63,7 +63,7 @@ The scaffolder writes a plain Vite project, and then vp rewrites it the way `vp 
 
 - `vite-plus` in `devDependencies`, and `vite` pointing at `@voidzero-dev/vite-plus-core` through a pnpm catalog and an override in `pnpm-workspace.yaml`.
 - Scripts that call `vp dev`, `vp build`, `vp preview` and `vp test run`, plus `"prepare": "vp config"`.
-- Imports from `vite-plus` in `vite.config.ts` and `vitest.config.ts`, and from `vite-plus/test` in the spec and the setup file. `vitest` leaves `devDependencies`.
+- Imports from `vite-plus` in `vite.config.ts` and `vitest.config.ts`, and from `vite-plus/test` in the spec. The setup file calls the plugin's `setupTestBed()` and imports nothing from Vitest, so it stays as it is. `vitest` leaves `devDependencies`.
 - `plugins: lazyPlugins(() => [ngp()])`, and `fmt`, `lint` and `staged` blocks, in `vite.config.ts`.
 - `AGENTS.md`, `.vite-hooks/`, and a format pass with Oxfmt's defaults.
 
@@ -117,7 +117,7 @@ Move the app off `ng build` first, with [Migrating from ng build](migrating-from
 | Command | What it does with an Angular app |
 |---|---|
 | `vp dev`, `vp build`, `vp preview` | Run Vite+'s Vite with the plugin, exactly as `vite` does. The plugin's type-check runs in both, and its errors fail `vp build` |
-| `vp test` | Runs Vitest 5.1, bundled with Vite+ 1.6.0. Specs and the setup file import from `vite-plus/test`; the [setup](testing#setup-node-on-the-server-platform) is otherwise unchanged. jsdom and browser mode work too, with the provider imported from Vite+: see [Specs on jsdom and in a browser](vite-plus#specs-on-jsdom-and-in-a-browser) |
+| `vp test` | Runs Vitest 5.1, bundled with Vite+ 1.6.0. Specs import from `vite-plus/test`; the [setup](testing#setup-node-on-the-server-platform) is unchanged, and so is the setup file. jsdom and browser mode work too, with the provider imported from Vite+: see [Specs on jsdom and in a browser](vite-plus#specs-on-jsdom-and-in-a-browser) |
 | `vp check` | Formats with Oxfmt, lints with Oxlint, and type-checks `.ts` files with TypeScript 7. It doesn't check templates: a misspelled property in `app.html` passes `vp check` and fails `vp build`, from the plugin's check |
 | `vp lint`, `vp fmt` | The lint and format halves of `vp check`, on their own. Oxlint has no Angular rules; decorators and signals lint clean |
 | `vpx ngp-extract-i18n` | Extracts messages, as `ngp-extract-i18n` does. The `i18n` option's per-locale build works under `vp build` |
@@ -126,7 +126,7 @@ Move the app off `ng build` first, with [Migrating from ng build](migrating-from
 
 ## Specs on jsdom and in a browser
 
-The templates run specs in Node on the server platform. The [jsdom](testing#setup-jsdom) and [browser-mode](testing#setup-browser-mode) setups on the Testing page work under `vp test` too, with two changes: the setup file imports `afterEach` from `vite-plus/test`, and the Playwright provider comes from `vite-plus/test/browser-playwright`. Checked on the `app` template after `vp migrate`, with Vite+ 1.6.0 on 4 December 2026, and in CI on every push.
+The templates run specs in Node on the server platform. The [jsdom](testing#setup-jsdom) and [browser-mode](testing#setup-browser-mode) setups on the Testing page work under `vp test` too, with one change: the Playwright provider comes from `vite-plus/test/browser-playwright`. The setup file is the Testing page's, since `setupTestBed()` takes Vitest's hooks from the plugin, whichever package they come from. Checked on the `app` template after `vp migrate`, with Vite+ 1.6.0 on 4 December 2026, and in CI on every push.
 
 Add the packages with `vp add`. Give `@vitest/browser-playwright` the Vitest version Vite+ bundles, which `vp --version` lists: 5.1.0 in Vite+ 1.6.0. Another version runs, but the install reports an unmet peer.
 
@@ -164,17 +164,16 @@ export default defineConfig({
 ```
 
 ```ts title="src/test-setup.browser.ts"
-import { getTestBed } from '@angular/core/testing';
-import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
-import { afterEach } from 'vite-plus/test';
+import { setupTestBed } from '@push-based/vite-plugin-ngp/testing';
 
-getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
-afterEach(() => getTestBed().resetTestingModule());
+setupTestBed();
 ```
 
 `vp test run` then runs the template's spec on jsdom and in headless Chromium, and `vp check` type-checks both files against Vite+'s types. Keep the server-platform project next to them if your app renders on the server; [Which to pick](testing#which-to-pick) weighs the three.
 
 An app that had these setups before Vite+ needs nothing by hand. `vp migrate` rewrites `@vitest/browser-playwright` in the import to `vite-plus/test/browser-playwright`, moves the package to 5.1.0 through the pnpm catalog, and keeps `vitest` in `devDependencies`, at 5.1.0 through the catalog too. On an app with all three projects, the server platform, jsdom and Chromium all passed after the migration, and so did `vp check`.
+
+An app on zone.js adds `polyfills: ['zone.js']` to `ngp()` in that config, as without Vite+, and `fakeAsync` works in specs that import `it` from `vite-plus/test`: CI runs one on jsdom and in Chromium on every push. [Zone.js and fakeAsync](testing#zone-js-and-fakeasync) has what the plugin does for it.
 
 Browser mode on Firefox and WebKit, and happy-dom, weren't tried, with Vite+ or without it.
 

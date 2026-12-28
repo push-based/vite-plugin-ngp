@@ -33,6 +33,7 @@ Everything the bench knows about this app is in the repo's `bench/real`:
 The measurements are in `bench/results`:
 
 - [`ci-super-productivity.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-super-productivity.json): every metric
+- [`ci-super-productivity.production-build.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-super-productivity.production-build.json): the production build again on 21 December 2026, both tools, which replaces the build in the file above
 
 ## Run it
 

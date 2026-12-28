@@ -1,6 +1,7 @@
 import {afterNextRender, ChangeDetectionStrategy, Component, type ComponentRef, inject, signal, viewChild, ViewContainerRef} from '@angular/core';
 import {DOCUMENT, ViewportScroller} from '@angular/common';
-import {RouterLink, RouterLinkActive, RouterOutlet} from '@angular/router';
+import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
+import {NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router, RouterLink, RouterLinkActive, RouterOutlet} from '@angular/router';
 import {Logo} from './layout/logo';
 import {PushbasedLogo} from './layout/pushbased-logo';
 import {VersionBanner, VersionPicker} from './layout/versions';
@@ -67,6 +68,8 @@ export class App {
   protected readonly theme = signal<Theme | null>(null);
   protected readonly build = SITE_BUILD;
   protected readonly footerColumns = FOOTER_COLUMNS;
+  /** A navigation is loading its page. The header shows a bar, so a slow tap doesn't look ignored. */
+  protected readonly navigating = signal(false);
   /** The search shortcut as the visitor's keyboard labels it. The server can't know, so it says Ctrl K. */
   protected readonly shortcut = signal('Ctrl K');
 
@@ -77,6 +80,16 @@ export class App {
     // The router scrolls to a #fragment with window.scrollTo, which ignores the scroll-padding-top
     // that keeps headings clear of the sticky header. Give it the same offset.
     inject(ViewportScroller).setOffset(() => [0, parseFloat(getComputedStyle(this.document.documentElement).scrollPaddingTop) || 0]);
+
+    inject(Router)
+      .events.pipe(takeUntilDestroyed())
+      .subscribe((event) => {
+        if (event instanceof NavigationStart) {
+          this.navigating.set(true);
+        } else if (event instanceof NavigationEnd || event instanceof NavigationCancel || event instanceof NavigationError) {
+          this.navigating.set(false);
+        }
+      });
 
     afterNextRender(() => {
       this.theme.set(this.currentTheme());

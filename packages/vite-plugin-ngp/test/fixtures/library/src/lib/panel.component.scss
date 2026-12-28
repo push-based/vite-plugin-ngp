@@ -1,0 +1,9 @@
+@use './tokens';
+
+:host {
+  display: block;
+
+  em {
+    margin: tokens.$panel-gap * 2;
+  }
+}

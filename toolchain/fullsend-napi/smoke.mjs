@@ -56,7 +56,7 @@ const typeCheckHybrid = new api.HybridCompiler(analyzer, {
   preserveWhitespaces: true,
   tcbConfig: api.buildTypeCheckingConfig(ngOptions, false),
 });
-const fullSend = new FullSendCompiler(JSON.stringify({...options, tsconfigPath: tsconfig, emitTcb: true, prepareChunk}));
+const fullSend = new FullSendCompiler(JSON.stringify({...options, tsconfigPath: tsconfig, prepareChunk}));
 
 function sourceFiles(dir) {
   return readdirSync(dir, {withFileTypes: true}).flatMap((entry) => {
@@ -102,10 +102,16 @@ function firstNormalizedDifference(a, b) {
 
 let printingOnly = 0;
 
+/** One file through the binding, with its diagnostics parsed and what it left out as null. */
+async function compile(compiler, file, code, styles) {
+  const {code: out = null, map = null, diagnostics} = await compiler.processFile(file, code, styles);
+  return {code: out, map, diagnostics: JSON.parse(diagnostics)};
+}
+
 async function compareFile(file, code) {
   const processed = await hybrid.processFile(file, code, (await analyzer.getMetadataForFile(file)) ?? undefined);
   const expected = processed.magicString.hasChanged() ? processed.magicString.toString() : null;
-  const actual = JSON.parse(fullSend.processFile(file, code));
+  const actual = await compile(fullSend, file, code);
   const name = path.relative(repo, file);
   const checks = [];
   if (actual.code !== expected) {
@@ -122,8 +128,7 @@ async function compareFile(file, code) {
   const expectedDiagnostics = (processed.diagnostics ?? []).map((d) => d.code).join(',');
   const actualDiagnostics = actual.diagnostics.map((d) => d.code).join(',');
   if (expectedDiagnostics !== actualDiagnostics) checks.push(`diagnostics (${expectedDiagnostics} vs ${actualDiagnostics})`);
-  const tcb = actual.tcbCode === null ? '' : ` tcb ${actual.tcbCode.length}B`;
-  console.log(`${checks.length ? 'DIFF' : 'same'} ${name}${actual.code === null ? ' (unchanged)' : ''}${tcb}${checks.length ? ': ' + checks.join(', ') : ''}`);
+  console.log(`${checks.length ? 'DIFF' : 'same'} ${name}${actual.code === null ? ' (unchanged)' : ''}${checks.length ? ': ' + checks.join(', ') : ''}`);
   if (checks.includes('code') && showDiffs) {
     console.log(expected === null || actual.code === null ? `  one side unchanged` : firstNormalizedDifference(expected, actual.code));
   }
@@ -178,20 +183,25 @@ console.log(`processFile, both compilers: ${compileMs.toFixed(1)} ms`);
 await compareTcbs('(cold)');
 await compareTcbs('(again, full-send from its cache)');
 
-// What the adapter used to do for a block: a whole compile on a second compiler.
-const wholeCompile = new FullSendCompiler(JSON.stringify({...options, tsconfigPath: tsconfig, preserveWhitespaces: true, emitTcb: true}));
-let tcbViaCompile = 0;
-let tcbMismatch = 0;
-const [, wholeMs] = await timed(() => {
-  for (const file of files) {
-    const viaCompile = JSON.parse(wholeCompile.processFile(file, readFileSync(file, 'utf8'))).tcbCode;
-    if (viaCompile !== null) tcbViaCompile++;
-    if (viaCompile !== fullSend.getTcbForFile(file, readFileSync(file, 'utf8'))) tcbMismatch++;
+// A one-shot build keeps the block each compile generates. With every file compiled at once, on
+// the compile threads, both the blocks and the code have to match what one file at a time gave.
+const oneShot = new FullSendCompiler(JSON.stringify({...options, tsconfigPath: tsconfig, emitTcb: true}));
+const [together, togetherMs] = await timed(() => Promise.all(files.map((file) => compile(oneShot, file, readFileSync(file, 'utf8')))));
+let differ = 0;
+for (const [i, file] of files.entries()) {
+  const code = readFileSync(file, 'utf8');
+  if (together[i].code !== (await compile(fullSend, file, code)).code) {
+    differ++;
+    console.log(`DIFF at once ${path.relative(repo, file)}`);
   }
-});
-wholeCompile.close();
-console.log(`tcb from a whole processFile: ${tcbViaCompile} blocks in ${wholeMs.toFixed(1)} ms; ${tcbMismatch} differ from getTcbForFile's byte for byte`);
-if (tcbMismatch > 0) failures++;
+  if (oneShot.getTcbForFile(file) !== fullSend.getTcbForFile(file, code)) {
+    differ++;
+    console.log(`DIFF compiled tcb ${path.relative(repo, file)}`);
+  }
+}
+oneShot.close();
+console.log(`every file at once: ${togetherMs.toFixed(1)} ms; ${differ} differ`);
+failures += differ;
 
 // An edit: a new property, used in the template, in one component, sent to both analyzers.
 const contents = new Map();
@@ -214,7 +224,7 @@ const content = await edit(edited, (code) =>
     .replace('(click)="value.set(star)"', '(click)="value.set(star + smokeEdit)"'),
 );
 if (!(await compareFile(edited, content))) failures++;
-if (!JSON.parse(fullSend.processFile(edited, content)).code?.includes('smokeEdit')) {
+if (!(await compile(fullSend, edited, content)).code?.includes('smokeEdit')) {
   console.log('FAIL the edited file compiled without the edit');
   failures++;
 }
@@ -230,7 +240,7 @@ await compareTcbs('(after the edits)', contents);
 
 // The other calls, once each.
 console.log(`optionDiagnostics: ${fullSend.optionDiagnostics()}`);
-console.log(`getMetadataForFile: ${JSON.parse(fullSend.getMetadataForFile(edited)).classes.length} class(es)`);
+console.log(`getMetadataForFile: ${JSON.parse(await fullSend.getMetadataForFile(edited)).classes.length} class(es)`);
 const template = files.map((f) => f.replace(/\.ts$/, '.html')).find((f) => {
   try {
     readFileSync(f);

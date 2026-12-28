@@ -70,6 +70,10 @@ for (const platform of platforms) {
   mkdirSync(path.join(dest, 'engines/native', platform), {recursive: true});
   cpSync(src, path.join(dest, 'engines/native', platform, 'ng_analyze.node'));
 }
+// bench/full-send only: this machine's full-send engine, in a tarball for trying it locally.
+if (args['host-only'] && existsSync(path.join(out, 'engines/fullsend-native/ng_fullsend.node'))) {
+  cpSync(path.join(out, 'engines/fullsend-native'), path.join(dest, 'engines/fullsend-native'), {recursive: true});
+}
 // The addon is loaded with require(), and the package itself is ESM.
 writeFileSync(path.join(dest, 'engines/native/package.json'), '{"type": "commonjs"}\n');
 

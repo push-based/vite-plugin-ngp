@@ -238,6 +238,75 @@ test(`reports planted errors at template locations, and nothing for a clean app,
 });
 }
 
+test('a build takes a compiled module\'s block from the compile, and it is the block the type-check compiler writes', async (t) => {
+  const dir = await fs.mkdtemp(path.join(repo, 'node_modules/.cache-type-check-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const src = path.join(dir, 'src');
+  await fs.mkdir(src, {recursive: true});
+  const tsconfig = path.join(dir, 'tsconfig.json');
+  await fs.writeFile(
+    tsconfig,
+    JSON.stringify({
+      compilerOptions: {strict: true, target: 'ES2022', module: 'preserve', skipLibCheck: true, types: []},
+      angularCompilerOptions: {strictTemplates: true},
+      include: ['src/**/*.ts'],
+    }),
+  );
+  // Whitespace runs, Windows line endings and a multi-line inline template: where a block built
+  // from a whitespace-collapsing parse would point too early.
+  const sources = {'app.ts': APP_TS, 'badge.ts': INLINE_TS, 'main.ts': MAIN_TS.replace(/export function unused[^]*$/, '')};
+  for (const [name, content] of Object.entries(sources)) {
+    await fs.writeFile(path.join(src, name), content);
+  }
+  const template = path.join(src, 'app.html');
+  await fs.writeFile(template, '<h1>\r\n  {{ titel }}\r\n</h1>\r\n\r\n<p>   {{ title }}   </p>\r\n');
+  const files = Object.keys(sources).map((name) => path.join(src, name));
+
+  // `compiled` compiles every module first, as a cold build does. `reused` compiles none, as a
+  // build that reads every module from the output cache does.
+  const calls = {compiled: 0, reused: 0};
+  const create = async (name) => {
+    const compiler = await NgpCompiler.create({toolchainDir, engine: 'native', tsconfig, analyzerTsconfig: tsconfig, enableHmr: false, oneShot: true});
+    t.after(() => compiler.close());
+    // The type-check compiler is private: counting its calls is the only way to see which
+    // compiler a block came from.
+    const generate = compiler.typeCheckHybrid.getTcbForFile.bind(compiler.typeCheckHybrid);
+    compiler.typeCheckHybrid.getTcbForFile = (file) => {
+      calls[name]++;
+      return generate(file);
+    };
+    return compiler;
+  };
+  const compiled = await create('compiled');
+  const reused = await create('reused');
+  for (const file of files) {
+    await compiled.transform(file, await fs.readFile(file, 'utf8'));
+  }
+
+  const fromCompile = await compiled.typeCheckBlocks(files);
+  const fromTypeCheck = await reused.typeCheckBlocks(files);
+  assert.deepEqual(calls, {compiled: 0, reused: files.length}, 'a compiled module is not analyzed a second time for its block');
+  assert.deepEqual([...fromCompile.keys()].map((f) => path.basename(f)), ['app.ts', 'badge.ts']);
+  assert.deepEqual([...fromCompile], [...fromTypeCheck]);
+
+  // And the check puts the errors where ngc does, from the compile's blocks.
+  const typeChecker = new TypeChecker({tsconfig, outDir: path.join(dir, 'node_modules/.vite/type-check'), cwd: dir, checker: 'tsgo'});
+  const {diagnostics} = await typeChecker.check(fromCompile);
+  assert.deepEqual(
+    diagnostics.map((d) => `${path.relative(dir, d.file ?? '')}:${d.line}:${d.column} ${d.code}`),
+    ['src/app.html:2:6 TS2551', 'src/app.ts:6:22 TS2551', 'src/badge.ts:6:20 TS2339'],
+  );
+
+  // An edit drops the block the compile left: the next one is generated from the file as it is now.
+  const fixed = (await fs.readFile(template, 'utf8')).replace('titel', 'title');
+  await fs.writeFile(template, fixed);
+  await compiled.update(template, fixed, 'watcher');
+  await reused.update(template, fixed, 'watcher');
+  const after = await compiled.typeCheckBlocks(files);
+  assert.notEqual(after.get(files[0]), fromCompile.get(files[0]));
+  assert.deepEqual([...after], [...(await reused.typeCheckBlocks(files))]);
+});
+
 test('a missing tsrs is one error naming the option, not a crash', async (t) => {
   // Outside the repo, where nothing resolves tsrs.
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-no-tsrs-'));

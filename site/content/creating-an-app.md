@@ -116,7 +116,7 @@ shop/
 | `src/app/home.ts` | The one route, loaded lazily, with an inline template |
 | `src/app/app.routes.ts`, `app.config.ts` | Routes and providers, as `ng new` writes them |
 | `src/app/app.spec.ts` | One spec, run with TestBed under Vitest |
-| `src/test-setup.ts` | Starts TestBed on the server platform, on Domino's DOM, and resets it after every test. [Testing with Vitest](testing#setup-node-on-the-server-platform) explains why, and has the jsdom and browser-mode setups |
+| `src/test-setup.ts` | Calls the package's `setupTestBed()`, which starts TestBed on the server platform, on Domino's DOM, and resets it around every test. [Testing with Vitest](testing#setup-node-on-the-server-platform) explains why, and has the jsdom and browser-mode setups |
 | `tsconfig.json` | Compiler options and `angularCompilerOptions`, with `strictTemplates` on. The other two extend it |
 | `tsconfig.app.json` | What the plugin reads in the dev server and `vite build`. It leaves out specs and the setup file |
 | `tsconfig.spec.json` | What the plugin reads under Vitest, which looks for it first |

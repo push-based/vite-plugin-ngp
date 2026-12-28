@@ -1,6 +1,6 @@
 ---
 title: Migrating inside an Nx workspace
-description: Move one Angular app of an Nx workspace to vite-plugin-ngp while the rest stays on Nx, its libraries compiled from source; buildable ones stay on ng-packagr.
+description: Move one Angular app of an Nx workspace to vite-plugin-ngp while the rest stays on Nx, its libraries compiled from source, or built as packages on next.
 ---
 
 # Migrating inside an Nx workspace
@@ -82,17 +82,17 @@ A library the app reaches through an alias is source to the plugin, like any fil
 
 ## Buildable and publishable libraries
 
-Nx can also build a library on its own: `@nx/angular:package` runs ng-packagr and writes an Angular Package Format bundle to `dist/libs/<name>`, and `@nx/angular:ng-packagr-lite` does a lighter version of that for incremental builds. The plugin replaces neither. It compiles apps, and it has nothing that writes a library: no `.d.ts` files, no partially compiled `ɵɵngDeclare` output, no FESM bundle. Those come from ngc in partial compilation mode, which is what ng-packagr runs; the plugin only uses ngp's optimize mode, which compiles an app. [Decision 55](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#55-compile-apps-not-libraries) has the reasoning.
+Nx can also build a library on its own: `@nx/angular:package` runs ng-packagr and writes an Angular Package Format bundle to `dist/libs/<name>`, and `@nx/angular:ng-packagr-lite` does a lighter version of that for incremental builds. On `next`, the plugin writes that package too: with [`library: true`](configuration#library), `vite build` reads the library's `ng-package.json` and writes partially compiled bundles, declarations and a `package.json` in ng-packagr's layout. [Building a library](libraries) has the setup and what was checked, which is two small libraries outside Nx. The plugin's 22.3 releases can't do it, because their ngp has no partial compilation mode: there a library you build keeps ng-packagr.
 
 What to do depends on why the library is buildable:
 
-- **To publish it.** Keep `nx build my-lib`. ng-packagr's patch releases don't line up with Angular's: `22.3.0` is on npm, and there is no `22.3.2`. Use the newest ng-packagr of your Angular minor. `ng-packagr@22.3.0` asks for `@angular/compiler-cli` `^22.0.0`, so it installs next to Angular `22.3.2`. That's as far as it was checked: nobody has run it in this repo.
+- **To publish it.** On `next`, a `vite build` target can replace the ng-packagr one: [In an Nx workspace](libraries#in-an-nx-workspace) has the target, and `nx g @push-based/vite-plugin-ngp:convert` writes it from the ng-packagr one. It was run inside Nx on one small library. Build with both and compare the two folders before you publish from it. On 22.3, keep `nx build my-lib`. ng-packagr's patch releases don't line up with Angular's: `22.3.0` is on npm, and there is no `22.3.2`. Use the newest ng-packagr of your Angular minor. `ng-packagr@22.3.0` asks for `@angular/compiler-cli` `^22.0.0`, so it installs next to Angular `22.3.2`. That's as far as it was checked: nobody has run it in this repo.
 - **For incremental builds, so the app doesn't recompile it.** Point its path in `tsconfig.base.json`, or its alias, at the library's source, `libs/<name>/src/index.ts`, instead of `dist/libs/<name>`. The plugin compiles a file when it's asked for, so there's nothing to gain from building the library ahead of the app, and an edit in the library updates the page in place instead of waiting for `nx build my-lib`.
-- **To consume it built, from `dist/`.** Untested. It should work: the plugin's linker runs on any JavaScript module that contains partially compiled declarations, wherever it lives, in builds and in the dev server's transform. What's untested is whether Vite's dependency pre-bundling in the dev server sees an aliased `dist/` folder, which decides whether the library is linked once at startup or per module.
+- **To consume it built, from `dist/`.** Tested for a build, with the package copied into `node_modules`: the plugin's test builds a library, installs it that way and builds an app against it. Through an alias to `dist/` it's untested. It should work: the plugin's linker runs on any JavaScript module that contains partially compiled declarations, wherever it lives, in builds and in the dev server's transform. What's untested is whether Vite's dependency pre-bundling in the dev server sees an aliased `dist/` folder, which decides whether the library is linked once at startup or per module.
 
 ## Nx targets
 
-`@nx/vite` has executors, `@nx/vite:dev-server` and `@nx/vite:build`, and a plugin that infers `serve` and `build` targets from a `vite.config` file. The executors weren't tried with the plugin, and neither was on Ghostfolio; the bench runs Vite's CLI directly. The inferred targets were tried once, on one app from `create-ngp` in a new Nx 24.1 workspace, and work: `nx build` and `nx serve` ran it. Nx caches neither unless `targetDefaults` says so, and under Vite+ `nx serve` needs a script: [In an Nx workspace](vite-plus#in-an-nx-workspace) has both. The plain way, which needs nothing installed:
+`@nx/vite` has a plugin that infers `serve` and `build` targets from a `vite.config` file. Its executors, `@nx/vite:dev-server` and `@nx/vite:build`, are gone in Nx 24: `@nx/vite` 24.2.1 ships an empty `executors.json`. Neither was tried on Ghostfolio; the bench runs Vite's CLI directly. The inferred targets were tried once, on one app from `create-ngp` in a new Nx 24.1 workspace, and work: `nx build` and `nx serve` ran it. Nx caches neither unless `targetDefaults` says so, and under Vite+ `nx serve` needs a script: [In an Nx workspace](vite-plus#in-an-nx-workspace) has both. The plain way, which needs nothing installed:
 
 ```json title="apps/client/project.json"
 {
@@ -111,6 +111,8 @@ What to do depends on why the library is buildable:
 ```
 
 Keep the `@nx/angular` targets under other names while you compare the two. The plugin doesn't read `project.json`, so nothing in it conflicts.
+
+`nx g @push-based/vite-plugin-ngp:convert` writes these targets for you. For an app whose `build` runs `@nx/angular:application` it writes the `vite.config.mts` in the app's folder, its `index.html`, and `build` and `serve` targets like the two above, with a command for each configuration and the old target's `cache`, `dependsOn`, `inputs` and `outputs`. A `test` target that runs `@nx/angular:unit-test` or `@angular/build:unit-test` converts in the same run: one Vitest config for the workspace and a target default in place of the old ones. `--keepLegacy` keeps each old target, as `build-legacy`, `serve-legacy` and `test-legacy`. [Converting a workspace](converting-a-workspace) has what it reads and what it leaves.
 
 Nx's test target runs Jest by default, and the plugin has nothing for Jest. [Testing with Vitest](testing) says how to run specs under Vitest. Under Vitest the plugin reads `tsconfig.spec.json` first, and in an Nx workspace that file lists Jest's types, so point `tsconfig` at one that doesn't. Ghostfolio's specs weren't run.
 
@@ -165,4 +167,4 @@ Plus the two source patches the Benchmarks page describes: one `export type`, an
 
 - **One workspace, two libraries, 157 components.** A workspace with fifty libraries, or one where apps import each other's code through aliases, hasn't been tried. `tsconfigPaths` and the alias function were each run on its six `paths` and nothing larger.
 - **Nx's own Vite integration is barely tested.** `@nx/vite`'s inferred targets ran one app without libraries; its executors haven't been run at all. Nx's cache needs `outputs` and `inputs` that the example above only starts on.
-- **Libraries built with ng-packagr are out of scope.** A workspace that publishes libraries runs two toolchains, and ng-packagr hasn't been run here.
+- **One small library was built inside Nx.** A test converts a fixture's `@nx/angular:package` target and runs the new one through Nx 23.3's CLI; the rest of [Building a library](libraries) was checked outside an Nx workspace. The `@nx/vite:build` executor with a library, a library other projects build on, and ng-packagr itself haven't been run in an Nx workspace here.

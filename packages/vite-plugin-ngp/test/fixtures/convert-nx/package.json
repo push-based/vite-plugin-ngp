@@ -1,0 +1,16 @@
+{
+  "name": "convert-nx",
+  "private": true,
+  "dependencies": {
+    "@angular/core": "*",
+    "@angular/platform-browser": "*",
+    "zone.js": "*"
+  },
+  "devDependencies": {
+    "@nx/angular": "*",
+    "jsdom": "*",
+    "nx": "*",
+    "vite": "*",
+    "vitest": "*"
+  }
+}

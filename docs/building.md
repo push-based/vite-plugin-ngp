@@ -78,6 +78,8 @@ This is about the plugin. The repo's second package, `@push-based/create-ngp` in
 
 A release carries ngp in `packages/vite-plugin-ngp/ngp`: the backend, the wasm engine, and native engines in `engines/native/<platform>-<arch>/` for `darwin-arm64`, `darwin-x64`, `linux-x64` and `linux-arm64`. The [Publish workflow](../.github/workflows/publish.yml) builds each native engine on its own runner and assembles them with [toolchain/bundle.mjs](../toolchain/bundle.mjs). The Linux ones are built on Ubuntu 22.04 and link against its glibc 2.35, so they don't load on older distros or on musl.
 
+Beside `dist/`, `bin/` and `ngp/`, the package carries the [`convert` generator](../site/content/converting-a-workspace.md)'s manifests: `generators.json` for Nx, `collection.json` for the Angular CLI, and `generators/convert/schema.json`, which both point at. They're plain JSON in the package's folder, with no build step; the generator's code is in `dist/generators/`. `package.json` exports `./package.json` because the Angular CLI reads the `schematics` field through the package's exports.
+
 To try the bundled layout locally, with only this machine's engine:
 
 ```bash

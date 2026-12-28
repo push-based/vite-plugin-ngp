@@ -34,6 +34,7 @@ Everything the bench knows about this app is in the repo's `bench/real`:
 The measurements are in `bench/results`:
 
 - [`ci-ever-gauzy.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-ever-gauzy.json): dev server, build
+- [`ci-ever-gauzy.production-build.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-ever-gauzy.production-build.json): the production build again on 21 December 2026, both tools, which replaces the build in the file above
 - [`ci-ever-gauzy.specs.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-ever-gauzy.specs.json): the specs: no series completed
 
 ## Run it
@@ -106,8 +107,8 @@ Nx runs them as `nx run-many -t test`, through a wrapper that adds up the per-pr
 
 On a GitHub runner, only the production build compares the two tools. The pin's `ciSkip` says why, and the report prints the reason in place of a number.
 
-- **Nx's dev server, and so the edits.** It peaks at 21 to 25 GB on a laptop, and a runner has 16. On a runner it took the machine down five minutes into its first start.
-- **The specs.** Nx's Jest run over the list peaks near 30 GB over 116 processes on a laptop, and took the runner down during its first cold run. With no Nx number to compare, the plugin's side isn't run either.
+- **Nx's dev server, and so the edits.** It needs more memory than a runner's 16 GB: it took the machine down five minutes into its first start.
+- **The specs.** Nx's Jest run over the list needs more memory than a runner has too, and took the runner down during its first cold run. With no Nx number to compare, the plugin's side isn't run either.
 - **A `.ts` edit**, for the reason above.
 
 A result that was measured and isn't published is listed under [What isn't on this page](benchmarks#what-isnt-on-this-page), with the reason.

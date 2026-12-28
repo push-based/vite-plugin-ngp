@@ -82,7 +82,8 @@ export interface ClassMetadata {
     encapsulation?: number;
     /** Inline `styles`, as written. */
     styles?: string[];
-    styleUrls?: {url: string; resolvedPath: string}[];
+    /** `styleUrl` has its string literal's span; the entries of a `styleUrls` array don't. */
+    styleUrls?: {url: string; resolvedPath: string; stringLiteralSpan?: {start: number; end: number}}[];
   };
   directive?: {declaringNgModule?: DeclaringNgModule};
   pipe?: {declaringNgModule?: DeclaringNgModule};
@@ -110,6 +111,13 @@ export interface Analyzer {
    */
   invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]): Promise<string[]>;
   getTsFileForTemplate(templatePath: string): Promise<{tsFilePath: string}[] | null>;
+  /**
+   * Analyzes the whole program, yielding its files a chunk at a time. The native engine works
+   * through it on its own threads, and a file it has analyzed is then ready for
+   * `getMetadataForFile`. `updateFileContent` and `invalidateFiles` cancel a pass under way, which
+   * then ends early without an error.
+   */
+  analyzeOptimized(): AsyncIterable<{files: unknown[]}>;
   close(): void;
 }
 
@@ -147,8 +155,25 @@ export interface HybridCompiler {
   readonly optionDiagnostics: readonly {code: number; category: number; messageText: string}[];
 }
 
+/** Which stylesheet ngp is asking `transformStylesheet` about. */
+export type StylesheetContext =
+  | {origin: 'external'; id: string; idKind?: 'path' | 'virtual'; containingFile: string; className: string}
+  | {origin: 'component' | 'template'; containingFile: string; className: string; index: number};
+
 export interface HybridCompilerOptions {
   optimize: boolean;
+  /**
+   * `partial` emits declarations for the consumer's linker (`ɵɵngDeclareComponent`) instead of
+   * final definitions. Since Angular 22.4.0-next.2. Default: full.
+   */
+  compilationMode?: 'full' | 'partial';
+  /**
+   * Called for every stylesheet of a component before ngp scopes it: `styleUrl` files, which ngp
+   * reads itself, inline `styles`, and a template's `<style>` blocks. Resolves to the CSS to use,
+   * or null to keep the text as it is. Only reached for `styleUrl` files without
+   * `externalRuntimeStyles`.
+   */
+  transformStylesheet?: (code: string, context: StylesheetContext) => Promise<{code: string; dependencies?: string[]} | null>;
   tcbConfig: unknown;
   rootDir: string;
   supportJitMode: boolean;

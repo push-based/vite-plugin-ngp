@@ -7,19 +7,26 @@ import {createHash} from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import * as path from 'node:path';
+import {VERSION} from '@angular/compiler';
+import type {StylesheetPreprocessor} from './compiler.js';
 import type {AnalysisResult, Analyzer, FileUpdateType, HybridCompiler, HybridCompilerOptions, NgpDiagnostic, ProcessedFile} from './ngp-api.js';
 
-/** The `fullsend-native` engine's compiler. Complex values cross as JSON strings. */
+/** The `fullsend-native` engine's compiler. Compiles and analysis run on threads of its own. */
 interface FullSendCompiler {
   optionDiagnostics(): string;
-  getMetadataForFile(filePath: string): string | null;
+  getMetadataForFile(filePath: string): Promise<string | null>;
+  /** Analyzes the whole program ahead of the compiles; resolves to the number of files. */
+  analyzeAhead(): Promise<number>;
   updateFileContent(updatesJson: string): string;
   invalidateFiles(updatesJson: string): string;
   getTsFileForTemplate(templatePath: string): string | null;
-  processFile(filePath: string, code: string): string;
-  /** The type-check block alone, reused until the file or a component it uses is edited. */
+  processFile(filePath: string, code: string, stylesJson?: string): Promise<FullSendResult>;
+  /**
+   * The type-check block: the one the file's compile generated, with `emitTcb`, else one made on
+   * its own and reused until the file or a component it uses is edited.
+   */
   getTcbForFile(filePath: string, code?: string): string | null;
-  emitHmrUpdateModule(filePath: string, className: string): string | null;
+  emitHmrUpdateModule(filePath: string, className: string, stylesJson?: string): string | null;
   close(): void;
 }
 
@@ -28,10 +35,21 @@ interface FullSendBinding {
 }
 
 interface FullSendResult {
-  code: string | null;
-  map: string | null;
-  diagnostics: NgpDiagnostic[];
-  tcbCode: string | null;
+  code?: string;
+  map?: string;
+  /** JSON `NgpDiagnostic[]`. */
+  diagnostics: string;
+}
+
+/** What NgpCompiler has that hybrid takes through its analyzer or its own options. */
+export interface FullSendContext {
+  /** The analyzer's metadata with inline styles compiled, or null when they ship as written. */
+  styledMetadata: ((file: string) => Promise<AnalysisResult | null>) | null;
+  /** For a library: compiles a `styleUrl` file, which goes into the component. */
+  stylesheet: StylesheetPreprocessor | null;
+  sourceMaps: boolean;
+  /** Each module is compiled once, so its type-check block is kept for the check that follows. */
+  oneShot: boolean;
 }
 
 export function fullSendBindingPath(toolchainDir: string): string {
@@ -47,12 +65,13 @@ export async function fullSendId(toolchainDir: string): Promise<string> {
  * Loads the binding and builds one compiler. Its `getTcbForFile` generates type-check blocks with
  * whitespace preserved and no HMR, as `typeCheckHybrid` does for ngp, from the same analyzer.
  *
- * Not supported: NgModule remote scoping (the caller turns it off) and preprocessed inline styles.
+ * Not supported: NgModule remote scoping (the caller turns it off).
  */
 export async function createFullSend(
   toolchainDir: string,
   tsconfigPath: string,
   options: Omit<HybridCompilerOptions, 'tcbConfig' | 'optimize'>,
+  context: FullSendContext,
 ): Promise<{analyzer: Analyzer; hybrid: HybridCompiler; typeCheckHybrid: HybridCompiler}> {
   const bindingPath = fullSendBindingPath(toolchainDir);
   await fs.access(bindingPath).catch(() => {
@@ -71,12 +90,37 @@ export async function createFullSend(
     enableI18nLegacyMessageIdFormat: options.enableI18nLegacyMessageIdFormat,
     i18nNormalizeLineEndingsInICUs: options.i18nNormalizeLineEndingsInICUs,
     i18nUseExternalIds: options.i18nUseExternalIds,
+    partial: options.compilationMode === 'partial',
+    angularVersion: VERSION.full,
+    transformStyles: context.styledMetadata !== null || context.stylesheet !== null,
+    sourceMaps: context.sourceMaps,
+    emitTcb: context.oneShot,
   };
-  const main = new FullSendCompiler(JSON.stringify({...request, emitTcb: false}));
+  const main = new FullSendCompiler(JSON.stringify(request));
+
+  /** The compiled styles of a file's components, as the engine takes them. */
+  const stylesOf = async (metadata: AnalysisResult | null | undefined): Promise<string | undefined> => {
+    if (!metadata || !request.transformStyles) {
+      return undefined;
+    }
+    const inline: Record<string, string[]> = {};
+    const external: Record<string, string> = {};
+    for (const {className, component} of metadata.classes) {
+      if (className && component?.styles?.length) {
+        inline[className] = component.styles;
+      }
+      if (context.stylesheet) {
+        for (const {resolvedPath} of component?.styleUrls ?? []) {
+          external[resolvedPath] = (await context.stylesheet(await fs.readFile(resolvedPath, 'utf8'), resolvedPath)).css;
+        }
+      }
+    }
+    return JSON.stringify({inline, external});
+  };
 
   const analyzer: Analyzer = {
     async getMetadataForFile(filePath) {
-      const json = main.getMetadataForFile(filePath);
+      const json = await main.getMetadataForFile(filePath);
       return json ? (JSON.parse(json) as AnalysisResult) : null;
     },
     async updateFileContent(updates) {
@@ -88,6 +132,9 @@ export async function createFullSend(
     async getTsFileForTemplate(templatePath) {
       return tsFilesFor(main.getTsFileForTemplate(templatePath));
     },
+    async *analyzeOptimized() {
+      yield {files: new Array(await main.analyzeAhead())};
+    },
     close() {
       main.close();
     },
@@ -98,15 +145,15 @@ export async function createFullSend(
     optionDiagnostics: JSON.parse(main.optionDiagnostics()) as HybridCompiler['optionDiagnostics'],
     // full-send keeps its own per-file state, invalidated by the edits the analyzer forwards.
     applyInvalidations() {},
-    async processFile(filePath: string, content: string): Promise<ProcessedFile> {
-      const result = JSON.parse(main.processFile(filePath, content)) as FullSendResult;
-      return {magicString: magicString(filePath, content, result), diagnostics: result.diagnostics};
+    async processFile(filePath: string, content: string, metadata?: AnalysisResult): Promise<ProcessedFile> {
+      const result = await main.processFile(filePath, content, await stylesOf(metadata));
+      return {magicString: magicString(filePath, content, result), diagnostics: JSON.parse(result.diagnostics) as NgpDiagnostic[]};
     },
     async emitHmrUpdateModule(filePath: string, className: string) {
-      return main.emitHmrUpdateModule(filePath, className);
+      return main.emitHmrUpdateModule(filePath, className, await stylesOf(await context.styledMetadata?.(filePath)));
     },
-    async getTcbForFile(): Promise<string | null> {
-      throw new Error('vite-plugin-ngp: full-send generates type-check blocks on its type-check compiler only');
+    async getTcbForFile(filePath: string) {
+      return main.getTcbForFile(filePath);
     },
   } satisfies HybridCompiler;
 
@@ -133,7 +180,7 @@ export async function createFullSend(
 function magicString(file: string, original: string, result: FullSendResult): ProcessedFile['magicString'] {
   return {
     toString: () => result.code ?? original,
-    hasChanged: () => result.code !== null,
+    hasChanged: () => result.code != null,
     generateMap: () => ({
       toString: () => result.map ?? JSON.stringify({version: 3, sources: [file], sourcesContent: [original], names: [], mappings: ''}),
     }),

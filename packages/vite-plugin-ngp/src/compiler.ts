@@ -13,13 +13,14 @@ import {
   type HybridCompiler,
   type NgpDiagnostic,
   type ScopeDeclaration,
+  type StylesheetContext,
 } from './ngp-api.js';
 import {createFullSend, fullSendId} from './full-send.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
 import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
-import {withWindowsPaths} from './windows-paths.js';
+import {vitePath, withWindowsPaths} from './windows-paths.js';
 
 /**
  * Compiler options that only say where a project's tsconfig is and where `tsc` would write. They
@@ -62,6 +63,16 @@ export interface CompilerOptions {
    */
   oneShot?: boolean;
   /**
+   * Start analyzing the whole program on the analyzer's threads as soon as the compiler exists,
+   * beside the transforms. For a build on the native engine: see `analyzeAhead`.
+   */
+  analyzeAhead?: boolean;
+  /**
+   * Generate a source map with each module, which is the default. Off for a build that won't emit
+   * source maps: nothing reads them there, and a module's `map` is then the empty string.
+   */
+  sourceMaps?: boolean;
+  /**
    * File replacements, from replaced file to replacement, as absolute paths. The analyzer reads
    * each replacement's content as the replaced file's, before it compiles anything.
    */
@@ -90,7 +101,16 @@ export interface CompilerOptions {
    * Default `'hybrid'`.
    */
   compiler?: 'hybrid' | 'full-send';
+  /**
+   * Compile a library: partial declarations (`ɵɵngDeclareComponent` and the rest) that the
+   * consumer's build links, with each `styleUrl` file compiled by `stylesheet` and written into
+   * its component. See library.ts.
+   */
+  library?: {stylesheet: StylesheetPreprocessor};
 }
+
+/** Resolves to a `styleUrl` file's CSS, and the files it read to get there, such as Sass partials. */
+export type StylesheetPreprocessor = (code: string, file: string) => Promise<{css: string; dependencies: string[]}>;
 
 /** One entry of a component's `styles`, as written. */
 export interface InlineStyle {
@@ -155,6 +175,11 @@ export class NgpCompiler {
   private updates: Promise<unknown> = Promise.resolve();
   /** Type-check blocks as last generated, null for files without one. Stale files are dropped. */
   private readonly tcbs = new Map<string, string | null>();
+  /**
+   * The modules `hybrid` compiled in a one-shot build, by the path Vite names them by. It holds
+   * the type-check block of each: `processFile` generates one to report the template's errors.
+   */
+  private readonly compiled = new Set<string>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
   /**
@@ -172,10 +197,10 @@ export class NgpCompiler {
     private readonly analyzer: Analyzer,
     private readonly hybrid: HybridCompiler,
     /**
-     * Generates type-check blocks only. It shares the analyzer but parses templates with
-     * whitespace preserved, as ngtsc's type-check parse (`diagNodes`) does. With whitespace
-     * collapsed, every span after a collapsed run points too early: `<h1>\n  {{ titel }}` puts
-     * the error 2 columns before `titel`. ngp marks this TODO(parity) in parseComponentTemplate.
+     * Generates the type-check blocks `hybrid` doesn't hold already: every one in the dev server
+     * and under Vitest, and in a one-shot build those of a module read from the output cache and
+     * of a file no module imports. It shares the analyzer, without the compiled inline styles: a
+     * block has no styles in it. See typeCheckBlocks.
      */
     private readonly typeCheckHybrid: HybridCompiler,
     private readonly rootDir: string,
@@ -185,6 +210,9 @@ export class NgpCompiler {
     private readonly cacheIdentity: string,
     private readonly runtimeScopes: boolean,
     private readonly staticDefer: boolean,
+    /** A build that compiles each module once and exits. See CompilerOptions.oneShot. */
+    private readonly oneShot: boolean,
+    private readonly sourceMaps: boolean,
     private readonly preprocessInlineStyle: InlineStylePreprocessor | null,
     /**
      * With HMR: the components an NgModule declares, as ngp keys them. ngp compiles them, and
@@ -193,28 +221,53 @@ export class NgpCompiler {
     private readonly remoteScoped: Set<string> | null,
   ) {}
 
+  /**
+   * The pass `analyzeAhead` started: resolves to the number of files it analyzed, 0 when none was
+   * started or it failed. Nothing waits for it; it's here for the debug log and the tests.
+   */
+  analyzedAhead: Promise<number> = Promise.resolve(0);
+
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
-    const fullSend = options.compiler === 'full-send';
-    if (fullSend && options.preprocessInlineStyle) {
-      throw new Error(
-        "vite-plugin-ngp: `compiler: 'full-send'` can't preprocess inline styles yet. Use " +
-          "`inlineStyleLanguage: 'css'` and leave `processInlineCss` unset or false.",
-      );
+    // bench/full-send only: NGP_COMPILER sets the default, so a real app's own vite.config.ngp.mjs can
+    // run under full-send unchanged (bench/real/shared/vite.config.ngp-fullsend.mjs).
+    const compilerName = options.compiler ?? process.env['NGP_COMPILER'] ?? 'hybrid';
+    if (compilerName !== 'hybrid' && compilerName !== 'full-send') {
+      throw new Error(`[vite-plugin-ngp] compiler must be 'hybrid' or 'full-send', not ${JSON.stringify(compilerName)}` + seeTroubleshooting('invalid-option'));
     }
+    const fullSend = compilerName === 'full-send';
     const {api, binding} = await loadNgp(options.toolchainDir, options.engine);
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
     const ngOptions = readConfiguration(options.tsconfig).options;
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
+    const library = options.library;
     const hybridOptions = {
       optimize: true,
+      // Partial mode keeps `optimize`: ngp still resolves each template's dependencies and
+      // generates its type-check block, and only the emitted definitions change.
+      ...(library ? {compilationMode: 'partial' as const} : {}),
       tcbConfig: api.buildTypeCheckingConfig(ngOptions, false),
       rootDir,
       supportJitMode: ngOptions['supportJitMode'] !== false,
       enableHmr,
-      // Stylesheets go through Vite's CSS pipeline instead: see styles.ts.
-      externalRuntimeStyles: true,
+      // An app's stylesheets go through Vite's CSS pipeline instead: see styles.ts. A library's
+      // have to be in the component, since the package ships no stylesheet for a runtime to load.
+      externalRuntimeStyles: !library,
+      ...(library
+        ? {
+            // ngp reads each `styleUrl` file itself and asks for its CSS here. Inline styles and a
+            // template's <style> blocks pass through: `preprocessInlineStyle` compiles the first
+            // before ngp sees them, and the second are plain CSS, as in an app.
+            transformStylesheet: async (code: string, context: StylesheetContext) => {
+              if (context.origin !== 'external' || context.idKind === 'virtual') {
+                return null;
+              }
+              const {css, dependencies} = await library.stylesheet(code, context.id);
+              return {code: css, dependencies};
+            },
+          }
+        : {}),
       // The i18n options ngc reads from angularCompilerOptions. They change the message ids in the
       // `$localize` calls ngp emits, so they have to match what the translation files were made with.
       enableI18nLegacyMessageIdFormat: ngOptions['enableI18nLegacyMessageIdFormat'] as boolean | undefined,
@@ -229,7 +282,12 @@ export class NgpCompiler {
     if (fullSend) {
       // Experimental: full-send stands in for the analyzer and both HybridCompilers. It has no
       // remote scoping, so NgModule-declared components keep their own dependencies.
-      ({analyzer, hybrid, typeCheckHybrid} = await createFullSend(options.toolchainDir, options.analyzerTsconfig, hybridOptions));
+      ({analyzer, hybrid, typeCheckHybrid} = await createFullSend(options.toolchainDir, options.analyzerTsconfig, hybridOptions, {
+        styledMetadata: options.preprocessInlineStyle ? (file) => compiler!.metadata(file) : null,
+        stylesheet: library?.stylesheet ?? null,
+        sourceMaps: options.sourceMaps !== false,
+        oneShot: options.oneShot === true,
+      }));
       if (hybrid.optionDiagnostics.length > 0) {
         analyzer.close();
         throw new Error(hybrid.optionDiagnostics.map((d) => `NG${d.code}: ${d.messageText}`).join('\n\n') + seeTroubleshooting('angular-compiler-options'));
@@ -273,7 +331,9 @@ export class NgpCompiler {
         throw new Error(hybrid.optionDiagnostics.map((d) => `NG${d.code}: ${d.messageText}`).join('\n\n') + seeTroubleshooting('angular-compiler-options'));
       }
       // On the analyzer as it is: a type-check block has no styles in it, and the check covers every
-      // file of the program, most of which the page never asks for.
+      // file of the program, most of which the page never asks for. `preserveWhitespaces` dates from
+      // when ngp built a block from the compile's own parse, which collapses whitespace and so put
+      // every span after a collapsed run too early. It builds one from `diagNodes` now, either way.
       typeCheckHybrid = new api.HybridCompiler(analyzer, {...hybridOptions, ...session, enableHmr: false, preserveWhitespaces: true});
       // Not under `staticDefer`, which compiles in HMR mode for another reason and runs no HMR.
       remoteScoped = options.enableHmr ? new Set<string>() : null;
@@ -292,6 +352,9 @@ export class NgpCompiler {
           ...(fullSend ? {compiler: 'full-send', fullSend: await fullSendId(options.toolchainDir)} : {}),
           engine: options.engine,
           staticDefer: options.staticDefer === true,
+          // An entry holds the module's map, so one written without can't serve a build with.
+          // Left out when on, so the entries written before the option existed still hit.
+          ...(options.sourceMaps === false ? {sourceMaps: false} : {}),
           hybrid: {...hybridOptions, tcbConfig: undefined},
           ngOptions: stableJson(withoutLocation(ngOptions)),
         })
@@ -306,6 +369,8 @@ export class NgpCompiler {
       cacheIdentity,
       options.runtimeScopes ?? false,
       options.staticDefer === true,
+      options.oneShot === true,
+      options.sourceMaps !== false,
       options.preprocessInlineStyle ?? null,
       remoteScoped,
     );
@@ -314,6 +379,9 @@ export class NgpCompiler {
     // every decorator that reads a value from it, compile against the replacement.
     for (const [file, replacement] of replacements) {
       await compiler.update(file, await fs.readFile(replacement, 'utf8'), 'watcher');
+    }
+    if (options.analyzeAhead) {
+      compiler.analyzedAhead = analyzeAhead(analyzer);
     }
     return compiler;
   }
@@ -335,11 +403,14 @@ export class NgpCompiler {
     // Before the compile: ngp reads which components are remote-scoped while it compiles.
     const scopes = await this.remoteScopes(metadata);
     const processed = await this.hybrid.processFile(file, code, metadata ?? undefined);
+    if (this.oneShot) {
+      this.compiled.add(file);
+    }
     const result = processed.magicString.hasChanged()
       ? {
           code: (this.staticDefer ? blankHmrInitializers(processed.magicString.toString(), file) : processed.magicString.toString()) + scopes,
-          map: processed.magicString.generateMap({hires: 'boundary', source: file, includeContent: true}).toString(),
-          diagnostics: [...(processed.diagnostics ?? []), ...(await this.missingTemplates(file, metadata))],
+          map: this.sourceMaps ? processed.magicString.generateMap({hires: 'boundary', source: file, includeContent: true}).toString() : '',
+          diagnostics: [...(processed.diagnostics ?? []), ...(await this.missingResources(file, metadata))],
         }
       : null;
     if (key) {
@@ -553,21 +624,28 @@ export class NgpCompiler {
   }
 
   /**
-   * ngp compiles a component whose `templateUrl` file doesn't exist into an empty template, with
-   * no diagnostic, even in a fresh compiler. ngc fails with NG2008, so report it the same way.
+   * ngp compiles a component whose `templateUrl` file doesn't exist into an empty template, and
+   * one whose `styleUrl` or `styleUrls` file doesn't exist into a reference to that file, with no
+   * diagnostic, even in a fresh compiler. ngc fails with NG2008, so report both the same way.
    */
-  private async missingTemplates(file: string, metadata: FileMetadata): Promise<NgpDiagnostic[]> {
+  private async missingResources(file: string, metadata: FileMetadata): Promise<NgpDiagnostic[]> {
     const missing: NgpDiagnostic[] = [];
     for (const cls of metadata?.classes ?? []) {
-      const templateUrl = cls.component?.templateUrl;
-      if (templateUrl && !(await fs.access(templateUrl.resolvedPath).then(() => true, () => false))) {
-        missing.push({
-          filePath: file,
-          category: 1, // ts.DiagnosticCategory.Error
-          code: 2008,
-          messageText: `Could not find template file '${templateUrl.url}'.`,
-          span: templateUrl.stringLiteralSpan,
-        });
+      const component = cls.component;
+      const resources = [
+        ...(component?.templateUrl ? [{kind: 'template', ...component.templateUrl}] : []),
+        ...(component?.styleUrls ?? []).map((url) => ({kind: 'stylesheet', ...url})),
+      ];
+      for (const resource of resources) {
+        if (!(await fs.access(resource.resolvedPath).then(() => true, () => false))) {
+          missing.push({
+            filePath: file,
+            category: 1, // ts.DiagnosticCategory.Error
+            code: 2008,
+            messageText: `Could not find ${resource.kind} file '${resource.url}'.`,
+            span: resource.stringLiteralSpan,
+          });
+        }
       }
     }
     return missing;
@@ -582,13 +660,15 @@ export class NgpCompiler {
    * re-streams every file in the program after each edit. Vite re-requests what the page still
    * uses, so dropping the stale files from the cache is enough.
    *
-   * From a transform, `readAt` is when Vite read the file, as for `transform`.
+   * From a transform, `readAt` is when Vite read the file, as for `transform`. The content can be a
+   * promise: the update still takes its place in the queue now, and waits for the content there.
    */
-  update(file: string, content: string, origin: 'transform' | 'watcher', readAt?: number): Promise<FileUpdate> {
+  update(file: string, pending: string | Promise<string>, origin: 'transform' | 'watcher', readAt?: number): Promise<FileUpdate> {
     if (origin === 'watcher') {
       this.edited.set(file, performance.now());
     }
     return this.enqueue(async () => {
+      const content = await pending;
       // A replaced file's content comes from its replacement on disk: once at startup, then from
       // the watcher. A transform's code can be older than the last watcher edit, when Vite loaded
       // the module just before it, and sending it would undo that edit.
@@ -708,6 +788,7 @@ export class NgpCompiler {
     this.typeCheckHybrid.applyInvalidations([], dropped);
     for (const f of dropped) {
       this.tcbs.delete(f);
+      this.compiled.delete(f);
     }
     return stale;
   }
@@ -717,6 +798,11 @@ export class NgpCompiler {
    * only for files that changed since the last call. Most of a block's work is synchronous even
    * though ngp's call is async, so this yields to the event loop between files to keep transforms
    * flowing.
+   *
+   * In a one-shot build, a module `hybrid` compiled gets the block `hybrid` generated during that
+   * compile, instead of a second analysis, template parse and block from `typeCheckHybrid`. The
+   * two write the same block: ngp builds it from a parse of its own that keeps whitespace and
+   * line endings (`diagNodes`), whatever the compiler's options say.
    */
   async typeCheckBlocks(files: Iterable<string>): Promise<Map<string, string>> {
     await this.updates;
@@ -729,7 +815,7 @@ export class NgpCompiler {
       let tcb = this.tcbs.get(file);
       if (tcb === undefined) {
         await new Promise((resolve) => setImmediate(resolve));
-        tcb = await this.typeCheckHybrid.getTcbForFile(file);
+        tcb = await (this.compiled.has(file) ? this.hybrid : this.typeCheckHybrid).getTcbForFile(file);
         this.tcbs.set(file, tcb);
       }
       if (tcb) {
@@ -849,14 +935,25 @@ export class NgpCompiler {
 }
 
 /**
- * A path as Vite names the file: absolute, with forward slashes on Windows too. The module graph,
- * the watcher and every id a hook receives use that form, so a path in any other finds nothing
- * there. On Windows the analyzer's paths already have it (windows-paths.ts), and a tsconfig's
- * don't.
+ * Runs the analyzer over the whole program and resolves to the number of files it got through.
+ *
+ * A transform asks for its file's metadata with a synchronous call into the engine, so without
+ * this a build analyzes its program one file at a time on Node's main thread, between the
+ * transforms that wait for it. The pass does the same work on the engine's threads while the first
+ * modules compile. Nothing waits for it: a transform whose file it hasn't reached analyzes that
+ * file itself, as before, and one that has to tell the analyzer about changed content cancels it.
+ * A failure here is not the build's: the transform of the file that caused it reports it.
  */
-function vitePath(file: string): string {
-  const resolved = path.resolve(file);
-  return path.sep === '/' ? resolved : resolved.replaceAll(path.sep, '/');
+async function analyzeAhead(analyzer: Analyzer): Promise<number> {
+  let files = 0;
+  try {
+    for await (const chunk of analyzer.analyzeOptimized()) {
+      files += chunk.files.length;
+    }
+  } catch {
+    return 0;
+  }
+  return files;
 }
 
 /** NG8001 to NG8004: unknown element, property, reference target and pipe. */

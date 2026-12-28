@@ -1,0 +1,510 @@
+{
+  "environment": {
+    "date": "2026-12-21T16:16:47.127Z",
+    "commit": "3a497f6",
+    "pluginDirty": false,
+    "machine": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "cores": 4,
+      "memoryGB": 16,
+      "os": "Linux 7.0.0-1024-azure x64",
+      "power": null
+    },
+    "node": "v26.12.0",
+    "chrome": "Chrome/159.0.8154.58",
+    "versions": {
+      "@angular/core": "22.3.2",
+      "@angular/compiler-cli": "22.3.2",
+      "@angular/build": "22.3.0",
+      "@angular/cli": "22.3.0",
+      "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
+      "@oxc-angular/vite": "0.0.41",
+      "vite": "8.3.4",
+      "rolldown": "1.3.1",
+      "typescript": "6.0.3",
+      "puppeteer-core": "25.14.0"
+    },
+    "patches": [
+      "@analogjs__vite-plugin-angular@2.8.2-beta.1.patch",
+      "real/bitwarden.patch",
+      "real/dspace.patch",
+      "real/ever-gauzy.patch",
+      "real/ghostfolio.patch",
+      "real/kavita.patch",
+      "real/openproject.patch",
+      "real/paperless-ngx.patch",
+      "real/squidex.patch",
+      "real/super-productivity.patch"
+    ],
+    "ci": {
+      "run": "https://github.com/push-based/vite-plugin-ngp/actions/runs/50843347409",
+      "runner": "GitHub Actions 1000015024",
+      "image": "ubuntu26 20261214.36.1"
+    },
+    "ngp": {
+      "toolchain": "toolchain/out",
+      "versions": "# Everything the ngp build pins. Change a value here, then rerun `pnpm toolchain`.\n\n# Angular commit ngp is built from. a16abcc is the commit the 22.3.2 release was cut at.\nANGULAR_SHA=a16abcc45717019eeac3dbac099ed79a5fc5847d\n\n# The npm release built from ANGULAR_SHA. ngp's backend is compiled against the installed\n# @angular/compiler, so every exact @angular/* version in this repo must equal this one. The one\n# exception is @angular/ssr: angular-cli releases it, and has no 22.3.2, so it stays on the CLI's\n# newest 22.3 release (packages/vite-plugin-ngp/package.json holds that version). The plugin's\n# peer range is wider: site/content/compatibility.md says what it accepts and how that was checked.\nANGULAR_NPM_VERSION=22.3.2\n\n# Rust toolchain for both engines, installed locally by setup-rust.sh.\nRUST_TOOLCHAIN=1.96.0\n\n# Must equal the wasm-bindgen crate version in Angular's Cargo.lock (Cargo.toml pins =0.2.121).\nWASM_BINDGEN_VERSION=0.2.121",
+      "plugin": "3a497f6"
+    }
+  },
+  "settings": {
+    "runs": 5,
+    "warmup": 1,
+    "edits": 10,
+    "editWarmup": 2,
+    "maxLoad": null,
+    "nodeOptions": null
+  },
+  "apps": [
+    {
+      "id": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "repo": "https://github.com/DSpace/dspace-angular.git",
+      "sha": "bc555df39ac93d89927b275436577059981ad7a7",
+      "angularVersion": "22.3.2",
+      "angularCliVersion": "22.3.0",
+      "cli": "Angular CLI",
+      "patch": "real/dspace.patch",
+      "added": [
+        "index.html",
+        "bench-jasmine.mjs",
+        "bench-jest-compat.mjs",
+        "bench-jest-projects.mjs",
+        "bench-jest-setup.mjs",
+        "bench-jest-zone.mjs",
+        "bench-jest-zoneless.mjs",
+        "bench-karma-client.js",
+        "bench-karma.cjs",
+        "bench-ngsw.mjs",
+        "bench-nx-test.mjs",
+        "api-stub-responses.json",
+        "api-stub.mjs",
+        "bench-angular22-libs.mjs",
+        "bench-specs-excluded.txt",
+        "bench-specs.txt",
+        "bench-vitest-setup.ts",
+        "config",
+        "karma.bench.cjs",
+        "vite.config.ngp.mjs",
+        "vitest.config.ngp.mjs"
+      ],
+      "install": [
+        "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));for(const o of Object.values(p.overrides))if(o&&typeof o==='object')for(const k of Object.keys(o))if(k.startsWith('@angular/'))o[k]='22.3.2';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')\"",
+        "npm install --legacy-peer-deps --no-audit --no-fund @popperjs/core@2.11.8"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "ngp",
+      "toolLabel": "vite-plugin-ngp",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 43003.47191299999,
+          "load": [
+            4.55,
+            2.96,
+            1.37
+          ],
+          "memory": {
+            "peak": 2777735168,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2676744192,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 100990976,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 42071.20115700003,
+          "load": [
+            4.42,
+            3.37,
+            1.9
+          ],
+          "memory": {
+            "peak": 2860699648,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2768617472,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 92082176,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 42483.42673199996,
+          "load": [
+            6.21,
+            4.21,
+            2.55
+          ],
+          "memory": {
+            "peak": 2831257600,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2737291264,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 93966336,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 42275.18936399999,
+          "load": [
+            4.02,
+            3.57,
+            2.64
+          ],
+          "memory": {
+            "peak": 2759892992,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2666651648,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 93241344,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 42817.279502000194,
+          "load": [
+            5.66,
+            4.04,
+            3
+          ],
+          "memory": {
+            "peak": 2720333824,
+            "peakProcesses": 2,
+            "peakByName": [
+              {
+                "name": "node",
+                "rss": 2663706624,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 56627200,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 42483.42673199996,
+        "min": 42071.20115700003,
+        "max": 43003.47191299999,
+        "madPct": 0.7858423759135259
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 2777735168,
+        "min": 2720333824,
+        "max": 2860699648,
+        "madPct": 1.9268371087563665
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "community-list"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 776,
+            "raw": 6526910,
+            "gzip": 2114311
+          },
+          "css": {
+            "files": 3,
+            "raw": 845276,
+            "gzip": 135668
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 196,
+            "raw": 2662364,
+            "gzip": 748239
+          },
+          "css": {
+            "files": 1,
+            "raw": 16291,
+            "gzip": 6601
+          }
+        }
+      }
+    },
+    {
+      "app": "dspace",
+      "label": "DSpace",
+      "kind": "real",
+      "components": 883,
+      "tool": "cli",
+      "toolLabel": "Angular CLI",
+      "metric": "build",
+      "ok": true,
+      "errors": [],
+      "samples": [
+        {
+          "ms": 205887.010581,
+          "load": [
+            4.3,
+            3.08,
+            1.48
+          ],
+          "memory": {
+            "peak": 4986441728,
+            "peakProcesses": 7,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 4582166528,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 243404800,
+                "processes": 4
+              },
+              {
+                "name": "dart",
+                "rss": 107212800,
+                "processes": 1
+              },
+              {
+                "name": "node",
+                "rss": 53657600,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 210432.6565879999,
+          "load": [
+            5.6,
+            3.8,
+            2.1
+          ],
+          "memory": {
+            "peak": 4462649344,
+            "peakProcesses": 7,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 4057235456,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 191426560,
+                "processes": 4
+              },
+              {
+                "name": "dart",
+                "rss": 160366592,
+                "processes": 1
+              },
+              {
+                "name": "node",
+                "rss": 53620736,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 207912.310178,
+          "load": [
+            4.71,
+            4.07,
+            2.58
+          ],
+          "memory": {
+            "peak": 4390625280,
+            "peakProcesses": 7,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 4141596672,
+                "processes": 1
+              },
+              {
+                "name": "dart",
+                "rss": 161800192,
+                "processes": 1
+              },
+              {
+                "name": "node",
+                "rss": 53633024,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 33595392,
+                "processes": 1
+              },
+              {
+                "name": "[esbuild]",
+                "rss": 0,
+                "processes": 3
+              }
+            ]
+          }
+        },
+        {
+          "ms": 207421.73153500003,
+          "load": [
+            4.22,
+            3.66,
+            2.71
+          ],
+          "memory": {
+            "peak": 4522147840,
+            "peakProcesses": 7,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 4112478208,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 238542848,
+                "processes": 4
+              },
+              {
+                "name": "dart",
+                "rss": 117440512,
+                "processes": 1
+              },
+              {
+                "name": "node",
+                "rss": 53686272,
+                "processes": 1
+              }
+            ]
+          }
+        },
+        {
+          "ms": 208668.63051300007,
+          "load": [
+            5.52,
+            4.21,
+            3.1
+          ],
+          "memory": {
+            "peak": 4905799680,
+            "peakProcesses": 7,
+            "peakByName": [
+              {
+                "name": "ng",
+                "rss": 4495429632,
+                "processes": 1
+              },
+              {
+                "name": "esbuild",
+                "rss": 243941376,
+                "processes": 4
+              },
+              {
+                "name": "dart",
+                "rss": 112754688,
+                "processes": 1
+              },
+              {
+                "name": "node",
+                "rss": 53673984,
+                "processes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "time": {
+        "n": 5,
+        "median": 207912.310178,
+        "min": 205887.010581,
+        "max": 210432.6565879999,
+        "madPct": 0.36376890543544355
+      },
+      "memoryPeak": {
+        "n": 5,
+        "median": 4522147840,
+        "min": 4390625280,
+        "max": 4986441728,
+        "madPct": 2.9084091156117533
+      },
+      "boot": {
+        "errors": [],
+        "lazyRoute": "community-list"
+      },
+      "sizes": {
+        "total": {
+          "js": {
+            "files": 393,
+            "raw": 6656672,
+            "gzip": 2027600
+          },
+          "css": {
+            "files": 4,
+            "raw": 1222071,
+            "gzip": 194410
+          }
+        },
+        "initial": {
+          "js": {
+            "files": 3,
+            "raw": 2749645,
+            "gzip": 770582
+          },
+          "css": {
+            "files": 1,
+            "raw": 11727,
+            "gzip": 2899
+          }
+        }
+      }
+    }
+  ]
+}

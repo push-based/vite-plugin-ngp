@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import {isBuiltin} from 'node:module';
+import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {
   isRunnableDevEnvironment,
@@ -23,19 +24,23 @@ import {
   usesAngularSsr,
   type AngularSsrFiles,
 } from './angular-ssr.js';
+import {assetsPlugin, validateAssets, type AssetPattern} from './assets.js';
 import {budgetsPlugin, type Budget} from './budgets.js';
+import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
 import {NgpCompiler, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
 import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
 import {addEventDispatchContract, serverTemplatePlugin} from './event-dispatch.js';
 import {i18nPlugin, type I18nApi, type I18nOptions} from './i18n.js';
+import {libraryPlugin, type LibraryOptions} from './library.js';
 import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
 import {link, LINKER_MARKER} from './linker.js';
 import {linkerKey, withoutSourceMapComment} from './linker-filter.js';
 import type {LinkHookOptions} from './link-hook.js';
-import {isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
-import {resolveToolchain, type Engine, type NgpDiagnostic} from './ngp-api.js';
+import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
+import {resolveToolchain, type Engine} from './ngp-api.js';
 import {cacheScope, OutputCache} from './output-cache.js';
 import {polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
+import {vitestSetupPlugin} from './vitest-setup.js';
 import {
   buildReport,
   FIRST_CHECK_QUIET_MS,
@@ -47,7 +52,6 @@ import {
   TypeChecker,
   type TypeCheckResult,
 } from './type-check.js';
-import {lineAndColumn} from './type-check-diagnostics.js';
 import {
   devStylesheetUrl,
   inlineStylePreprocessor,
@@ -57,7 +61,9 @@ import {
   type StylesPluginContext,
 } from './styles.js';
 import {seeTroubleshooting} from './troubleshooting.js';
+import {vitePath} from './windows-paths.js';
 
+export type {AssetPattern} from './assets.js';
 export type {Budget} from './budgets.js';
 
 export interface NgpPluginOptions {
@@ -73,10 +79,8 @@ export interface NgpPluginOptions {
    * `'hybrid'`, ngp's HybridCompiler, or `'full-send'`, the pure-Rust compiler from
    * alxhub/angular's full-send branch. `'full-send'` needs a toolchain built with the
    * `fullsend-native` engine (`engines/fullsend-native/ng_fullsend.node`), and doesn't support
-   * NgModule remote scoping in HMR (NgModule-declared components keep their own dependencies) or
-   * preprocessed inline styles: `inlineStyleLanguage` other than `'css'`, or
-   * `processInlineCss: true`, is an error, and unset `processInlineCss` means false. Defaults to
-   * `'hybrid'`.
+   * NgModule remote scoping in HMR (NgModule-declared components keep their own dependencies).
+   * Defaults to `'hybrid'`.
    */
   compiler?: 'hybrid' | 'full-send';
   /**
@@ -142,6 +146,13 @@ export interface NgpPluginOptions {
    */
   budgets?: Budget[];
   /**
+   * Files copied into the build and served by the dev server, like angular.json's `assets`, in
+   * its object form: every file `glob` matches below `input` goes to `output`, at the same path
+   * below it. `input` is relative to Vite's root. Ignored under Vitest. The string form isn't
+   * taken: write `"src/favicon.ico"` as `{glob: 'favicon.ico', input: 'src'}`.
+   */
+  assets?: AssetPattern[];
+  /**
    * Modules imported before the app, like angular.json's `polyfills`: package names or files
    * relative to Vite's root. `zone.js` also loads `zone.js/node` on the server, and makes the
    * plugin rewrite `async`/`await` so zone.js can track it.
@@ -188,6 +199,12 @@ export interface NgpPluginOptions {
    * the same compiler options compile it once between them. Default: the tsconfig's folder.
    */
   workspaceRoot?: string;
+  /**
+   * Build an Angular library: `vite build` compiles it partially, for its consumer's build to
+   * link, and writes the package ng-packagr would, from the same `ng-package.json`. The dev server
+   * and Vitest aren't affected. Needs `rolldown-plugin-dts` installed. Default: false.
+   */
+  library?: boolean | LibraryOptions;
   /**
    * Test-only behaviour, for specs written for TestBed under JIT. Applies under Vitest only, and
    * is ignored in the dev server and in builds, so it can sit in a Vite config both share. Off by
@@ -246,6 +263,13 @@ export interface TestOptions {
    * real errors elsewhere, so leave it off unless specs need it.
    */
   runtimeScopes?: boolean;
+  /**
+   * Whether specs get the `polyfills`: imported ahead of the setup files, and with `zone.js`
+   * among them every test run in zone.js's ProxyZone. Defaults to `true`. `false` is for a suite
+   * whose own setup file loads zone.js, in an order it depends on. `polyfills` then only tells
+   * the plugin the app runs on zone.js, so it rewrites `async` functions for it.
+   */
+  polyfills?: boolean;
 }
 
 /** What the compiler plugin shares with the other plugins. */
@@ -260,7 +284,10 @@ interface CompilerApi extends StylesPluginContext {
   angularSsr(): AngularSsrFiles | null;
 }
 
-/** File replacements, both ways, as absolute paths. Filled in once Vite's root is known. */
+/**
+ * File replacements, both ways, as absolute paths in Vite's form (`vitePath`). Filled in once Vite's
+ * root is known.
+ */
 interface Replacements {
   /** Replaced file to replacement. */
   byFile: Map<string, string>;
@@ -269,6 +296,7 @@ interface Replacements {
 }
 
 export type {I18nOptions} from './i18n.js';
+export type {LibraryOptions} from './library.js';
 export {extractMessages, type ExtractOptions} from './extract.js';
 
 type Consumer = 'client' | 'server';
@@ -338,17 +366,28 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   // With i18n, the plugin loads `$localize` itself in dev, and builds translate it away, so a
   // `@angular/localize` polyfill is dropped, as the CLI drops it when it inlines translations.
   const polyfills = (options.polyfills ?? []).filter((p) => !(options.i18n && p.startsWith('@angular/localize')));
-  const i18n = options.i18n ? i18nPlugin(options.i18n, () => compiler.api.entries(), !!options.ssr && !isVitest()) : null;
-  return [
+  validateAssets(options.assets);
+  // Specs load no page, so there is nothing to serve the files to.
+  const assets = options.assets?.length && !isVitest() ? assetsPlugin(options.assets) : null;
+  const i18n = options.i18n
+    ? i18nPlugin(options.i18n, () => compiler.api.entries(), !!options.ssr && !isVitest(), (fileName) => assets?.api.copied(fileName) ?? false)
+    : null;
+  const plugins: Plugin[] = [
     compiler,
     ...(options.fileReplacements?.length ? [fileReplacementsPlugin(options.fileReplacements, replacements)] : []),
     // Measures component stylesheets before the styles plugin scopes them.
     ...(options.budgets?.length ? [budgetsPlugin(options.budgets, compiler.api)] : []),
+    // Ahead of the i18n plugin: both write in `generateBundle` with `order: 'post'`, and i18n has
+    // to find the copied files in the bundle to put them in every locale's folder.
+    ...(assets ? [assets] : []),
     stylesPlugin(compiler.api),
     linkerPlugin(compiler.api, jitCompat),
     optimizerPlugin(compiler.api),
     ...(polyfills.length > 0 ? [polyfillsPlugin(polyfills, () => compiler.api.entries())] : []),
     ...(usesZone(polyfills) ? [zoneAsyncPlugin()] : []),
+    // Specs have no entry module to put the polyfills in front of, and no `$localize` from the
+    // i18n option's dev server: a setup file loads them.
+    ...(isVitest() ? [vitestSetupPlugin(options.test?.polyfills === false ? [] : options.i18n ? [...polyfills, '@angular/localize/init'] : polyfills)] : []),
     ...(i18n ? [i18n] : []),
     ...(options.ssr && !isVitest()
       ? [
@@ -360,6 +399,22 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
         ]
       : []),
   ];
+  // A library is built by a plugin of its own: nothing an app's build adds belongs in a package
+  // other apps compile again, the linker and the optimizer least of all. The dev server keeps the
+  // app's plugins, and so does Vitest, which runs a library's specs like an app's.
+  if (options.library && !isVitest()) {
+    return [...plugins.map(onlyInDevServer), libraryPlugin(options)];
+  }
+  return plugins;
+}
+
+/** The same plugin, left out of `vite build`. */
+function onlyInDevServer(plugin: Plugin): Plugin {
+  const {apply} = plugin;
+  return {
+    ...plugin,
+    apply: (config, env) => env.command === 'serve' && (apply === undefined || (typeof apply === 'function' ? apply(config, env) : apply === env.command)),
+  };
 }
 
 function compilerPlugin(
@@ -408,12 +463,6 @@ function compilerPlugin(
   const engine = options.engine ?? 'native';
   if (engine !== 'native' && engine !== 'wasm') {
     throw new Error(`[vite-plugin-ngp] engine must be 'native' or 'wasm', not ${JSON.stringify(engine)}` + seeTroubleshooting('invalid-option'));
-  }
-  // bench/full-send only: NGP_COMPILER sets the default, so a real app's own vite.config.ngp.mjs
-  // can run under full-send unchanged (bench/real/shared/vite.config.ngp-fullsend.mjs).
-  const compilerName = options.compiler ?? (process.env['NGP_COMPILER'] as 'hybrid' | 'full-send' | undefined) ?? 'hybrid';
-  if (compilerName !== 'hybrid' && compilerName !== 'full-send') {
-    throw new Error(`[vite-plugin-ngp] compiler must be 'hybrid' or 'full-send', not ${JSON.stringify(compilerName)}` + seeTroubleshooting('invalid-option'));
   }
   const inlineStyleLanguage = options.inlineStyleLanguage ?? 'css';
   if (!INLINE_STYLE_LANGUAGES.includes(inlineStyleLanguage)) {
@@ -561,21 +610,31 @@ function compilerPlugin(
         options.entryOnlyTsconfig === false
           ? await writeFullTsconfig({tsconfig, engine, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')})
           : await writeEntryTsconfig({tsconfig, entries, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')});
-      return NgpCompiler.create({
+      const oneShot = config.command === 'build' && !config.build.watch && !testing;
+      const analyzeAhead = oneShot && engine === 'native' && options.entryOnlyTsconfig !== false && availableParallelism() >= 4;
+      const created = await NgpCompiler.create({
         toolchainDir,
         engine,
         tsconfig,
         rootDir: options.workspaceRoot === undefined ? undefined : path.resolve(config.root, options.workspaceRoot),
         analyzerTsconfig,
         enableHmr: hmr && consumer === 'client',
-        oneShot: config.command === 'build' && !config.build.watch && !testing,
+        oneShot,
+        // The program is then the files the entries import, which the build asks about anyway. The
+        // wasm engine would run the pass on this thread, and below four cores it hasn't been measured.
+        analyzeAhead,
+        sourceMaps: readsSourceMaps(config),
         fileReplacements: replacements.byFile,
         cache: cache ?? undefined,
         runtimeScopes: testing && options.test?.runtimeScopes === true,
         staticDefer: jitCompat,
         preprocessInlineStyle: preprocessInlineStyle ?? undefined,
-        ...(compilerName === 'full-send' ? {compiler: compilerName} : {}),
+        ...(options.compiler ? {compiler: options.compiler} : {}),
       });
+      if (debug && analyzeAhead) {
+        void created.analyzedAhead.then((files) => process.stderr.write(`vite-plugin-ngp analyzed ${files} files ahead (${consumer})\n`));
+      }
+      return created;
     })();
     compilers.set(consumer, compiler);
     return compiler;
@@ -591,8 +650,12 @@ function compilerPlugin(
     if (!(TS_MODULE.test(file) || file.endsWith('.html')) || compilers.size === 0 || replacements.byFile.has(file)) {
       return;
     }
-    // Read synchronously, so the update is queued before Vitest's debounced rerun transforms.
-    const content = fs.readFileSync(file, 'utf8');
+    // Read synchronously, so the update is queued before Vitest's debounced rerun transforms. An
+    // empty read may be a save caught halfway: saving empties the file, then writes it, and the
+    // watcher can report the first step and drop the second, as it does within 50 ms on Linux. So
+    // the update waits for the write, the way Vite's `read()` does, from its place in the queue.
+    const read = fs.readFileSync(file, 'utf8');
+    const content = read === '' ? readWritten(file).then((text) => text ?? '') : read;
     let owner: string | null = null;
     for (const [consumer, compiler] of compilers) {
       const ngp = await compiler;
@@ -764,7 +827,9 @@ function compilerPlugin(
       hmr = serve && options.hmr !== false && !testing;
       root = path.resolve(userConfig.root ?? process.cwd());
       if (ssrEntry && usesAngularSsr(root)) {
-        angularSsr = {mainServer: path.resolve(root, ssrEntry), server: angularSsrServer(root, ssrOptions?.server)};
+        // In Vite's form: the dependency scan takes the server entry as a glob, and a glob with
+        // Windows' backslashes matches nothing.
+        angularSsr = {mainServer: vitePath(path.resolve(root, ssrEntry)), server: angularSsrServer(root, ssrOptions?.server)};
         // `@angular/ssr` imports beasties, which a strict package manager keeps out of the app's
         // reach, and so are its dependencies.
         angularSsrDependencies = dependencyClosure('@angular/ssr', root);
@@ -787,7 +852,7 @@ function compilerPlugin(
           /[\\/]node_modules[\\/]@angular[\\/]/,
           ...findAngularLibraries(root, {devDependencies: true}).map(packagePathPattern),
         ];
-        return {define, test: {server: {deps: {inline}}}} as UserConfig;
+        return {define, test: {...defaultPool(userConfig), server: {deps: {inline}}}} as UserConfig;
       }
       return {
         define: {
@@ -837,10 +902,8 @@ function compilerPlugin(
 
     configResolved(resolved) {
       config = resolved;
-      // full-send can't take preprocessed inline styles, so plain CSS ships as written unless
-      // `processInlineCss: true` asks otherwise, which NgpCompiler.create then rejects.
-      const plainCss = compilerName === 'full-send' ? options.processInlineCss !== true : options.processInlineCss === false;
-      preprocessInlineStyle = inlineStyleLanguage === 'css' && plainCss ? null : inlineStylePreprocessor(config, inlineStyleLanguage);
+      preprocessInlineStyle =
+        inlineStyleLanguage === 'css' && options.processInlineCss === false ? null : inlineStylePreprocessor(config, inlineStyleLanguage);
       // Builds and test runs reuse output from the last run. The dev server compiles what the
       // page asks for, and a restart is already fast, so it stays out (decision 66).
       if (options.cache !== false && (config.command === 'build' || testing)) {
@@ -858,16 +921,16 @@ function compilerPlugin(
       // The default names the server entry too, so a custom `ssr.entry` gets its polyfills and
       // i18n prelude without the app having to restate `src/main.ts` in `entries`.
       if (options.entries) {
-        entries = options.entries.map((e) => path.resolve(config.root, e));
+        entries = options.entries.map((e) => vitePath(path.resolve(config.root, e)));
       } else {
         const defaults = testing
           ? []
           : ['src/main.ts', 'src/main.server.ts', ...(ssrEntry ? [ssrEntry] : []), ...(angularSsr?.server ? [angularSsr.server] : [])];
-        entries = [...new Set(defaults.map((e) => path.resolve(config.root, e)))].filter((e) => fs.existsSync(e));
+        entries = [...new Set(defaults.map((e) => vitePath(path.resolve(config.root, e))))].filter((e) => fs.existsSync(e));
       }
       for (const {replace, with: replacement} of options.fileReplacements ?? []) {
-        const from = path.resolve(config.root, replace);
-        const to = path.resolve(config.root, replacement);
+        const from = vitePath(path.resolve(config.root, replace));
+        const to = vitePath(path.resolve(config.root, replacement));
         // The CLI's check and message.
         if (!fs.existsSync(to)) {
           throw new Error(`The ${to} path in file replacements does not exist.`);
@@ -912,7 +975,7 @@ function compilerPlugin(
       watcher = server.watcher;
       if (testing) {
         server.watcher.on('change', (file) => {
-          onTestEdit(server, file).catch((error) => {
+          onTestEdit(server, vitePath(file)).catch((error) => {
             config.logger.error(`[vite-plugin-ngp] ${file}: ${String(error)}`);
           });
         });
@@ -1086,11 +1149,15 @@ function compilerPlugin(
           const what = result?.cached ? 'reused' : result ? 'compiled' : 'unchanged';
           process.stderr.write(`vite-plugin-ngp ${what} ${path.relative(config.root, file)} (${ms} ms)\n`);
         }
-        // Freshly compiled code already contains any pending template update.
-        const prefix = decodeURIComponent(ngp.componentId(file, ''));
-        for (const componentId of componentUpdates.keys()) {
-          if (componentId.startsWith(prefix)) {
-            componentUpdates.delete(componentId);
+        // Freshly compiled code already contains any pending template update. Only the browser's
+        // does: a server compile has no HMR code, and the browser may not have fetched its update
+        // yet (#258).
+        if (this.environment.config.consumer === 'client') {
+          const prefix = decodeURIComponent(ngp.componentId(file, ''));
+          for (const componentId of componentUpdates.keys()) {
+            if (componentId.startsWith(prefix)) {
+              componentUpdates.delete(componentId);
+            }
           }
         }
         if (!result) {
@@ -1128,7 +1195,8 @@ function compilerPlugin(
           }
         }
         failed.delete(file);
-        return {code: result.code, map: result.map};
+        // `{mappings: ''}` is Rollup's "no map, and none is missing".
+        return {code: result.code, map: result.map === '' ? {mappings: ''} : result.map};
       },
     },
 
@@ -1356,7 +1424,7 @@ function ssrOptionsOf(options: NgpPluginOptions): SsrOptions | null {
 
 /** The `@angular/ssr` Node server: the `server` option, or `src/server.ts` when it exists. */
 function angularSsrServer(root: string, option: string | undefined): string | null {
-  const file = path.resolve(root, option ?? 'src/server.ts');
+  const file = vitePath(path.resolve(root, option ?? 'src/server.ts'));
   if (fs.existsSync(file)) {
     return file;
   }
@@ -1441,14 +1509,34 @@ function serverOptimizeDeps(noExternal: RegExp[], angularSsr: AngularSsrFiles | 
 }
 
 /**
+ * Whether anything reads a module's source map. The dev server and Vitest always do. A build does
+ * when one of its environments emits source maps, by `build.sourcemap` or by `sourcemap` on a
+ * Rolldown output. Otherwise a map is generated, handed to Rolldown and written to the output
+ * cache for nothing.
+ */
+function readsSourceMaps(config: ResolvedConfig): boolean {
+  if (config.command !== 'build') {
+    return true;
+  }
+  return [config, ...Object.values(config.environments)].some(({build}) => {
+    const outputs = [build.rolldownOptions.output].flat();
+    return Boolean(build.sourcemap) || outputs.some((output) => Boolean(output?.sourcemap));
+  });
+}
+
+/**
  * Angular's build optimizer, in `vite build` only: marks Angular's definitions and top-level code
  * pure, so Rolldown can drop what the app doesn't use. Runs after the linker for libraries, and
  * after Vite has stripped TypeScript for the app's own modules.
  */
 function optimizerPlugin(api: CompilerApi): Plugin {
+  let sourceMaps = true;
   return {
     name: 'vite-plugin-ngp:optimizer',
     apply: 'build',
+    configResolved(config) {
+      sourceMaps = readsSourceMaps(config);
+    },
     config() {
       // What the CLI passes to esbuild as `pure`.
       return {build: {rolldownOptions: {treeshake: {manualPureFunctions: ['forwardRef']}}}};
@@ -1457,11 +1545,18 @@ function optimizerPlugin(api: CompilerApi): Plugin {
       filter: {id: /\.[cm]?[jt]s$/, code: OPTIMIZER_CANDIDATE},
       handler(code, id) {
         const file = cleanId(id);
+        // Most of an app: a component, directive, pipe or NgModule ngp compiled, with nothing in
+        // it for the pass to mark. Parsing each one was the plugin's largest cost in a build.
+        if (isAppModule(id) && !COMPILED_MODULE_CANDIDATE.test(code)) {
+          return null;
+        }
         const sideEffectFree = isSideEffectFree(file);
-        const run = () => optimize(code, id, {sideEffectFree});
+        const run = () => optimize(code, id, {sideEffectFree, sourceMaps});
         const cache = api.cache();
-        // The pass reads the code, and the file's path for whether it's Angular's own package.
-        return (cache ? cache.reuse(['optimizer', file, sideEffectFree, code], run) : run()) as never;
+        // The pass reads the code, and the file's path for whether it's Angular's own package. An
+        // entry holds the map, so one written without gets a key of its own.
+        const parts = ['optimizer', file, sideEffectFree, code];
+        return (cache ? cache.reuse(sourceMaps ? parts : [...parts, 'no source map'], run) : run()) as never;
       },
     },
   };
@@ -1509,56 +1604,26 @@ function isAppModule(id: string): boolean {
   return TS_MODULE.test(file) && !/\.d\.[cm]?ts$/.test(file) && !/[\\/]node_modules[\\/]/.test(file);
 }
 
+/**
+ * The pool specs run in when they run on jsdom and the config doesn't choose: Vitest's
+ * `vmThreads`. Vitest's own default builds a jsdom window for every spec file, which on a large
+ * suite is a third of the run and more. `vmThreads` builds one per worker and runs each file in a
+ * new VM context on it.
+ *
+ * The config's own choice stands, and so does what amounts to one: `isolate: false` asks for one
+ * context per worker, which a vm pool doesn't do, and browser mode has no pool. Any other
+ * environment keeps Vitest's pool, because a zone.js app's specs fail in a vm pool there. In
+ * `node`, zone.js/node patches `process.nextTick`, which the files of a worker share, and the
+ * second file of a worker stops with "Zone is not defined". On happy-dom they stop the same way.
+ */
+function defaultPool(userConfig: UserConfig): {pool?: 'vmThreads'} {
+  const test = (userConfig as {test?: {pool?: unknown; isolate?: boolean; environment?: unknown; browser?: {enabled?: boolean}}}).test;
+  return test?.environment === 'jsdom' && test?.pool === undefined && test?.isolate !== false && !test?.browser?.enabled ? {pool: 'vmThreads'} : {};
+}
+
 /** Vitest sets VITEST in the process that runs Vite and in every worker. */
 function isVitest(): boolean {
   return !!process.env['VITEST'];
-}
-
-/**
- * A compile diagnostic as a Vite log. `pos` is an offset into the module being transformed, so only
- * a diagnostic in that module may carry one. Vite's dev server, which Vitest runs, reads `pos`
- * against the module's code: for a diagnostic in an external template it pointed at the wrong
- * line, and one past the module's end threw, so even a warning failed the module. A diagnostic in
- * another file names its own location in the message instead, which `vite build` prints as well
- * (Rolldown replaces the log's `id` with the module's). Line and column come from `read`, the same
- * way the type-check maps its errors into a template.
- */
-async function diagnosticLog(
-  d: NgpDiagnostic,
-  file: string,
-  root: string,
-  read: (file: string) => Promise<string | undefined>,
-): Promise<{message: string; id: string; pos?: number}> {
-  // ngp leaves the code out of every message. Built from Angular 22.3.0-rc.0 or older, its
-  // extended diagnostics (NG81xx) started with it, and `toolchain` can still load such a build.
-  const message = d.messageText.startsWith(`NG${d.code}:`) ? d.messageText : `NG${d.code}: ${d.messageText}`;
-  if (!d.filePath || d.filePath === file) {
-    return {message, id: file, pos: d.span?.start};
-  }
-  let location = path.relative(root, d.filePath).split(path.sep).join('/');
-  const start = d.span?.start;
-  const text = start === undefined ? undefined : await read(d.filePath);
-  if (start !== undefined && text !== undefined && start <= text.length) {
-    const {line, column} = lineAndColumn(text, start);
-    location += `:${line}:${column}`;
-  }
-  return {message: `${location}: ${message}`, id: d.filePath};
-}
-
-/**
- * Reads files for one module's diagnostics: each file once, however many diagnostics point into
- * it. Resolves to undefined for a file that can't be read.
- */
-function readEachOnce(): (file: string) => Promise<string | undefined> {
-  const texts = new Map<string, Promise<string | undefined>>();
-  return (file) => {
-    let text = texts.get(file);
-    if (!text) {
-      text = fs.promises.readFile(file, 'utf8').catch(() => undefined);
-      texts.set(file, text);
-    }
-    return text;
-  };
 }
 
 function cleanId(id: string): string {

@@ -173,7 +173,7 @@ export function bundleStats(bundle: OutputBundle, entries: string[], componentSt
   };
   chunks.filter((c) => c.isEntry && !c.isDynamicEntry).forEach((c) => visit(c.fileName));
 
-  const entryNames = new Map(entries.map((e) => [path.resolve(e), path.basename(e).replace(/\.[^.]+$/, '')]));
+  const entryNames = new Map(entries.map((e) => [e, path.basename(e).replace(/\.[^.]+$/, '')]));
   const files: BudgetStats['files'] = [];
   for (const output of Object.values(bundle)) {
     if (!/\.(js|css)$/.test(output.fileName)) {

@@ -20,6 +20,8 @@
  * is left as it is.
  */
 
+import * as path from 'node:path';
+
 const VERBATIM_UNC = '\\\\?\\UNC\\';
 const VERBATIM = '\\\\?\\';
 
@@ -28,6 +30,22 @@ export function fromEngine(value: string): string {
   if (value.startsWith(VERBATIM_UNC)) return '//' + value.slice(VERBATIM_UNC.length).replaceAll('\\', '/');
   if (value.startsWith(VERBATIM)) return value.slice(VERBATIM.length).replaceAll('\\', '/');
   return value;
+}
+
+/**
+ * A path as Vite names the file: absolute, with forward slashes on Windows too. The module graph
+ * and every id a hook receives use that form, so a path in any other finds nothing there. On
+ * Windows the analyzer's paths already have it (`withWindowsPaths`). A tsconfig's paths, what
+ * `path.resolve` returns and what the file watcher reports don't.
+ */
+export function vitePath(file: string): string {
+  return vitePathOn(path, file);
+}
+
+/** `vitePath` under one platform's path rules, so the tests can check Windows anywhere. */
+export function vitePathOn(platform: Pick<typeof path, 'resolve' | 'sep'>, file: string): string {
+  const resolved = platform.resolve(file);
+  return platform.sep === '/' ? resolved : resolved.replaceAll(platform.sep, '/');
 }
 
 /**

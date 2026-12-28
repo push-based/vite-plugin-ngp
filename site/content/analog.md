@@ -94,6 +94,6 @@ export default defineConfig({
 
 ## Where this page is weak
 
-- **No timings.** Nothing here measures Analog 3, in any mode. The Analog numbers on [Performance](performance) are from 2.8.2-beta.1, on 17 October 2026, before Analog had an ngp mode.
+- **No timings.** Nothing here measures Analog 3, in any mode. The Analog numbers on [Performance](performance) are from 2.8.2-beta.1, a release from before Analog had an ngp mode, measured on 21 December 2026.
 - **One small app.** Every run was on Analog's starter template: two pages and one API route. A real Analog app uses more of the platform than that.
 - **Analog moves fast.** It published three betas of 3.1 on 4 December 2026 alone. Anything in the tables can change in its next release.

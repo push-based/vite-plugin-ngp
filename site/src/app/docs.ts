@@ -25,7 +25,10 @@ export interface DocEntry {
   path: string;
   label: string;
   section: (typeof SECTIONS)[number];
-  /** Indented in the sidebar, under the entry before it that isn't: the pages behind "Real apps". */
+  /**
+   * Indented in the sidebar, under the entry before it that isn't: the pages behind "Real apps".
+   * They show while that entry or one of them is open.
+   */
   sub?: true;
   load: () => Promise<Doc>;
 }
@@ -46,6 +49,7 @@ export const DOCS: DocEntry[] = [
   {path: 'migrating-from-ng-build', label: 'Migrating from ng build', section: 'Guide', load: () => import('../../content/migrating-from-ng-build.md').then((m) => m.default)},
   {path: 'migrating-from-analog', label: 'Migrating from Analog', section: 'Guide', load: () => import('../../content/migrating-from-analog.md').then((m) => m.default)},
   {path: 'nx', label: 'Migrating inside Nx', section: 'Guide', load: () => import('../../content/nx.md').then((m) => m.default)},
+  {path: 'converting-a-workspace', label: 'Converting a workspace', section: 'Guide', load: () => import('../../content/converting-a-workspace.md').then((m) => m.default)},
   {path: 'server-rendering', label: 'Server rendering', section: 'Guide', load: () => import('../../content/server-rendering.md').then((m) => m.default)},
   {path: 'troubleshooting', label: 'Troubleshooting', section: 'Guide', load: () => import('../../content/troubleshooting.md').then((m) => m.default)},
   {path: 'generating-code', label: 'Generating code', section: 'Features', load: () => import('../../content/generating-code.md').then((m) => m.default)},
@@ -53,6 +57,7 @@ export const DOCS: DocEntry[] = [
   {path: 'type-checking', label: 'Type-checking', section: 'Features', load: () => import('../../content/type-checking.md').then((m) => m.default)},
   {path: 'styles', label: 'Component styles', section: 'Features', load: () => import('../../content/styles.md').then((m) => m.default)},
   {path: 'i18n', label: 'Internationalization', section: 'Features', load: () => import('../../content/i18n.md').then((m) => m.default)},
+  {path: 'libraries', label: 'Building a library', section: 'Features', load: () => import('../../content/libraries.md').then((m) => m.default)},
   {path: 'performance', label: 'Generated apps', section: 'Benchmarks', load: () => import('../../content/performance.md').then((m) => m.default)},
   {path: 'benchmarks', label: 'Real apps', section: 'Benchmarks', load: () => import('../../content/benchmarks.md').then((m) => m.default)},
   {path: 'benchmarks-method', label: "How they're run", section: 'Benchmarks', sub: true, load: () => import('../../content/benchmarks-method.md').then((m) => m.default)},

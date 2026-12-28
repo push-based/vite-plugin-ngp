@@ -160,6 +160,11 @@ export class TypeChecker {
         noEmit: true,
         emitDeclarationOnly: false,
         declaration: false,
+        // TypeScript rejects these three without `declaration`. `ng generate library` writes a
+        // tsconfig.lib.json with `declarationMap` on.
+        declarationMap: false,
+        declarationDir: null,
+        isolatedDeclarations: false,
         composite: false,
         // Rechecks only what an edit can affect. The build info is a cache, kept next to the blocks,
         // one per checker: neither reads the other's.

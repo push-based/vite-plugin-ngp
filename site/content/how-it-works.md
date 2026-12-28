@@ -19,11 +19,29 @@ When the browser asks for a `.ts` file, Vite hands its code to the plugin's `tra
 
 1. Tells the analyzer about the code, if it differs from what the analyzer last saw. Another plugin may have changed it on the way. Code Vite read before your latest save is left out, as the next section explains.
 2. Calls ngp's `processFile` for that one file, in optimize mode.
-3. Returns ngp's TypeScript and a source map. Vite's transform then strips the types, as it does for any TypeScript file.
+3. Returns ngp's TypeScript and a source map. Vite's transform then strips the types, as it does for any TypeScript file. A `vite build` with `build.sourcemap` off gets no map: nothing would read it.
 
 Files without Angular decorators come back unchanged. One compiler lives as long as the dev server, so nothing is analyzed twice.
 
 A build that runs once is the exception. For the next rebuild, ngp fingerprints every file's inputs and keeps every file's output, so it can reuse what an edit didn't touch. `vite build` compiles each module once and exits, so the plugin turns that off there, with ngp's `incremental: false`. The dev server, `vite build --watch` and Vitest keep it. On a GitHub runner, the 5,000-component generated app built in 46.9 s and peaked at 5.78 GB with it off, against 52.0 s and 6.11 GB for 0.4.7, and in 39.3 s and 4.09 GB against 40.3 s and 4.30 GB with `typeCheck: false` (medians of 3 builds each in [one run](https://github.com/push-based/vite-plugin-ngp/actions/runs/48828547694); [decision 104](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#104-turn-ngps-incremental-compilation-off-in-a-build-that-runs-once)).
+
+Since 21 December 2026 such a build also analyzes its program ahead of its transforms. A transform asks the analyzer for its file's metadata with a synchronous call, so a build used to analyze its program one file at a time on Node's main thread, between the transforms that waited for it. Now the plugin starts the analyzer's whole-program pass when it creates the compiler, on the analyzer's own threads, and nothing waits for it. A transform whose file the pass hasn't reached analyzes the file itself, as before, and one that has to send the analyzer other code than the disk holds cancels the pass.
+
+Measured on a GitHub runner with 4 cores, with the pass behind a switch on a throwaway branch so that both ran in one job, medians of 7 builds:
+
+| | 1,000 components | 5,000 components |
+|---|---|---|
+| `typeCheck: false`, without the pass | 8.41 s, 1.20 GB | 25.1 s, 4.18 GB |
+| `typeCheck: false`, with it | 8.12 s, 1.23 GB | 23.5 s, 4.29 GB |
+| Type-checked, without the pass | 6.38 s, 1.49 GB | 32.1 s, 5.31 GB |
+| Type-checked, with it | 6.32 s, 1.53 GB | 31.0 s, 5.43 GB |
+
+- **Without the type-check, the 5,000-component build is 6% faster,** and every build with the pass beat every build without it ([run 50812607442](https://github.com/push-based/vite-plugin-ngp/actions/runs/50812607442)). At 1,000 components it's 3%, with the samples overlapping.
+- **Type-checked, it's 4% at 5,000 components and nothing at 1,000** ([run 50815207618](https://github.com/push-based/vite-plugin-ngp/actions/runs/50815207618)). That run was noisy: the pass won 6 of its 7 rounds at 5,000 components, and the two sets of samples overlap.
+- **It costs about 0.1 GB of peak memory** at 5,000 components.
+- **The two pairs ran on different runners,** so compare within a pair, not one pair with the other.
+
+The pass runs only where it was measured to help or can: on the native engine, since the wasm engine would run it on Node's own thread; with `entryOnlyTsconfig` on, which is the default, so the program is the files the build asks about anyway; and on a machine with four or more cores, because nobody has measured it on fewer. Set `DEBUG=vite-plugin-ngp` to see how many files it got through. The bundle is the same with and without it.
 
 The plugin always uses ngp's **optimize mode**, in development and in production. ngp's other mode, local, compiled 745 of 1,089 modules differently when they were compiled one at a time: components lost `ChangeDetectionStrategy.OnPush`, which changes how an app behaves at runtime. Optimize mode matched a full build for every module.
 
@@ -31,7 +49,7 @@ The plugin always uses ngp's **optimize mode**, in development and in production
 
 When a file changes, the plugin sends the new content to the analyzer. The analyzer answers with every file whose output may have changed. The plugin drops those files from ngp's cache and invalidates them in Vite's module graph. Vite then asks again for the ones the page still uses.
 
-Adding, renaming and deleting files works the same way. The analyzer finds a new file through the import that adds it. When you delete a file, the plugin tells the analyzer it's gone and recompiles everything that imports it. An importer that still uses the file fails with an error, and recovers when the file is back. If a component's `templateUrl` points at a file that doesn't exist, the plugin reports `NG2008: Could not find template file`, as `ng build` would. ngp on its own would compile it to an empty template.
+Adding, renaming and deleting files works the same way. The analyzer finds a new file through the import that adds it. When you delete a file, the plugin tells the analyzer it's gone and recompiles everything that imports it. An importer that still uses the file fails with an error, and recovers when the file is back. If a component's `templateUrl`, `styleUrl` or `styleUrls` points at a file that doesn't exist, the plugin reports `NG2008: Could not find template file` or `Could not find stylesheet file`, as `ng build` would. ngp on its own would compile it to an empty template, or to a reference to the missing stylesheet.
 
 The Angular CLI's path runs a "delta" pass after each edit, which streams every file in the program again: 465 ms at 5,000 components. The plugin skips it, because Vite's module graph already knows which modules the page still uses.
 
@@ -49,6 +67,8 @@ In the dev server, ngp compiles each component with the same HMR code the Angula
 2. It sends `angular:component-update` over Vite's HMR channel.
 3. Angular's runtime fetches the update from `/@ng/component?c=<id>`, which the plugin serves, and swaps the new template into the running component.
 
+The plugin keeps the update until the browser compiles that component's file again, which a reload does, since the new code already contains the edit. With [`ssr`](server-rendering), the server compiles the file too, for its next render; until 22 December 2026 that compile deleted an update the browser hadn't fetched yet, and the edit was lost without a reload ([#258](https://github.com/push-based/vite-plugin-ngp/issues/258)).
+
 The component keeps its state: a counter at 2 stays at 2 while its heading changes. If the runtime can't apply an update, it says so, and the plugin reloads the page.
 
 The `<id>` is the component's file and class name, the way Angular's compiler writes it into the compiled component: the path from the folder that holds your tsconfig for a file inside it, and the file's full path for one outside, like `libs/ui` next to `apps/landing` in a monorepo. With [`workspaceRoot`](configuration#workspaceroot) it's the path from the workspace root for both. Either way both update in place. Vite only watches its `root`, and a file outside it once Vite loads it as a module. ngp reads templates itself, so Vite never loads them: the plugin adds each component's `templateUrl` file outside the root to Vite's watcher when it compiles the component. Before 4 December 2026 it didn't, and an edit to a library's template did nothing until your config added the folder with `server.watcher.add()`.
@@ -57,7 +77,7 @@ For a `.ts` edit, the plugin decides with the same rules as the Angular CLI's de
 
 The comparison is strict, and that's deliberate. It doesn't try to tell a harmless change from a real one, so reformatting a method reloads too. Two cases update in place under `ng serve` and reload here: a template kept in a constant outside the decorator, which is a top-level change, and an edit to `templateUrl` or `styleUrl`.
 
-If one save changes both a component's template and its `.ts` file, and the `.ts` change needs a reload, the page reloads once, without trying the template update first. The new template may use a field the running class doesn't have yet. If the `.ts` change only touched inline templates or styles, both update in place. The plugin holds a template update until 50 ms after the template was written, by its modification time, to see whether the `.ts` file changed too. On macOS, Vite's watcher usually reports a write about 110 ms after it, so the 50 ms has passed by then and the update goes out at once. When the watcher reports within about 10 ms, the update waits out the remaining 40 ms. It then compares the class the page last loaded with the latest one on disk, so it doesn't matter in which order, or how far apart, the watcher reports the two files.
+If one save changes both a component's template and its `.ts` file, and the `.ts` change needs a reload, the page reloads once, without trying the template update first. The new template may use a field the running class doesn't have yet. If the `.ts` change only touched inline templates or styles, both update in place. The plugin holds a template update until 50 ms after the template was written, by its modification time, to see whether the `.ts` file changed too. When Vite's watcher reports the write after those 50 ms have passed, as it often does on macOS, the update goes out at once. When it reports sooner, the update waits out what's left. It then compares the class the page last loaded with the latest one on disk, so it doesn't matter in which order, or how far apart, the watcher reports the two files.
 
 ### Components an NgModule declares
 
@@ -112,6 +132,8 @@ Before the wrapper translated paths going in, three things broke on Windows, and
 - A type-check block imported a child component as `//?/D:/app/src/child`, which TypeScript can't resolve: `TS2307`.
 - A component another file imports listened for an HMR id made of its full path, and the plugin sent `src/app/child.ts@Child`, so the update was logged and never applied.
 
+The paths the plugin works out for itself follow Vite's spelling too: your entry files, `fileReplacements`, and i18n's translation files. Node's `path.resolve` gives them backslashes on Windows, and until 22 December 2026 they matched no module, so a replaced file kept its content, no entry imported its `polyfills` or i18n's setup, and a zone.js app failed with `NG0908` ([#249](https://github.com/push-based/vite-plugin-ngp/issues/249)). With `@angular/ssr`, your server entry goes to Vite's dependency scan, which reads it as a glob. With backslashes it matched no file, so Vite found Angular's packages during the first request, restarted under it, and the page came back as a 500.
+
 One limit is the same on every platform: Vite's `root` has to be the folder's real path. Behind a symlink the engine reports files by their real paths, and Vite doesn't know them by those. On Windows a `subst` drive, a short `PROGRA~1`-style name in the root's path, or a root spelled in another case than the folder has on disk (`d:/app` for `D:\app`) should be the same case; none has been tried.
 
 ## Type-checking
@@ -123,7 +145,7 @@ Compiling a module doesn't check its types. Separately, after startup and after 
 Angular libraries, Angular's own packages included, ship partially compiled: `ɵɵngDeclareComponent(...)` calls that describe a component without being its runtime code. The linker rewrites them into the final code for your Angular version, as the CLI does. ngp only compiles your own sources, so the plugin runs Angular's linker on every module in `node_modules` that needs it:
 
 - In development, inside Vite's dependency pre-bundling, which runs outside the normal plugin pipeline. With `ssr`, the server's libraries are pre-bundled too, into `node_modules/.vite/deps_ssr`; see [Server rendering](server-rendering#what-the-plugin-does). A server environment another plugin adds, like a Cloudflare Worker's, gets the linker in its own pre-bundling. A library the dev server serves without pre-bundling is linked in the normal transform, under the `?v=` query Vite adds to its URL.
-- In production builds and server bundles, in the normal transform. On the server, the plugin bundles every Angular library it finds in your `dependencies`, so the linker sees them too.
+- In production builds and server bundles, in the normal transform. On the server, the plugin bundles every Angular library it finds in your `dependencies` and `peerDependencies`, so the linker sees them too.
 - Under Vitest, in the normal transform. The plugin has Vitest inline every Angular library instead of leaving it to Node, so the linker sees them. With `test.externalLibraries` they stay with Node, and a Node module hook links each one as it loads, from the same cache entries. See [Testing with Vitest](testing#libraries-left-to-node).
 
 Without a linker, the browser would need Angular's JIT compiler to finish compiling libraries at startup. In the playground, linking cut the production bundle from 1,197 kB to 589 kB.
@@ -168,6 +190,12 @@ The plugin's pass is a port of the CLI's, and makes the same changes:
 - In Angular's own packages, which declare `"sideEffects": false`, every top-level call and `new` is marked pure. In your code and in other libraries, only `new InjectionToken(...)` is.
 - TypeScript enums move into a pure function too, and `forwardRef(...)` calls count as pure.
 - `ɵsetClassMetadata` calls and JIT-only decorator metadata are removed. With `ngDevMode` set to `false` the minifier drops those anyway, so this changes nothing you'd notice.
+
+Your own modules mostly don't need the pass. ngp marks each definition it writes, `ɵɵdefineComponent` and the rest, `/*@__PURE__*/` itself, so Rolldown can drop an unused component as it stands. The pass never wrapped those classes either: ngp keeps a class's `ɵsetClassMetadata` call in a static block, and the pass leaves a class with such a block alone. That call sits behind `ngDevMode`, which is `false` in a build, so it's dead before the pass sees it. So since 21 December 2026 the pass runs on one of your modules only when the module has something ngp doesn't mark: a `new InjectionToken(...)`, or the metadata a downleveled decorator leaves behind. A module that holds nothing but compiled components, directives, pipes, services or NgModules goes to Rolldown as ngp wrote it. Libraries go through the pass as before.
+
+That skips the pass's parse for most of an app, and the bundle doesn't change. The playground and this site build to the same bytes with and without it. Eight of the nine apps on the [Benchmarks](benchmarks) page build to the same number of bytes of JavaScript; the ninth, super-productivity, differs by 4 bytes in 8.7 MB, which is also what two builds of the same code differ by.
+
+On a GitHub runner, with `typeCheck: false`, the 5,000-component generated app built in 27.9 s, against 35.4 s for release 22.4.0-next.2 in the same run, and the 1,000-component app in 7.9 s against 9.6 s (medians of 5 builds, every build faster than every build of the release, [run 50807118964](https://github.com/push-based/vite-plugin-ngp/actions/runs/50807118964)). The code measured also had the source-map change of the same day ([Changelog](changelog)), which in a run of its own took the 5,000-component build from 45.0 s to 43.2 s.
 
 Measured on the repo's playground, with the same script for each build (raw size, gzip in brackets):
 

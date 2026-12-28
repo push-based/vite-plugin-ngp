@@ -1,0 +1,5 @@
+{
+  "dest": "dist",
+  "lib": {"entryFile": "src/public-api.ts"},
+  "assets": ["assets/**/*"]
+}

@@ -34,6 +34,7 @@ Everything the bench knows about this app is in the repo's `bench/real`:
 The measurements are in `bench/results`:
 
 - [`ci-paperless-ngx.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-paperless-ngx.json): every metric
+- [`ci-paperless-ngx.production-build.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/ci-paperless-ngx.production-build.json): the production build again on 21 December 2026, both tools, which replaces the build in the file above
 - [`vmforks-paperless-ngx.json`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/results/vmforks-paperless-ngx.json): the specs in Vitest's `vmForks` pool, kept out of the comparison
 
 ## Run it

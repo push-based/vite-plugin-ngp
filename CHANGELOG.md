@@ -1,3 +1,195 @@
+## 22.3.5 (2026-12-28)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** add an assets option that copies and serves files like angular.json's ([#288](https://github.com/push-based/vite-plugin-ngp/pull/288))
+- **vite-plugin-ngp:** convert build and dev-server targets to vite ([#289](https://github.com/push-based/vite-plugin-ngp/pull/289))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
+## 22.4.0-next.2.6 (2026-12-28)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** add an assets option that copies and serves files like angular.json's ([#288](https://github.com/push-based/vite-plugin-ngp/pull/288))
+- **vite-plugin-ngp:** convert build and dev-server targets to vite ([#289](https://github.com/push-based/vite-plugin-ngp/pull/289))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
+## 22.4.0-next.2.5 (2026-12-27)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** build libraries with ngp's partial mode ([#268](https://github.com/push-based/vite-plugin-ngp/pull/268))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
+## 22.3.4 (2026-12-26)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** add setupTestBed, spec polyfills and fakeAsync under vitest ([#274](https://github.com/push-based/vite-plugin-ngp/pull/274))
+- **vite-plugin-ngp:** add a generator that converts unit-test targets to vitest ([#275](https://github.com/push-based/vite-plugin-ngp/pull/275))
+- **vite-plugin-ngp:** run jsdom specs in vitest's vmThreads pool by default ([#277](https://github.com/push-based/vite-plugin-ngp/pull/277))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
+## 22.4.0-next.2.4 (2026-12-26)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** add setupTestBed, spec polyfills and fakeAsync under vitest ([#274](https://github.com/push-based/vite-plugin-ngp/pull/274))
+- **vite-plugin-ngp:** add a generator that converts unit-test targets to vitest ([#275](https://github.com/push-based/vite-plugin-ngp/pull/275))
+- **vite-plugin-ngp:** run jsdom specs in vitest's vmThreads pool by default ([#277](https://github.com/push-based/vite-plugin-ngp/pull/277))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
+## 22.3.3 (2026-12-23)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** keep vitest watch from compiling a template read mid-save ([#267](https://github.com/push-based/vite-plugin-ngp/pull/267), [#266](https://github.com/push-based/vite-plugin-ngp/issues/266))
+- **vite-plugin-ngp:** keep a browser's pending update when the server compiles the component ([#260](https://github.com/push-based/vite-plugin-ngp/pull/260), [#258](https://github.com/push-based/vite-plugin-ngp/issues/258))
+- **vite-plugin-ngp:** report a missing styleUrl file as ng2008 ([#265](https://github.com/push-based/vite-plugin-ngp/pull/265), [#263](https://github.com/push-based/vite-plugin-ngp/issues/263))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+- ChristopherPHolder
+- Shuaib Hasan Akib @MeAkib
+
+## 22.4.0-next.2.3 (2026-12-23)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** keep vitest watch from compiling a template read mid-save ([#267](https://github.com/push-based/vite-plugin-ngp/pull/267), [#266](https://github.com/push-based/vite-plugin-ngp/issues/266))
+- **vite-plugin-ngp:** keep a browser's pending update when the server compiles the component ([#260](https://github.com/push-based/vite-plugin-ngp/pull/260), [#258](https://github.com/push-based/vite-plugin-ngp/issues/258))
+- **vite-plugin-ngp:** report a missing styleUrl file as ng2008 ([#265](https://github.com/push-based/vite-plugin-ngp/pull/265), [#263](https://github.com/push-based/vite-plugin-ngp/issues/263))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+- ChristopherPHolder
+- Shuaib Hasan Akib @MeAkib
+
+## 22.3.2 (2026-12-22)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** render the first page with angular ssr on windows ([#259](https://github.com/push-based/vite-plugin-ngp/pull/259))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
+## 22.4.0-next.2.2 (2026-12-22)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** render the first page with angular ssr on windows ([#259](https://github.com/push-based/vite-plugin-ngp/pull/259))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+
+## 22.4.0-next.2.1 (2026-12-22)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** match entries and replaced files by vite's path on windows ([#254](https://github.com/push-based/vite-plugin-ngp/pull/254), [#249](https://github.com/push-based/vite-plugin-ngp/issues/249))
+- **vite-plugin-ngp:** find angular libraries listed as peer dependencies ([#245](https://github.com/push-based/vite-plugin-ngp/pull/245), [#39](https://github.com/push-based/vite-plugin-ngp/issues/39))
+
+### 🔥 Performance
+
+- **vite-plugin-ngp:** take a build's type-check blocks from the main compiler ([#239](https://github.com/push-based/vite-plugin-ngp/pull/239))
+- **vite-plugin-ngp:** skip source maps in a build that emits none ([#240](https://github.com/push-based/vite-plugin-ngp/pull/240))
+- **vite-plugin-ngp:** skip the build optimizer for compiled modules it leaves as they are ([#241](https://github.com/push-based/vite-plugin-ngp/pull/241))
+- **vite-plugin-ngp:** run the analyzer over a build's program ahead of its transforms ([#242](https://github.com/push-based/vite-plugin-ngp/pull/242))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+- Shuaib Hasan Akib @MeAkib
+
+## 22.3.1 (2026-12-22)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** match entries and replaced files by vite's path on windows ([#254](https://github.com/push-based/vite-plugin-ngp/pull/254), [#249](https://github.com/push-based/vite-plugin-ngp/issues/249))
+- **vite-plugin-ngp:** find angular libraries listed as peer dependencies ([#245](https://github.com/push-based/vite-plugin-ngp/pull/245), [#39](https://github.com/push-based/vite-plugin-ngp/issues/39))
+
+### 🔥 Performance
+
+- **vite-plugin-ngp:** take a build's type-check blocks from the main compiler ([#239](https://github.com/push-based/vite-plugin-ngp/pull/239))
+- **vite-plugin-ngp:** skip source maps in a build that emits none ([#240](https://github.com/push-based/vite-plugin-ngp/pull/240))
+- **vite-plugin-ngp:** skip the build optimizer for compiled modules it leaves as they are ([#241](https://github.com/push-based/vite-plugin-ngp/pull/241))
+- **vite-plugin-ngp:** run the analyzer over a build's program ahead of its transforms ([#242](https://github.com/push-based/vite-plugin-ngp/pull/242))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+- Shuaib Hasan Akib @MeAkib
+
+## 22.4.0-next.2 (2026-12-20)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** add inlineStyleLanguage for sass and less in inline styles ([#194](https://github.com/push-based/vite-plugin-ngp/issues/194))
+- **vite-plugin-ngp:** add processInlineCss for PostCSS on plain-CSS inline styles ([e5a703a](https://github.com/push-based/vite-plugin-ngp/commit/e5a703a))
+- **vite-plugin-ngp:** process plain-CSS inline styles by default, like the CLI ([fa74335](https://github.com/push-based/vite-plugin-ngp/commit/fa74335))
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** keep the optional peer @angular/localize out of the type declarations ([#193](https://github.com/push-based/vite-plugin-ngp/pull/193), [#176](https://github.com/push-based/vite-plugin-ngp/issues/176))
+- **vite-plugin-ngp:** give ngp's engine one path per file on Windows ([#196](https://github.com/push-based/vite-plugin-ngp/pull/196), [#181](https://github.com/push-based/vite-plugin-ngp/issues/181), [#182](https://github.com/push-based/vite-plugin-ngp/issues/182), [#185](https://github.com/push-based/vite-plugin-ngp/issues/185))
+- **vite-plugin-ngp:** set an NgModule component's scope from the NgModule's file in the dev server ([#199](https://github.com/push-based/vite-plugin-ngp/pull/199), [#198](https://github.com/push-based/vite-plugin-ngp/issues/198))
+
+### 🔥 Performance
+
+- **vite-plugin-ngp:** skip ngp's rebuild bookkeeping in a one-shot build ([#209](https://github.com/push-based/vite-plugin-ngp/pull/209))
+
+### 📦 Build
+
+- move main to angular 22.4.0-next.2 ([#224](https://github.com/push-based/vite-plugin-ngp/pull/224))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+- ChristopherPHolder
+
+## 22.3.0 (2026-12-20)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** add inlineStyleLanguage for sass and less in inline styles ([#194](https://github.com/push-based/vite-plugin-ngp/issues/194))
+- **vite-plugin-ngp:** add processInlineCss for PostCSS on plain-CSS inline styles ([e5a703a](https://github.com/push-based/vite-plugin-ngp/commit/e5a703a))
+- **vite-plugin-ngp:** process plain-CSS inline styles by default, like the CLI ([fa74335](https://github.com/push-based/vite-plugin-ngp/commit/fa74335))
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** keep the optional peer @angular/localize out of the type declarations ([#193](https://github.com/push-based/vite-plugin-ngp/pull/193), [#176](https://github.com/push-based/vite-plugin-ngp/issues/176))
+- **vite-plugin-ngp:** give ngp's engine one path per file on Windows ([#196](https://github.com/push-based/vite-plugin-ngp/pull/196), [#181](https://github.com/push-based/vite-plugin-ngp/issues/181), [#182](https://github.com/push-based/vite-plugin-ngp/issues/182), [#185](https://github.com/push-based/vite-plugin-ngp/issues/185))
+- **vite-plugin-ngp:** set an NgModule component's scope from the NgModule's file in the dev server ([#199](https://github.com/push-based/vite-plugin-ngp/pull/199), [#198](https://github.com/push-based/vite-plugin-ngp/issues/198))
+
+### 🔥 Performance
+
+- **vite-plugin-ngp:** skip ngp's rebuild bookkeeping in a one-shot build ([#209](https://github.com/push-based/vite-plugin-ngp/pull/209))
+
+### ❤️ Thank You
+
+- Christopher Holder @ChristopherPHolder
+- ChristopherPHolder
+
 ## 0.4.7 (2026-12-08)
 
 ### 🩹 Fixes

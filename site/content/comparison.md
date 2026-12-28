@@ -37,7 +37,7 @@ This is the difference the others follow from. ngc, the compiler behind `ng buil
 - **`@oxc-angular/vite`** compiles each file in its `transform` hook. It reads your tsconfig "for file discovery, not TypeScript compilation", in its own words, and reads imported files when a decorator's metadata comes from them.
 - **vite-plugin-ngp** compiles each file in its `transform` hook from the code Vite hands over. ngp's analyzer resolves references across files on demand, so the first module needs no whole-program pass. An edit recompiles only the modules the page still uses ([How it works](how-it-works#handling-an-edit)).
 
-So `ng serve` and Analog's default path take longer to start the bigger your app is, and the per-file tools mostly don't. Where Analog's ngp mode falls is unmeasured: its startup pass runs ngp's analyzer over every file, where the default path runs ngc. On a generated 5,000-component app, from a cold start to the first paint, `ng serve` took 28.4 s, Analog 6.43 s, vite-plugin-ngp 1.64 s and `@oxc-angular/vite` 1.09 s, on one laptop on 17 October 2026 ([Performance](performance#starting-the-dev-server)).
+So `ng serve` and Analog's default path take longer to start the bigger your app is, and the per-file tools mostly don't. Where Analog's ngp mode falls is unmeasured: its startup pass runs ngp's analyzer over every file, where the default path runs ngc. On a generated 5,000-component app, from a cold start to the first paint, `ng serve` took 44.7 s, Analog 9.27 s, vite-plugin-ngp 2.54 s and `@oxc-angular/vite` 2.25 s, on one GitHub runner on 21 December 2026 ([Performance](performance#starting-the-dev-server)).
 
 ## Whose compiler produces the output
 

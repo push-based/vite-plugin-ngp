@@ -1,8 +1,8 @@
 import {DOCUMENT} from '@angular/common';
-import {afterRenderEffect, ChangeDetectionStrategy, Component, computed, effect, inject, input, signal} from '@angular/core';
+import {afterRenderEffect, ChangeDetectionStrategy, Component, computed, effect, inject, input} from '@angular/core';
 import {DomSanitizer} from '@angular/platform-browser';
-import {Router, RouterLink, RouterLinkActive} from '@angular/router';
-import {DOCS, SECTIONS, type Doc} from '../docs';
+import {Router, RouterLink} from '@angular/router';
+import {DOCS, type Doc} from '../docs';
 import {copyCodeOnClick} from '../layout/copy-code';
 import {Seo} from '../layout/seo';
 
@@ -10,9 +10,11 @@ const REPOSITORY = 'https://github.com/push-based/vite-plugin-ngp';
 
 @Component({
   selector: 'app-doc-page',
-  imports: [RouterLink, RouterLinkActive],
+  imports: [RouterLink],
   templateUrl: './doc-page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // The article and the "On this page" column are cells of the docs layout's grid.
+  host: {class: 'docs-page'},
 })
 export class DocPage {
   /** From the route's resolver: the compiled markdown page. */
@@ -21,19 +23,12 @@ export class DocPage {
   private readonly router = inject(Router);
   private readonly sanitizer = inject(DomSanitizer);
 
-  protected readonly sections = SECTIONS.map((name) => ({name, pages: DOCS.filter((d) => d.section === name)})).filter(
-    (section) => section.pages.length > 0,
-  );
   // The HTML comes from this repo's own markdown, compiled at build time.
   protected readonly html = computed(() => this.sanitizer.bypassSecurityTrustHtml(this.doc().html));
   protected readonly neighbours = computed(() => {
     const i = DOCS.findIndex((d) => d.path === this.path());
     return {previous: DOCS[i - 1] ?? null, next: DOCS[i + 1] ?? null};
   });
-
-  /** The docs menu on narrow screens, where the sidebar collapses behind a button. */
-  protected readonly menuOpen = signal(false);
-  protected readonly currentLabel = computed(() => DOCS.find((d) => d.path === this.path())?.label ?? 'Docs');
 
   /** The page's route, without the leading slash. */
   protected readonly path = computed(() => {

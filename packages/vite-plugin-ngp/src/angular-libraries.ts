@@ -13,12 +13,13 @@ interface PackageJson {
  *
  * They ship partially compiled, like Angular's own packages. On the server, and under Vitest,
  * `node_modules` is left to Node, which would load them unlinked, so the plugin bundles these
- * instead. `devDependencies` count only when asked for: tests use them, the app doesn't.
+ * instead. `peerDependencies` count, because a project in a monorepo may list nothing else.
+ * `devDependencies` count only when asked for: tests use them, the app doesn't.
  */
 export function findAngularLibraries(root: string, options: {devDependencies?: boolean} = {}): string[] {
   const manifest = appPackageJson(root);
   const app = manifest ? readPackageJson(manifest) : null;
-  const direct = {...app?.dependencies, ...(options.devDependencies ? app?.devDependencies : {})};
+  const direct = {...app?.dependencies, ...app?.peerDependencies, ...(options.devDependencies ? app?.devDependencies : {})};
   const queue: {name: string; from: string}[] = Object.keys(direct).map((name) => ({name, from: root}));
   const seen = new Set<string>();
   const libraries: string[] = [];

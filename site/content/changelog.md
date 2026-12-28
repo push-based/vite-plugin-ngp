@@ -7,6 +7,89 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 28 December 2026
+
+### Migrating
+
+- The `convert` generator moves the build and the dev server too. `nx g @push-based/vite-plugin-ngp:convert`, or `ng g`, now reads each app's `build` and `serve` targets and writes a `vite.config.mts` and an `index.html` in the project's folder, with every configuration as a Vite mode: `vite build --mode staging` builds what `ng build --configuration staging` built. In Nx the targets run Vite under their old names. In an Angular CLI workspace the scripts in `package.json` do. `scripts` are copied and loaded by the page, and `deployUrl` becomes `experimental.renderBuiltUrl`. A target with an option a Vite config can't say, such as `loader` or `serviceWorker`, is named and left alone. A library's ng-packagr target converts to the plugin's [library build](libraries) on `next`, and stays on ng-packagr on 22.3. `--targets=test` or `--targets=build` converts one kind only. A run without it now converts builds as well, so look at `--dry-run` first. See [Build and dev-server targets](converting-a-workspace#build-and-dev-server-targets)
+- The plugin takes angular.json's `assets`, in its object form: `assets: [{glob: '**/*', input: 'src/assets', output: 'assets'}]` copies the files into `vite build`'s output and serves them in the dev server from where they are. It's for what `public/` can't do: files next to your sources or in `node_modules`, a subfolder of the output, part of a folder. `input` starts at Vite's root, and the string form (`"src/assets"`) is an error that says how to write the entry. With `i18n` every locale gets the files, and a copied script counts toward no budget. See [`assets`](configuration#assets) and [Migrating from ng build](migrating-from-ng-build#assets).
+
+## 27 December 2026
+
+### Libraries
+
+- `vite build` can build an Angular library. With `library: true` the plugin compiles the library with ngp's partial compilation mode and writes the package ng-packagr writes, from the same `ng-package.json`: `fesm2022/` bundles, flattened declarations in `types/`, a `package.json` with `exports`, secondary entry points and assets. It needs `rolldown-plugin-dts` installed. On one library, built both ways and compared by hand, the files were the same as ng-packagr `22.4.0-next.0`'s, and the code the same apart from comments and whitespace. A second small library came out the same but for a chunk's name and how an enum is spelled. An import cycle ng-packagr reports isn't reported, `url()` in styles isn't inlined, `vite build --watch` misses template and stylesheet edits, and Windows wasn't tried. It's on `next` only, since ngp got partial compilation in Angular `22.4.0-next.2`. [Building a library](libraries), [`library`](configuration#library)
+
+### Fixes
+
+- The build's type-check no longer fails with `TS5069` when your tsconfig sets `declarationMap`, `declarationDir` or `isolatedDeclarations`. The check turns `declaration` off, which TypeScript doesn't allow next to those three, so it now turns them off too. [Type-checking](type-checking)
+
+### Docs
+
+- Component styles now covers a Sass import that builds under `ng build` and fails under Vite: a `@use` of a package file its `exports` don't list, such as `@use '@ng-select/ng-select/scss/mixins'`. Vite stops with "is not exported under the conditions", and `loadPaths: ['node_modules']` doesn't help. A `resolve.alias` entry for the package's folder fixes it, or a relative path in the stylesheet. [Component styles](styles#unexported-sass-files)
+
+## 26 December 2026
+
+### Testing
+
+- Specs on jsdom run in Vitest's `vmThreads` pool unless your config chooses: the plugin sets `test.pool` when you don't. Vitest's own default builds a jsdom window for every spec file, and a vm pool builds one per worker: on a GitHub runner paperless-ngx's 1,944 tests took 123.9 seconds in the default pool, 1.6 times Jest's time, and 63.8 in `vmThreads`, 1.7 times faster than Jest on that runner. Spec files then share a window, and a spec that changes `process.env.TZ` fails in a worker thread, so a suite can fail that passed before: `test: {pool: 'forks'}` puts it back. A config with `test.pool`, `isolate: false`, browser mode, `test.externalLibraries` or another environment than jsdom runs as it did. See [The pool specs run in](testing#the-pool-specs-run-in)
+
+## 25 December 2026
+
+### Migrating
+
+- One command moves a workspace's unit tests to the plugin. `nx g @push-based/vite-plugin-ngp:convert`, or `ng g` in an Angular CLI workspace, reads every `@angular/build:unit-test` and `@nx/angular:unit-test` target and writes the Vitest config, the setup file, the target or scripts and the packages that say the same. The old target is deleted, or kept as `test-legacy` with `--keepLegacy`, and a target it can't carry over is named and left alone. `--dry-run` shows the changes first. See [Converting a workspace](converting-a-workspace)
+
+### Testing
+
+- A test setup file is two lines. `setupTestBed()` from `@push-based/vite-plugin-ngp/testing`, or from `/testing/server` for the server platform, starts TestBed, resets it around every test, fails a test on an unknown element or property as the CLI does, and takes `providers`. Apps from `create-ngp` use it. A setup file written by hand keeps working. See [Testing with Vitest](testing#setup-node-on-the-server-platform)
+- `fakeAsync` and `waitForAsync` work with `polyfills: ['zone.js']` and nothing else: no Analog setup file, no `zone.js/testing` import, no `globals: true`. The plugin loads zone.js ahead of your setup files and runs every test in zone.js's ProxyZone, for specs on Vitest's globals and for specs that import `it` from `vitest`, on jsdom, on the server platform and in browser mode. See [Zone.js and fakeAsync](testing#zone-js-and-fakeasync)
+- Specs get the app's `polyfills`, as under `ng test`: the plugin imports them ahead of your setup files, and `@angular/localize/init` with the `i18n` option, so a component with `i18n` text renders in a spec. Before, the option only told the plugin to rewrite `async` functions. A suite whose own setup file loads zone.js in an order it depends on sets `test: {polyfills: false}`. See [`test.polyfills`](configuration#test-polyfills)
+
+## 23 December 2026
+
+### Fixes
+
+- Under `vitest --watch`, a spec no longer reruns with an empty template when the plugin reads the template in the middle of a save. On Linux the watcher could report the save's first step, which empties the file, and drop its report of the second, so the spec ran against nothing until the next save. See [Testing with Vitest](testing)
+- A `styleUrl` or `styleUrls` entry that names a missing file fails with `NG2008: Could not find stylesheet file`, as under `ng build`. The dev server served the component unstyled with no error, and `vite build` failed on an import of the file with the plugin's internal query in it. See [Troubleshooting](troubleshooting#styles-missing)
+
+## 22 December 2026
+
+### Fixes
+
+- `fileReplacements`, `polyfills`, i18n and `bundle` budgets named after an entry work on Windows. The plugin compared the paths it resolved, with backslashes, to Vite's, with forward slashes, so a replaced file kept its content, no entry imported its polyfills or i18n's setup, and a zone.js app failed with `NG0908`. CI now runs their tests on Windows. [#249](https://github.com/push-based/vite-plugin-ngp/issues/249), [Paths on Windows](how-it-works#paths-on-windows)
+- With `ssr` in the dev server, a template edit is no longer lost when the server compiles the component between the edit and the browser's fetch of the update, as a server render can. The page kept the old template, with no reload and no message. [#258](https://github.com/push-based/vite-plugin-ngp/issues/258), [Component HMR](how-it-works#component-hmr)
+- The plugin finds Angular libraries that a project's `package.json` lists under `peerDependencies`. In a monorepo whose projects list nothing else, NgRx and the like weren't inlined under Vitest or bundled on the server, so Node loaded them unlinked. [#39](https://github.com/push-based/vite-plugin-ngp/issues/39), [Testing with Vitest](testing#what-the-plugin-does-under-vitest)
+- With `@angular/ssr` on Windows, the dev server renders the first page when its dependency cache is empty. It answered with a 500, "There is a new version of the pre-bundle", because Vite's dependency scan got the server entry's path with backslashes and found nothing; a reload worked. Builds weren't affected. CI now runs the `@angular/ssr` tests on Windows. [Paths on Windows](how-it-works#paths-on-windows)
+
+## 21 December 2026
+
+### Builds
+
+- `vite build` now analyzes its program ahead of its transforms, on the analyzer's own threads, instead of one file at a time on Node's main thread. On a 4-core GitHub runner the 5,000-component generated app built in 23.5 s against 25.1 s without it, with `typeCheck: false`, and in 31.0 s against 32.1 s type-checked, for about 0.1 GB more memory; at 1,000 components the difference is inside the noise. Native engine, four or more cores, `vite build` without `--watch`. [How it works](how-it-works#compiling-one-module)
+- `vite build` no longer runs the build optimizer over your own modules that have nothing for it to mark. ngp marks its definitions pure itself, so for a compiled component, directive, pipe, service or NgModule the pass parsed the module and changed nothing a bundle shows; only a module with a `new InjectionToken` or downleveled decorator metadata still goes through. On a GitHub runner, with `typeCheck: false`, the 5,000-component generated app built in 27.9 s against 35.4 s for release 22.4.0-next.2 in the same run, with the source-map change below included. Bundles are unchanged: the same bytes for the playground and this site, and the same size for eight of nine real apps, the ninth within 4 bytes. [How it works](how-it-works#the-build-optimizer)
+- `vite build` no longer generates source maps it won't write. With `build.sourcemap` off, which is Vite's default, the plugin made a map for every module it compiled and handed it to Rolldown and to the output cache. On a GitHub runner, the 5,000-component generated app's build with `typeCheck: false` went from 45.0 s and 4.40 GB to 43.2 s and 4.03 GB. A build with `build.sourcemap` on is unchanged. [Vite settings the plugin reads](configuration#vite-settings-the-plugin-reads)
+- A type-checked `vite build` no longer generates every component's type-check block twice. ngp writes a module's block while it compiles the module, and the build's check now reads that one. On a GitHub runner, the 5,000-component generated app's type-checked build went from 44.5 s and 6.19 GB to 39.1 s and 5.59 GB, and the 1,000-component app's from 10.2 s to 9.0 s. The errors, their positions and the bundle are the same. [Type-checking](type-checking#how-it-works)
+
+### Docs
+
+- The docs menu works the way other docs sites' do. On a phone it sits under the header wherever you scroll, opens over the page, and stays open with the tapped page marked until that page has loaded. A link that used to do nothing in a tab opened before a docs deploy now loads the page. On a wide screen the sidebar keeps its scroll position from page to page and shows the page you're on. The pages behind [Real apps](benchmarks) show while you're in that group.
+- The numbers from the benchmark's laptop runs of October and 2 December are gone from the docs. Every figure on [Performance](performance) and [Benchmarks on real apps](benchmarks) is from GitHub's runners, and the passages on other pages that quoted a laptop run now say what happens without the number, or give the runner's. The laptop runs' result files are deleted from `bench/results/`, which now holds runner runs only.
+- The home page's numbers for generated apps now come from the GitHub runner run of 21 December instead of a laptop run from October: the first page of a 5,000-component app 2.5 s after a cold start, where `ng serve` takes 44.7 s, and a template edit in 60 to 73 ms. It has a card for the production build too: 23.9 s type-checked at 5,000 components, where `ng build` takes 46.3 s. The repo's README and [Compared with alternatives](comparison#when-compilation-happens) quote the same run. [Performance](performance)
+- [Performance](performance) and [Benchmarks on real apps](benchmarks) are measured again with the four build changes above, on the `22.3.x` branch. On the 5,000-component generated app a type-checked build takes 23.9 s, against 46.3 s for `ng build` and 46.2 s for Analog with its type-check on, and a build without type-checking 22.9 s against Analog's 29.7 s. Type-checked with tsrs, the plugin's build also holds the least memory of the three, 3.77 GB. On the nine real apps the plugin's build is 1.3 to 8.1 times faster than the app's own tool, where it was 1.2 to 7.7 times. These replace the build numbers in the entry below.
+- [Performance](performance) now shows GitHub runner runs from 14 and 21 December, on Angular 22.3.2, in place of a laptop run from October. Production builds are compared on the same work: type-checked, the plugin builds the 5,000-component app in 33.4 s against 44.3 s for both `ng build` and Analog with its type-check on, and without type-checking it ties Analog, 28.9 s against 28.6. The plugin's builds there run with `cache: false`, because a cold build otherwise also writes a cache it never reads. [Type-checking](type-checking#checking-with-tsrs) gives the runner's tsrs and `tsgo` figures too.
+
+## 20 December 2026
+
+### Releases
+
+- Plugin 22.3.0 is out, the first release numbered after the Angular minor it's built for. It runs on the same Angular 22.3 as 0.4.7, and `latest` now points at it. Move `^0.4` to `~22.3.0` to get it. [Versions and releases](versions)
+- Plugin 22.4.0-next.2 is out under the `next` tag, for Angular `22.4.0-next.2`. Its ngp build comes from that prerelease, and it accepts exactly that release; Angular 22.3 stays with 22.3.0 under `latest`. Nothing in the plugin had to change: its 268 tests, create-ngp's 38 and the playground's 33 specs pass, and the playground and this site build. [Compatibility](compatibility#how-22-4-0-next-2-was-checked)
+
+### Docs
+
+- The docs site now has two versions. The root describes the 22.3 line, built from its branch, and [`/next/`](https://push-based.github.io/vite-plugin-ngp/next/) describes the next release, built from `main`. Pick one in the header. [Versions and releases](versions)
+
 ## 18 December 2026
 
 ### Releases
@@ -33,7 +116,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - [Benchmarks on real apps](benchmarks) has new numbers for all nine apps, eight of them with the plugin checking types with [tsrs](type-checking#checking-with-tsrs). Its builds are 1.2 to 7.7 times faster than the app's own tool, up from 1.03 to 7.3 on 8 December, and hold less memory than it on eight. Two changes can be behind that, tsrs and the [build change of 11 December](how-it-works#compiling-one-module), and the run doesn't separate them. Bitwarden checks with `tsgo`, because tsrs reports a type error there that fails its build. [What changed since 8 December](benchmarks-method#what-changed-since-8-december)
 - The page now has the comparisons it held back because the plugin was slower. The spec suites of Super Productivity, DSpace and paperless-ngx run 1.5 to 3.3 times slower under Vitest with the plugin than under Karma or Jest, and Ghostfolio's warm run 1.5 times slower. OpenProject's dev server, slower on 8 December, is now 1.1 to 1.3 times faster than `ng serve`. [Running the specs](benchmarks#running-the-specs)
-- [Performance](performance#on-a-github-runner-14-december) has the 5,000-component app on current versions, on a GitHub runner, next to October's laptop run. tsrs names a type error there in 894 ms where `tsgo` takes 1.94 s.
+- [Performance](performance) has the 5,000-component app on current versions, on a GitHub runner, next to October's laptop run. tsrs names a type error there in 894 ms where `tsgo` takes 1.94 s.
 
 ## 13 December 2026
 

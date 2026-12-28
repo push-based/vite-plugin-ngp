@@ -23,7 +23,7 @@ on:
         default: standalone-1000-s1,standalone-5000-s1
       tools:
         description: >-
-          Tools, comma-separated (ngp, ngp-notc, ngp-nocache, ngp-tsgo, cli, analog, oxc, and a
+          Tools, comma-separated (ngp, ngp-notc, ngp-nocache, ngp-tsrs-nocache, ngp-tsgo, cli, analog, analog-tc, oxc, and a
           published release as ngp@0.4.0 or ngp-notc@0.4.0)
         default: ngp,ngp-notc,ngp-nocache,cli,analog,oxc
       metrics:
