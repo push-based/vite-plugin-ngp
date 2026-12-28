@@ -12,12 +12,29 @@
           "options": {
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
+            "assets": [{"glob": "**/*", "input": "public"}, "src/assets"],
+            "styles": ["src/styles.css"],
+            "scripts": ["src/vendor/legacy.js", {"input": "src/vendor/lazy.js", "inject": false}],
             "define": {"BUILD_LABEL": "'from angular.json'"}
           },
           "configurations": {
-            "development": {"optimization": false}
+            "production": {
+              "budgets": [{"type": "initial", "maximumWarning": "500kB", "maximumError": "1MB"}],
+              "fileReplacements": [{"replace": "src/environments/environment.ts", "with": "src/environments/environment.prod.ts"}],
+              "outputHashing": "all"
+            },
+            "development": {"optimization": false, "extractLicenses": false, "sourceMap": true},
+            "cdn": {"deployUrl": "https://cdn.example/app/"}
           },
           "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "configurations": {
+            "production": {"buildTarget": "convert-ng:build:production"},
+            "development": {"buildTarget": "convert-ng:build:development"}
+          },
+          "defaultConfiguration": "development"
         },
         /* ng test */
         "test": {

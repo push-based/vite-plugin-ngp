@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import type {Versions} from './convert.js';
 
 /**
@@ -15,5 +15,9 @@ export function versions(): Versions {
     vitest: '^5.0.0',
     jsdom: '^30.0.0',
     playwright: '^1.0.0',
+    // The range of it the plugin's library build accepts.
+    dts: pkg.peerDependencies['rolldown-plugin-dts'] ?? '^0.30.0',
+    // The library build is a module of its own, in the releases that have one.
+    library: existsSync(new URL('../../library.js', import.meta.url)),
   };
 }

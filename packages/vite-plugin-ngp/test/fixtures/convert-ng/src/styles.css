@@ -1,0 +1,5 @@
+/* The global stylesheet, which angular.json lists and index.html does not. */
+body {
+  margin: 0;
+  color: rgb(4, 5, 6);
+}

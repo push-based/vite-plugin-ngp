@@ -1,0 +1,4 @@
+/* Global, and outside the folder of the app that lists it. */
+html {
+  background: rgb(10, 11, 12);
+}

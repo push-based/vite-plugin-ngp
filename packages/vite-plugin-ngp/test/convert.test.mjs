@@ -5,14 +5,17 @@
 // `pnpm build` first; the runs at the end need an ngp toolchain build.
 
 import assert from 'node:assert/strict';
-import {execFile} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
 import * as fs from 'node:fs/promises';
+import * as http from 'node:http';
 import {createRequire} from 'node:module';
 import * as path from 'node:path';
 import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {convert as run} from '../dist/generators/convert/convert.js';
+import {createServer} from 'vite';
+import {convert as runAll} from '../dist/generators/convert/convert.js';
 import convertSchematic from '../dist/generators/convert/ng.js';
 import {versions} from '../dist/generators/convert/versions.js';
 import {copyProperty, insertProperty, parseJson, removeProperty, renameProperty, setProperty} from '../dist/generators/json.js';
@@ -20,7 +23,10 @@ import {copyFixture, toolchain} from './fixture.mjs';
 
 const require = createRequire(import.meta.url);
 const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const VERSIONS = {plugin: '22.9.9', vite: '^8.3.0', vitest: '^5.0.0', jsdom: '^30.0.0', playwright: '^1.0.0'};
+const VERSIONS = {plugin: '22.9.9', vite: '^8.3.0', vitest: '^5.0.0', jsdom: '^30.0.0', playwright: '^1.0.0', dts: '^0.30.0', library: true};
+
+/** The generator on the unit-test targets alone, as `--targets=test` runs it. The tests of the build targets call `runAll`. */
+const run = (host, kind, options, versions) => runAll(host, kind, {targets: 'test', ...options}, versions);
 
 /** A workspace in memory. An object is written as JSON, the way `JSON.stringify` formats it. */
 function memory(files) {
@@ -1796,11 +1802,11 @@ test('nx g: converts a workspace through Nx\'s CLI, and each project\'s specs pa
   const nx = (...args) => exec(process.execPath, [nxBin, ...args], {cwd: root, env: {...process.env, NX_DAEMON: 'false', NX_NO_CLOUD: 'true', NO_COLOR: '1'}});
 
   // With the flag, as Nx's own parser hands it over: the old targets stay under another name.
-  const dry = await nx('g', '@push-based/vite-plugin-ngp:convert', '--keepLegacy', '--dry-run');
+  const dry = await nx('g', '@push-based/vite-plugin-ngp:convert', '--targets=test', '--keepLegacy', '--dry-run');
   assert.match(dry.stdout, /Converted 2 unit-test targets[^]*shop, ui: `test` runs Vitest, and the old target is `test-legacy`[^]*CREATE vitest\.config\.mts[^]*UPDATE nx\.json/);
   await assert.rejects(fs.access(path.join(root, 'vitest.config.mts')), 'a dry run writes nothing');
 
-  const {stdout} = await nx('g', '@push-based/vite-plugin-ngp:convert', '--skipInstall');
+  const {stdout} = await nx('g', '@push-based/vite-plugin-ngp:convert', '--targets=test', '--skipInstall');
   assert.match(stdout, /shop, ui: `test` runs Vitest now/);
   // nx.json keeps its comment, and the project keeps its one-line tags.
   const nxJson = await fs.readFile(path.join(root, 'nx.json'), 'utf8');
@@ -1813,7 +1819,7 @@ test('nx g: converts a workspace through Nx\'s CLI, and each project\'s specs pa
   assert.deepEqual(targets.test.options, {command: 'vitest run', env: {TEST_PROJECT: 'apps/shop'}});
   assert.equal(targets.test.executor, 'nx:run-commands');
   assert.equal(targets['test-legacy'], undefined);
-  assert.match((await nx('g', '@push-based/vite-plugin-ngp:convert', '--skipInstall')).stdout, /Nothing to convert: every unit-test target was converted before\./);
+  assert.match((await nx('g', '@push-based/vite-plugin-ngp:convert', '--targets=test', '--skipInstall')).stdout, /Nothing to convert: every unit-test target was converted before\./);
 
   // zone.js, Sass, the path alias and nx.json's setup file for the app. Providers, no zone.js and
   // what ng-package.json says about styles for the library.
@@ -1855,7 +1861,7 @@ test('ng g: converts an app through the Angular CLI\'s tree, and its specs pass 
   const tasks = [];
   const context = {logger: {info: (message) => logged.push(message)}, addTask: (task) => tasks.push(task.toConfiguration())};
 
-  assert.equal(convertSchematic({})(tree, context), tree);
+  assert.equal(convertSchematic({targets: 'test'})(tree, context), tree);
   assert.deepEqual(tree.changes, ['CREATE vitest.config.mts', 'CREATE src/test-setup.ts', 'UPDATE angular.json', 'UPDATE package.json']);
   assert.match(logged.join('\n'), /Converted 1 unit-test target/);
   // vite and the plugin are new in package.json, so the CLI installs.
@@ -1864,16 +1870,1215 @@ test('ng g: converts an app through the Angular CLI\'s tree, and its specs pass 
   // Of angular.json only the target goes.
   const angularJson = await fs.readFile(path.join(root, 'angular.json'), 'utf8');
   assert.doesNotMatch(angularJson, /unit-test|"test/);
-  assert.deepEqual(Object.keys(parseJson(angularJson, 'angular.json').projects['convert-ng'].architect), ['build']);
+  assert.deepEqual(Object.keys(parseJson(angularJson, 'angular.json').projects['convert-ng'].architect), ['build', 'serve']);
   // The title, the build target's `define`, no zone.js, and without the spec the old target excluded.
   assert.equal(await vitest(root), 3);
 
   const again = [];
-  convertSchematic({skipInstall: true})(schematicTree(root), {logger: {info: (message) => again.push(message)}, addTask: () => assert.fail('nothing to install')});
+  convertSchematic({targets: 'test', skipInstall: true})(schematicTree(root), {logger: {info: (message) => again.push(message)}, addTask: () => assert.fail('nothing to install')});
   assert.match(again.join('\n'), /Nothing to convert: every unit-test target was converted before\./);
 
   // With the flag, only the name of the target changes, and angular.json keeps the comment above it.
   const kept = await workspaceCopy('convert-ng', 'kept');
-  convertSchematic({keepLegacy: true, skipInstall: true})(schematicTree(kept), {logger: {info: () => {}}, addTask: () => assert.fail('nothing to install')});
+  convertSchematic({targets: 'test', keepLegacy: true, skipInstall: true})(schematicTree(kept), {logger: {info: () => {}}, addTask: () => assert.fail('nothing to install')});
   assert.match(await fs.readFile(path.join(kept, 'angular.json'), 'utf8'), /\/\* ng test \*\/\n {8}"test-legacy": \{\n {10}"builder": "@angular\/build:unit-test",/);
+});
+
+// The build and dev-server targets. In memory first: what the generator reads, writes and refuses.
+
+const PAGE = '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <base href="/">\n</head>\n<body>\n  <app-root></app-root>\n</body>\n</html>\n';
+const CONFIGURATIONS = {production: {outputHashing: 'all'}, development: {optimization: false, extractLicenses: false, sourceMap: true}};
+
+/**
+ * An Angular CLI workspace with one app named `app`, in `root`, that has the files its build
+ * target names. `serve: null` leaves the dev-server target out.
+ */
+function ngApp({root = '', options = {}, configurations = CONFIGURATIONS, defaultConfiguration = 'production', serve = {}, targets = {}, scripts = {ng: 'ng', start: 'ng serve', build: 'ng build'}, pkg = {}, files = {}, project = {}} = {}) {
+  const at = (file) => path.posix.join(root, file);
+  return memory({
+    'package.json': {name: 'ws', scripts, dependencies: {}, devDependencies: {}, ...pkg},
+    'angular.json': {
+      version: 1,
+      projects: {
+        app: {
+          projectType: 'application',
+          root,
+          sourceRoot: at('src'),
+          ...project,
+          architect: {
+            build: {builder: '@angular/build:application', options: {browser: at('src/main.ts'), tsConfig: at('tsconfig.app.json'), ...options}, configurations, ...(defaultConfiguration ? {defaultConfiguration} : {})},
+            ...(serve === null
+              ? {}
+              : {serve: {builder: '@angular/build:dev-server', configurations: {production: {buildTarget: 'app:build:production'}, development: {buildTarget: 'app:build:development'}}, defaultConfiguration: 'development', ...serve}}),
+            ...targets,
+          },
+        },
+      },
+    },
+    [at('tsconfig.app.json')]: {compilerOptions: {}},
+    [at('src/main.ts')]: '',
+    [at('src/index.html')]: PAGE,
+    ...files,
+  });
+}
+
+/** An Nx workspace with one app, `apps/shop`, whose targets are in its project.json. */
+function nxApp({options = {}, configurations = CONFIGURATIONS, build = {}, serve = {}, targets = {}, defaults = {}, files = {}, pkg = {}} = {}) {
+  return memory({
+    'package.json': {name: 'ws', devDependencies: {nx: '24.1.1', '@nx/angular': '24.1.1'}, ...pkg},
+    'nx.json': {targetDefaults: defaults},
+    'tsconfig.base.json': {compilerOptions: {paths: {'@ws/ui': ['./libs/ui/src/index.ts']}}},
+    'apps/shop/project.json': {
+      name: 'shop',
+      projectType: 'application',
+      sourceRoot: 'apps/shop/src',
+      targets: {
+        build: {executor: '@nx/angular:application', options: {outputPath: 'dist/apps/shop', browser: 'apps/shop/src/main.ts', tsConfig: 'apps/shop/tsconfig.app.json', ...options}, configurations, defaultConfiguration: 'production', ...build},
+        ...(serve === null
+          ? {}
+          : {serve: {executor: '@nx/angular:dev-server', configurations: {production: {buildTarget: 'shop:build:production'}, development: {buildTarget: 'shop:build:development'}}, defaultConfiguration: 'development', ...serve}}),
+        ...targets,
+      },
+    },
+    'apps/shop/tsconfig.app.json': {extends: '../../tsconfig.base.json'},
+    'apps/shop/src/main.ts': '',
+    'apps/shop/src/index.html': PAGE,
+    ...files,
+  });
+}
+
+/**
+ * What a written Vite config says in a mode: the object it hands `defineConfig`, with the plugin's
+ * options as its `plugins`. `dir` stands in for the folder the config is in.
+ */
+function viteConfig(text, mode = 'production', dir = '/ws') {
+  const head = text.indexOf('// The ');
+  assert.notEqual(head, -1, text);
+  const before = text.slice(0, head).replace(/^import .*$/gm, '');
+  const body = text.slice(text.indexOf('export default defineConfig(') + 'export default defineConfig('.length, text.lastIndexOf(');'));
+  const code = `${before}\nreturn (${body});`.replaceAll('import.meta.dirname', '__dir').replaceAll('(path: string)', '(path)').replaceAll('(file: string)', '(file)');
+  // A proxy file that is a script is an import, which the text above lost.
+  const imported = /^import proxy from /m.test(text) ? "const proxy = 'the proxy file';\n" : '';
+  const value = new Function('ngp', 'join', 'readFileSync', '__dir', `${imported}${code}`)((options = {}) => options, path.posix.join, (file) => `<${file}>`, dir);
+  const config = typeof value === 'function' ? value({mode}) : value;
+  return {...config, plugins: config.plugins[0]};
+}
+
+/** The build targets alone, with the old ones deleted. */
+const build = (host, kind, options = {}) => runAll(host, kind, {targets: 'build', ...options}, VERSIONS);
+
+test('build, angular cli: an app as ng new leaves it gets a Vite config, the page Vite builds from, and scripts', () => {
+  const host = ngApp({
+    options: {inlineStyleLanguage: 'scss', assets: [{glob: '**/*', input: 'public'}], styles: ['src/styles.scss']},
+    configurations: {
+      production: {budgets: [{type: 'initial', maximumWarning: '500kB', maximumError: '1MB'}], outputHashing: 'all'},
+      development: {optimization: false, extractLicenses: false, sourceMap: true},
+    },
+    scripts: {ng: 'ng', start: 'ng serve', build: 'ng build', watch: 'ng build --watch --configuration development', test: 'ng test'},
+    files: {'src/styles.scss': '', 'public/favicon.ico': ''},
+  });
+  const report = build(host, 'angular');
+  assert.deepEqual(report.lines, [
+    'Converted 1 build target to Vite with vite-plugin-ngp:',
+    '  - app: Vite builds and serves it, and `build` and `serve` are out of angular.json',
+    'To check:',
+    "  - app: src/index.html isn't read any more: Vite builds from the index.html in its folder, which has the stylesheets and the entry in it. Delete it once nothing else names it",
+    'Wrote index.html, vite.config.mts, angular.json, package.json.',
+    'Added to package.json: @push-based/vite-plugin-ngp 22.9.9, vite ^8.3.0.',
+    'Build and serve with: npm run build, npm start.',
+    'What to check after a conversion: https://push-based.github.io/vite-plugin-ngp/converting-a-workspace/',
+  ]);
+  assert.equal(
+    host.read('vite.config.mts'),
+    [
+      "import {ngp} from '@push-based/vite-plugin-ngp';",
+      "import {defineConfig} from 'vite';",
+      '',
+      '// The build and dev server of app. Written by `ng g @push-based/vite-plugin-ngp:convert` from what',
+      '// the `build` and `serve` targets in angular.json said. A configuration there is a mode here:',
+      '// `vite build --mode <configuration>`.',
+      'export default defineConfig(({mode}) => ({',
+      '  build: {',
+      "    outDir: 'dist/app/browser',",
+      "    sourcemap: mode === 'development',",
+      "    minify: mode !== 'development',",
+      "    license: mode !== 'development',",
+      '  },',
+      '  server: {',
+      '    port: 4200,',
+      '  },',
+      '  plugins: [',
+      '    ngp({',
+      "      inlineStyleLanguage: 'scss',",
+      "      budgets: mode === 'development' ? [] : [{type: 'initial', maximumWarning: '500kB', maximumError: '1MB'}],",
+      '    }),',
+      '  ],',
+      '}));',
+      '',
+    ].join('\n'),
+  );
+  // The page, with what the old target added to it when it built: the stylesheet and the entry.
+  assert.equal(host.read('index.html'), PAGE.replace('</head>', '  <link rel="stylesheet" href="/src/styles.scss">\n</head>').replace('</body>', '  <script type="module" src="/src/main.ts"></script>\n</body>'));
+  assert.equal(host.read('src/index.html'), PAGE);
+  assert.deepEqual(host.json('angular.json').projects.app.architect, {});
+  assert.deepEqual(host.json('package.json').scripts, {ng: 'ng', start: 'vite', build: 'vite build', watch: 'vite build --mode development --watch', test: 'ng test'});
+  assert.deepEqual(host.json('package.json').devDependencies, {'@push-based/vite-plugin-ngp': '22.9.9', vite: '^8.3.0'});
+
+  // Again: nothing to do, and nothing written.
+  const after = new Map(host.map);
+  assert.deepEqual(build(host, 'angular').lines, ['Nothing to convert: every build target was converted before.']);
+  assert.deepEqual(host.map, after);
+});
+
+test('build: every option with a place in a Vite config lands there, in the mode of its configuration', () => {
+  const host = ngApp({
+    root: 'projects/app',
+    options: {
+      outputPath: {base: 'out/app', browser: 'web'},
+      polyfills: ['zone.js', 'projects/app/src/polyfills.ts'],
+      inlineStyleLanguage: 'scss',
+      assets: [{glob: '**/*', input: 'projects/app/public'}, 'projects/app/src/favicon.ico', 'projects/app/src/assets', {glob: '*.json', input: 'shared/data/', output: '/data/', ignore: ['secret.json']}],
+      styles: ['projects/app/src/styles.scss', {input: 'projects/app/src/theme.scss'}],
+      stylePreprocessorOptions: {includePaths: ['projects/app/src/styles', 'shared/styles'], sass: {silenceDeprecations: ['import']}},
+      define: {VERSION: '"1.2.3"'},
+      externalDependencies: ['fsevents'],
+      conditions: ['module'],
+      preserveSymlinks: true,
+      deleteOutputPath: false,
+      // What one run does, which isn't the config's to say.
+      watch: true,
+      progress: false,
+    },
+    configurations: {
+      production: {
+        baseHref: '/app/',
+        outputHashing: 'all',
+        sourceMap: {scripts: true, hidden: true},
+        optimization: {scripts: true, styles: {minify: false}},
+        budgets: [{type: 'initial', maximumError: '1MB'}],
+        fileReplacements: [{replace: 'projects/app/src/env.ts', with: 'projects/app/src/env.prod.ts'}],
+        define: {VERSION: '"1.2.3"', PROD: 'true'},
+      },
+      development: {optimization: false, extractLicenses: false, sourceMap: true},
+      staging: {baseHref: '/staging/', tsConfig: 'projects/app/tsconfig.staging.json', fileReplacements: [{src: 'projects/app/src/env.ts', replaceWith: 'shared/env.staging.ts'}]},
+    },
+    files: {
+      'projects/app/src/polyfills.ts': '',
+      'projects/app/src/favicon.ico': '',
+      'projects/app/src/assets/logo.svg': '',
+      'projects/app/src/styles.scss': '',
+      'projects/app/src/theme.scss': '',
+      'projects/app/tsconfig.staging.json': {compilerOptions: {}},
+      'projects/app/tsconfig.app.json': {compilerOptions: {paths: {'@shared/*': ['shared/*']}, emitDecoratorMetadata: true}},
+    },
+    pkg: {devDependencies: {less: '^4.0.0'}},
+  });
+  const report = build(host, 'angular');
+  assert.equal(report.converted, 1, report.lines.join('\n'));
+  const text = host.read('projects/app/vite.config.mts');
+  const config = (mode) => viteConfig(text, mode, '/ws/projects/app');
+
+  const production = config('production');
+  assert.equal(production.root, '/ws/projects/app');
+  assert.equal(production.cacheDir, '/ws/node_modules/.vite/app');
+  assert.equal(production.base, '/app/');
+  assert.deepEqual(production.resolve, {tsconfigPaths: true, preserveSymlinks: true, conditions: ['module']});
+  assert.deepEqual(production.oxc, {decorator: {legacy: true, emitDecoratorMetadata: false}});
+  const sass = {loadPaths: ['/ws/projects/app/src/styles', '/ws/shared/styles'], silenceDeprecations: ['import']};
+  assert.deepEqual(production.css, {preprocessorOptions: {scss: sass, sass, less: {paths: sass.loadPaths}}});
+  assert.deepEqual(production.define, {VERSION: '"1.2.3"', PROD: 'true'});
+  assert.deepEqual(production.build, {outDir: '/ws/out/app/web', emptyOutDir: false, sourcemap: 'hidden', minify: true, cssMinify: false, license: true, rolldownOptions: {external: ['fsevents']}});
+  assert.deepEqual(production.plugins, {
+    tsconfig: 'tsconfig.app.json',
+    polyfills: ['zone.js', 'src/polyfills.ts'],
+    inlineStyleLanguage: 'scss',
+    // A file is a glob in its folder, and a folder keeps its path below the source root, as the builder reads a string.
+    assets: [
+      {glob: 'favicon.ico', input: 'src'},
+      {glob: '**/*', input: 'src/assets', output: 'assets'},
+      {glob: '*.json', input: '/ws/shared/data', output: 'data', ignore: ['secret.json']},
+    ],
+    fileReplacements: [{replace: 'src/env.ts', with: 'src/env.prod.ts'}],
+    budgets: [{type: 'initial', maximumError: '1MB'}],
+  });
+
+  // A configuration sets what it says on top of the options, and nothing of another configuration.
+  const development = config('development');
+  assert.equal(development.base, '/');
+  assert.deepEqual(development.define, {VERSION: '"1.2.3"'});
+  assert.deepEqual(development.build, {outDir: '/ws/out/app/web', emptyOutDir: false, sourcemap: true, minify: false, cssMinify: false, license: false, rolldownOptions: {external: ['fsevents']}});
+  assert.deepEqual([development.plugins.fileReplacements, development.plugins.budgets, development.plugins.tsconfig], [[], [], 'tsconfig.app.json']);
+  const staging = config('staging');
+  assert.equal(staging.base, '/staging/');
+  assert.deepEqual(staging.build, {outDir: '/ws/out/app/web', emptyOutDir: false, sourcemap: false, minify: true, cssMinify: true, license: true, rolldownOptions: {external: ['fsevents']}});
+  assert.deepEqual([staging.plugins.fileReplacements, staging.plugins.tsconfig], [[{replace: 'src/env.ts', with: '/ws/shared/env.staging.ts'}], 'tsconfig.staging.json']);
+  // A mode that is no configuration is what `build` built without a flag.
+  assert.deepEqual(config('other'), production);
+
+  // The page: both stylesheets in the order listed, the entry, and `baseHref` as Vite's base.
+  assert.match(host.read('projects/app/index.html'), /<base href="%BASE_URL%">\n {2}<link rel="stylesheet" href="\/src\/styles\.scss">\n {2}<link rel="stylesheet" href="\/src\/theme\.scss">\n<\/head>[^]*<script type="module" src="\/src\/main\.ts"><\/script>\n<\/body>/);
+  // The scripts name the folder, which is Vite's root.
+  assert.deepEqual(host.json('package.json').scripts, {ng: 'ng', start: 'vite projects/app', build: 'vite build projects/app'});
+});
+
+test('build: an option without a place in a Vite config stops the project, and nothing is written', () => {
+  const cases = [
+    [{scripts: ['src/legacy.js']}, /app: `build`: its script src\/legacy\.js isn't a file of the workspace/],
+    [{loader: {'.svg': 'text'}}, /`loader` says how files of an extension load/],
+    [{serviceWorker: 'ngsw-config.json'}, /it builds a service worker \(`serviceWorker`\)/],
+    [{subresourceIntegrity: true}, /`subresourceIntegrity` is on/],
+    [{security: {autoCsp: true}}, /`security\.autoCsp` is on/],
+    [{index: false}, /`index` is off, and Vite builds an app from its index\.html/],
+    [{index: {input: 'src/index.html', output: 'main.html'}}, /`index\.output` is main\.html, and Vite writes the page as index\.html/],
+    [{index: 'src/missing.html'}, /its page, src\/missing\.html, isn't a file of the workspace/],
+    [{browser: 'src/nope.ts'}, /its entry, src\/nope\.ts, isn't a file of the workspace/],
+    [{tsConfig: 'tsconfig.nope.json'}, /its tsconfig, tsconfig\.nope\.json, doesn't exist/],
+    [{styles: [{input: 'src/lazy.css', inject: false}]}, /`styles` has an entry with `inject: false`/],
+    [{assets: [{glob: '**/*', input: 'public', followSymlinks: true}]}, /`assets` has an entry with `followSymlinks`/],
+    [{server: 'src/main.server.ts', outputMode: 'static'}, /it prerenders without a server/],
+    [{server: 'src/main.server.ts', ssr: true, appShell: true}, /`appShell` is on/],
+    [{server: 'src/main.server.ts', ssr: {entry: 'src/server.ts'}}, /it renders on a server and @angular\/ssr isn't installed/],
+    [{ssr: true}, /it renders on a server \(`ssr`, `prerender` or `outputMode`\) and names no `server` entry/],
+    [{somethingNew: true}, /`somethingNew` is an option the generator doesn't know/],
+  ];
+  for (const [options, reason] of cases) {
+    const host = ngApp({options, files: {'src/main.server.ts': ''}});
+    const before = new Map(host.map);
+    const report = build(host, 'angular');
+    assert.deepEqual([report.converted, report.skipped], [0, 1], JSON.stringify(options));
+    assert.match(report.lines.join('\n'), reason);
+    assert.deepEqual(host.map, before, JSON.stringify(options));
+  }
+
+  // A configuration that changes what is in the page, or which page, can't be a mode.
+  const shaped = ngApp({configurations: {production: {}, legacy: {styles: ['src/legacy.css']}}});
+  assert.match(build(shaped, 'angular').lines.join('\n'), /its configuration legacy sets `styles` differently, and an app has one index\.html and one layout/);
+  const several = ngApp({defaultConfiguration: 'production,development'});
+  assert.match(build(several, 'angular').lines.join('\n'), /its default configuration is several \(production, development\), and a mode of Vite is one name/);
+
+  // A builder the generator doesn't read is named with what to do about it.
+  const webpack = ngApp();
+  webpack.write('angular.json', webpack.read('angular.json').replace('@angular/build:application', '@angular-devkit/build-angular:browser'));
+  assert.match(build(webpack, 'angular').lines.join('\n'), /app: `build`: it builds with webpack \(`@angular-devkit\/build-angular:browser`\): move it to the application builder first, with `ng update @angular\/cli --name use-application-builder`/);
+  const karma = ngApp();
+  karma.write('angular.json', karma.read('angular.json').replace('@angular/build:application', '@acme/builders:deploy').replace(/"serve": \{[^]*?"defaultConfiguration": "development"\s*\}/, '"lint": {}'));
+  assert.deepEqual(build(karma, 'angular').lines, ['Nothing to convert: the workspace has no target that builds an app or a library with a builder of @angular/build, @angular-devkit/build-angular or @nx/angular.']);
+});
+
+test('build: what a Vite config has no line for is named, and the project is converted', () => {
+  const cases = [
+    [{aot: false}, {}, /app: `aot: false` isn't carried over: the plugin always compiles ahead of time/],
+    [{webWorkerTsConfig: 'tsconfig.worker.json'}, {}, /`webWorkerTsConfig` isn't carried over/],
+    [{crossOrigin: 'anonymous'}, {}, /`crossOrigin` isn't carried over/],
+    [{outputHashing: 'media'}, {}, /`outputHashing` is media, and Vite puts a hash in every file name/],
+    [{}, {options: {liveReload: false}}, /`liveReload: false` isn't carried over/],
+    [{}, {options: {define: {A: '1'}}}, /the dev-server target's `define` isn't carried over/],
+    [{}, {options: {ssl: true}}, /`ssl` without a key and a certificate isn't carried over: @vitejs\/plugin-basic-ssl makes a certificate/],
+    [{}, {options: {prebundle: false}}, /`prebundle: false` isn't carried over/],
+    [{}, {configurations: {production: {buildTarget: 'app:build:production', port: 8080}, development: {buildTarget: 'app:build:development'}}}, /the dev-server target's configuration production sets more than the build to serve, which isn't carried over/],
+  ];
+  for (const [options, serve, note] of cases) {
+    const host = ngApp({options, serve, configurations: {production: {}, development: {}}});
+    const report = build(host, 'angular');
+    assert.equal(report.converted, 1, report.lines.join('\n'));
+    assert.match(report.lines.join('\n'), note);
+    assert.ok(host.isFile('vite.config.mts'));
+  }
+});
+
+test('build: classic scripts are copied for the page to load, and `deployUrl` goes in front of what the build names', () => {
+  const host = ngApp({
+    root: 'projects/app',
+    options: {
+      scripts: ['projects/app/src/vendor/legacy.js', 'jquery/dist/jquery.min.js', {input: 'projects/app/src/vendor/lazy.js', inject: false}, {input: 'node_modules/chart/chart.js', inject: false, bundleName: 'chart'}],
+    },
+    configurations: {production: {deployUrl: 'https://cdn.example/app/'}, development: {}},
+    files: {'projects/app/src/vendor/legacy.js': '', 'projects/app/src/vendor/lazy.js': '', 'node_modules/jquery/dist/jquery.min.js': '', 'node_modules/chart/chart.js': ''},
+  });
+  const report = build(host, 'angular');
+  assert.equal(report.converted, 1, report.lines.join('\n'));
+  assert.match(
+    report.lines.join('\n'),
+    /app: `scripts` are copied as they are, to scripts\/ in the output, and the page loads each with a tag of its own: they aren't joined into one file, minified or given a hash\. lazy\.js, chart\.js are at the output's root under their own name, for what loads them/,
+  );
+  assert.match(report.lines.join('\n'), /app: `deployUrl` is `experimental\.renderBuiltUrl` in the config, which puts it in front of every file the build names, and not in front of the page's own scripts in scripts\//);
+
+  // The page loads the two the old target injected, in their order, ahead of the entry.
+  assert.match(
+    host.read('projects/app/index.html'),
+    /<app-root><\/app-root>\n {2}<script src="scripts\/legacy\.js" vite-ignore><\/script>\n {2}<script src="scripts\/jquery\.min\.js" vite-ignore><\/script>\n {2}<script type="module" src="\/src\/main\.ts"><\/script>\n<\/body>/,
+  );
+  // Each file is copied from where it is: a path of the workspace, or one into a package.
+  const production = viteConfig(host.read('projects/app/vite.config.mts'), 'production', '/ws/projects/app');
+  assert.deepEqual(production.plugins.assets, [
+    {glob: 'legacy.js', input: 'src/vendor', output: 'scripts'},
+    {glob: 'jquery.min.js', input: '/ws/node_modules/jquery/dist', output: 'scripts'},
+    {glob: 'lazy.js', input: 'src/vendor'},
+    {glob: 'chart.js', input: '/ws/node_modules/chart'},
+  ]);
+  assert.equal(production.experimental.renderBuiltUrl('assets/main-abc.js'), 'https://cdn.example/app/assets/main-abc.js');
+  assert.equal(viteConfig(host.read('projects/app/vite.config.mts'), 'development', '/ws/projects/app').experimental.renderBuiltUrl, undefined);
+
+  // What a copy can't do stops the project: a file under another name, two files with one name, a script per configuration.
+  const cases = [
+    [{scripts: [{input: 'src/a.js', inject: false, bundleName: 'legacy'}]}, {}, /`scripts` has an entry with `inject: false` and the `bundleName` legacy: the file is copied under its own name, a\.js, and what loads it asks for legacy\.js/],
+    [{scripts: ['src/a.js', 'src/more/a.js']}, {}, /`scripts` names two files called a\.js, and they are copied to one folder/],
+    [{scripts: ['src/a.js']}, {development: {scripts: []}}, /its configuration development sets `scripts` differently, and an app has one index\.html and one layout/],
+  ];
+  for (const [options, configurations, reason] of cases) {
+    const stopped = ngApp({options, configurations: {production: {}, development: {}, ...configurations}, files: {'src/a.js': '', 'src/more/a.js': ''}});
+    const lines = build(stopped, 'angular').lines.join('\n');
+    assert.match(lines, reason);
+    assert.ok(!stopped.isFile('vite.config.mts'), lines);
+  }
+});
+
+test('build: the dev-server target is the config\'s `server`, and the proxy file is written as Vite takes one', () => {
+  const host = ngApp({
+    serve: {
+      options: {port: 4300, host: '0.0.0.0', open: true, ssl: true, sslKey: 'certs/key.pem', sslCert: 'certs/cert.pem', headers: {'X-Frame-Options': 'DENY'}, allowedHosts: ['shop.test'], proxyConfig: 'proxy.conf.json', hmr: false, poll: 500, prebundle: {exclude: ['big-lib']}},
+    },
+    files: {
+      // The object form with a glob, a string for a target, and a path of its own.
+      'proxy.conf.json': '{\n  // comments are fine\n  "/api/**": {"target": "http://localhost:3000", "secure": false, "pathRewrite": {"^/api": ""}, "logLevel": "debug"},\n  "/auth": "http://localhost:4000",\n  "^/v[0-9]/": {"target": "http://localhost:5000", "changeOrigin": true}\n}\n',
+    },
+  });
+  assert.equal(build(host, 'angular').converted, 1);
+  const text = host.read('vite.config.mts');
+  assert.match(text, /^import \{readFileSync\} from 'node:fs';\nimport \{join\} from 'node:path';\n/);
+  const config = viteConfig(text, 'development');
+  const {proxy, ...server} = config.server;
+  assert.deepEqual(server, {
+    port: 4300,
+    host: '0.0.0.0',
+    open: true,
+    https: {key: '</ws/certs/key.pem>', cert: '</ws/certs/cert.pem>'},
+    headers: {'X-Frame-Options': 'DENY'},
+    allowedHosts: ['shop.test'],
+    watch: {usePolling: true, interval: 500},
+  });
+  assert.deepEqual(Object.keys(proxy), ['/api', '/auth', '^/v[0-9]/']);
+  assert.deepEqual({...proxy['/api'], rewrite: proxy['/api'].rewrite('/api/items')}, {target: 'http://localhost:3000', secure: false, rewrite: '/items'});
+  assert.deepEqual(proxy['/auth'], {target: 'http://localhost:4000'});
+  assert.deepEqual(proxy['^/v[0-9]/'], {target: 'http://localhost:5000', changeOrigin: true});
+  // `vite preview` proxies the same.
+  assert.equal(config.preview.proxy, proxy);
+  assert.deepEqual(config.optimizeDeps, {exclude: ['big-lib']});
+  assert.equal(config.plugins.hmr, false);
+
+  // The array form names its paths in `context`.
+  const listed = ngApp({serve: {options: {proxyConfig: 'proxy.conf.json'}}, files: {'proxy.conf.json': [{context: ['/api', '/auth/*'], target: 'http://localhost:3000'}]}});
+  build(listed, 'angular');
+  assert.deepEqual(viteConfig(listed.read('vite.config.mts'), 'development').server.proxy, {'/api': {target: 'http://localhost:3000'}, '/auth': {target: 'http://localhost:3000'}});
+
+  // A script is imported as it is, and the report says what it may still have to change.
+  const script = ngApp({serve: {options: {proxyConfig: 'proxy.conf.mjs'}}, files: {'proxy.conf.mjs': 'export default {};\n'}});
+  assert.match(build(script, 'angular').lines.join('\n'), /app: proxy\.conf\.mjs is a script, and the config imports it as it is/);
+  assert.match(script.read('vite.config.mts'), /^import proxy from '\.\/proxy\.conf\.mjs';$/m);
+  assert.equal(viteConfig(script.read('vite.config.mts'), 'development').server.proxy, 'the proxy file');
+
+  // A glob in the middle of a path has no prefix to write, and a file that isn't there stops the project.
+  const glob = ngApp({serve: {options: {proxyConfig: 'proxy.conf.json'}}, files: {'proxy.conf.json': {'/api/*/items': {target: 'http://localhost:3000'}}}});
+  assert.match(build(glob, 'angular').lines.join('\n'), /its proxy file has the path \/api\/\*\/items, a glob the generator can't write as a prefix or a regular expression for Vite/);
+  assert.match(build(ngApp({serve: {options: {proxyConfig: 'proxy.conf.json'}}}), 'angular').lines.join('\n'), /its proxy file, proxy\.conf\.json, doesn't exist/);
+
+  // Without a dev-server target the config has no `server`, and says it is the build's alone.
+  const alone = ngApp({serve: null, scripts: {build: 'ng build'}});
+  assert.match(build(alone, 'angular').lines.join('\n'), /app: Vite builds it, and `build` is out of angular\.json[^]*Build with: npm run build\./);
+  assert.match(alone.read('vite.config.mts'), /\/\/ The build of app\. Written by/);
+  assert.equal(viteConfig(alone.read('vite.config.mts')).server, undefined);
+  assert.deepEqual(alone.json('package.json').scripts, {build: 'vite build'});
+});
+
+test('build: a configuration is a mode, whatever the target builds without a flag', () => {
+  // No default configuration: `ng build` built the options alone, and `vite build` runs in the mode `production`.
+  const host = ngApp({
+    defaultConfiguration: '',
+    options: {sourceMap: true},
+    configurations: {production: {sourceMap: false, baseHref: '/live/'}, development: {optimization: false}},
+    serve: {configurations: {production: {buildTarget: 'app:build:production'}}, defaultConfiguration: ''},
+    scripts: {build: 'ng build', 'build:prod': 'ng build --configuration production', start: 'ng serve', 'start:prod': 'ng serve -c production'},
+  });
+  const report = build(host, 'angular');
+  assert.match(report.lines.join('\n'), /app: `build` has no default configuration, so the new one runs `vite build --mode default`, which builds what its options alone say: `vite build` on its own builds the production configuration/);
+  const text = host.read('vite.config.mts');
+  assert.deepEqual([viteConfig(text, 'default').build.sourcemap, viteConfig(text, 'default').base], [true, '/']);
+  assert.deepEqual([viteConfig(text, 'production').build.sourcemap, viteConfig(text, 'production').base], [false, '/live/']);
+  assert.equal(viteConfig(text, 'development').build.minify, false);
+  // The dev server served the options alone too, and Vite's own mode for it is `development`, a configuration here.
+  assert.deepEqual(host.json('package.json').scripts, {build: 'vite build --mode default', 'build:prod': 'vite build', start: 'vite --mode default', 'start:prod': 'vite --mode production'});
+
+  // Random targets: each mode's config has what the target's options and that configuration say.
+  let seed = 20261227;
+  const random = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const pick = (list) => list[random(list.length)];
+  const some = () => ({
+    ...(random(2) ? {sourceMap: pick([true, false, {scripts: true, hidden: true}])} : {}),
+    ...(random(2) ? {optimization: pick([true, false, {scripts: false}])} : {}),
+    ...(random(2) ? {baseHref: pick(['/a/', '/b/'])} : {}),
+    ...(random(2) ? {extractLicenses: pick([true, false])} : {}),
+    ...(random(2) ? {inlineStyleLanguage: pick(['scss', 'css', 'less'])} : {}),
+    ...(random(2) ? {define: pick([{A: '1'}, {A: '2', B: '3'}])} : {}),
+    ...(random(2) ? {polyfills: pick([['zone.js'], []])} : {}),
+  });
+  const expected = (options) => {
+    const optimization = options.optimization ?? true;
+    const sourceMap = options.sourceMap ?? false;
+    return {
+      sourcemap: sourceMap === true ? true : sourceMap ? 'hidden' : false,
+      minify: optimization !== false && optimization.scripts !== false,
+      base: options.baseHref ?? '/',
+      license: options.extractLicenses !== false,
+      inlineStyleLanguage: options.inlineStyleLanguage ?? 'css',
+      define: options.define ?? {},
+      polyfills: options.polyfills ?? [],
+    };
+  };
+  for (let i = 0; i < 200; i++) {
+    const names = ['production', 'development', 'staging', 'qa'].slice(0, 1 + random(4));
+    const options = some();
+    const configurations = Object.fromEntries(names.map((name) => [name, some()]));
+    const usual = pick(['', ...names]);
+    const app = ngApp({options, configurations, defaultConfiguration: usual, serve: null});
+    assert.equal(build(app, 'angular').converted, 1);
+    const written = app.read('vite.config.mts');
+    for (const mode of [...names, 'none of them']) {
+      const config = viteConfig(written, mode);
+      // A mode that is no configuration is the default one. With no default, it is the options alone.
+      const said = expected({...options, ...(configurations[mode] ?? configurations[usual] ?? {})});
+      const has = {
+        sourcemap: config.build.sourcemap ?? false,
+        minify: config.build.minify ?? true,
+        base: config.base ?? '/',
+        license: config.build.license ?? false,
+        inlineStyleLanguage: config.plugins.inlineStyleLanguage ?? 'css',
+        define: config.define ?? {},
+        polyfills: config.plugins.polyfills ?? [],
+      };
+      assert.deepEqual(has, said, `run ${i}, mode ${mode}:\n${JSON.stringify({options, configurations, usual})}\n${written}`);
+    }
+  }
+});
+
+test('build, angular cli: each script runs what it ran, and one the generator can\'t read is named', () => {
+  // Two apps: a script says which, and the new ones are named after the project.
+  const host = ngApp({
+    root: 'projects/app',
+    scripts: {
+      start: 'ng serve app --port 4300 --open',
+      build: 'ng build app',
+      'build:staging': 'ng run app:build:staging',
+      'build:stats': 'ng build app --stats-json',
+      'build:all': 'ng build app && ng build admin',
+      ci: 'npm run lint && ng build app --configuration staging && cp -r dist/app/browser/* ../server/wwwroot',
+      explore: 'ng build app --stats-json && webpack-bundle-analyzer dist/stats.json',
+      'start:admin': 'ng serve admin',
+      lint: 'ng lint',
+    },
+    configurations: {production: {}, development: {}, staging: {}},
+  });
+  const workspace = host.json('angular.json');
+  workspace.projects.admin = JSON.parse(JSON.stringify(workspace.projects.app).replaceAll('projects/app', 'projects/admin').replaceAll('app:build', 'admin:build'));
+  host.write('angular.json', `${JSON.stringify(workspace, null, 2)}\n`);
+  for (const file of ['tsconfig.app.json', 'src/main.ts', 'src/index.html']) {
+    host.write(`projects/admin/${file}`, host.read(`projects/app/${file}`));
+  }
+  const report = build(host, 'angular', {project: 'app'});
+  assert.deepEqual(host.json('package.json').scripts, {
+    start: 'vite projects/app --port 4300 --open',
+    build: 'vite build projects/app',
+    'build:staging': 'vite build projects/app --mode staging',
+    // A flag Vite doesn't have stays, with the whole line it is in.
+    'build:stats': 'ng build app --stats-json',
+    // Of the commands `&&` joins, each call for the project is converted, and the rest stay as they are.
+    'build:all': 'vite build projects/app && ng build admin',
+    ci: 'npm run lint && vite build projects/app --mode staging && cp -r dist/app/browser/* ../server/wwwroot',
+    explore: 'ng build app --stats-json && webpack-bundle-analyzer dist/stats.json',
+    'start:admin': 'ng serve admin',
+    lint: 'ng lint',
+  });
+  assert.match(
+    report.lines.join('\n'),
+    /The scripts build:stats, explore call `ng` for app with flags the generator doesn't carry over, and the target it ran is out of angular\.json: `npm run build` and `npm start` run Vite\./,
+  );
+  assert.match(report.lines.join('\n'), /Build and serve with: npm run build, npm start\./);
+
+  // The second app: its own scripts are converted, and what it has none for gets one under its name.
+  const second = build(host, 'angular', {project: 'admin'});
+  assert.equal(second.converted, 1);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(host.json('package.json').scripts).filter(([name]) => /admin/.test(name))),
+    {'start:admin': 'vite projects/admin', 'build:admin': 'vite build projects/admin'},
+  );
+  assert.match(second.lines.join('\n'), /Build and serve with: npm run build:admin, npm run start:admin\./);
+
+  // An app at the workspace root beside a library that builds too, as `ng new` and `ng g library`
+  // leave them: `ng build` without a name is the app's, the project of the folder the script runs in.
+  const beside = ngApp({scripts: {start: 'ng serve', build: 'ng build', watch: 'ng build --watch --configuration development'}});
+  const withLibrary = beside.json('angular.json');
+  withLibrary.projects.ui = {projectType: 'library', root: 'projects/ui', sourceRoot: 'projects/ui', architect: {build: {builder: '@angular/build:library', options: {tsConfig: 'projects/ui/tsconfig.lib.json'}}}};
+  beside.write('angular.json', `${JSON.stringify(withLibrary, null, 2)}\n`);
+  const besideReport = build(beside, 'angular');
+  assert.deepEqual(beside.json('package.json').scripts, {start: 'vite', build: 'vite build', watch: 'vite build --mode development --watch'});
+  assert.match(besideReport.lines.join('\n'), /Left 1 as it is:\n {2}- ui: `build`: it builds with `@angular\/build:library`/);
+  assert.match(besideReport.lines.join('\n'), /Build and serve with: npm run build, npm start\./);
+  // With both in folders of their own, the Angular CLI can't tell either, and the script stays.
+  const neither = ngApp({root: 'projects/app', scripts: {build: 'ng build'}});
+  const twoFolders = neither.json('angular.json');
+  twoFolders.projects.ui = withLibrary.projects.ui;
+  neither.write('angular.json', `${JSON.stringify(twoFolders, null, 2)}\n`);
+  build(neither, 'angular');
+  assert.equal(neither.json('package.json').scripts.build, 'ng build');
+
+  // A script that runs the build among other commands is the one to name, where no other runs it.
+  const chained = ngApp({scripts: {build: 'npm run codegen && ng build', start: 'npm run codegen && ng serve --host 0.0.0.0'}});
+  assert.match(build(chained, 'angular').lines.join('\n'), /Build and serve with: npm run build, npm start\./);
+  assert.deepEqual(chained.json('package.json').scripts, {build: 'npm run codegen && vite build', start: 'npm run codegen && vite --host 0.0.0.0'});
+
+  // `ng build` with no name is the workspace's one project with such a target.
+  const alone = ngApp({scripts: {b: 'ng b', s: 'ng s -o', prod: 'ng build --prod', dev: 'ng build -c development --watch=false'}});
+  build(alone, 'angular');
+  assert.deepEqual(alone.json('package.json').scripts, {b: 'vite build', s: 'vite --open', prod: 'vite build', dev: 'vite build --mode development'});
+});
+
+test('build: with --keepLegacy the old targets stay under another name, with what named them', () => {
+  const host = ngApp({
+    targets: {
+      test: {builder: '@angular/build:unit-test'},
+      'extract-i18n': {builder: '@angular/build:extract-i18n', options: {buildTarget: 'app:build'}},
+      e2e: {builder: '@acme/e2e:run', options: {devServerTarget: 'app:serve:production'}, configurations: {ci: {devServerTarget: 'app:serve'}}},
+    },
+  });
+  const report = build(host, 'angular', {keepLegacy: true});
+  assert.match(report.lines.join('\n'), /app: Vite builds and serves it, and the old targets are `build-legacy` and `serve-legacy`/);
+  assert.match(report.lines.join('\n'), /app: index\.html in its folder is src\/index\.html with the stylesheets and the entry added, and the old target still builds from src\/index\.html: a change to one is yours to make in the other/);
+  const {architect} = host.json('angular.json').projects.app;
+  assert.deepEqual(Object.keys(architect), ['build-legacy', 'serve-legacy', 'test', 'extract-i18n', 'e2e']);
+  // Each target that read one of the two reads it under its new name, and runs as it did.
+  assert.deepEqual(architect['serve-legacy'].configurations, {production: {buildTarget: 'app:build-legacy:production'}, development: {buildTarget: 'app:build-legacy:development'}});
+  assert.deepEqual(architect.test, {builder: '@angular/build:unit-test', options: {buildTarget: 'app:build-legacy:development'}});
+  assert.deepEqual(architect['extract-i18n'].options, {buildTarget: 'app:build-legacy'});
+  assert.deepEqual([architect.e2e.options, architect.e2e.configurations], [{devServerTarget: 'app:serve-legacy:production'}, {ci: {devServerTarget: 'app:serve-legacy'}}]);
+  assert.match(host.read('vite.config.mts'), /\/\/ the `build-legacy` and `serve-legacy` targets in angular\.json say\./);
+  assert.deepEqual(host.json('package.json').scripts, {ng: 'ng', start: 'vite', build: 'vite build', 'build:legacy': 'ng run app:build-legacy', 'start:legacy': 'ng run app:serve-legacy'});
+  assert.deepEqual(build(host, 'angular', {keepLegacy: true}).lines, ['Nothing to convert: every build target was converted before.']);
+
+  // A page already in the project's folder is the one Vite builds from, and can't be both.
+  const page = ngApp({options: {index: 'index.html'}, files: {'index.html': PAGE}});
+  assert.match(build(page, 'angular', {keepLegacy: true}).lines.join('\n'), /its page is the index\.html in its folder, which Vite builds from too: the old target would build the page with its entry in it twice/);
+  assert.equal(build(page, 'angular').converted, 1);
+  assert.match(page.read('index.html'), /<script type="module" src="\/src\/main\.ts"><\/script>/);
+  // A name that is taken stops the project.
+  const taken = ngApp({targets: {'build-legacy': {builder: '@acme/builders:deploy'}}});
+  assert.match(build(taken, 'angular', {keepLegacy: true}).lines.join('\n'), /app: `build`: it already has a target named build-legacy/);
+});
+
+test('build: a target that stays and reads a converted one stops it, unless it only runs it', () => {
+  // The unit-test builder builds with `build`, whether it says so or not.
+  for (const test of [{builder: '@angular/build:unit-test'}, {builder: '@angular/build:unit-test', options: {buildTarget: 'app:build:development'}}, {builder: '@angular/build:karma', options: {buildTarget: ':build'}}]) {
+    const host = ngApp({targets: {test}});
+    const before = new Map(host.map);
+    const report = build(host, 'angular');
+    assert.deepEqual([report.converted, report.skipped], [0, 1]);
+    assert.match(report.lines.join('\n'), /app: `build`: its `test` target reads `build` \(`buildTarget`\) and stays: with --keepLegacy it reads the old target, as `build-legacy`/);
+    assert.deepEqual(host.map, before);
+  }
+  // Converted in the same run, the unit-test target is no reader any more.
+  const both = ngApp({targets: {test: {builder: '@angular/build:unit-test'}}, files: {'tsconfig.spec.json': {compilerOptions: {}}}, pkg: {devDependencies: {vitest: '^5.0.0', jsdom: '^30.0.0'}}});
+  const report = runAll(both, 'angular', {}, VERSIONS);
+  assert.deepEqual([report.converted, report.skipped], [2, 0], report.lines.join('\n'));
+  assert.deepEqual(both.json('angular.json').projects.app.architect, {});
+  // One that the test conversion left behind still reads it.
+  const left = ngApp({targets: {test: {builder: '@angular/build:unit-test', options: {runner: 'karma'}}}, files: {'tsconfig.spec.json': {compilerOptions: {}}}});
+  const leftReport = runAll(left, 'angular', {}, VERSIONS);
+  assert.deepEqual([leftReport.converted, leftReport.skipped], [0, 2], leftReport.lines.join('\n'));
+  assert.match(leftReport.lines.join('\n'), /app: `build`: its `test` target reads `build`/);
+
+  // A target of another project counts, and is named with its project.
+  const other = ngApp();
+  const workspace = other.json('angular.json');
+  workspace.projects.e2e = {root: 'e2e', architect: {run: {builder: '@acme/e2e:run', options: {devServerTarget: 'app:serve:development'}}}};
+  other.write('angular.json', `${JSON.stringify(workspace, null, 2)}\n`);
+  assert.match(build(other, 'angular').lines.join('\n'), /app: `build`: `run` of e2e reads `serve` \(`devServerTarget`\) and stays/);
+
+  // The messages are the plugin's to extract, so the old extraction doesn't hold the build back.
+  const i18n = ngApp({targets: {'extract-i18n': {builder: '@angular/build:extract-i18n', options: {buildTarget: 'app:build'}}}});
+  const extracted = build(i18n, 'angular');
+  assert.equal(extracted.converted, 1);
+  assert.match(extracted.lines.join('\n'), /app: its `extract-i18n` target reads `build`, which is gone: the plugin's ngp-extract-i18n extracts the messages/);
+
+  // In Nx the new target has the old one's name: what only runs it still does.
+  const nx = nxApp({
+    targets: {
+      'serve-static': {executor: '@nx/web:file-server', options: {buildTarget: 'shop:build', spa: true}},
+      e2e: {executor: '@nx/playwright:playwright', options: {devServerTarget: 'shop:serve'}},
+      preview: {executor: '@nx/web:file-server', options: {buildTarget: 'shop:build:development', staticFilePath: 'dist/apps/shop/browser'}},
+    },
+  });
+  const nxReport = build(nx, 'nx');
+  assert.equal(nxReport.converted, 1, nxReport.lines.join('\n'));
+  assert.match(nxReport.lines.join('\n'), /shop: its `serve-static` target serves what `build` writes, and has `staticFilePath: dist\/apps\/shop\/browser` now: it took the folder from the old target's `outputPath`/);
+  assert.match(nxReport.lines.join('\n'), /shop: its `e2e` target names `serve` \(`devServerTarget`\), which runs Vite now: check that it reads none of the old target's options/);
+  const {targets} = nx.json('apps/shop/project.json');
+  assert.deepEqual(targets['serve-static'].options, {buildTarget: 'shop:build', spa: true, staticFilePath: 'dist/apps/shop/browser'});
+  assert.deepEqual(targets.preview.options, {buildTarget: 'shop:build:development', staticFilePath: 'dist/apps/shop/browser'});
+  // One of Angular's builders reads the old target's options, which are gone.
+  const reads = nxApp({targets: {test: {executor: '@nx/angular:unit-test'}}});
+  assert.match(build(reads, 'nx').lines.join('\n'), /shop: `build`: its `test` target reads `build` \(`buildTarget`\) and stays/);
+});
+
+test('build, nx: the new targets run Vite in the project\'s folder, and keep when the old ones ran and what they left', () => {
+  const host = nxApp({
+    build: {outputs: ['{options.outputPath}', '{workspaceRoot}/reports/{projectName}'], dependsOn: ['^build', 'codegen'], inputs: ['production', '^production', {externalDependencies: ['@angular/build', '@nx/angular', 'typescript']}], cache: true, parallelism: false},
+    serve: {continuous: true, options: {port: 4300}},
+    configurations: {production: {}, development: {optimization: false}, staging: {baseHref: '/staging/'}},
+  });
+  const report = build(host, 'nx');
+  assert.deepEqual(report.lines.slice(0, 2), ['Converted 1 build target to Vite with vite-plugin-ngp:', '  - shop: `build` runs `vite build` and `serve` runs `vite` now']);
+  assert.match(report.lines.join('\n'), /Build and serve with: nx build shop, nx serve shop\./);
+  const {targets} = host.json('apps/shop/project.json');
+  assert.deepEqual(targets.build, {
+    cache: true,
+    executor: 'nx:run-commands',
+    options: {command: 'vite build', cwd: '{projectRoot}'},
+    configurations: {production: {}, development: {command: 'vite build --mode development'}, staging: {command: 'vite build --mode staging'}},
+    defaultConfiguration: 'production',
+    dependsOn: ['^build', 'codegen'],
+    // The packages a run depends on now, in place of the builder's.
+    inputs: ['production', '^production', {externalDependencies: ['typescript', 'vite', '@push-based/vite-plugin-ngp']}],
+    // What the old target read from its options is written out: the new one has no `outputPath`.
+    outputs: ['{workspaceRoot}/dist/apps/shop', '{workspaceRoot}/reports/{projectName}'],
+    parallelism: false,
+  });
+  assert.deepEqual(targets.serve, {
+    executor: 'nx:run-commands',
+    options: {command: 'vite', cwd: '{projectRoot}'},
+    configurations: {production: {command: 'vite --mode production'}, development: {}},
+    defaultConfiguration: 'development',
+    continuous: true,
+  });
+  const config = viteConfig(host.read('apps/shop/vite.config.mts'), 'production', '/ws/apps/shop');
+  assert.deepEqual([config.root, config.cacheDir, config.build.outDir, config.build.emptyOutDir, config.server.port], ['/ws/apps/shop', '/ws/node_modules/.vite/shop', '/ws/dist/apps/shop/browser', true, 4300]);
+  assert.deepEqual(config.resolve, {tsconfigPaths: true});
+  assert.deepEqual(build(host, 'nx').lines, ['Nothing to convert: every build target was converted before.']);
+
+  // A target without `outputs` had the folder from its `outputPath`, and one that wasn't cached isn't now.
+  const plain = nxApp({serve: null});
+  build(plain, 'nx');
+  assert.deepEqual(plain.json('apps/shop/project.json').targets.build, {
+    executor: 'nx:run-commands',
+    options: {command: 'vite build', cwd: '{projectRoot}'},
+    configurations: {production: {}, development: {command: 'vite build --mode development'}},
+    defaultConfiguration: 'production',
+    outputs: ['{workspaceRoot}/dist/apps/shop'],
+  });
+
+  // nx.json's default for the builder gave the old target its cache settings. The new target says them itself.
+  const defaults = {'@nx/angular:application': {cache: true, dependsOn: ['^build'], inputs: ['production', '^production']}, build: {cache: true}};
+  const byDefault = nxApp({defaults, serve: null});
+  build(byDefault, 'nx', {keepLegacy: true});
+  const kept = byDefault.json('apps/shop/project.json').targets;
+  assert.deepEqual(Object.keys(kept), ['build', 'build-legacy']);
+  assert.deepEqual([kept.build.cache, kept.build.dependsOn, kept.build.inputs], [true, ['^build'], ['production', '^production']]);
+  assert.equal(kept['build-legacy'].executor, '@nx/angular:application');
+  // The default for the name follows the old target to its new name.
+  assert.deepEqual(byDefault.json('nx.json').targetDefaults, {...defaults, 'build-legacy': {cache: true}});
+
+  // A plugin of Nx that reads Vite configs reads the new one too, which the report says.
+  const inferred = nxApp({serve: null});
+  inferred.write('nx.json', JSON.stringify({plugins: [{plugin: '@nx/vite/plugin', options: {buildTargetName: 'vite:build'}}]}));
+  assert.match(build(inferred, 'nx').lines.join('\n'), /To check:[^]*nx\.json registers @nx\/vite\/plugin, which infers targets from a vite\.config file, the new ones too: `nx show project <name>` says what `build` and `serve` are now\./);
+  assert.doesNotMatch(build(nxApp({serve: null}), 'nx').lines.join('\n'), /@nx\/vite\/plugin/);
+
+  // A default that would hand Vite's target options of its own stops the project.
+  const commands = nxApp({defaults: {'nx:run-commands': {options: {color: true}}}});
+  assert.match(build(commands, 'nx').lines.join('\n'), /shop: `build`: nx\.json's default for nx:run-commands has options, which Nx would give the new target as well/);
+  const named = nxApp({defaults: {build: {options: {outputPath: 'dist/apps/shop'}}}});
+  assert.match(build(named, 'nx').lines.join('\n'), /shop: `build`: nx\.json's default for `build` has options and names no executor, so Nx would pass its options to Vite: give that default the executor it's for/);
+});
+
+test('build: a library that ng-packagr builds gets the plugin\'s library build, where the plugin has one', () => {
+  const library = (extra = {}) =>
+    memory({
+      'package.json': {name: 'ws', devDependencies: {nx: '24.1.1', 'ng-packagr': '^22.0.0'}},
+      'nx.json': {targetDefaults: {'@nx/angular:package': {cache: true, dependsOn: ['^build'], inputs: ['production', '^production']}}},
+      'tsconfig.base.json': {compilerOptions: {paths: {'@ws/ui': ['./libs/ui/src/index.ts']}}},
+      'libs/ui/project.json': {
+        name: 'ui',
+        projectType: 'library',
+        sourceRoot: 'libs/ui/src',
+        targets: {
+          build: {
+            executor: '@nx/angular:package',
+            outputs: ['{workspaceRoot}/dist/{projectRoot}'],
+            options: {project: 'libs/ui/ng-package.json'},
+            configurations: {production: {tsConfig: 'libs/ui/tsconfig.lib.prod.json'}, development: {tsConfig: 'libs/ui/tsconfig.lib.json'}},
+            defaultConfiguration: 'production',
+          },
+        },
+      },
+      'libs/ui/ng-package.json': {dest: '../../dist/libs/ui', lib: {entryFile: 'src/index.ts', styleIncludePaths: ['src/styles']}},
+      'libs/ui/package.json': {name: '@ws/ui', version: '0.0.1'},
+      'libs/ui/tsconfig.lib.json': {extends: '../../tsconfig.base.json'},
+      'libs/ui/tsconfig.lib.prod.json': {extends: './tsconfig.lib.json'},
+      ...extra,
+    });
+  const host = library();
+  const report = build(host, 'nx');
+  assert.deepEqual(report.lines, [
+    'Converted 1 build target to Vite with vite-plugin-ngp:',
+    "  - ui: `build` runs `vite build`, the plugin's library build, now",
+    'To check:',
+    "  - ui: `lib.styleIncludePaths` in ng-package.json is in the config as Sass's `loadPaths`: the library build reads no include paths from the file, and warns that it has them",
+    'Wrote libs/ui/vite.config.mts, libs/ui/project.json, package.json.',
+    'Added to package.json: @push-based/vite-plugin-ngp 22.9.9, vite ^8.3.0, rolldown-plugin-dts ^0.30.0.',
+    'Build with: nx build ui.',
+    'What to check after a conversion: https://push-based.github.io/vite-plugin-ngp/converting-a-workspace/',
+  ]);
+  assert.equal(
+    host.read('libs/ui/vite.config.mts'),
+    [
+      "import {join} from 'node:path';",
+      "import {ngp} from '@push-based/vite-plugin-ngp';",
+      "import {defineConfig} from 'vite';",
+      '',
+      "const workspace = join(import.meta.dirname, '../..');",
+      '',
+      '// The package build of ui. Written by `nx g @push-based/vite-plugin-ngp:convert` from what',
+      '// the `build` target in libs/ui/project.json said. A configuration there is a mode here:',
+      '// `vite build --mode <configuration>`.',
+      'export default defineConfig(({mode}) => ({',
+      '  root: import.meta.dirname,',
+      "  cacheDir: join(workspace, 'node_modules/.vite', 'ui'),",
+      '  resolve: {tsconfigPaths: true},',
+      "  css: {preprocessorOptions: {scss: {loadPaths: [join(import.meta.dirname, 'src/styles')]}, sass: {loadPaths: [join(import.meta.dirname, 'src/styles')]}}},",
+      '  plugins: [',
+      '    ngp({',
+      '      library: true,',
+      "      tsconfig: mode === 'development' ? 'tsconfig.lib.json' : 'tsconfig.lib.prod.json',",
+      '    }),',
+      '  ],',
+      '}));',
+      '',
+    ].join('\n'),
+  );
+  // The package still goes where ng-package.json's `dest` says, which is what `outputs` named.
+  assert.deepEqual(host.json('libs/ui/project.json').targets.build, {
+    cache: true,
+    executor: 'nx:run-commands',
+    options: {command: 'vite build', cwd: '{projectRoot}'},
+    configurations: {production: {}, development: {command: 'vite build --mode development'}},
+    defaultConfiguration: 'production',
+    dependsOn: ['^build'],
+    inputs: ['production', '^production'],
+    outputs: ['{workspaceRoot}/dist/{projectRoot}'],
+  });
+
+  // A release of the plugin without the library build says so, and leaves the library to ng-packagr.
+  const old = library();
+  const before = new Map(old.map);
+  const refused = runAll(old, 'nx', {targets: 'build'}, {...VERSIONS, library: false});
+  assert.deepEqual(refused.lines, ['Left 1 as it is:', '  - ui: `build`: it builds a library with ng-packagr, and this release of the plugin has no `library` option to build one with: it comes with the plugin for Angular 22.4']);
+  assert.deepEqual(old.map, before);
+
+  // What the library build can't read is a reason too.
+  const cases = [
+    [{'libs/ui/package.json': undefined}, /ui: `build`: libs\/ui has no package\.json beside its ng-package\.json, which names the package/],
+    [{'libs/ui/ng-package.json': undefined}, /its package file, libs\/ui\/ng-package\.json, doesn't exist/],
+    [{'libs/ui/tsconfig.lib.prod.json': undefined}, /its tsconfig, libs\/ui\/tsconfig\.lib\.prod\.json, doesn't exist/],
+  ];
+  for (const [files, reason] of cases) {
+    const broken = library();
+    for (const file of Object.keys(files)) broken.map.delete(file);
+    assert.match(build(broken, 'nx').lines.join('\n'), reason);
+  }
+  const entryPoints = library();
+  entryPoints.write('libs/ui/project.json', entryPoints.read('libs/ui/project.json').replace('@nx/angular:package', '@angular/build:library'));
+  assert.match(build(entryPoints, 'nx').lines.join('\n'), /ui: `build`: it builds with `@angular\/build:library`, which finds the entry points in package\.json's `exports`: the plugin's library build reads an ng-package\.json/);
+
+  // An Angular CLI library, with ng-package.json where the builder looks without being told.
+  const cli = memory({
+    'package.json': {name: 'ws', scripts: {build: 'ng build lib'}, devDependencies: {'ng-packagr': '^22.0.0'}},
+    'angular.json': {
+      version: 1,
+      projects: {
+        lib: {
+          projectType: 'library',
+          root: 'projects/lib',
+          sourceRoot: 'projects/lib/src',
+          architect: {build: {builder: '@angular/build:ng-packagr', configurations: {production: {tsConfig: 'projects/lib/tsconfig.lib.prod.json'}, development: {tsConfig: 'projects/lib/tsconfig.lib.json'}}, defaultConfiguration: 'production'}},
+        },
+      },
+    },
+    'projects/lib/ng-package.json': {dest: '../../dist/lib'},
+    'projects/lib/package.json': {name: 'lib'},
+    'projects/lib/tsconfig.lib.json': {compilerOptions: {}},
+    'projects/lib/tsconfig.lib.prod.json': {extends: './tsconfig.lib.json'},
+  });
+  const cliReport = build(cli, 'angular');
+  assert.match(cliReport.lines.join('\n'), /lib: Vite builds its package, and `build` is out of angular\.json[^]*Build with: npm run build\./);
+  assert.deepEqual(cli.json('package.json').scripts, {build: 'vite build projects/lib'});
+  assert.deepEqual(viteConfig(cli.read('projects/lib/vite.config.mts'), 'development', '/ws/projects/lib').plugins, {library: true, tsconfig: 'tsconfig.lib.json'});
+
+  // A target that names no tsconfig. The library build looks in Vite's root, the project's folder:
+  // one it finds there is left to it, and one beside an ng-package.json elsewhere is named.
+  const bare = (files) =>
+    memory({
+      'package.json': {name: 'ws', devDependencies: {'ng-packagr': '^22.0.0'}},
+      'angular.json': {version: 1, projects: {lib: {projectType: 'library', root: 'projects/lib', sourceRoot: 'projects/lib/src', architect: {build: {builder: '@angular/build:ng-packagr', ...files.target}}}}},
+      ...files.files,
+    });
+  const inRoot = bare({target: {}, files: {'projects/lib/ng-package.json': {}, 'projects/lib/package.json': {name: 'lib'}, 'projects/lib/tsconfig.lib.json': {compilerOptions: {}}}});
+  build(inRoot, 'angular');
+  assert.deepEqual(viteConfig(inRoot.read('projects/lib/vite.config.mts'), 'production', '/ws/projects/lib').plugins, {library: true});
+  const elsewhere = bare({
+    target: {options: {project: 'projects/lib/package/ng-package.json'}},
+    files: {'projects/lib/package/ng-package.json': {}, 'projects/lib/package/package.json': {name: 'lib'}, 'projects/lib/package/tsconfig.lib.json': {compilerOptions: {}}},
+  });
+  build(elsewhere, 'angular');
+  assert.deepEqual(viteConfig(elsewhere.read('projects/lib/vite.config.mts'), 'production', '/ws/projects/lib').plugins, {library: {project: 'package'}, tsconfig: 'package/tsconfig.lib.json'});
+  const none = bare({target: {}, files: {'projects/lib/ng-package.json': {}, 'projects/lib/package.json': {name: 'lib'}}});
+  assert.match(build(none, 'angular').lines.join('\n'), /lib: `build`: it has no tsconfig: no `tsConfig`, and no tsconfig\.lib\.prod\.json, tsconfig\.lib\.json or tsconfig\.json in the project's folder or beside its ng-package\.json/);
+});
+
+test('build: what is in the way stops a project, and a conversion undone is done again', () => {
+  // A Vite config of the reader's own.
+  const theirs = ngApp({files: {'vite.config.ts': 'export default {};\n'}});
+  assert.match(build(theirs, 'angular').lines.join('\n'), /app: `build`: it already has a Vite config, vite\.config\.ts/);
+  // A page in the project's folder that isn't the one the target builds from.
+  const page = ngApp({files: {'index.html': '<p>docs</p>\n'}});
+  assert.match(build(page, 'angular').lines.join('\n'), /app: `build`: its folder already has an index\.html, which isn't the page the target builds from, src\/index\.html/);
+
+  // `git checkout angular.json package.json` after a conversion: the config and the page are the generator's, and are written again.
+  const host = ngApp();
+  const tracked = ['angular.json', 'package.json'].map((file) => [file, host.read(file)]);
+  build(host, 'angular');
+  const converted = new Map(host.map);
+  for (const [file, text] of tracked) host.write(file, text);
+  const again = build(host, 'angular');
+  assert.equal(again.converted, 1, again.lines.join('\n'));
+  assert.deepEqual(host.map, converted);
+
+  // What `--targets` and the project's name can say.
+  assert.throws(() => runAll(ngApp(), 'angular', {targets: 'serve'}, VERSIONS), /--targets takes test, build or both, and not serve\. A dev-server target converts with the build it serves\./);
+  assert.throws(() => build(ngApp(), 'angular', {project: 'shop'}), /There is no project named shop\. With a target to convert: app\./);
+  const two = ngApp();
+  const workspace = two.json('angular.json');
+  workspace.projects.docs = {root: 'docs', architect: {lint: {builder: '@acme/lint:run'}}};
+  two.write('angular.json', `${JSON.stringify(workspace, null, 2)}\n`);
+  assert.match(build(two, 'angular', {project: 'app,docs'}).lines.join('\n'), /Not converted: docs has no target to convert\./);
+  assert.deepEqual(build(two, 'angular', {project: 'docs'}).lines, ['Nothing to convert: docs has no target that builds an app or a library with a builder of @angular/build, @angular-devkit/build-angular or @nx/angular.']);
+  assert.deepEqual(build(two, 'angular', {project: 'app'}).lines, ['Nothing to convert: app was converted before.']);
+});
+
+test('build: locales and a server are the plugin\'s `i18n` and `ssr`', () => {
+  const i18n = ngApp({
+    project: {i18n: {sourceLocale: 'en-US', locales: {de: 'src/locale/messages.de.xlf', fr: {translation: ['src/locale/messages.fr.xlf'], subPath: 'french'}}}},
+    options: {i18nMissingTranslation: 'error'},
+    configurations: {production: {localize: true}, development: {}, german: {localize: ['de']}},
+  });
+  assert.equal(build(i18n, 'angular').converted, 1);
+  const text = i18n.read('vite.config.mts');
+  assert.deepEqual(viteConfig(text, 'production').plugins.i18n, {
+    sourceLocale: 'en-US',
+    locales: {de: 'src/locale/messages.de.xlf', fr: {translation: 'src/locale/messages.fr.xlf', subPath: 'french'}},
+    missingTranslation: 'error',
+  });
+  assert.deepEqual(Object.keys(viteConfig(text, 'german').plugins.i18n.locales), ['de']);
+  // Without `localize` the old target built the source locale alone.
+  assert.equal(viteConfig(text, 'development').plugins.i18n, undefined);
+
+  const ssr = ngApp({
+    options: {server: 'src/main.server.ts', outputMode: 'server', ssr: {entry: 'src/server.ts'}, security: {allowedHosts: ['shop.test']}},
+    files: {'src/main.server.ts': '', 'src/server.ts': ''},
+    pkg: {dependencies: {'@angular/ssr': '^22.0.0'}},
+  });
+  assert.equal(build(ssr, 'angular').converted, 1);
+  const config = viteConfig(ssr.read('vite.config.mts'));
+  assert.deepEqual(config.plugins, {ssr: {allowedHosts: ['shop.test']}});
+  // The two folders the old target wrote, where the server looks for the browser's files.
+  assert.equal(config.build.outDir, 'dist/app');
+  assert.deepEqual(config.environments, {client: {build: {outDir: 'dist/app/browser'}}, ssr: {build: {outDir: 'dist/app/server'}}});
+  const both = ngApp({
+    project: {i18n: {locales: {de: 'src/locale/messages.de.xlf'}}},
+    options: {server: 'src/main.server.ts', ssr: true, localize: true},
+    files: {'src/main.server.ts': ''},
+    pkg: {dependencies: {'@angular/ssr': '^22.0.0'}},
+  });
+  assert.match(build(both, 'angular').lines.join('\n'), /it renders on a server and builds locales \(`localize`\), which the plugin doesn't do together yet/);
+});
+
+const viteBin = path.join(path.dirname(require.resolve('vite/package.json')), 'bin/vite.js');
+
+/** `vite build` in `cwd`, as the converted target runs it. Resolves to what it printed. */
+async function viteBuild(cwd, ...args) {
+  const run = await exec(process.execPath, [viteBin, 'build', ...args], {cwd, env: {...process.env, NO_COLOR: '1', NGP_TOOLCHAIN: toolchain}}).catch((error) => error);
+  const output = `${run.stdout}${run.stderr}`;
+  assert.equal(run.code, undefined, output);
+  return output;
+}
+
+/** The files of a build's output folder: the names, and the text of those that are text. */
+async function built(dir) {
+  const names = (await fs.readdir(dir, {recursive: true, withFileTypes: true})).filter((e) => e.isFile()).map((e) => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join('/'));
+  const text = async (pattern) => (await Promise.all(names.filter((name) => pattern.test(name)).map((name) => fs.readFile(path.join(dir, name), 'utf8')))).join('\n');
+  return {names: names.sort(), html: await text(/\.html$/), js: await text(/\.js$/), css: await text(/\.css$/)};
+}
+
+/** The dev server a converted project's config starts, on a port of its own. Resolves to a `get` for its URLs. */
+async function devServer(root) {
+  process.env.NGP_TOOLCHAIN ??= toolchain;
+  const server = await createServer({root, configFile: path.join(root, 'vite.config.mts'), logLevel: 'silent', server: {port: 0, host: '127.0.0.1', open: false}});
+  await server.listen();
+  const {port} = server.httpServer.address();
+  return {
+    server,
+    get: async (url, headers = {}) => {
+      const response = await fetch(`http://127.0.0.1:${port}${url}`, {headers});
+      return {status: response.status, type: response.headers.get('content-type'), body: await response.text()};
+    },
+  };
+}
+
+test('ng g: converts the build and dev-server targets of an app, and Vite builds and serves it', async () => {
+  const root = await workspaceCopy('convert-ng', 'build');
+  const tree = schematicTree(root);
+  const logged = [];
+  convertSchematic({skipInstall: true})(tree, {logger: {info: (message) => logged.push(message)}, addTask: () => assert.fail('nothing to install')});
+  assert.deepEqual(tree.changes, ['CREATE vitest.config.mts', 'CREATE src/test-setup.ts', 'CREATE index.html', 'CREATE vite.config.mts', 'UPDATE angular.json', 'UPDATE package.json']);
+  assert.match(logged.join('\n'), /Converted 1 build target to Vite with vite-plugin-ngp:\n {2}- convert-ng: Vite builds and serves it, and `build` and `serve` are out of angular\.json/);
+  assert.match(logged.join('\n'), /Build and serve with: npm run build, npm start\./);
+
+  // No target is left, and each script runs what it ran, with the configuration as a mode.
+  assert.deepEqual(parseJson(await fs.readFile(path.join(root, 'angular.json'), 'utf8'), 'angular.json').projects['convert-ng'].architect, {});
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).scripts, {
+    ng: 'ng',
+    start: 'vite',
+    build: 'vite build',
+    watch: 'vite build --mode development --watch',
+    test: 'vitest',
+  });
+
+  // `vite build` is the production configuration: its file replacement, hashed names, no source maps.
+  const output = await viteBuild(root);
+  const production = await built(path.join(root, 'dist/convert-ng/browser'));
+  assert.match(production.html, /<link rel="stylesheet"[^>]* href="\/assets\/index-[\w-]+\.css">/);
+  assert.match(production.html, /<script type="module"[^>]* src="\/assets\/index-[\w-]+\.js"><\/script>/);
+  assert.match(production.html, /<base href="\/">/);
+  // The global stylesheet angular.json listed, the `define`, and the replaced file.
+  assert.match(production.css, /rgb\(4, ?5, ?6\)|#040506/);
+  assert.match(production.js, /from angular\.json/);
+  assert.match(production.js, /environment for production/);
+  assert.doesNotMatch(production.js, /environment for development/);
+  // Both `assets` entries: the public folder at the root, and src/assets under its own name.
+  assert.ok(production.names.includes('favicon.svg'), production.names.join(' '));
+  assert.ok(production.names.includes('assets/logo.svg'), production.names.join(' '));
+  assert.ok(!production.names.some((name) => name.endsWith('.map')), production.names.join(' '));
+  // `scripts`: the one the page loads and the one the app loads by name. Vite says nothing about
+  // either. The page's has no `defer`, so it still runs ahead of the entry, which Vite moved to the head.
+  assert.match(production.html, /<body>[^]*<script src="scripts\/legacy\.js"\s*><\/script>\s*<\/body>/);
+  assert.doesNotMatch(production.html, /vite-ignore/);
+  assert.equal(await fs.readFile(path.join(root, 'dist/convert-ng/browser/scripts/legacy.js'), 'utf8'), await fs.readFile(path.join(root, 'src/vendor/legacy.js'), 'utf8'));
+  assert.ok(production.names.includes('lazy.js'), production.names.join(' '));
+  assert.doesNotMatch(output, /can't be bundled|warning/i);
+
+  // `--mode cdn` is the configuration with `deployUrl`: its URL is in front of what the build names.
+  await viteBuild(root, '--mode', 'cdn');
+  const cdn = await built(path.join(root, 'dist/convert-ng/browser'));
+  assert.match(cdn.html, /<script type="module"[^>]* src="https:\/\/cdn\.example\/app\/assets\/index-[\w-]+\.js"><\/script>/);
+  assert.match(cdn.html, /<link rel="stylesheet"[^>]* href="https:\/\/cdn\.example\/app\/assets\/index-[\w-]+\.css">/);
+
+  // `--mode development` is the development configuration: no replacement, not minified, source maps.
+  await viteBuild(root, '--mode', 'development');
+  const development = await built(path.join(root, 'dist/convert-ng/browser'));
+  assert.match(development.js, /environment for development/);
+  assert.doesNotMatch(development.js, /environment for production/);
+  assert.ok(development.names.some((name) => name.endsWith('.js.map')), development.names.join(' '));
+  assert.ok(development.js.length > production.js.length * 2, 'not minified');
+
+  // The specs still pass beside it.
+  assert.equal(await vitest(root), 3);
+
+  // The dev server: the page with its entry and stylesheet, the modules, and both asset folders.
+  const {server, get} = await devServer(root);
+  try {
+    const page = await get('/', {accept: 'text/html'});
+    assert.equal(page.status, 200);
+    assert.match(page.body, /<script type="module" src="\/src\/main\.ts"><\/script>/);
+    assert.match(page.body, /<link rel="stylesheet" href="\/src\/styles\.css">/);
+    const main = await get('/src/main.ts');
+    assert.equal(main.status, 200, main.body);
+    // The dev server is the development configuration: nothing is replaced.
+    assert.match((await get('/src/environments/environment.ts')).body, /environment for development/);
+    // Vite's dev server defines a global in the page, and not in each module.
+    assert.equal(server.config.define.BUILD_LABEL, "'from angular.json'");
+    assert.equal((await get('/src/app/app.ts')).status, 200);
+    assert.match((await get('/src/styles.css', {accept: 'text/css'})).body, /rgb\(4, 5, 6\)/);
+    assert.equal((await get('/favicon.svg')).type, 'image/svg+xml');
+    assert.equal((await get('/assets/logo.svg')).type, 'image/svg+xml');
+    // The page's classic script, from where it is.
+    assert.match(page.body, /<script src="scripts\/legacy\.js"\s*><\/script>\s*<script type="module" src="\/src\/main\.ts">/);
+    assert.match((await get('/scripts/legacy.js')).body, /window\.legacyLoaded = true/);
+    assert.match((await get('/lazy.js')).body, /window\.lazyLoaded = true/);
+  } finally {
+    await server.close();
+  }
+
+  // A second run finds nothing, and writes nothing.
+  const again = [];
+  const second = schematicTree(root);
+  convertSchematic({skipInstall: true})(second, {logger: {info: (message) => again.push(message)}, addTask: () => assert.fail('nothing to install')});
+  assert.deepEqual(second.changes, []);
+  assert.match(again.join('\n'), /Nothing to convert: every unit-test target was converted before\.\nNothing to convert: every build target was converted before\./);
+});
+
+test('nx g: converts the build and dev-server targets of an app, and Nx builds it with Vite', async () => {
+  const root = await workspaceCopy('convert-nx', 'build');
+  // Where a package manager puts Vite's CLI, which the new targets run by name.
+  await fs.mkdir(path.join(root, 'node_modules/.bin'), {recursive: true});
+  await fs.symlink(viteBin, path.join(root, 'node_modules/.bin/vite'));
+  const nx = (...args) => exec(process.execPath, [nxBin, ...args], {cwd: root, env: {...process.env, NX_DAEMON: 'false', NX_NO_CLOUD: 'true', NO_COLOR: '1', NGP_TOOLCHAIN: toolchain}}).catch((error) => assert.fail(`${error.stdout}${error.stderr}`));
+
+  const {stdout} = await nx('g', '@push-based/vite-plugin-ngp:convert', '--skipInstall');
+  assert.match(stdout, /shop: `build` runs `vite build` and `serve` runs `vite` now/);
+  assert.match(stdout, /shop: its `serve-static` target serves what `build` writes, and has `staticFilePath: dist\/apps\/shop\/browser` now/);
+  const library = versions().library;
+  if (library) {
+    assert.match(stdout, /ui: `build` runs `vite build`, the plugin's library build, now/);
+  } else {
+    assert.match(stdout, /Left 1 as it is:\n {2}- ui: `build`: it builds a library with ng-packagr, and this release of the plugin has no `library` option/);
+  }
+
+  // What Nx makes of the targets: the command, run in the project's folder, and the old target's cache settings.
+  const {targets} = JSON.parse((await nx('show', 'project', 'shop', '--json')).stdout);
+  assert.equal(targets.build.executor, 'nx:run-commands');
+  assert.deepEqual(targets.build.options, {command: 'vite build', cwd: 'apps/shop'});
+  assert.deepEqual(targets.build.configurations, {production: {}, development: {command: 'vite build --mode development'}});
+  assert.equal(targets.build.defaultConfiguration, 'production');
+  assert.equal(targets.build.cache, true);
+  assert.deepEqual(targets.build.outputs, ['{workspaceRoot}/dist/apps/shop']);
+  assert.deepEqual(targets.serve.options, {command: 'vite', cwd: 'apps/shop'});
+  assert.deepEqual(targets.serve.configurations, {production: {command: 'vite --mode production'}, development: {}});
+  assert.equal(targets.serve.continuous, true);
+  assert.equal(targets['serve-static'].options.staticFilePath, 'dist/apps/shop/browser');
+
+  // `nx build shop`, without the library's own build, which is another builder's until it is converted.
+  await nx('run', 'shop:build', '--excludeTaskDependencies');
+  const production = await built(path.join(root, 'dist/apps/shop/browser'));
+  assert.match(production.html, /<script type="module"[^>]* src="\/assets\/index-[\w-]+\.js"><\/script>/);
+  // The global Sass file found its `@use` through the target's include path, and the component the library's.
+  assert.match(production.css, /font-weight: ?700/);
+  assert.match(production.css, /rgb\(7, ?8, ?9\)|#070809/);
+  // A stylesheet outside the app's folder has no URL for a <link>, so the page imports both, in the order the target listed them.
+  assert.match(production.css, /(?:rgb\(10, ?11, ?12\)|#0a0b0c)[^]*(?:rgb\(7, ?8, ?9\)|#070809)/);
+  assert.match(await fs.readFile(path.join(root, 'apps/shop/index.html'), 'utf8'), /<script type="module">\n {4}import '\.\.\/\.\.\/libs\/ui\/src\/styles\/reset\.css';\n {4}import '\.\/src\/styles\.scss';\n {2}<\/script>/);
+  assert.match(production.js, /shop-cart/);
+  assert.ok(production.names.includes('favicon.svg'), production.names.join(' '));
+  assert.ok(!production.names.some((name) => name.endsWith('.map')), production.names.join(' '));
+
+  await nx('run', 'shop:build:development', '--excludeTaskDependencies');
+  const development = await built(path.join(root, 'dist/apps/shop/browser'));
+  assert.ok(development.names.some((name) => name.endsWith('.js.map')), development.names.join(' '));
+
+  // The dev server, with what proxy.conf.json said as Vite takes it.
+  const {server, get} = await devServer(path.join(root, 'apps/shop'));
+  try {
+    assert.equal(server.config.server.proxy['/api'].target, 'http://127.0.0.1:9');
+    assert.equal(server.config.server.proxy['/api'].rewrite('/api/items'), '/items');
+    const page = await get('/', {accept: 'text/html'});
+    assert.match(page.body, /<script type="module" src="\/src\/main\.ts"><\/script>/);
+    assert.equal((await get('/src/main.ts')).status, 200);
+    assert.match((await get('/src/styles.scss?direct')).body, /font-weight: 700/);
+    assert.equal((await get('/favicon.svg')).type, 'image/svg+xml');
+  } finally {
+    await server.close();
+  }
+
+  // The specs run beside it, from the one config at the root.
+  assert.equal(await vitest(root, {TEST_PROJECT: 'apps/shop'}), 4);
+
+  if (library) {
+    // The package ng-packagr wrote, where `dest` in ng-package.json says.
+    await nx('run', 'ui:build');
+    const dist = await built(path.join(root, 'dist/libs/ui'));
+    assert.ok(dist.names.includes('fesm2022/shop-ui.mjs'), dist.names.join(' '));
+    assert.ok(dist.names.includes('types/shop-ui.d.ts'), dist.names.join(' '));
+    assert.match(await fs.readFile(path.join(root, 'dist/libs/ui/fesm2022/shop-ui.mjs'), 'utf8'), /ɵɵngDeclareComponent[^]*font-weight: ?700/);
+  }
+});
+
+test('ng g: converts an app that renders on a server, and the built server answers', async () => {
+  // The @angular/ssr fixture, laid out as `ng new --ssr` leaves an app: the page in src/, the
+  // server looking for the browser's files in ../browser, and the targets in angular.json.
+  const root = await workspaceCopy('angular-ssr-app', 'convert');
+  const page = await fs.readFile(path.join(root, 'index.html'), 'utf8');
+  await fs.rm(path.join(root, 'index.html'));
+  await fs.writeFile(path.join(root, 'src/index.html'), page.replace(/\s*<script type="module" src="\/src\/main\.ts"><\/script>/, ''));
+  const serverFile = path.join(root, 'src/server.ts');
+  await fs.writeFile(serverFile, (await fs.readFile(serverFile, 'utf8')).replace("'../client'", "'../browser'"));
+  await fs.writeFile(
+    path.join(root, 'angular.json'),
+    JSON.stringify({
+      version: 1,
+      projects: {
+        'angular-ssr-app': {
+          projectType: 'application',
+          root: '',
+          sourceRoot: 'src',
+          architect: {
+            build: {
+              builder: '@angular/build:application',
+              options: {browser: 'src/main.ts', server: 'src/main.server.ts', outputMode: 'server', ssr: {entry: 'src/server.ts'}, tsConfig: 'tsconfig.json'},
+              configurations: {production: {outputHashing: 'all'}, development: {optimization: false, sourceMap: true}},
+              defaultConfiguration: 'production',
+            },
+            serve: {builder: '@angular/build:dev-server', configurations: {development: {buildTarget: 'angular-ssr-app:build:development'}}, defaultConfiguration: 'development'},
+          },
+        },
+      },
+    }),
+  );
+
+  const logged = [];
+  convertSchematic({skipInstall: true})(schematicTree(root), {logger: {info: (message) => logged.push(message)}, addTask: () => assert.fail('nothing to install')});
+  assert.match(logged.join('\n'), /Converted 1 build target/);
+  const config = await fs.readFile(path.join(root, 'vite.config.mts'), 'utf8');
+  assert.match(config, /ssr: \{server: 'src\/server\.ts'\}|ssr: true/);
+  assert.match(config, /environments: \{client: \{build: \{outDir: 'dist\/angular-ssr-app\/browser'\}\}, ssr: \{build: \{outDir: 'dist\/angular-ssr-app\/server'\}\}\}/);
+
+  // The folders `ng build` wrote: browser/ with the prerendered pages, server/ with server.mjs's stand-in.
+  await viteBuild(root);
+  const dist = path.join(root, 'dist/angular-ssr-app');
+  assert.match(await fs.readFile(path.join(dist, 'browser/about/index.html'), 'utf8'), /ng-server-context="ssg"/);
+  await fs.access(path.join(dist, 'server/server.js'));
+
+  const port = await new Promise((resolve) => {
+    const probe = http.createServer().listen(0, '127.0.0.1', () => {
+      const {port} = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+  const child = spawn(process.execPath, [path.join(dist, 'server/server.js')], {env: {...process.env, PORT: String(port)}, stdio: 'pipe'});
+  let output = '';
+  child.stdout.on('data', (d) => (output += d));
+  child.stderr.on('data', (d) => (output += d));
+  try {
+    for (let i = 0; i < 100 && !output.includes('http://'); i++) {
+      await delay(100);
+    }
+    const get = async (url) => {
+      // By the name Angular's server answers to: another host is refused.
+      const response = await fetch(`http://localhost:${port}${url}`, {headers: {accept: 'text/html'}});
+      return {status: response.status, body: await response.text()};
+    };
+    // Rendered on request, and a prerendered page found where server.ts looks for the browser's files.
+    const user = await get('/user/42');
+    assert.equal(user.status, 200, output);
+    assert.match(user.body, /ng-server-context="ssr"[^]*id="page">user 42</);
+    assert.match((await get('/about')).body, /ng-server-context="ssg"/);
+    const script = /<script type="module"[^>]* src="(\/assets\/[^"]+\.js)"/.exec(user.body)?.[1] ?? assert.fail(user.body);
+    assert.equal((await get(script)).status, 200, 'the browser bundle is served from ../browser');
+  } finally {
+    child.kill();
+  }
 });

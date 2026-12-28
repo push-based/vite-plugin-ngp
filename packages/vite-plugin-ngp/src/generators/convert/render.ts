@@ -30,16 +30,16 @@ export interface ConfigRecord {
 }
 
 /** A piece of TypeScript that goes into a literal as it is. */
-class Code {
+export class Code {
   constructor(readonly text: string) {}
 }
 
-function quote(text: string): string {
+export function quote(text: string): string {
   // JSON's escapes are TypeScript's. Only the quote differs.
   return `'${line(text).slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'")}'`;
 }
 
-function literal(value: unknown): string {
+export function literal(value: unknown): string {
   if (value instanceof Code) {
     return value.text;
   }
