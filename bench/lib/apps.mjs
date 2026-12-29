@@ -52,7 +52,7 @@ export function loadApp(id) {
 /**
  * A real app from real/<name>.json, as real.mjs set it up. Only two tools run it: the plugin, and
  * the app's own CLI (`cli` in the pin: the Angular CLI or Nx). Everything else is marked
- * unsupported, because the bench doesn't write setups for Analog or @oxc-angular/vite on apps
+ * unsupported, because the bench doesn't write setups for @oxc-angular/vite on apps
  * that need file replacements, path aliases or a stub API.
  */
 function loadRealApp(id, benchFile) {
@@ -60,7 +60,7 @@ function loadRealApp(id, benchFile) {
   // bench.json sits in the clone; the app is in its `root` subfolder, when it has one.
   const dir = path.join(path.dirname(benchFile), b.root ?? '.');
   const unsupported = {};
-  for (const t of ['cli', 'nx', 'analog', 'analog-tc', 'analog-hmr', 'oxc', 'ngp-notc', 'ngp-nocache', 'ngp-tsrs-nocache']) {
+  for (const t of ['cli', 'nx', 'oxc', 'ngp-notc', 'ngp-nocache', 'ngp-tsrs-nocache']) {
     if (t !== b.cli.id) unsupported[t] = t === 'cli' || t === 'nx' ? `is built with ${b.cli.label}, not that CLI` : 'has no bench setup for this tool on a real app';
   }
   return {

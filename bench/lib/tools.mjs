@@ -102,42 +102,6 @@ export default defineConfig({
   plugins: [ngp({typeCheck: false, compiler: 'full-send'})],
 });
 `,
-  analog: `import {defineConfig} from 'vite';
-import angular from '@analogjs/vite-plugin-angular';
-
-// @analogjs/vite-plugin-angular's README setup: the default (full ngtsc) path, not fastCompile.
-export default defineConfig({
-  cacheDir: 'node_modules/.vite-analog',
-  build: {outDir: 'dist-analog'},
-  resolve: {mainFields: ['module']},
-  plugins: [angular()],
-});
-`,
-  // Not a default: Analog with its type-check on, to compare type-checked builds. Analog's
-  // disableTypeChecking defaults to true.
-  'analog-tc': `import {defineConfig} from 'vite';
-import angular from '@analogjs/vite-plugin-angular';
-
-// Analog's README setup plus disableTypeChecking: false.
-export default defineConfig({
-  cacheDir: 'node_modules/.vite-analog-tc',
-  build: {outDir: 'dist-analog-tc'},
-  resolve: {mainFields: ['module']},
-  plugins: [angular({disableTypeChecking: false})],
-});
-`,
-  // Not a default: Analog's component HMR is opt-in. Measured only to show what turning it on buys.
-  'analog-hmr': `import {defineConfig} from 'vite';
-import angular from '@analogjs/vite-plugin-angular';
-
-// Analog's README setup plus liveReload: true, its opt-in component HMR.
-export default defineConfig({
-  cacheDir: 'node_modules/.vite-analog-hmr',
-  build: {outDir: 'dist-analog-hmr'},
-  resolve: {mainFields: ['module']},
-  plugins: [angular({liveReload: true})],
-});
-`,
   oxc: `import {defineConfig} from 'vite';
 import {angular} from '@oxc-angular/vite';
 
@@ -192,7 +156,6 @@ export const TOOLS = {
     outDir: (app) => path.join(app.dir, app.ownTool.outDir),
     caches: (app) => app.ownTool.caches.map((c) => path.join(app.dir, c)),
   },
-  analog: viteTool('analog', 'Analog', '@analogjs/vite-plugin-angular'),
   oxc: viteTool('oxc', '@oxc-angular/vite', '@oxc-angular/vite'),
   'ngp-notc': viteTool('ngp-notc', 'vite-plugin-ngp, typeCheck off', '@push-based/vite-plugin-ngp'),
   'ngp-nocache': viteTool('ngp-nocache', 'vite-plugin-ngp, typeCheck and cache off', '@push-based/vite-plugin-ngp'),
@@ -200,8 +163,6 @@ export const TOOLS = {
   'ngp-tsgo': viteTool('ngp-tsgo', 'vite-plugin-ngp, typeChecker tsgo', '@push-based/vite-plugin-ngp'),
   'ngp-fullsend': viteTool('ngp-fullsend', 'vite-plugin-ngp, full-send compiler', '@push-based/vite-plugin-ngp'),
   'ngp-fullsend-notc': viteTool('ngp-fullsend-notc', 'vite-plugin-ngp, full-send compiler, typeCheck off', '@push-based/vite-plugin-ngp'),
-  'analog-tc': viteTool('analog-tc', 'Analog, type-check on', '@analogjs/vite-plugin-angular'),
-  'analog-hmr': viteTool('analog-hmr', 'Analog, liveReload on', '@analogjs/vite-plugin-angular'),
 };
 
 // A published release of the plugin, as a tool: `ngp@0.4.0`, or `ngp-notc@0.4.0` with its

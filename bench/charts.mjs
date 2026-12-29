@@ -11,8 +11,8 @@
 // Usage: node charts.mjs --generated results/a.json[,results/b.json] --real results/ci-*.json
 //          [--builds results/c.json] [--out ../site/content/charts]
 //
-// --builds names a run of matched production builds (the plugin and Analog each with and without
-// their type-check, the plugin's output cache off, next to ng build and @oxc-angular/vite). When
+// --builds names a run of matched production builds (the plugin with and without its
+// type-check, its output cache off, next to ng build and @oxc-angular/vite). When
 // given, the build and build-memory figures and the glance figure's build rows come from it alone,
 // so every build bar on them ran on one machine, and the rest from --generated.
 
@@ -462,7 +462,7 @@ if (args.generated) {
   const R = loadResults(args.generated.split(','));
   const apps = R.apps.filter((a) => R.appLabel[a] !== undefined);
   const panelTitle = (a) => `${R.appLabel[a]} components`;
-  const tools = ['ngp', 'cli', 'analog', 'oxc'];
+  const tools = ['ngp', 'cli', 'oxc'];
   const series = tools.map((t) => ({id: t, label: TOOL_LABEL[t], emphasis: t === 'ngp'}));
   const byTool = (metric, key, opts, extraTools = []) => ({
     series: [...series, ...extraTools.map((t) => ({id: t, label: TOOL_LABEL[t], emphasis: t === 'ngp'}))],
@@ -487,12 +487,12 @@ if (args.generated) {
   // Every plugin variant's bar is the plugin's color.
   const B = args.builds ? loadResults(args.builds.split(',')) : null;
   const MATCHED = [
-    ['Type-checked', ['ngp-tsrs-nocache', 'cli', 'analog-tc']],
-    ['Without type-checking', ['ngp-nocache', 'analog', 'oxc']],
+    ['Type-checked', ['ngp-tsrs-nocache', 'cli']],
+    ['Without type-checking', ['ngp-nocache', 'oxc']],
   ];
   // The panel's title says whether the build type-checked, and the page says the plugin's cache was
   // off, so the rows only name the tool.
-  const MATCHED_LABEL = {'ngp-tsrs-nocache': 'vite-plugin-ngp', 'ngp-nocache': 'vite-plugin-ngp', 'analog-tc': 'Analog'};
+  const MATCHED_LABEL = {'ngp-tsrs-nocache': 'vite-plugin-ngp', 'ngp-nocache': 'vite-plugin-ngp'};
   const matched = (metric, key) => ({
     series: [{id: 'ngp', label: 'vite-plugin-ngp', emphasis: true}],
     panels: B.apps.flatMap((a) =>
@@ -527,8 +527,8 @@ if (args.generated) {
   });
   const buildRows = B
     ? [
-        buildRow('Build, type-checked', {ngp: 'ngp-tsrs-nocache', cli: 'cli', analog: 'analog-tc', oxc: {na: "doesn't type-check"}}),
-        buildRow('Build, no type-check', {ngp: 'ngp-nocache', cli: {na: "can't skip it"}, analog: 'analog', oxc: 'oxc'}),
+        buildRow('Build, type-checked', {ngp: 'ngp-tsrs-nocache', cli: 'cli', oxc: {na: "doesn't type-check"}}),
+        buildRow('Build, no type-check', {ngp: 'ngp-nocache', cli: {na: "can't skip it"}, oxc: 'oxc'}),
       ]
     : [glanceRow('Production build', 'time', 'build', 'time')];
   write(

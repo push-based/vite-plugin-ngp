@@ -1,4 +1,4 @@
-# Benchmarks vite-plugin-ngp against the Angular CLI, Analog and @oxc-angular/vite on the bench's
+# Benchmarks vite-plugin-ngp against the Angular CLI and @oxc-angular/vite on the bench's
 # generated apps, on a GitHub runner, so a measurement doesn't depend on what else a laptop is doing.
 #
 # One job per app, each on its own runner, so the apps run in parallel. The runners' CPUs differ, so
@@ -23,9 +23,9 @@ on:
         default: standalone-1000-s1,standalone-5000-s1
       tools:
         description: >-
-          Tools, comma-separated (ngp, ngp-notc, ngp-nocache, ngp-tsrs-nocache, ngp-tsgo, cli, analog, analog-tc, oxc, and a
+          Tools, comma-separated (ngp, ngp-notc, ngp-nocache, ngp-tsrs-nocache, ngp-tsgo, cli, oxc, and a
           published release as ngp@0.4.0 or ngp-notc@0.4.0)
-        default: ngp,ngp-notc,ngp-nocache,cli,analog,oxc
+        default: ngp,ngp-notc,ngp-nocache,cli,oxc
       metrics:
         description: Metrics, comma-separated (dev-cold, dev-warm, edit, build, typecheck)
         default: build
@@ -82,7 +82,7 @@ jobs:
       NGP_TOOLCHAIN: ${{ github.workspace }}/toolchain/out
       CHROME_PATH: /usr/bin/google-chrome
       APP: ${{ matrix.app }}
-      TOOLS: ${{ inputs.tools || 'ngp,ngp-notc,ngp-nocache,cli,analog,oxc' }}
+      TOOLS: ${{ inputs.tools || 'ngp,ngp-notc,ngp-nocache,cli,oxc' }}
       METRICS: ${{ inputs.metrics || 'build' }}
       RUNS: ${{ inputs.runs || '5' }}
       WARMUP: ${{ inputs.warmup || '1' }}

@@ -2,7 +2,7 @@
   "name": "vite-plugin-ngp-bench",
   "private": true,
   "type": "module",
-  "description": "End-to-end benchmark: vite-plugin-ngp against ng serve/ng build, Analog and @oxc-angular/vite.",
+  "description": "End-to-end benchmark: vite-plugin-ngp against ng serve/ng build and @oxc-angular/vite.",
   "packageManager": "pnpm@10.20.0",
   "scripts": {
     "apps": "node apps.mjs",
@@ -10,7 +10,6 @@
     "report": "node report.mjs"
   },
   "dependencies": {
-    "@analogjs/vite-plugin-angular": "2.8.2-beta.1",
     "@angular/build": "22.4.0-next.1",
     "@angular/cli": "22.4.0-next.1",
     "@angular/common": "22.4.0-next.1",

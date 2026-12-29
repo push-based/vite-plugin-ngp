@@ -45,7 +45,6 @@ export function environment(chromeVersion) {
         '@angular/compiler-cli',
         '@angular/build',
         '@angular/cli',
-        '@analogjs/vite-plugin-angular',
         '@oxc-angular/vite',
         'vite',
         'rolldown',

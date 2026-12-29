@@ -1,4 +1,4 @@
-// Measures vite-plugin-ngp against the Angular CLI, Analog and @oxc-angular/vite on the same apps,
+// Measures vite-plugin-ngp against the Angular CLI and @oxc-angular/vite on the same apps,
 // and against a real app's own CLI (the Angular CLI or Nx) on that app.
 //
 //   dev-cold   process start to first contentful paint, every cache deleted first
@@ -21,7 +21,7 @@
 // The app's sources are hashed before and after.
 //
 // Usage: node run.mjs [--apps standalone-100-s1,...,super-productivity,ghostfolio]
-//          [--tools ngp,cli,nx,analog,oxc]
+//          [--tools ngp,cli,nx,oxc]
 //          [--metrics dev-cold,dev-warm,edit,build,typecheck,test-cold,test-warm]
 //          [--runs 5] [--warmup 1] [--edits 10] [--edit-warmup 2] [--max-load 4]
 //          [--out results/<name>.json]
@@ -44,7 +44,7 @@ import {resolveTool} from './lib/tools.mjs';
 const {values: args} = parseArgs({
   options: {
     apps: {type: 'string', default: 'standalone-100-s1,standalone-1000-s1,standalone-5000-s1'},
-    tools: {type: 'string', default: 'ngp,cli,analog,oxc'},
+    tools: {type: 'string', default: 'ngp,cli,oxc'},
     metrics: {type: 'string', default: 'dev-cold,dev-warm,edit,build'},
     runs: {type: 'string', default: '5'},
     warmup: {type: 'string', default: '1'},
