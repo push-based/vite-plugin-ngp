@@ -12,7 +12,7 @@ import restartChart from '../../../content/charts/dev-warm.svg?raw';
 export const HOME_PAGE = {
   title: 'The bridge between Angular and Vite',
   description:
-    "A Vite plugin with one job: compile Angular for Vite, one module at a time, with ngp, the Angular team's new compiler. Type-checked, and measured in the open.",
+    "A Vite plugin with one job: be the bridge between Angular and Vite. It compiles your app with ngp, the Angular team's new compiler, and type-checks it.",
 };
 
 /** The recording of the livestream of 18 December 2026, on PushBased's YouTube channel. */
@@ -36,8 +36,8 @@ export class Home {
 
   /**
    * The Performance page's restart chart, drawn by bench/charts.mjs. Inlined like the docs pages'
-   * figures, so its `var(--color-...)` fills follow the theme. The numbers beside it are written
-   * out in home.html, so `pnpm docs:check` checks every source link.
+   * figures, so its `var(--color-...)` fills follow the theme. The cards above it are written out
+   * in home.html, so `pnpm docs:check` checks every source link.
    */
   protected readonly restartChart = this.sanitizer.bypassSecurityTrustHtml(restartChart);
 
@@ -46,7 +46,7 @@ export class Home {
    * the right is what an app brings itself, each with the page that shows the two together.
    */
   protected readonly does = [
-    'Compiles components, directives, pipes and NgModules, one module for each request Vite makes',
+    'Compiles components, directives, pipes and NgModules with ngp, for the dev server, builds, server rendering and specs',
     'Updates templates and styles in the page, in place',
     'Type-checks templates and TypeScript beside the build',
     'Links Angular libraries, in pre-bundling and in builds',
@@ -127,7 +127,7 @@ export class Home {
 
   protected readonly steps = [
     {title: 'Vite asks for a module', body: 'The browser requests a .ts file, and Vite hands its code to the plugin.'},
-    {title: 'ngp compiles that one file', body: "ngp's Rust analyzer answers for that file alone, and Angular's own template compiler generates its code."},
+    {title: 'ngp compiles that file', body: "ngp's Rust analyzer answers for that file, and Angular's own template compiler generates its code."},
     {title: 'Vite does the rest', body: "The plugin returns TypeScript and a source map. Vite strips the types, and other plugins see ordinary modules."},
   ];
 
