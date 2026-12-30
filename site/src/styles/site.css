@@ -2398,19 +2398,10 @@ code {
   }
 }
 
-/* Home: the FAQ. One toggle per question, the first one open, beside the section's title. A
+/* Home: the FAQ. One toggle per question across the page's width, the first one open. A
    <details>, so it works before the page hydrates. */
-.faq__layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
-  gap: var(--space-12);
-  align-items: start;
-}
-.section .faq__intro h2 {
-  margin-bottom: var(--space-4);
-}
-.faq__intro p:last-child {
-  margin: 0;
+.faq__more {
+  margin: var(--space-6) 0 0;
   color: var(--color-text-muted);
 }
 .faq {
@@ -2462,7 +2453,7 @@ code {
   transform: translateY(25%) rotate(-135deg);
 }
 .faq__item > p {
-  max-width: 42rem;
+  max-width: 48rem;
   margin: 0;
   padding-bottom: var(--space-5);
 }
@@ -2484,10 +2475,6 @@ code {
   }
   .stream__inner {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .faq__layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-6);
   }
 }
 @media (max-width: 48rem) {
