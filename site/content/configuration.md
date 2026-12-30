@@ -698,7 +698,7 @@ You don't configure these, but they explain what you see when you debug:
 To watch the plugin work, set `DEBUG=vite-plugin-ngp`. It logs every module ngp compiles, and how long each took, to stderr. For each template update it also logs how long each step took, from the watcher's report to sending the update:
 
 ```text
-vite-plugin-ngp hmr src/app/home.ts: watcher 111.8, read 0.1, analyze 0.6, owner 0.0, stat 0.1, wait 0.2, class 0.1, emit 3.3, transform 0.5, send 0.1 ms
+vite-plugin-ngp hmr src/app/home.ts: watcher 23.8, read 0.2, analyze 0.5, owner 0.0, stat 0.1, class 0.1, emit 2.7, wait 0.1, class 0.4, transform 1.0, send 0.1 ms
 ```
 
-`watcher` is the time from the template's write to the watcher's report, `stat` reads the write's time, and `wait` is what was left of the 50 ms after it. See [How it works](how-it-works#component-hmr).
+`watcher` is the time from the template's write to the watcher's report, `stat` reads the write's time, and `wait` is how long the update was held for the rest of its save, up to 50 ms after the write. Most updates aren't held. `class` checks that the class on the page is the latest, before and after that. See [How it works](how-it-works#component-hmr).
