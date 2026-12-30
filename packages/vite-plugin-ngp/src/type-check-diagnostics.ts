@@ -8,7 +8,7 @@
 // at the error, walk up to the first node followed by a span comment.
 
 import type * as TS from 'typescript';
-import {ts} from './typescript.js';
+import {typescript} from './typescript.js';
 
 export interface Diagnostic {
   /** Absolute path. Undefined for diagnostics without a location, like a bad compiler option. */
@@ -85,6 +85,7 @@ export function locateInTemplate(tcb: string, line: number, column: number): Sou
   if (!componentFile) {
     return null;
   }
+  const ts = typescript();
   const sf = ts.createSourceFile('tcb.ts', tcb, ts.ScriptTarget.Latest, true);
   const lineStarts = sf.getLineStarts();
   if (line < 1 || line > lineStarts.length) {
@@ -158,6 +159,7 @@ function tokenAt(sf: TS.SourceFile, pos: number): TS.Node {
 
 /** The text of the first `/* *\/` comment right after `node`, if any. */
 function trailingComment(text: string, node: TS.Node): string | null {
+  const ts = typescript();
   return (
     ts.forEachTrailingCommentRange(text, node.end, (pos, end, kind) =>
       kind === ts.SyntaxKind.MultiLineCommentTrivia ? text.slice(pos + 2, end - 2) : undefined,

@@ -81,6 +81,16 @@ Under Vitest it matters only with [`entryOnlyTsconfig: false`](configuration#ent
 
 </details>
 
+### What a dev server doesn't load
+
+ngp needs `@angular/compiler`, but not `@angular/compiler-cli`, which brings TypeScript. The plugin has a few questions of its own that the two answer, and a dev server doesn't hold them for that:
+
+- **What your tsconfig says.** A separate process reads it and exits. The plugin asks again when that file, or one it extends, changes, and when a file is added or deleted.
+- **Whether an edit to a `.ts` file can be applied in place.** Vite's parser reads both versions.
+- **Linking a library, and placing a type error in a template.** These do load them, the first time one comes up. So a start with no cache, which links every Angular library, ends up with both.
+
+On an app of 26,000 modules, on a Mac, that's about 70 MB of the 2 GB a dev server takes.
+
 ## Component HMR
 
 In the dev server, ngp compiles each component with the same HMR code the Angular CLI's compiler adds. When you edit a component's external template, or only the inline `template` or `styles` in its `.ts` file:

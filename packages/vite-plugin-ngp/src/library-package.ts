@@ -6,7 +6,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {seeTroubleshooting} from './troubleshooting.js';
-import {ts} from './typescript.js';
+import {typescript} from './typescript.js';
 
 /** One asset entry of `ng-package.json`, in its long form. */
 export interface LibraryAsset {
@@ -137,6 +137,7 @@ function readJson(file: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+  const ts = typescript();
   const {config, error} = ts.parseConfigFileTextToJson(file, text);
   if (error || !config || typeof config !== 'object' || Array.isArray(config)) {
     const reason = error ? ts.flattenDiagnosticMessageText(error.messageText, '\n') : 'it has to hold an object';

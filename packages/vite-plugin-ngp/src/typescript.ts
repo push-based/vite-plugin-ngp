@@ -7,9 +7,15 @@
 // now installs only TypeScript 7's platform binaries, but asking @angular/compiler-cli for its
 // `typescript` still gets the app's TypeScript 6 with npm, yarn and every pnpm, because
 // compiler-cli has no TypeScript of its own to confuse it with.
+//
+// Loaded by the first call: it adds 50 MB to the process, and a dev server rarely needs it.
 import {createRequire} from 'node:module';
 import type * as TS from 'typescript';
 
 const require = createRequire(import.meta.url);
 
-export const ts: typeof TS = createRequire(require.resolve('@angular/compiler-cli/package.json'))('typescript');
+let loaded: typeof TS | undefined;
+
+export function typescript(): typeof TS {
+  return (loaded ??= createRequire(require.resolve('@angular/compiler-cli/package.json'))('typescript') as typeof TS);
+}
