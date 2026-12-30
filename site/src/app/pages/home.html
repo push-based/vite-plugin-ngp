@@ -1,47 +1,136 @@
 <section class="hero">
-  <div class="container hero__inner">
-    <div class="hero__copy">
-      <p class="text-subtitle eyebrow">Vite plugin · Angular 22 · ngp</p>
-      <h1 class="text-display-5xl hero__title">Angular on Vite, one module at a time</h1>
-      <p class="text-lead hero__lead">
-        With vite-plugin-ngp, the dev server compiles only the Angular files a page asks for, so a
-        <a routerLink="/performance">5,000-component app shows its first page in 2.5 seconds</a>, where ng serve
-        takes 44.7. The code still comes from Angular's own template compiler, and your templates and TypeScript
-        are still type-checked, in a background process. Underneath is ngp, the Rust-and-TypeScript preprocessor
-        Angular merged on 8 October 2026.
-      </p>
-      <app-create-command class="hero__command" name="hero" />
-      <p class="hero__existing">
-        Already have an Angular app? <a routerLink="/getting-started">Getting started</a> moves it to Vite.
-      </p>
-      <div class="hero__actions">
-        <a class="pb-btn pb-btn-lg pb-btn-primary" routerLink="/getting-started">Get started</a>
-        <a class="pb-btn pb-btn-lg pb-btn-ghost" routerLink="/how-it-works">How it works</a>
+  <div class="container">
+    <div class="hero__inner">
+      <div class="hero__copy">
+        <p class="text-subtitle eyebrow">Angular's compiler, as a Vite plugin</p>
+        <h1 class="text-display-5xl hero__title">The bridge between <span class="hero__accent">Angular and Vite</span></h1>
+        <p class="text-lead hero__lead">
+          vite-plugin-ngp has one job. It compiles your Angular app with ngp, the Angular team's new compiler, and
+          hands the result to Vite. Everything else stays Angular's, or Vite's.
+        </p>
+        <app-create-command class="hero__command" name="hero" />
+        <p class="hero__existing">
+          Already have an app? <a href="#setup">Start from it</a>: an Angular CLI app, an Nx workspace or an Analog
+          app.
+        </p>
+        <div class="hero__actions">
+          <a class="pb-btn pb-btn-lg pb-btn-primary" routerLink="/getting-started">Get started</a>
+          <a class="pb-btn pb-btn-lg pb-btn-ghost" routerLink="/how-it-works">How it works</a>
+          <a class="pb-btn pb-btn-lg pb-btn-tertiary hero__watch" href="#stream">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2" />
+              <path d="M10 8.5v7l6-3.5z" fill="currentColor" />
+            </svg>
+            Watch the stream
+          </a>
+        </div>
+      </div>
+
+      <div
+        class="bridge"
+        role="img"
+        aria-label="vite-plugin-ngp sits between your Angular app and Vite. It compiles the app with ngp and hands the result to Vite."
+      >
+        <div class="bridge__side">
+          <p class="bridge__label">Your Angular app</p>
+          <ul class="bridge__chips">
+            <li>components</li>
+            <li>templates</li>
+            <li>styles</li>
+            <li>specs</li>
+          </ul>
+        </div>
+        <div class="bridge__span">
+          <span class="bridge__line"></span>
+          <app-logo class="bridge__logo" [size]="104" />
+          <code class="bridge__call">plugins: [ngp()]</code>
+          <span class="bridge__line"></span>
+        </div>
+        <div class="bridge__side">
+          <p class="bridge__label">Vite</p>
+          <ul class="bridge__chips">
+            <li>dev server</li>
+            <li>build</li>
+            <li>SSR</li>
+            <li>Vitest</li>
+          </ul>
+        </div>
       </div>
     </div>
-    <app-logo class="hero__logo" [size]="240" />
   </div>
 </section>
 
 <section class="section">
   <div class="container">
-    <aside class="callout" role="note">
-      <strong>These docs are for the plugin's next release, on Angular 22.4.0-next.2.</strong>
-      Angular hasn't published ngp yet, so the package carries its own build, made from Angular's source at the
-      commit behind 22.4.0-next.2. Each plugin release carries one build, and its version names the Angular it's
-      built for: <a routerLink="/versions">Versions and releases</a>.
-      <a routerLink="/status">What works today</a>.
-    </aside>
+    <p class="text-subtitle eyebrow">What it is</p>
+    <h2 class="text-section-title">One job, and three rules for doing it</h2>
+    <p class="section__lead">
+      The plugin began as a way to try ngp when Angular merged it. It has since settled on what it's for: getting
+      an Angular app onto Vite without changing the app, and nothing past that.
+    </p>
+    <ol class="rules">
+      <li class="pb-card rule">
+        <span class="rule__number" aria-hidden="true">01</span>
+        <h3 class="pb-card-title">Only the bridge</h3>
+        <p class="pb-card-body">
+          The plugin compiles Angular for Vite. It brings no router, no file conventions and no server of its own.
+          What it has beyond the compiler is what the Angular CLI already does for your app, done on Vite.
+        </p>
+      </li>
+      <li class="pb-card rule">
+        <span class="rule__number" aria-hidden="true">02</span>
+        <h3 class="pb-card-title">Performance, measured</h3>
+        <p class="pb-card-body">
+          Performance is the reason to move: a dev server that starts and updates faster, builds that finish sooner,
+          and less memory while you work. Every number on this page comes from the benchmark in the repo, run on
+          GitHub's runners against the tool you'd otherwise use, and the runs the plugin loses are published with the
+          rest.
+        </p>
+      </li>
+      <li class="pb-card rule">
+        <span class="rule__number" aria-hidden="true">03</span>
+        <h3 class="pb-card-title">In step with Angular</h3>
+        <p class="pb-card-body">
+          The code comes from Angular's own compiler, and each release is numbered after the Angular minor it runs
+          on. When the Angular team publishes ngp on npm, the plugin switches to their package and drops its own
+          build.
+        </p>
+      </li>
+    </ol>
+
+    <div class="scope">
+      <div class="scope__column">
+        <h3 class="scope__title">The plugin</h3>
+        <ul class="scope__list scope__list--does">
+          @for (item of does; track item) {
+            <li>{{ item }}</li>
+          }
+        </ul>
+      </div>
+      <div class="scope__column">
+        <h3 class="scope__title">Not the plugin</h3>
+        <dl class="scope__list scope__list--leaves">
+          @for (item of leaves; track item.what) {
+            <div>
+              <dt>{{ item.what }}</dt>
+              <dd>{{ item.to }}</dd>
+            </div>
+          }
+        </dl>
+      </div>
+    </div>
   </div>
 </section>
 
-<section class="section">
+<section class="section" id="measured">
   <div class="container">
     <p class="text-subtitle eyebrow">Measured</p>
-    <h2 class="text-section-title">What per-module compilation buys you</h2>
+    <h2 class="text-section-title">Next to the tool you use today</h2>
     <p class="measured__lead">
-      Two sets of runs of the benchmark in the repo's <code>bench/</code> folder, both on GitHub's 4-core runners in
-      December 2026. Compare the plugin with the other tool inside a run, not one run's numbers with another's.
+      A number means little without the app it was measured on and the tool it's against, so each one below has
+      both. They come from two sets of runs of the benchmark in the repo's <code>bench/</code> folder, on GitHub's
+      4-core runners in December 2026. Compare the plugin with the other tool inside a run, not one run's numbers
+      with another's.
     </p>
 
     <div class="measured__run">
@@ -49,31 +138,43 @@
         <h3>Generated apps of 100 to 5,000 components</h3>
         <p class="measured__meta">GitHub's 4-core runners · Angular 22.3.2 · 21 December 2026</p>
       </div>
-      <div class="facts">
+      <p class="measured__app">The largest of them, an app of 5,000 components:</p>
+      <div class="facts facts--four">
         <article class="pb-card fact">
-          <p class="fact__value">2.5 s</p>
-          <p class="pb-card-body">from starting the dev server, every cache deleted, to the first page of a 5,000-component app, where ng serve takes 44.7 s</p>
+          <h4 class="fact__label">Dev server, cold start</h4>
+          <dl class="fact__pair">
+            <div class="fact__ours"><dd>2.5 s</dd><dt>vite-plugin-ngp</dt></div>
+            <div class="fact__theirs"><dd>44.7 s</dd><dt>ng serve</dt></div>
+          </dl>
+          <p class="pb-card-body">From starting the dev server, with every cache deleted, to the first page in the browser.</p>
           <a class="fact__source" routerLink="/performance" fragment="starting-the-dev-server">Performance: Starting the dev server</a>
         </article>
         <article class="pb-card fact">
-          <p class="fact__value">60–73 ms</p>
-          <p class="pb-card-body">from saving a template to the update in the page, in place, at 100 to 5,000 components, where ng serve takes 3.6 s at 5,000</p>
+          <h4 class="fact__label">Template edit</h4>
+          <dl class="fact__pair">
+            <div class="fact__ours"><dd>60–73 ms</dd><dt>vite-plugin-ngp</dt></div>
+            <div class="fact__theirs"><dd>3.6 s</dd><dt>ng serve</dt></div>
+          </dl>
+          <p class="pb-card-body">From saving a template to the update in the page, in place. The plugin stays in that range from 100 to 5,000 components.</p>
           <a class="fact__source" routerLink="/performance" fragment="template-edits">Performance: Template edits</a>
         </article>
         <article class="pb-card fact">
-          <p class="fact__value">1.0 GB</p>
-          <p class="pb-card-body">held by the dev server once the page has rendered after a restart, at 5,000 components, where ng serve holds 5.4 GB</p>
+          <h4 class="fact__label">Dev server memory</h4>
+          <dl class="fact__pair">
+            <div class="fact__ours"><dd>1.0 GB</dd><dt>vite-plugin-ngp</dt></div>
+            <div class="fact__theirs"><dd>5.4 GB</dd><dt>ng serve</dt></div>
+          </dl>
+          <p class="pb-card-body">Held by the dev server once the page has rendered after a restart.</p>
           <a class="fact__source" routerLink="/performance" fragment="memory">Performance: Memory</a>
         </article>
         <article class="pb-card fact">
-          <p class="fact__value">23.9 s</p>
-          <p class="pb-card-body">to type-check and build a 5,000-component app for production, where ng build takes 46.3 s. That's with tsrs and the output cache off; with the plugin's defaults it's 27.4 s</p>
+          <h4 class="fact__label">Production build, type-checked</h4>
+          <dl class="fact__pair">
+            <div class="fact__ours"><dd>23.9 s</dd><dt>vite-plugin-ngp</dt></div>
+            <div class="fact__theirs"><dd>46.3 s</dd><dt>ng build</dt></div>
+          </dl>
+          <p class="pb-card-body">With tsrs and the output cache off. With the plugin's defaults it takes 27.4 s.</p>
           <a class="fact__source" routerLink="/performance" fragment="production-builds">Performance: Production builds</a>
-        </article>
-        <article class="pb-card fact">
-          <p class="fact__value">Within 3%</p>
-          <p class="pb-card-body">of ng build's production JavaScript, gzipped, at every size. The initial JavaScript is 16 kB larger at 5,000 components</p>
-          <a class="fact__source" routerLink="/performance" fragment="bundle-size">Performance: Bundle size</a>
         </article>
       </div>
       <div class="measured__detail">
@@ -90,9 +191,15 @@
             <code>3a497f6</code>, against ng serve, Analog and <code>&#64;oxc-angular/vite</code> on the same Angular.
           </p>
           <p>
+            <strong>Where the plugin loses.</strong>
             <code>&#64;oxc-angular/vite</code> <span class="measured__warn" aria-label="experimental">⚠︎</span> restarts faster still,
             in 0.4 to 0.9 s, and uses less memory, but it doesn't type-check and uses its own compiler. It's an experiment
             VoidZero built to show Angular could compile in Rust: it's missing features and is looking for maintainers.
+          </p>
+          <p>
+            The production JavaScript is within 3% of ng build's, gzipped, at every size. The initial JavaScript is
+            16 kB larger at 5,000 components:
+            <a routerLink="/performance" fragment="bundle-size">Bundle size</a>.
           </p>
           <p>
             Each app size ran on a runner with a different CPU, so compare the tools at one size, not one size with
@@ -110,55 +217,226 @@
       </div>
       <div class="facts">
         <article class="pb-card fact">
-          <p class="fact__value">11.4 s</p>
-          <p class="pb-card-body">to restart DSpace's dev server and paint its home page, where its webpack build takes 163 s</p>
+          <h4 class="fact__label">Squidex: dev server restart</h4>
+          <dl class="fact__pair">
+            <div class="fact__ours"><dd>4.4 s</dd><dt>vite-plugin-ngp</dt></div>
+            <div class="fact__theirs"><dd>22.5 s</dd><dt>ng serve</dt></div>
+          </dl>
+          <p class="pb-card-body">From restarting the dev server to its first page painted. Squidex has 304 components.</p>
           <a class="fact__source" routerLink="/benchmarks" fragment="starting-the-dev-server">Benchmarks: Starting the dev server</a>
         </article>
         <article class="pb-card fact">
-          <p class="fact__value">2.8 s</p>
-          <p class="pb-card-body">to restart Ghostfolio's, where Nx takes 11.5 s</p>
+          <h4 class="fact__label">Ghostfolio: dev server restart</h4>
+          <dl class="fact__pair">
+            <div class="fact__ours"><dd>2.8 s</dd><dt>vite-plugin-ngp</dt></div>
+            <div class="fact__theirs"><dd>11.5 s</dd><dt>Nx</dt></div>
+          </dl>
+          <p class="pb-card-body">From restarting the dev server to its home page painted, in an Nx 23 workspace.</p>
           <a class="fact__source" routerLink="/benchmarks" fragment="starting-the-dev-server">Benchmarks: Starting the dev server</a>
         </article>
         <article class="pb-card fact">
-          <p class="fact__value">64–123 ms</p>
-          <p class="pb-card-body">from saving a template to the update in the page, in place, on the six apps with HMR, where their tools take 0.9 to 3.1 s</p>
+          <h4 class="fact__label">Template edit, six apps with HMR</h4>
+          <dl class="fact__pair">
+            <div class="fact__ours"><dd>64–123 ms</dd><dt>vite-plugin-ngp</dt></div>
+            <div class="fact__theirs"><dd>0.9–3.1 s</dd><dt>the Angular CLI or Nx</dt></div>
+          </dl>
+          <p class="pb-card-body">From saving a template to the update in the page, in place.</p>
           <a class="fact__source" routerLink="/benchmarks" fragment="editing">Benchmarks: Editing</a>
         </article>
       </div>
       <p class="measured__caption">
-        Medians of 5 starts and 10 edits per app, each app on its own runner, against the tool it's built with: the
-        Angular CLI, Nx or webpack, on apps of 119 to 1,162 components.
+        Medians of 5 starts and 10 edits per app, each app on its own runner, against the tool it's built with, on
+        apps of 119 to 1,162 components.
         <a routerLink="/benchmarks">Benchmarks on real apps</a>.
       </p>
     </div>
   </div>
 </section>
 
-<section class="section">
-  <div class="container split">
-    <div>
-      <p class="text-subtitle eyebrow">Setup</p>
-      <h2 class="text-section-title">One plugin in your Vite config</h2>
-      <p>
-        Install the package and Vite. The package carries its own ngp, built from Angular's source, so there's nothing else
-        to build or point it at. Add <code>ngp()</code> to <code>vite.config.ts</code>, put your
-        <code>index.html</code> in the project root with a script tag for <code>src/main.ts</code>, keep
-        <code>main.ts</code> as <code>ng new</code> wrote it, and run <code>npx vite</code>. The same transform runs
-        in production builds and in server rendering: this site is an Angular app compiled by the plugin and
-        prerendered with Angular SSR.
-      </p>
-      <a class="pb-btn pb-btn-tertiary" routerLink="/getting-started">Read the setup guide <span class="pb-arrow" aria-hidden="true">→</span></a>
+<section class="section" id="setup">
+  <div class="container">
+    <p class="text-subtitle eyebrow">Setup</p>
+    <h2 class="text-section-title">Start from the app you have</h2>
+    <p class="section__lead">
+      Each of these ends the same way: <code>ngp()</code> in a Vite config, and your app's code as it was. The package
+      carries its own ngp, built from Angular's source, so there's nothing else to build or point it at. This site is
+      one such app, compiled by the plugin and prerendered with Angular SSR.
+    </p>
+
+    <div class="starts">
+      <div class="starts__tabs" role="tablist" aria-label="Where you start from">
+        @for (item of starts; track item.id; let i = $index) {
+          <button
+            #startTab
+            type="button"
+            role="tab"
+            class="starts__tab"
+            [id]="'start-tab-' + item.id"
+            [attr.aria-controls]="'start-panel-' + item.id"
+            [attr.aria-selected]="i === start()"
+            [attr.tabindex]="i === start() ? 0 : -1"
+            (click)="start.set(i)"
+            (keydown)="moveStart($event, i)">
+            {{ item.label }}
+          </button>
+        }
+      </div>
+
+      <div class="starts__panel" role="tabpanel" id="start-panel-cli" aria-labelledby="start-tab-cli" [hidden]="start() !== 0">
+        <div class="starts__text">
+          <h3 class="starts__title">Let the generator read angular.json</h3>
+          <p>
+            Install the plugin and run its generator in the workspace. It reads your <code>build</code> and
+            <code>serve</code> targets and writes the Vite setup that says the same: a <code>vite.config.mts</code>, the
+            <code>index.html</code> Vite builds from, and scripts that run <code>vite</code> and
+            <code>vite build</code>. <code>--dry-run</code> prints every change and writes nothing.
+          </p>
+          <ul class="starts__notes">
+            <li>
+              <strong>What converts.</strong> Targets on the application builder or <code>browser-esbuild</code>, and
+              unit-test targets on the Vitest runner.
+            </li>
+            <li>
+              <strong>What stays.</strong> A webpack <code>browser</code> target, Karma and Jest. The report names each
+              project it left, and why.
+            </li>
+            <li>
+              <strong>By hand.</strong> Install <code>vite</code> beside the plugin, add <code>ngp()</code> to
+              <code>vite.config.ts</code>, and put <code>index.html</code> in the project root with a script tag for
+              <code>src/main.ts</code>. <code>main.ts</code> stays as <code>ng new</code> wrote it.
+            </li>
+          </ul>
+          <p class="starts__links">
+            <a routerLink="/converting-a-workspace">Converting a workspace</a>
+            <a routerLink="/getting-started">Getting started, by hand</a>
+            <a routerLink="/migrating-from-ng-build">Where each ng build option goes</a>
+          </p>
+        </div>
+        <div class="prose starts__code" (click)="copyCode($event)" [innerHTML]="cliSnippet"></div>
+      </div>
+
+      <div class="starts__panel" role="tabpanel" id="start-panel-nx" aria-labelledby="start-tab-nx" [hidden]="start() !== 1">
+        <div class="starts__text">
+          <h3 class="starts__title">One app at a time, the rest stays on Nx</h3>
+          <p>
+            The same generator runs under Nx. Name a project, and it writes that app's <code>vite.config.mts</code> and
+            <code>index.html</code> in the app's folder and rewrites its <code>build</code> and <code>serve</code>
+            targets to run Vite. <code>nx build shop</code> and <code>nx serve shop</code> keep working, with the
+            configurations, caching, <code>dependsOn</code>, inputs and outputs the old targets had.
+          </p>
+          <ul class="starts__notes">
+            <li>
+              <strong>Libraries compile from source.</strong> The app reaches them through the paths in
+              <code>tsconfig.base.json</code>, which Vite reads with <code>resolve.tsconfigPaths</code>. An edit in a
+              library updates the page in place, with no library build in between.
+            </li>
+            <li>
+              <strong>Specs convert in the same run</strong> when they're on the Vitest runner: one Vitest config for
+              the workspace, and one target default. Jest targets stay as they are.
+            </li>
+            <li>
+              <strong>Both toolchains can run side by side.</strong>&ngsp;<code>--keepLegacy</code> keeps each old target as
+              <code>build-legacy</code>, <code>serve-legacy</code> and <code>test-legacy</code>, so you compare before
+              you delete.
+            </li>
+            <li>
+              <strong>Where it's thin.</strong> Moving an app by hand was checked on Ghostfolio, an Nx 23 workspace with
+              two Angular libraries. The generator's build conversion has run on fixtures and a new app, and not yet
+              on an existing Nx app.
+            </li>
+          </ul>
+          <p class="starts__links">
+            <a routerLink="/nx">Migrating inside an Nx workspace</a>
+            <a routerLink="/converting-a-workspace" fragment="build-targets-in-an-nx-workspace">What the generator writes for Nx</a>
+            <a routerLink="/libraries">Building a library</a>
+          </p>
+        </div>
+        <div class="prose starts__code" (click)="copyCode($event)" [innerHTML]="nxSnippet"></div>
+      </div>
+
+      <div class="starts__panel" role="tabpanel" id="start-panel-analog" aria-labelledby="start-tab-analog" [hidden]="start() !== 2">
+        <div class="starts__text">
+          <h3 class="starts__title">Keep Analog, swap its compiler</h3>
+          <p>
+            Analog is a meta-framework with a compiler inside, and this plugin is only a compiler. Swap Analog's
+            <code>angular()</code> for <code>ngp()</code> in <code>vite.config.ts</code>, and its file routes, API
+            routes, content and Nitro keep working.
+          </p>
+          <ul class="starts__notes">
+            <li>
+              <strong>Two files change:</strong>&ngsp;<code>vite.config.ts</code> and <code>package.json</code>. Pages,
+              <code>main.server.ts</code>, API routes and content stay as they are.
+            </li>
+            <li>
+              <strong>Expect type errors Analog never showed you.</strong> The plugin type-checks your templates, in
+              the dev server and in <code>vite build</code>.
+            </li>
+            <li>
+              <strong>Checked on</strong> an app from <code>create-analog</code>, on Analog 3.1.0, with pages, a server
+              <code>load</code>, content, prerendering and specs.
+            </li>
+          </ul>
+          <p class="starts__links">
+            <a routerLink="/migrating-from-analog">Migrating from Analog</a>
+            <a routerLink="/analog">Coming from Analog</a>
+          </p>
+        </div>
+        <div class="prose starts__code" (click)="copyCode($event)" [innerHTML]="analogSnippet"></div>
+      </div>
+
+      <div class="starts__panel" role="tabpanel" id="start-panel-new" aria-labelledby="start-tab-new" [hidden]="start() !== 3">
+        <div class="starts__text">
+          <h3 class="starts__title">Let the scaffolder write it</h3>
+          <p>
+            It asks for a directory, a template and a layout, writes the app, and stops: it installs nothing and runs no
+            <code>git init</code>. What it writes is the app Getting started describes, with routing, a spec and
+            <code>ng new</code>'s size budgets.
+          </p>
+          <ul class="starts__notes">
+            <li><strong>Server rendering.</strong> The <code>app-ssr</code> template adds <code>@angular/ssr</code>.</li>
+            <li>
+              <strong>A monorepo.</strong>&ngsp;<code>--monorepo</code> puts the app in <code>apps/web</code> next to a
+              library in <code>libs/ui</code>, compiled from source.
+            </li>
+            <li>
+              <strong>Vite+.</strong>&ngsp;<code>vp create</code>, <code>vp dev</code>, <code>vp build</code> and
+              <code>vp test</code> run the same app.
+            </li>
+          </ul>
+          <p class="starts__links">
+            <a routerLink="/creating-an-app">Creating an app</a>
+            <a routerLink="/tutorial">The tutorial</a>
+            <a routerLink="/vite-plus">Using Vite+</a>
+          </p>
+        </div>
+        <div class="starts__code">
+          <app-create-command name="setup" />
+          <p class="text-caption muted">Then install, and run the <code>dev</code> script. The scaffolder prints both commands.</p>
+        </div>
+      </div>
     </div>
-    <div class="prose" (click)="copyCode($event)" [innerHTML]="snippet"></div>
+
+    <h3 class="steps__title">What the dev server does on each request</h3>
+    <ol class="steps">
+      @for (step of steps; track step.title; let i = $index) {
+        <li class="pb-card step">
+          <span class="step__number" aria-hidden="true">{{ i + 1 }}</span>
+          <h4 class="pb-card-title">{{ step.title }}</h4>
+          <p class="pb-card-body">{{ step.body }}</p>
+        </li>
+      }
+    </ol>
+    <a class="pb-btn pb-btn-tertiary" routerLink="/how-it-works">How it works, in full <span class="pb-arrow" aria-hidden="true">→</span></a>
   </div>
 </section>
 
 <section class="section">
   <div class="container">
     <p class="text-subtitle eyebrow">What works</p>
-    <h2 class="text-section-title">Checks, tests, server rendering and translations too</h2>
-    <p class="features__lead">
-      The plugin does more than serve. Each of these works today, and its page says how it was checked.
+    <h2 class="text-section-title">What the Angular CLI does for your app, on Vite</h2>
+    <p class="section__lead">
+      Checks, specs, server rendering, translations and generators. Each of these works today, and its page says
+      how it was checked.
     </p>
     <ul class="features">
       @for (feature of features; track feature.title) {
@@ -178,58 +456,201 @@
   </div>
 </section>
 
-<section class="section">
+<section class="section stream" id="stream">
   <div class="container">
-    <p class="text-subtitle eyebrow">How it works</p>
-    <h2 class="text-section-title">Three steps per request</h2>
-    <ol class="steps">
-      @for (step of steps; track step.title; let i = $index) {
-        <li class="pb-card step">
-          <span class="step__number" aria-hidden="true">{{ i + 1 }}</span>
-          <h3 class="pb-card-title">{{ step.title }}</h3>
-          <p class="pb-card-body">{{ step.body }}</p>
-        </li>
-      }
-    </ol>
+    <p class="text-subtitle eyebrow">Watch</p>
+    <h2 class="text-section-title">Angular Meets Vite: the compiler opens up</h2>
+    <p class="section__lead">
+      A livestream from 18 December 2026. Alex Rickabaugh of the Angular team and Alexander Lichter of Vite joined
+      Christopher Holder, who wrote this plugin, and host Michael Hladky. For ninety minutes they talked about why
+      Angular rebuilt its compiler, what that opens up for Vite, and where the plugin goes from here.
+    </p>
+    <div class="stream__inner">
+      <div class="stream__player" #player>
+        @if (playing(); as src) {
+          <iframe
+            [src]="src"
+            title="Angular Meets Vite: the livestream's recording"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerpolicy="strict-origin-when-cross-origin"
+            allowfullscreen
+          ></iframe>
+        } @else {
+          <a class="stream__poster" [href]="stream.url" target="_blank" rel="noopener" (click)="play($event)">
+            <img
+              src="angular-meets-vite.jpg"
+              width="1280"
+              height="720"
+              loading="lazy"
+              decoding="async"
+              alt="Angular × Vite, a live panel with Alex Rickabaugh, Alexander Lichter, Christopher Holder and Michael Hladky"
+            />
+            <span class="stream__play" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" focusable="false"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>
+            </span>
+            <span class="visually-hidden">Play the recording</span>
+          </a>
+        }
+      </div>
+      <div class="stream__chapters">
+        <h3 class="stream__chapters-title">Jump to</h3>
+        <ol>
+          @for (chapter of stream.chapters; track chapter.seconds) {
+            <li>
+              <a [href]="stream.url + '&t=' + chapter.seconds + 's'" target="_blank" rel="noopener" (click)="play($event, chapter.seconds)">
+                <span class="stream__time">{{ chapter.at }}</span>
+                <span class="stream__chapter">
+                  {{ chapter.title }}
+                  @if (chapter.who) {
+                    <span class="stream__who">{{ chapter.who }}</span>
+                  }
+                </span>
+              </a>
+            </li>
+          }
+        </ol>
+        <div class="stream__links">
+          <a class="pb-btn pb-btn-tertiary" [href]="stream.url" target="_blank" rel="noopener">Watch on YouTube <span class="pb-arrow" aria-hidden="true">↗</span></a>
+          <a class="pb-btn pb-btn-tertiary" [href]="stream.recap" target="_blank" rel="noopener">Read the recap <span class="pb-arrow" aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 
-<section class="section">
+<section class="section" id="faq">
   <div class="container">
-    <p class="text-subtitle eyebrow">Compared</p>
-    <h2 class="text-section-title">When to use which</h2>
-    <p class="alts__lead">
-      Four ways to run an Angular app in development. Two compile each file when Vite asks for it, and
-      <code>&#64;oxc-angular/vite</code> does it faster than this plugin.
-    </p>
-    <ul class="alts">
-      @for (alt of alternatives; track alt.name) {
-        <li class="pb-card alt" [class.alt--ours]="alt.ours">
-          <h3 class="pb-card-title alt__name">{{ alt.name }}</h3>
-          <dl class="alt__facts">
-            <div><dt>Compiles</dt><dd>{{ alt.compiles }}</dd></div>
-            <div><dt>Compiler</dt><dd>{{ alt.compiler }}</dd></div>
-            <div><dt>Type-checks templates</dt><dd>{{ alt.typeChecks }}</dd></div>
-            <div><dt>Pick it if</dt><dd>{{ alt.pick }}</dd></div>
-          </dl>
-          @if (alt.note) {
-            <p class="alt__note">{{ alt.note }}</p>
-          }
-        </li>
-      }
-    </ul>
-    <p class="alts__loses">
-      <strong>Where this plugin loses.</strong>
-      On generated apps, <code>&#64;oxc-angular/vite</code> beat it on every timing, and its dev server held 0.4 GB after a
-      restart at 5,000 components where this plugin's held 1.0 GB. What you give up for that is Angular's own compiler, template type-checking and
-      a chunk of its own for each <code>&#64;defer</code> block. And to ship an app today, use the Angular CLI.
-    </p>
-    <p class="text-caption muted">
-      Analog 3.0.1 was checked in its source and docs on 4 December 2026, and <code>&#64;oxc-angular/vite</code> 0.0.41 on
-      17 October 2026; both change fast. The timings are from GitHub's runners on 21 December 2026, on Analog 2.8.2-beta.1.
-      <a routerLink="/comparison">Compared with alternatives</a> has the sources, and
-      <a routerLink="/performance">Performance</a> the numbers.
-    </p>
+    <p class="text-subtitle eyebrow">FAQ</p>
+    <h2 class="text-section-title">Questions people ask first</h2>
+    <div class="faq">
+      <details class="faq__item" id="faq-ngp" open>
+        <summary><h3>What is ngp?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
+        <p>
+          Angular's new compiler. The one behind <code>ng build</code> runs inside TypeScript and has to build a program
+          of your whole project before it can compile one file. ngp runs before TypeScript sees the file: an analyzer
+          written in Rust reads your decorators and can answer for a single file, and Angular's existing template
+          compiler generates the code. Angular merged it on 8 October 2026.
+          <a routerLink="/how-it-works" fragment="why-per-module-compilation-was-impossible-before">How it works</a>
+        </p>
+      </details>
+
+      <details class="faq__item" id="faq-production">
+        <summary><h3>Is it production ready?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
+        <p>
+          Yes. The plugin compiles with ngp, Angular's own compiler, which already runs on a good part of Google's
+          codebase. What Angular hasn't done yet is publish it on npm. Its source is part of every Angular release,
+          though, so each release of the plugin builds ngp from one Angular release and is numbered after it. That's
+          how the two stay compatible. We use the plugin on client projects at PushBased. A few things
+          <code>ng build</code> does haven't moved, the service worker among them:
+          <a routerLink="/status">Status and limits</a> has the whole list, and
+          <a routerLink="/compatibility">Compatibility</a> says which versions were run.
+        </p>
+      </details>
+
+      <details class="faq__item" id="faq-analog">
+        <summary><h3>How is it different from Analog?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
+        <p>
+          Analog is a meta-framework for Angular, with file routes, API routes, content and deployment, and a compiler
+          inside. This plugin is only the compiler, so the two work together: swap Analog's <code>angular()</code> for
+          <code>ngp()</code> and the rest of Analog keeps working. Analog is what brought Angular to Vite in the first
+          place. <a routerLink="/analog">Coming from Analog</a> compares the two, and
+          <a routerLink="/migrating-from-analog">Migrating from Analog</a> has the swap.
+        </p>
+      </details>
+
+      <details class="faq__item" id="faq-cli">
+        <summary><h3>Do I have to leave the Angular CLI?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
+        <p>
+          For serving and building, yes: <code>vite</code> and <code>vite build</code> take over from
+          <code>ng serve</code> and <code>ng build</code>. Your app's code stays as it is: <code>main.ts</code> and
+          <code>&#64;angular/ssr</code> are the ones <code>ng new</code> wrote, and <code>fileReplacements</code>,
+          <code>budgets</code>, <code>polyfills</code> and <code>assets</code> keep their angular.json names.
+          <a routerLink="/migrating-from-ng-build">Migrating from ng build</a> says where every other option goes.
+        </p>
+      </details>
+
+      <details class="faq__item" id="faq-fast">
+        <summary><h3>Why is it faster than ng serve?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
+        <p>
+          In the dev server, it does less work before you see the page. <code>ng serve</code> compiles your whole
+          program, then serves it. The plugin compiles what the page you have open asks for, so the wait follows the
+          page and not the size of the app. Type-checking runs beside it in another process and never holds the page
+          up. A production build compiles the whole app either way.
+          <a routerLink="/how-it-works">How it works</a>
+        </p>
+      </details>
+
+      <details class="faq__item" id="faq-type-checking">
+        <summary><h3>Does it type-check my templates?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
+        <p>
+          Yes. Templates and TypeScript are checked with TypeScript 7 in a separate process, so the check never holds
+          the page up. Errors show in the terminal and in Vite's overlay, and they fail <code>vite build</code>. The
+          checker is your choice, and it changes the numbers. The default is <code>tsgo</code>, TypeScript 7's own
+          compiler. <code>typeChecker: 'tsrs'</code> runs the same check with tsrs, the Oxc project's port of it to
+          Rust: on an app of 5,000 components a type error shows in 0.9 seconds where <code>tsgo</code> takes 1.9, and
+          a production build takes 2.2 seconds and 0.9 GB less. tsrs is pre-1.0, which is why you opt in.
+          <a routerLink="/type-checking" fragment="checking-with-tsrs">Checking with tsrs</a>
+        </p>
+      </details>
+
+      <details class="faq__item" id="faq-versions">
+        <summary><h3>Which Angular does it run on?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
+        <p>
+          A release is numbered after the Angular minor it runs on. <code>22.3.x</code>, npm's <code>latest</code>,
+          runs on any Angular 22.3 release. <code>next</code> follows Angular's prereleases and runs on exactly the one
+          it's named after, today <code>22.4.0-next.2</code>. You also need Node 26 and Vite 8.3 or later.
+          <a routerLink="/versions">Versions and releases</a>
+        </p>
+      </details>
+
+      <details class="faq__item" id="faq-official-ngp">
+        <summary><h3>What happens when Angular publishes ngp?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
+        <p>
+          The plugin gets smaller. Today its package carries a build of ngp made from Angular's source, because
+          there's no official one on npm. Once there is, the plugin switches to it and drops its own. On the stream,
+          Alex Rickabaugh said the team hopes to publish the compiler in a minor release, most likely as a
+          WebAssembly build first, with no date yet.
+          <a [href]="stream.url + '&t=5458s'" target="_blank" rel="noopener" (click)="play($event, 5458)">Hear it at 1:30:58</a>
+        </p>
+      </details>
+
+      <details class="faq__item" id="faq-weak">
+        <summary><h3>Where is it weak?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
+        <p>
+          Apps built on large NgModules gain the least, and the largest one tried, ThingsBoard, ran out of memory.
+          <code>&#64;oxc-angular/vite</code> is faster on every timing; it gets there with its own compiler and without
+          type-checking. Spec suites written for Karma or Jest can run slower under Vitest than under their own
+          runner. <a routerLink="/status" fragment="where-its-weakest">Where it's weakest</a> has the rest.
+        </p>
+      </details>
+
+      <details class="faq__item" id="faq-who">
+        <summary><h3>Who's behind it?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
+        <p>
+          <a href="https://push-based.io/" target="_blank" rel="noopener">PushBased</a> builds and maintains it, in the
+          open, under the MIT license. It's an independent project, not affiliated with Google or the Angular team.
+          Bugs and ideas go to
+          <a href="https://github.com/push-based/vite-plugin-ngp/issues" target="_blank" rel="noopener">GitHub issues</a>,
+          and the
+          <a href="https://github.com/push-based/vite-plugin-ngp/blob/main/.github/CONTRIBUTING.md" target="_blank" rel="noopener">contributor guide</a>
+          says what a pull request needs.
+        </p>
+      </details>
+    </div>
+    <div class="faq__more">
+      <p>
+        <strong>Not answered here? Open an issue and ask.</strong> A question is as welcome there as a bug. For a
+        problem with your app, <a routerLink="/status">Status and limits</a> says what works and what doesn't, and
+        <a routerLink="/troubleshooting">Troubleshooting</a> has every error the plugin prints.
+      </p>
+      <a
+        class="pb-btn pb-btn-ghost"
+        href="https://github.com/push-based/vite-plugin-ngp/issues/new/choose"
+        target="_blank"
+        rel="noopener">
+        Open an issue <span class="pb-arrow" aria-hidden="true">→</span>
+      </a>
+    </div>
   </div>
 </section>
 
@@ -245,6 +666,7 @@
     <div class="closing__links">
       <a class="pb-btn pb-btn-tertiary" routerLink="/getting-started">Move an existing app <span class="pb-arrow" aria-hidden="true">→</span></a>
       <a class="pb-btn pb-btn-tertiary" routerLink="/comparison">Compared with alternatives <span class="pb-arrow" aria-hidden="true">→</span></a>
+      <a class="pb-btn pb-btn-tertiary" href="https://github.com/push-based/vite-plugin-ngp" target="_blank" rel="noopener">Star it on GitHub <span class="pb-arrow" aria-hidden="true">↗</span></a>
     </div>
   </div>
 </section>
