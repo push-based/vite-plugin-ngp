@@ -292,6 +292,7 @@ export class NgpCompiler {
         stylesheet: library?.stylesheet ?? null,
         sourceMaps: options.sourceMaps !== false,
         oneShot: options.oneShot === true,
+        cached: Boolean(options.cache),
       }));
       if (hybrid.optionDiagnostics.length > 0) {
         analyzer.close();

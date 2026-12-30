@@ -19,11 +19,14 @@ crate-type = ["cdylib"]
 ng-analyze = { path = "../.cache/angular/packages/compiler-cli/preprocessor/ng-analyze" }
 ng-transform = { path = "../.cache/angular/packages/compiler-cli/preprocessor/crates/ng-transform" }
 ng-template-parser = { path = "../.cache/angular/packages/compiler-cli/preprocessor/crates/ng-template-parser" }
+# The type of the analyzer's file system.
+oxc_resolver = "11.24.2"
 futures = { version = "0.3", features = ["executor"] }
 napi = { version = "3", default-features = false, features = ["napi4"] }
 napi-derive = "3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+siphasher = "1"
 
 # bench/blood only: full-send allocates enough for the allocator to show in its compile time.
 mimalloc = { version = "0.1", default-features = false, optional = true }

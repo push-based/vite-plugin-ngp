@@ -50,6 +50,11 @@ export interface FullSendContext {
   sourceMaps: boolean;
   /** Each module is compiled once, so its type-check block is kept for the check that follows. */
   oneShot: boolean;
+  /**
+   * There is an output cache. Its key covers a file's whole analysis, of which the engine only
+   * hands over what the plugin reads: with this it adds a hash of the rest.
+   */
+  cached: boolean;
 }
 
 export function fullSendBindingPath(toolchainDir: string): string {
@@ -95,6 +100,7 @@ export async function createFullSend(
     transformStyles: context.styledMetadata !== null || context.stylesheet !== null,
     sourceMaps: context.sourceMaps,
     emitTcb: context.oneShot,
+    fingerprint: context.cached,
   };
   const main = new FullSendCompiler(JSON.stringify(request));
 

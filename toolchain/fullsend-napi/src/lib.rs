@@ -6,6 +6,9 @@
 //! bench/full-send only. It uses Angular's crates as they are, through their public API, plus
 //! the copied type-check steps in `tcb.rs`.
 
+mod cached_fs;
+mod fingerprint;
+mod metadata;
 mod pool;
 mod styles;
 mod tcb;
@@ -20,7 +23,6 @@ use napi::bindgen_prelude::{Object, ToNapiValue};
 use napi::{Env, Error, Result};
 use napi_derive::napi;
 use ng_analyze::compiler::analyzer::get_global_pool;
-use ng_analyze::physical_fs::NativeFs;
 use ng_analyze::{
     AnalysisResult, AnalyzerOptions, BatchingHost, CompilationChunk, DefaultHostConfig,
     FileInvalidation, FileUpdate, FileUpdateType, HostCapabilities,
@@ -32,6 +34,8 @@ use ng_transform::source_map::{generate_map, SourceMapOptions};
 use ng_transform::TransformOptions;
 use serde::{Deserialize, Serialize};
 
+use crate::cached_fs::CachedFs;
+use crate::metadata::FileMetadata;
 use crate::styles::Styles;
 
 #[cfg(feature = "mimalloc")]
@@ -74,6 +78,9 @@ struct OpenRequest {
     /// Generate each module's source map. Default true.
     #[serde(default)]
     source_maps: Option<bool>,
+    /// Give each file's metadata a hash of its whole analysis, for the output cache's key.
+    #[serde(default)]
+    fingerprint: bool,
 }
 
 #[derive(Deserialize)]
@@ -123,11 +130,14 @@ fn on_thread<'env, T: ToNapiValue + Send + 'static>(
 /// What a compile reads, shared with the threads it runs on.
 struct Compiler {
     project: Project,
+    /// What the project reads files through.
+    fs: Arc<CachedFs>,
     /// Where full-send asks for a component's compiled styles. None unless `transformStyles`.
     host: Option<Arc<BatchingHost>>,
     styles: Styles,
     emit_tcb: bool,
     source_maps: bool,
+    fingerprint: bool,
     prepare_chunk: bool,
     /// Set with `partial`: what goes in place of `0.0.0-PLACEHOLDER`.
     stamp: Option<String>,
@@ -150,24 +160,26 @@ impl Compiler {
             enable_hmr: false,
             ..config.options.clone()
         };
-        let (project, host) = if req.transform_styles {
-            // As `Project::open` sets the analyzer up.
-            let analyzer_options = AnalyzerOptions {
-                tsconfig_path: Some(tsconfig_path.to_string_lossy().into_owned()),
-                optimize: Some(true),
-                virtual_files: config.virtual_files,
-                node_modules_path_override: config.options.node_modules_path_override.clone(),
-                allowed_sources: config.allowed_sources,
-                workspace_name: config.workspace_name,
-                root_dirs: config.root_dirs.clone(),
-                enable_hmr: Some(config.options.enable_hmr),
-                default_host: config.preserve_symlinks.map(|preserve_symlinks| DefaultHostConfig {
-                    preserve_symlinks: Some(preserve_symlinks),
-                    ..Default::default()
-                }),
+        let fs = Arc::new(CachedFs::default());
+        // As `Project::open` sets the analyzer up.
+        let analyzer_options = AnalyzerOptions {
+            tsconfig_path: Some(tsconfig_path.to_string_lossy().into_owned()),
+            optimize: Some(true),
+            virtual_files: config.virtual_files,
+            node_modules_path_override: config.options.node_modules_path_override.clone(),
+            allowed_sources: config.allowed_sources,
+            workspace_name: config.workspace_name,
+            root_dirs: config.root_dirs.clone(),
+            enable_hmr: Some(config.options.enable_hmr),
+            default_host: config.preserve_symlinks.map(|preserve_symlinks| DefaultHostConfig {
+                preserve_symlinks: Some(preserve_symlinks),
                 ..Default::default()
-            };
-            let root_dirs = config.root_dirs.iter().flatten().map(|dir| root_dir.join(dir)).collect();
+            }),
+            ..Default::default()
+        };
+        let root_dirs = config.root_dirs.iter().flatten().map(|dir| root_dir.join(dir)).collect();
+        let root_dir = Some(root_dir.to_path_buf());
+        let (project, host) = if req.transform_styles {
             // Only styles are handed out, so the analyzer still counts the host as synchronous and
             // reads files itself.
             let caps = HostCapabilities { transform_style: true, ..Default::default() };
@@ -175,24 +187,35 @@ impl Compiler {
                 tsconfig_path,
                 analyzer_options,
                 None,
-                Arc::new(NativeFs),
+                fs.clone(),
                 config.options,
                 true,
-                Some(root_dir.to_path_buf()),
+                root_dir,
                 root_dirs,
                 caps,
             )
             .map(|(project, host)| (project, Some(host)))
         } else {
-            Project::open(tsconfig_path, config, true, root_dir).map(|project| (project, None))
+            Project::open_with_physical_fs(
+                tsconfig_path,
+                analyzer_options,
+                fs.clone(),
+                config.options,
+                true,
+                root_dir,
+                root_dirs,
+            )
+            .map(|project| (project, None))
         }
         .map_err(Error::from_reason)?;
         Ok(Compiler {
             project,
+            fs,
             host,
             styles: Styles::default(),
             emit_tcb: req.emit_tcb,
             source_maps: req.source_maps.unwrap_or(true),
+            fingerprint: req.fingerprint,
             prepare_chunk: req.prepare_chunk,
             stamp: req.angular_version.clone().filter(|_| req.partial),
             remote_scoped_classes: RwLock::default(),
@@ -362,11 +385,15 @@ impl FullSendCompiler {
         to_json(&self.project()?.option_diagnostics())
     }
 
-    /// JSON `AnalysisResult`, or null when the analyzer has nothing on the file.
+    /// JSON of the plugin's `AnalysisResult` (metadata.rs), or null when the analyzer has nothing on the file.
     #[napi]
     pub fn get_metadata_for_file<'env>(&self, env: &'env Env, file_path: String) -> Result<Object<'env>> {
         let compiler = self.compiler()?.clone();
-        on_thread(env, move || compiler.metadata(&file_path)?.as_ref().map(to_json).transpose())
+        on_thread(env, move || {
+            let Some(file) = compiler.metadata(&file_path)? else { return Ok(None) };
+            let hash = compiler.fingerprint.then(|| fingerprint::fingerprint(&file)).transpose();
+            to_json(&FileMetadata::new(&file, hash.map_err(|error| Error::from_reason(error.to_string()))?)).map(Some)
+        })
     }
 
     /// Analyzes the whole program on the analyzer's threads, ahead of the compiles that read it.
@@ -410,12 +437,14 @@ impl FullSendCompiler {
             })
             .collect();
         let paths: Vec<String> = updates.iter().map(|u| u.file_path.clone()).collect();
-        if let Some(Compiler { project: hmr, .. }) = &self.hmr {
+        if let Some(Compiler { project: hmr, fs, .. }) = &self.hmr {
+            fs.clear();
             hmr.clear_resolver_cache();
             hmr.analyzer()
                 .update_file_content_core(updates.clone())
                 .map_err(Error::from_reason)?;
         }
+        self.compiler()?.fs.clear();
         let project = self.project()?;
         project.clear_resolver_cache();
         let invalidated = project
@@ -452,12 +481,14 @@ impl FullSendCompiler {
             })
             .collect::<Result<Vec<_>>>()?;
         let paths: Vec<String> = updates.iter().map(|u| u.file_path.clone()).collect();
-        if let Some(Compiler { project: hmr, .. }) = &self.hmr {
+        if let Some(Compiler { project: hmr, fs, .. }) = &self.hmr {
+            fs.clear();
             hmr.clear_resolver_cache();
             hmr.analyzer()
                 .invalidate_files_core(updates.clone())
                 .map_err(Error::from_reason)?;
         }
+        self.compiler()?.fs.clear();
         let project = self.project()?;
         project.clear_resolver_cache();
         let invalidated = project
@@ -549,14 +580,17 @@ impl FullSendCompiler {
             .map_err(Error::from_reason)
     }
 
-    /// Drops the project. Every later call throws.
+    /// Drops the project. Every later call throws. A thread frees what it held, which takes a tenth
+    /// of a second for 5,000 components, and at the end of a build nothing needs to wait for it.
     #[napi]
     pub fn close(&mut self) {
-        if let Some(compiler) = self.compiler.take() {
-            compiler.project.analyzer().cancel_current_analysis();
+        let compiler = self.compiler.take();
+        let hmr = self.hmr.take();
+        for project in compiler.iter().map(|c| &c.project).chain(hmr.iter().map(|c| &c.project)) {
+            project.analyzer().cancel_current_analysis();
         }
-        if let Some(hmr) = self.hmr.take() {
-            hmr.project.analyzer().cancel_current_analysis();
+        if compiler.is_some() {
+            std::thread::spawn(move || drop((compiler, hmr)));
         }
     }
 }

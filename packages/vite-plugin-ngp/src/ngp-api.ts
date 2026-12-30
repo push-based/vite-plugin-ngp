@@ -97,6 +97,8 @@ export interface AnalysisResult {
   classes: ClassMetadata[];
   /** The local TypeScript files this file imports or re-exports from, as resolved paths. */
   staticDependencies?: string[];
+  /** full-send only: a hash of the whole analysis, which the output cache's key takes in. */
+  fingerprint?: string;
 }
 
 export interface Analyzer {
