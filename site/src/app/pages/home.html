@@ -228,12 +228,12 @@
       </div>
       <div class="facts">
         <article class="pb-card fact">
-          <h4 class="fact__label">DSpace: dev server restart</h4>
+          <h4 class="fact__label">Squidex: dev server restart</h4>
           <dl class="fact__pair">
-            <div class="fact__ours"><dd>11.4 s</dd><dt>vite-plugin-ngp</dt></div>
-            <div class="fact__theirs"><dd>163 s</dd><dt>its webpack build</dt></div>
+            <div class="fact__ours"><dd>4.4 s</dd><dt>vite-plugin-ngp</dt></div>
+            <div class="fact__theirs"><dd>22.5 s</dd><dt>ng serve</dt></div>
           </dl>
-          <p class="pb-card-body">From restarting the dev server to its home page painted. DSpace has 883 components.</p>
+          <p class="pb-card-body">From restarting the dev server to its first page painted. Squidex has 304 components.</p>
           <a class="fact__source" routerLink="/benchmarks" fragment="starting-the-dev-server">Benchmarks: Starting the dev server</a>
         </article>
         <article class="pb-card fact">
@@ -249,15 +249,15 @@
           <h4 class="fact__label">Template edit, six apps with HMR</h4>
           <dl class="fact__pair">
             <div class="fact__ours"><dd>64–123 ms</dd><dt>vite-plugin-ngp</dt></div>
-            <div class="fact__theirs"><dd>0.9–3.1 s</dd><dt>their own tools</dt></div>
+            <div class="fact__theirs"><dd>0.9–3.1 s</dd><dt>the Angular CLI or Nx</dt></div>
           </dl>
           <p class="pb-card-body">From saving a template to the update in the page, in place.</p>
           <a class="fact__source" routerLink="/benchmarks" fragment="editing">Benchmarks: Editing</a>
         </article>
       </div>
       <p class="measured__caption">
-        Medians of 5 starts and 10 edits per app, each app on its own runner, against the tool it's built with: the
-        Angular CLI, Nx or webpack, on apps of 119 to 1,162 components.
+        Medians of 5 starts and 10 edits per app, each app on its own runner, against the tool it's built with, on
+        apps of 119 to 1,162 components.
         <a routerLink="/benchmarks">Benchmarks on real apps</a>.
       </p>
     </div>
