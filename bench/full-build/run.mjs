@@ -74,6 +74,13 @@ function treeMemory(root) {
   return Math.round(rows.reduce((sum, [pid, , rss]) => sum + (tree.has(pid) ? rss : 0), 0) / 1024);
 }
 
+/** How long each bundle took, from Vite's "built in 850ms", "28.43s", "1m" or "1m 3s". */
+function bundleSeconds(output) {
+  return [...output.matchAll(/built in (?:([\d.]+)ms|(?:(\d+)m(?!s))? ?(?:([\d.]+)s)?)/g)].map(
+    ([, ms = 0, minutes = 0, seconds = 0]) => ms / 1000 + minutes * 60 + Number(seconds),
+  );
+}
+
 async function build(id) {
   const {root, app, dist, cache} = VARIANTS[id];
   fs.rmSync(dist, {recursive: true, force: true});
@@ -96,7 +103,7 @@ async function build(id) {
   const code = await new Promise((resolve) => child.on('close', resolve));
   const seconds = (performance.now() - started) / 1000;
   clearInterval(sampler);
-  const [browser, server] = [...output.matchAll(/built in ([\d.]+)s/g)].map((m) => Number(m[1]));
+  const [browser, server] = bundleSeconds(output);
   const check = output.match(/type-check: no errors \((\d+) ms\)/)?.[1];
   if (code !== 0 || server === undefined || (!check && VARIANTS[id].check !== false)) {
     console.log(output.slice(-4000));
