@@ -45,6 +45,16 @@ test('translateChunk translates messages, inlines the locale, and adds locale da
   );
 });
 
+test('translateChunk generates a source map only when there is one to combine it with', async () => {
+  const code = 'export const locale = $localize.locale;';
+  const options = {translations: {}, missingTranslation: 'ignore', localeData: ''};
+  const withMap = await translateChunk(code, 'chunk.js', {code: 'de'}, options);
+  const without = await translateChunk(code, 'chunk.js', {code: 'de'}, {...options, sourceMap: false});
+  assert.ok(withMap.map);
+  assert.equal(without.map, null);
+  assert.equal(without.code, withMap.code);
+});
+
 test('parseTranslationFile reports a unit it cannot read and keeps the rest, as ng build does', async () => {
   // Ghostfolio's Catalan file has a target with `${emergencyFund}` in it, which the parser reads
   // as the start of an ICU expression. The CLI logs the error and builds; so does the plugin.

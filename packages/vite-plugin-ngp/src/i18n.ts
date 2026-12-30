@@ -284,6 +284,7 @@ export function i18nPlugin(
             let map = file.map ? (JSON.parse(file.map.toString()) as SourceMapJson) : null;
             if (code.includes('$localize') || code.includes(LOCALE_PLACEHOLDER)) {
               const result = await translateChunk(code, file.fileName, locale, {
+                sourceMap: map !== null,
                 translations,
                 // The source locale has no translations: every message is "missing", on purpose.
                 missingTranslation: locale.files.length ? (options.missingTranslation ?? 'warning') : 'ignore',
@@ -486,6 +487,8 @@ export async function translateChunk(
     localeData: string;
     /** Scans by chunk code. Every locale renders the same code for a chunk, so one scan serves all. */
     cache?: Map<string, Promise<LocalizeSites>>;
+    /** Generate the edits' source map, which is the default. Off for a chunk that has no map to combine it with. */
+    sourceMap?: boolean;
   },
 ): Promise<{code: string; map: unknown; diagnostics: {type: 'error' | 'warning'; message: string}[]}> {
   const tools = await import('@angular/localize/tools');
@@ -526,7 +529,7 @@ export async function translateChunk(
   }
   return {
     code: s.toString(),
-    map: s.hasChanged() ? s.generateMap({hires: 'boundary', source: fileName, includeContent: true}) : null,
+    map: options.sourceMap !== false && s.hasChanged() ? s.generateMap({hires: 'boundary', source: fileName, includeContent: true}) : null,
     diagnostics: diagnostics.messages,
   };
 }
