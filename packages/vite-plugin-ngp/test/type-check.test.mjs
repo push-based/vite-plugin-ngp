@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {NgpCompiler} from '../dist/compiler.js';
-import {ServerActivity, TypeChecker} from '../dist/type-check.js';
+import {CheckScheduler, ServerActivity, TypeChecker} from '../dist/type-check.js';
 import {codeFrame, locateInTemplate, parseTscOutput} from '../dist/type-check-diagnostics.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -140,6 +140,32 @@ test('the server counts as idle once nothing has been in flight for the quiet ti
   t0 = performance.now();
   await activity.whenIdle(50);
   assert.ok(performance.now() - t0 >= 45 && performance.now() - t0 < 1000, 'resolved by the cap');
+});
+
+test('a check after an edit waits for the page to load again, and gives way to a later edit', async () => {
+  const activity = new ServerActivity(500);
+  const checks = [];
+  const scheduler = new CheckScheduler(async () => void checks.push(performance.now()), 10, () => activity.whenIdle(5000, 30));
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  scheduler.schedule();
+  const loaded = activity.begin();
+  await wait(100);
+  assert.equal(checks.length, 0, 'not while a request is in flight');
+  // Another edit while the first one's check still waits: one check does for both.
+  scheduler.schedule();
+  await wait(50);
+  const end = performance.now();
+  loaded();
+  await wait(200);
+  assert.equal(checks.length, 1);
+  assert.ok(checks[0] - end >= 25, 'after the quiet time');
+
+  scheduler.schedule();
+  await wait(15);
+  await scheduler.close();
+  await wait(100);
+  assert.equal(checks.length, 1, 'closing drops a check that still waits');
 });
 
 test('frames the line with a caret under the column', () => {
