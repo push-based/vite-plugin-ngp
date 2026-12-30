@@ -39,7 +39,8 @@ async function sharedDir(root, label) {
   return dir;
 }
 
-test('two builds with different roots share linked libraries, and not their compiled modules', async () => {
+// A build with full-send doesn't cache compiled modules.
+test('two builds with different roots share linked libraries, and not their compiled modules', {skip: process.env.NGP_COMPILER === 'full-send' && 'full-send compiles again'}, async () => {
   const first = await copyFixture('ng-build-app', 'shared-first');
   const second = await copyFixture('ng-build-app', 'shared-second');
   const dir = await sharedDir(first, 'build');

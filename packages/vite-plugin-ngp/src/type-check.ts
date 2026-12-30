@@ -2,6 +2,7 @@ import {spawn, type ChildProcess} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {readConfiguration} from '@angular/compiler-cli';
 import type {ViteDevServer} from 'vite';
@@ -38,6 +39,13 @@ export interface CheckedDiagnostic extends Diagnostic {
 export interface TypeCheckResult {
   diagnostics: CheckedDiagnostic[];
   durationMs: number;
+}
+
+/** The type-check blocks on disk for one check. */
+interface WrittenBlocks {
+  paths: string[];
+  /** A block's text, or undefined for a file that isn't one. */
+  read(path: string): Promise<string | undefined>;
 }
 
 /**
@@ -80,7 +88,23 @@ export class TypeChecker {
   }
 
   /** Runs one check over `blocks`, the type-check block of each component file. */
-  async check(blocks: Map<string, string>): Promise<TypeCheckResult> {
+  check(blocks: Map<string, string>): Promise<TypeCheckResult> {
+    return this.checkBlocks(async () => {
+      const snapshot = await this.writeBlocks(blocks);
+      return {paths: [...snapshot.keys()], read: async (block) => snapshot.get(block)};
+    });
+  }
+
+  /** Runs one check over blocks already written, each to `blockPath` of its component file. */
+  checkWritten(blocks: string[]): Promise<TypeCheckResult> {
+    const paths = new Set(blocks);
+    return this.checkBlocks(async () => ({
+      paths: blocks,
+      read: async (block) => (paths.has(block) ? fs.readFile(block, 'utf8') : undefined),
+    }));
+  }
+
+  private async checkBlocks(write: () => Promise<WrittenBlocks>): Promise<TypeCheckResult> {
     const started = performance.now();
     // A checker the app hasn't installed is one error, reported like any other, until it is.
     try {
@@ -88,11 +112,11 @@ export class TypeChecker {
     } catch (error) {
       return {diagnostics: [{code: 'TS0', message: error instanceof Error ? error.message : String(error)}], durationMs: performance.now() - started};
     }
-    const snapshot = await this.writeBlocks(blocks);
-    await this.writeConfig([...snapshot.keys()]);
+    const blocks = await write();
+    await this.writeConfig(blocks.paths);
     const output = await this.run(this.command);
     const raw = parseTscOutput(output.text, this.options.cwd);
-    const diagnostics = await this.map(raw, snapshot);
+    const diagnostics = await this.map(raw, blocks);
     // The checker failed without printing a single error: a crash, or a missing binary.
     if (raw.length === 0 && output.code !== 0) {
       diagnostics.push({code: 'TS0', message: `${this.checker} exited with code ${output.code}:\n${output.text.trim()}` + seeTroubleshooting('checker-exited')});
@@ -108,7 +132,7 @@ export class TypeChecker {
   /** Both CLIs take tsc's flags and print tsc's `file(line,col): error TSxxxx: message` lines. */
   private run([command, ...args]: string[]): Promise<{code: number | null; text: string}> {
     return new Promise((resolve, reject) => {
-      const child = spawn(command, [...args, '-p', this.configFile, '--pretty', 'false'], {cwd: this.options.cwd});
+      const child = spawn(command, [...args, '-p', this.configFile, '--pretty', 'false'], {cwd: this.options.cwd, env: {RAYON_NUM_THREADS: TSRS_READERS, ...process.env}});
       this.child = child;
       let text = '';
       child.stdout.on('data', (chunk) => (text += chunk));
@@ -121,7 +145,8 @@ export class TypeChecker {
     });
   }
 
-  private blockPath(file: string): string {
+  /** Where a component file's block goes. */
+  blockPath(file: string): string {
     const relative = path.relative(path.parse(file).root, file);
     return path.join(this.tcbDir, relative.replace(/\.[cm]?ts$/, '.ngtypecheck.ts'));
   }
@@ -181,7 +206,7 @@ export class TypeChecker {
     await fs.writeFile(this.configFile, JSON.stringify(config, null, 2) + '\n');
   }
 
-  private async map(raw: Diagnostic[], blocks: Map<string, string>): Promise<CheckedDiagnostic[]> {
+  private async map(raw: Diagnostic[], blocks: WrittenBlocks): Promise<CheckedDiagnostic[]> {
     const texts = new Map<string, Promise<string | null>>();
     const read = (file: string) => {
       let text = texts.get(file);
@@ -194,7 +219,7 @@ export class TypeChecker {
     const out = new Map<string, CheckedDiagnostic>();
     for (const d of raw) {
       let mapped: CheckedDiagnostic = d;
-      const tcb = d.file ? blocks.get(path.resolve(d.file)) : undefined;
+      const tcb = d.file ? await blocks.read(path.resolve(d.file)) : undefined;
       if (tcb !== undefined && d.line && d.column) {
         if (isIgnoredInTcb(d.code)) {
           continue;
@@ -256,6 +281,14 @@ export function tsgoBin(platform: string = process.platform, arch: string = proc
   }
   return exe;
 }
+
+/**
+ * How many threads tsrs reads and parses files on, unless the environment says. It takes one per
+ * core, and on macOS they wait for each other to open files: over 27,000 files on 16 cores, all of
+ * them took 2.9 s and 26 s of processor time, and six took 2.5 s and 10 s. In a build the rest is
+ * the bundler's. How many checkers it has is a setting of its own.
+ */
+const TSRS_READERS = String(Math.min(6, availableParallelism()));
 
 /**
  * tsrs's CLI, resolved from the app: the plugin lists tsrs only as an optional peer dependency, so

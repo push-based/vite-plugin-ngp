@@ -27,7 +27,8 @@ import {
 import {assetsPlugin, validateAssets, type AssetPattern} from './assets.js';
 import {budgetsPlugin, type Budget} from './budgets.js';
 import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
-import {NgpCompiler, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
+import {AheadProgram, ANGULAR_CODE, BuildCompiler, type SharedProgram} from './build-ahead.js';
+import {compilesWithFullSend, NgpCompiler, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
 import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
 import {addEventDispatchContract, serverTemplatePlugin} from './event-dispatch.js';
 import {i18nPlugin, type I18nApi, type I18nOptions} from './i18n.js';
@@ -55,8 +56,10 @@ import {
 import {
   devStylesheetUrl,
   inlineStylePreprocessor,
+  inlineStylesheets,
   INLINE_STYLE_LANGUAGES,
   rewriteToUrls,
+  stylesheetImportsPlugin,
   stylesPlugin,
   type StylesPluginContext,
 } from './styles.js';
@@ -278,6 +281,8 @@ interface CompilerApi extends StylesPluginContext {
   entries(): string[];
   /** The output cache, in builds and under Vitest with the `cache` option on. Null otherwise. */
   cache(): OutputCache | null;
+  /** Has this environment's build take its modules from the program others use too. */
+  shareProgram(shared: SharedProgram): void;
   /** Each component stylesheet in an app module, from the browser compiler's analyzer. */
   componentStyles(file: string): Promise<ComponentStyle[]>;
   /** The `@angular/ssr` files, once Vite's root is known. Null without `@angular/ssr`. */
@@ -323,6 +328,7 @@ interface TsEdit {
 }
 
 const TS_MODULE = /\.[cm]?ts$/;
+const TYPE_CHECK_CLIENT = /^\0vite-plugin-ngp:type-check-client$/;
 /** `DEBUG=vite-plugin-ngp` logs every module ngp compiles, with its time. */
 const debug = /(?:^|,)vite-plugin-ngp(?:,|$)/.test(process.env['DEBUG'] ?? '');
 
@@ -381,6 +387,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     // to find the copied files in the bundle to put them in every locale's folder.
     ...(assets ? [assets] : []),
     stylesPlugin(compiler.api),
+    stylesheetImportsPlugin(compiler.api),
     linkerPlugin(compiler.api, jitCompat),
     optimizerPlugin(compiler.api),
     ...(polyfills.length > 0 ? [polyfillsPlugin(polyfills, () => compiler.api.entries())] : []),
@@ -430,6 +437,12 @@ function compilerPlugin(
    * imports update modules from URLs that only a browser can load.
    */
   const compilers = new Map<Consumer, Promise<NgpCompiler>>();
+  /** In a build that compiles its program ahead, what takes the place of `compilers`. */
+  let build: BuildCompiler | null = null;
+  /** The program `build` is on, when the build's other environments use it too. */
+  let shared: SharedProgram | null = null;
+  /** Whether this environment's build started it. */
+  let startedProgram = false;
   let serve = false;
   let hmr = false;
   let root = process.cwd();
@@ -493,7 +506,7 @@ function compilerPlugin(
   /** Requests and compiles in flight: the first type-check waits until there are none. */
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
   let typeCheckOverlay = false;
-  let buildCheck: Promise<TypeCheckResult> | null = null;
+  let buildCheck: Promise<TypeCheckResult | null> | null = null;
   /**
    * Files whose last compile for the browser failed. Their components aren't running, so an edit
    * can't update them in place: the page has to reload.
@@ -587,56 +600,101 @@ function compilerPlugin(
     return (await Promise.race([edit.inPlace, timeout])) ? 'current' : 'reloading';
   }
 
-  /** One check over every file the tsconfig includes, plus any other the compiler has compiled. */
-  async function runTypeCheck(): Promise<TypeCheckResult> {
-    checker ??= new TypeChecker({
+  function getChecker(): TypeChecker {
+    return (checker ??= new TypeChecker({
       tsconfig: resolveTsconfig(config.root, options.tsconfig, testing),
       outDir: path.join(config.cacheDir, 'vite-plugin-ngp/type-check'),
       cwd: config.root,
       checker: typeChecker,
+    }));
+  }
+
+  /**
+   * One check over every file the tsconfig includes, plus any other the compiler has compiled. By
+   * default the browser's compiler: type-check blocks don't depend on HMR, and it always exists.
+   */
+  async function runTypeCheck(compiler: NgpCompiler | Promise<NgpCompiler> = getCompiler('client')): Promise<TypeCheckResult> {
+    const ngp = await compiler;
+    const files = new Set([...getChecker().programFiles(), ...ngp.knownFiles().filter((f) => TS_MODULE.test(f))]);
+    return getChecker().check(await ngp.typeCheckBlocks(files));
+  }
+
+  /** A `vite build` that compiles each module once and exits. */
+  const isOneShot = () => config.command === 'build' && !config.build.watch && !testing;
+
+  /**
+   * Whether the compiler analyzes its program ahead. The program is then the files the entries
+   * import, which the build asks about anyway. The wasm engine would run the pass on this thread, and
+   * below four cores it hasn't been measured.
+   */
+  const analyzesAhead = () => isOneShot() && engine === 'native' && options.entryOnlyTsconfig !== false && availableParallelism() >= 4;
+
+  /**
+   * Whether a build compiles its program ahead (build-ahead.ts). Only full-send does: ngp generates
+   * its code on this thread, so there's nothing to run ahead of it.
+   */
+  const compilesAhead = () => !options.library && analyzesAhead() && compilesWithFullSend(options.compiler);
+
+  /** It doesn't use the output cache, which reads and hashes for longer than full-send compiles. */
+  function startProgram(users: number): AheadProgram {
+    return new AheadProgram({
+      open: () => openCompiler('server', {}),
+      concurrency: availableParallelism() * 4,
+      read: (file) => fs.promises.readFile(replacements.byFile.get(file) ?? file, 'utf8'),
+      // The styles plugin does this for every other build. Here both bundles get it done once, and
+      // Rolldown never has to hand the module over again.
+      finish: (module) =>
+        module.result && !readsSourceMaps(config) && module.result.code.includes('ɵɵExternalStylesFeature')
+          ? {...module, result: {...module.result, code: inlineStylesheets(module.result.code, module.encapsulations, false).code}}
+          : module,
+      check: typeCheck
+        ? {
+            files: () => getChecker().programFiles(),
+            blockPath: (file) => getChecker().blockPath(file),
+            run: (blocks) => getChecker().checkWritten(blocks),
+            abort: () => checker?.abort(),
+          }
+        : null,
+      ...(debug ? {log: (step: string) => void process.stderr.write(`vite-plugin-ngp ahead: ${step} at ${(performance.now() / 1000).toFixed(2)} s\n`)} : {}),
+    }, users);
+  }
+
+  async function openCompiler(consumer: Consumer, {analyzeAhead = false, cache}: {analyzeAhead?: boolean; cache?: OutputCache}): Promise<NgpCompiler> {
+    const toolchainDir = resolveToolchain(options.toolchain);
+    const tsconfig = resolveTsconfig(config.root, options.tsconfig, testing);
+    const analyzerTsconfig =
+      options.entryOnlyTsconfig === false
+        ? await writeFullTsconfig({tsconfig, engine, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')})
+        : await writeEntryTsconfig({tsconfig, entries, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')});
+    const created = await NgpCompiler.create({
+      toolchainDir,
+      engine,
+      tsconfig,
+      rootDir: options.workspaceRoot === undefined ? undefined : path.resolve(config.root, options.workspaceRoot),
+      analyzerTsconfig,
+      enableHmr: hmr && consumer === 'client',
+      oneShot: isOneShot(),
+      analyzeAhead,
+      sourceMaps: readsSourceMaps(config),
+      fileReplacements: replacements.byFile,
+      cache,
+      runtimeScopes: testing && options.test?.runtimeScopes === true,
+      staticDefer: jitCompat,
+      preprocessInlineStyle: preprocessInlineStyle ?? undefined,
+      ...(options.compiler ? {compiler: options.compiler} : {}),
     });
-    // The browser's compiler: type-check blocks don't depend on HMR, and it always exists.
-    const ngp = await getCompiler('client');
-    const files = new Set([...checker.programFiles(), ...ngp.knownFiles().filter((f) => TS_MODULE.test(f))]);
-    return checker.check(await ngp.typeCheckBlocks(files));
+    if (debug && analyzeAhead) {
+      void created.analyzedAhead.then((files) => process.stderr.write(`vite-plugin-ngp analyzed ${files} files ahead (${consumer})\n`));
+    }
+    return created;
   }
 
   function getCompiler(consumer: Consumer): Promise<NgpCompiler> {
     let compiler = compilers.get(consumer);
-    compiler ??= (async () => {
-      const toolchainDir = resolveToolchain(options.toolchain);
-      const tsconfig = resolveTsconfig(config.root, options.tsconfig, testing);
-      const analyzerTsconfig =
-        options.entryOnlyTsconfig === false
-          ? await writeFullTsconfig({tsconfig, engine, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')})
-          : await writeEntryTsconfig({tsconfig, entries, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')});
-      const oneShot = config.command === 'build' && !config.build.watch && !testing;
-      const analyzeAhead = oneShot && engine === 'native' && options.entryOnlyTsconfig !== false && availableParallelism() >= 4;
-      const created = await NgpCompiler.create({
-        toolchainDir,
-        engine,
-        tsconfig,
-        rootDir: options.workspaceRoot === undefined ? undefined : path.resolve(config.root, options.workspaceRoot),
-        analyzerTsconfig,
-        enableHmr: hmr && consumer === 'client',
-        oneShot,
-        // The program is then the files the entries import, which the build asks about anyway. The
-        // wasm engine would run the pass on this thread, and below four cores it hasn't been measured.
-        analyzeAhead,
-        sourceMaps: readsSourceMaps(config),
-        fileReplacements: replacements.byFile,
-        cache: cache ?? undefined,
-        runtimeScopes: testing && options.test?.runtimeScopes === true,
-        staticDefer: jitCompat,
-        preprocessInlineStyle: preprocessInlineStyle ?? undefined,
-        ...(options.compiler ? {compiler: options.compiler} : {}),
-      });
-      if (debug && analyzeAhead) {
-        void created.analyzedAhead.then((files) => process.stderr.write(`vite-plugin-ngp analyzed ${files} files ahead (${consumer})\n`));
-      }
-      return created;
-    })();
-    compilers.set(consumer, compiler);
+    if (!compiler) {
+      compiler = openCompiler(consumer, {analyzeAhead: analyzesAhead(), cache: cache ?? undefined});
+      compilers.set(consumer, compiler);
+    }
     return compiler;
   }
 
@@ -682,6 +740,13 @@ function compilerPlugin(
   }
 
   async function closeCompilers() {
+    const program = build;
+    build = null;
+    await program?.close();
+    // Environments without a config of their own share this plugin, and the next one needs it.
+    if (shared?.program?.released) {
+      shared = null;
+    }
     const current = [...compilers.values()];
     compilers.clear();
     for (const compiler of current) {
@@ -803,15 +868,29 @@ function compilerPlugin(
     }
   }
 
+  /** The modules this plugin transforms, and those it wants to know the read time of. */
+  const transformed: {id: {include: RegExp; exclude: RegExp[]}; code?: RegExp} = {
+    id: {include: TS_MODULE, exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]},
+  };
+  const loaded = {id: {include: [TYPE_CHECK_CLIENT, TS_MODULE], exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]}};
+
   return {
     name: 'vite-plugin-ngp',
     api: {
-      getCompiler,
+      getCompiler: async (consumer) => build ?? getCompiler(consumer),
       hmr: () => hmr,
       linkStyles: () => config.command === 'serve' && !testing,
+      sourceMaps: () => readsSourceMaps(config),
+      once: (key, make) => (build ? build.program.once(key, make) : make()),
+      shareProgram(program) {
+        shared = program;
+      },
       entries: () => entries,
       cache: () => cache,
       async componentStyles(file) {
+        if (build) {
+          return build.componentStyles(file);
+        }
         const compiler = compilers.get('client');
         return compiler ? (await compiler).componentStyles(file) : [];
       },
@@ -938,6 +1017,24 @@ function compilerPlugin(
         replacements.byFile.set(from, to);
         replacements.byReplacement.set(to, from);
       }
+      if (compilesAhead()) {
+        // Rolldown applies a filter before it calls JavaScript. No edit can come in during the
+        // build, and the analyzer reads the files itself, so it needs no other module.
+        transformed.code = ANGULAR_CODE;
+        loaded.id.include = [TYPE_CHECK_CLIENT];
+      }
+    },
+
+    // Before anything is built: the environments, each with this plugin of its own, get one program.
+    buildApp: {
+      order: 'pre',
+      async handler(builder) {
+        const plugins = Object.values(builder.environments).flatMap((environment) => environment.plugins.filter((plugin) => plugin.name === 'vite-plugin-ngp'));
+        const program: SharedProgram = {program: null, users: plugins.length};
+        for (const plugin of plugins) {
+          (plugin.api as CompilerApi).shareProgram(program);
+        }
+      },
     },
 
     configureVitest(context) {
@@ -1050,11 +1147,24 @@ function compilerPlugin(
       return renderPages;
     },
 
+    buildStart() {
+      if (!compilesAhead()) {
+        return;
+      }
+      const {users} = (shared ??= {program: null, users: 1});
+      startedProgram = !shared.program;
+      const program = (shared.program ??= startProgram(users));
+      build = new BuildCompiler(program, () => openCompiler('server', {}));
+    },
+
     // Type errors fail the build. The check starts once every module is transformed, and runs
-    // while Rolldown renders and minifies the chunks.
-    buildEnd(error) {
+    // while Rolldown renders and minifies the chunks. A program compiled ahead has started its own.
+    async buildEnd(error) {
+      if (startedProgram && !error) {
+        await build?.program.done;
+      }
       if (typeCheck && !error && config.command === 'build' && this.environment.config.consumer === 'client') {
-        buildCheck = runTypeCheck();
+        buildCheck = build ? build.checked(runTypeCheck) : runTypeCheck();
         buildCheck.catch(() => {});
       }
     },
@@ -1063,8 +1173,12 @@ function compilerPlugin(
       if (!buildCheck) {
         return;
       }
-      const report = buildReport(await buildCheck, config.root);
+      const checked = await buildCheck;
       buildCheck = null;
+      if (!checked) {
+        return;
+      }
+      const report = buildReport(checked, config.root);
       if (report.error) {
         this.error(report.error);
       }
@@ -1096,7 +1210,7 @@ function compilerPlugin(
       handler: () => OVERLAY_CLIENT_ID,
     },
     load: {
-      filter: {id: {include: [/^\0vite-plugin-ngp:type-check-client$/, TS_MODULE], exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]}},
+      filter: loaded,
       handler(id) {
         if (id === OVERLAY_CLIENT_ID) {
           return OVERLAY_CLIENT;
@@ -1118,7 +1232,7 @@ function compilerPlugin(
     },
 
     transform: {
-      filter: {id: {include: TS_MODULE, exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]}},
+      filter: transformed,
       async handler(code, id) {
         const file = cleanId(id);
         if (hmr && this.environment.config.consumer === 'client') {
@@ -1128,7 +1242,7 @@ function compilerPlugin(
           const content = (await readWritten(file)) ?? code;
           loads.set(file, {at, content});
         }
-        const ngp = await getCompiler(this.environment.config.consumer);
+        const ngp = build ?? (await getCompiler(this.environment.config.consumer));
         if (this.environment.name === 'client') {
           failed.add(file);
         }
@@ -1152,7 +1266,7 @@ function compilerPlugin(
         // Freshly compiled code already contains any pending template update. Only the browser's
         // does: a server compile has no HMR code, and the browser may not have fetched its update
         // yet (#258).
-        if (this.environment.config.consumer === 'client') {
+        if (this.environment.config.consumer === 'client' && ngp instanceof NgpCompiler) {
           const prefix = decodeURIComponent(ngp.componentId(file, ''));
           for (const componentId of componentUpdates.keys()) {
             if (componentId.startsWith(prefix)) {

@@ -13,6 +13,12 @@ import {cacheScope, OutputCache, stableJson} from '../dist/output-cache.js';
 import {ngp} from '../dist/index.js';
 import {build, copyFixture, readOutput, toolchain} from './fixture.mjs';
 
+/**
+ * A build with full-send doesn't cache compiled modules: reading an entry and hashing what it depends
+ * on takes longer than compiling (src/build-ahead.ts). Library code is cached with either.
+ */
+const skip = process.env.NGP_COMPILER === 'full-send' && 'full-send compiles again';
+
 /** A statement Rolldown keeps, so a cached module that carries it shows in the bundle. */
 const MARKER = '\nglobalThis.__ngpCacheMarker = "from-cache";\n';
 
@@ -45,7 +51,7 @@ test('the scope names the compiler-cli that links, the one the plugin resolves, 
   }
 });
 
-test('builds read the cache, and miss when a template, a used input or the code changes', async () => {
+test('builds read the cache, and miss when a template, a used input or the code changes', {skip}, async () => {
   const root = await copyFixture('ng-build-app', 'cache');
   const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
   const output = async () => (await readOutput(path.join(root, 'dist'))).sort((x, y) => x.name.localeCompare(y.name));
@@ -86,7 +92,7 @@ test('builds read the cache, and miss when a template, a used input or the code 
   assert.doesNotMatch(await bundle(), /__ngpCacheMarker/, 'App was compiled again');
 });
 
-test('a build that emits no source maps generates none, and one that emits them still maps to the source, from the same cache', async () => {
+test('a build that emits no source maps generates none, and one that emits them still maps to the source, from the same cache', {skip}, async () => {
   const root = await copyFixture('ng-build-app', 'cache-maps');
   const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
   const code = async () =>
@@ -147,7 +153,7 @@ test('a cache copied to another path is not read: compiled modules name their st
   assert.doesNotMatch(bundle, /cache-moved-from/);
 });
 
-test('an edited preprocessor misses, even with the same Angular commit in BUILD.json', async () => {
+test('an edited preprocessor misses, even with the same Angular commit in BUILD.json', {skip}, async () => {
   const root = await copyFixture('ng-build-app', 'cache-preprocessor');
   const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
   // A copy of the ngp build, with the BUILD.json the package ships, so the edit below is like a
@@ -175,7 +181,7 @@ test('cache: false writes nothing', async () => {
   await assert.rejects(fs.access(path.join(root, '.vite/vite-plugin-ngp/cache')));
 });
 
-test('cache.dir names the directory, from Vite\'s root, and a second build reads it', async () => {
+test('cache.dir names the directory, from Vite\'s root, and a second build reads it', {skip}, async () => {
   const root = await copyFixture('ng-build-app', 'cache-dir');
   const cacheDir = path.join(root, 'kept/ngp');
   const bundle = async () => (await readOutput(path.join(root, 'dist'))).map((f) => f.content).join('\n');

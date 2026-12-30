@@ -13,6 +13,8 @@ import {
   type Engine,
   type HybridCompiler,
   type NgpDiagnostic,
+  type ProcessedFile,
+  type ProgramFile,
   type ScopeDeclaration,
   type StylesheetContext,
 } from './ngp-api.js';
@@ -164,6 +166,31 @@ export interface TransformResult {
 }
 
 /**
+ * Whether `compiler` names full-send. bench/full-send only: NGP_COMPILER sets the default, so a real
+ * app's own vite.config.ngp.mjs can run under full-send unchanged
+ * (bench/real/shared/vite.config.ngp-fullsend.mjs).
+ */
+export function compilesWithFullSend(compiler: CompilerOptions['compiler']): boolean {
+  const name = compiler ?? process.env['NGP_COMPILER'] ?? 'hybrid';
+  if (name !== 'hybrid' && name !== 'full-send') {
+    throw new Error(`[vite-plugin-ngp] compiler must be 'hybrid' or 'full-send', not ${JSON.stringify(name)}` + seeTroubleshooting('invalid-option'));
+  }
+  return name === 'full-send';
+}
+
+/** One module compiled from disk, and what the rest of a build asks about it. */
+export interface CompiledModule {
+  /** The content it was compiled from. Null once a build is done with the code. */
+  content: string | null;
+  /** Null when ngp left it unchanged. */
+  result: TransformResult | null;
+  /** Whether its type-check block is on disk. */
+  wroteBlock: boolean;
+  encapsulations: Map<string, number>;
+  componentStyles: ComponentStyle[];
+}
+
+/**
  * One long-lived ngp compiler, driven the way Vite drives a plugin: per module, from the code
  * Vite hands over, in optimize mode, without ever running the whole-program delta pass.
  */
@@ -233,13 +260,7 @@ export class NgpCompiler {
   analyzedAhead: Promise<number> = Promise.resolve(0);
 
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
-    // bench/full-send only: NGP_COMPILER sets the default, so a real app's own vite.config.ngp.mjs can
-    // run under full-send unchanged (bench/real/shared/vite.config.ngp-fullsend.mjs).
-    const compilerName = options.compiler ?? process.env['NGP_COMPILER'] ?? 'hybrid';
-    if (compilerName !== 'hybrid' && compilerName !== 'full-send') {
-      throw new Error(`[vite-plugin-ngp] compiler must be 'hybrid' or 'full-send', not ${JSON.stringify(compilerName)}` + seeTroubleshooting('invalid-option'));
-    }
-    const fullSend = compilerName === 'full-send';
+    const fullSend = compilesWithFullSend(options.compiler);
     const {api, binding} = await loadNgp(options.toolchainDir, options.engine);
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
@@ -402,15 +423,49 @@ export class NgpCompiler {
     await this.update(file, code, 'transform', readAt);
     const metadata = await this.metadata(file);
     const key = await this.cacheKey(file, code, metadata);
-    if (key) {
-      const hit = await this.cache!.get<{result: TransformResult | null}>(key);
-      if (hit) {
-        return hit.result && this.reported({...hit.result, cached: true}, file, metadata);
-      }
+    const hit = key && (await this.cache!.get<{result: TransformResult | null}>(key));
+    if (hit) {
+      return hit.result && this.reported({...hit.result, cached: true}, file, metadata);
     }
+    const {result} = await this.compile(file, code, metadata);
+    if (key) {
+      await this.cache!.put(key, {result});
+    }
+    return result && this.reported(result, file, metadata);
+  }
+
+  /** Analyzes the whole program, and hands out its files as they're done. */
+  async *analyzeProgram(): AsyncIterable<ProgramFile[]> {
+    for await (const {files} of this.analyzer.analyzeOptimized()) {
+      yield files.map((file) => ({...file, filePath: vitePath(file.filePath)}));
+    }
+  }
+
+  /**
+   * Compiles one module from its content on disk, or its replacement's, before Vite asks for it.
+   * Resolves to everything a build reads about it later, so the compiler can be closed by then. With
+   * `blockPath`, the module's type-check block is written there. Full-send only.
+   */
+  async compileFromDisk(file: string, blockPath?: string): Promise<CompiledModule> {
+    if (!this.hybrid.compileFile) {
+      throw new Error('vite-plugin-ngp: only full-send compiles a program ahead');
+    }
+    const {content, metadata: written, processed} = await this.hybrid.compileFile(file, blockPath);
+    const metadata = processed ? written : await this.withCompiledStyles(file, written);
+    const {result, wroteBlock} = await this.compile(file, content, metadata, blockPath, processed);
+    return {
+      content,
+      result: result && this.reported(result, file, metadata),
+      wroteBlock,
+      encapsulations: encapsulationsOf(metadata),
+      componentStyles: this.componentStylesOf(file, metadata),
+    };
+  }
+
+  private async compile(file: string, code: string, metadata: FileMetadata, blockPath?: string, done?: ProcessedFile | null): Promise<{result: TransformResult | null; wroteBlock: boolean}> {
     // Before the compile: ngp reads which components are remote-scoped while it compiles.
     const scopes = await this.remoteScopes(metadata);
-    const processed = await this.hybrid.processFile(file, code, metadata ?? undefined);
+    const processed = done ?? (await this.hybrid.processFile(file, code, metadata ?? undefined, blockPath));
     if (this.oneShot) {
       this.compiled.add(file);
     }
@@ -421,10 +476,7 @@ export class NgpCompiler {
           diagnostics: [...(processed.diagnostics ?? []), ...(await this.missingResources(file, metadata))],
         }
       : null;
-    if (key) {
-      await this.cache!.put(key, {result});
-    }
-    return result && this.reported(result, file, metadata);
+    return {result, wroteBlock: processed.wroteTcb === true};
   }
 
   /**
@@ -558,7 +610,10 @@ export class NgpCompiler {
    * template, so they stay as written.
    */
   async metadata(file: string): Promise<FileMetadata> {
-    const metadata = await this.analyzer.getMetadataForFile(file);
+    return this.withCompiledStyles(file, await this.analyzer.getMetadataForFile(file));
+  }
+
+  private async withCompiledStyles(file: string, metadata: FileMetadata): Promise<FileMetadata> {
     const preprocess = this.preprocessInlineStyle;
     if (!preprocess || !metadata) {
       return metadata;
@@ -837,6 +892,22 @@ export class NgpCompiler {
     return blocks;
   }
 
+  /**
+   * `typeCheckBlocks` for the files a build that compiles ahead has no module for: writes each block
+   * to `pathOf` its file, and resolves to the paths written.
+   */
+  async writeTypeCheckBlocks(files: Iterable<string>, pathOf: (file: string) => string): Promise<string[]> {
+    if (!this.hybrid.writeTcbs) {
+      throw new Error('vite-plugin-ngp: only full-send writes type-check blocks itself');
+    }
+    return this.hybrid.writeTcbs(Array.from(files, (file) => [file, pathOf(file)]));
+  }
+
+  /** Resolves once the blocks asked for so far are on disk. The compiler can be closed before. */
+  async blocksWritten(): Promise<void> {
+    await this.hybrid.tcbsWritten?.();
+  }
+
   private typeCheckBlock(file: string): Promise<string | null> {
     return (this.compiled.has(file) ? this.hybrid : this.typeCheckHybrid).getTcbForFile(file);
   }
@@ -915,14 +986,7 @@ export class NgpCompiler {
   /** Each component's ViewEncapsulation in `tsFile`, by class name. */
   async encapsulations(tsFile: string): Promise<Map<string, number>> {
     await this.updates;
-    const metadata = await this.analyzer.getMetadataForFile(tsFile);
-    const result = new Map<string, number>();
-    for (const cls of metadata?.classes ?? []) {
-      if (cls.className && cls.component) {
-        result.set(cls.className, cls.component.encapsulation ?? 0);
-      }
-    }
-    return result;
+    return encapsulationsOf(await this.analyzer.getMetadataForFile(tsFile));
   }
 
   /**
@@ -933,7 +997,10 @@ export class NgpCompiler {
    */
   async componentStyles(tsFile: string): Promise<ComponentStyle[]> {
     await this.updates;
-    const metadata = await this.metadata(tsFile);
+    return this.componentStylesOf(tsFile, await this.metadata(tsFile));
+  }
+
+  private componentStylesOf(tsFile: string, metadata: FileMetadata): ComponentStyle[] {
     const styles: ComponentStyle[] = [];
     for (const cls of metadata?.classes ?? []) {
       for (const url of cls.component?.styleUrls ?? []) {
@@ -962,9 +1029,20 @@ export class NgpCompiler {
     return encodeURIComponent(`${file}@${className}`);
   }
 
-  close(): void {
-    this.analyzer.close();
+  /** Resolves once the engine's memory is free, which nothing has to wait for. */
+  async close(): Promise<void> {
+    await this.analyzer.close();
   }
+}
+
+function encapsulationsOf(metadata: FileMetadata): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const cls of metadata?.classes ?? []) {
+    if (cls.className && cls.component) {
+      result.set(cls.className, cls.component.encapsulation ?? 0);
+    }
+  }
+  return result;
 }
 
 /**

@@ -28,6 +28,8 @@ export interface NgpDiagnostic {
 export interface ProcessedFile {
   magicString: MagicStringLike;
   diagnostics?: NgpDiagnostic[];
+  /** Full-send only: whether it wrote the file's type-check block to `tcbPath`. */
+  wroteTcb?: boolean;
 }
 
 /** ngp's `FileUpdateType` enum, which crosses into Rust as a number. */
@@ -119,8 +121,16 @@ export interface Analyzer {
    * `getMetadataForFile`. `updateFileContent` and `invalidateFiles` cancel a pass under way, which
    * then ends early without an error.
    */
-  analyzeOptimized(): AsyncIterable<{files: unknown[]}>;
-  close(): void;
+  analyzeOptimized(): AsyncIterable<{files: ProgramFile[]}>;
+  /** Full-send resolves a promise once it has given its memory back. */
+  close(): void | Promise<void>;
+}
+
+/** A file the analyzer went through. */
+export interface ProgramFile {
+  filePath: string;
+  /** Full-send only: a compile leaves the file as it is. */
+  unchanged?: boolean;
 }
 
 export interface HybridCompiler {
@@ -131,7 +141,8 @@ export interface HybridCompiler {
    */
   applyInvalidations(updates: readonly {filePath: string; updateType: FileUpdateType}[], invalidatedTsFiles: readonly string[]): void;
   /** `metadata` is the analyzer's result for the file, if already fetched; ngp looks it up otherwise. */
-  processFile(filePath: string, content: string, metadata?: AnalysisResult): Promise<ProcessedFile>;
+  /** Full-send only: with `tcbPath`, it writes the file's type-check block there, if it has one. */
+  processFile(filePath: string, content: string, metadata?: AnalysisResult, tcbPath?: string): Promise<ProcessedFile>;
   /**
    * The components that get no `dependencies`, as `<file>#<Class>`: something else sets their
    * scope with `ɵɵsetComponentScope`. ngp's own driver works the set out for each chunk of files
@@ -155,6 +166,21 @@ export interface HybridCompiler {
    * these ngp keeps compiling but runs no extended diagnostic at all, where ngtsc stops.
    */
   readonly optionDiagnostics: readonly {code: number; category: number; messageText: string}[];
+  /**
+   * Full-send only: `getMetadataForFile` and `processFile` in one, from the text the analyzer has.
+   * `processed` is null when the file has inline styles, which the plugin compiles first.
+   */
+  compileFile?(filePath: string, tcbPath?: string): Promise<{content: string; metadata: AnalysisResult | null; processed: ProcessedFile | null}>;
+  /**
+   * Full-send only (full-send.ts): writes the type-check block of each file that has one to the path
+   * beside it, and resolves to the paths written.
+   */
+  writeTcbs?(files: [file: string, path: string][]): Promise<string[]>;
+  /**
+   * Full-send only: it writes blocks in the background. Resolves once every one handed over so far
+   * is on disk, also after the analyzer is closed.
+   */
+  tcbsWritten?(): Promise<void>;
 }
 
 /** Which stylesheet ngp is asking `transformStylesheet` about. */
