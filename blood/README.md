@@ -95,12 +95,26 @@ On four threads or more, the build waits for the main thread more than for the c
 own JavaScript. With a full cache, which skips code generation, 5,000 components still take 3.5 s. What's left in the
 engine is spread over the template parser, the pipeline and the analyzer, with no single slow spot.
 
+## A build that compiles its program ahead
+
+The redesign that follows from that last paragraph (`packages/vite-plugin-ngp/src/build-ahead.ts`). The entries' tsconfig
+names the program, so a build starts compiling all of it at once instead of waiting for Vite to ask for each module.
+
+- **One compile for both bundles.** Rolldown calls the plugin only for code that mentions Angular or has a decorator.
+- **The type-check starts early**, from blocks the engine writes itself, and runs beside the bundling.
+- **The compiler closes before Rolldown needs the memory.** `memory.rs` has every thread give back what it freed: without
+  that, closing it returned nothing. Modules are held back until then, which took the demo's peak from 6.2 to 5.4 GB.
+- **Six threads analyze** (`pool.rs`). They share one lock on the table of file names, and sixteen took longer.
+- **A module another plugin changed** is compiled from its changed code, and the type-check runs again over that.
+
+It has a cost: a full-send build no longer caches compiled modules, since reading an entry takes longer than compiling.
+
 ## The same output
 
 - `bench/outputs.mjs`: all 1,089 files the same as from the engine before, with maps, diagnostics and type-check blocks,
   with and without HMR.
 - `toolchain/fullsend-napi/smoke.mjs`, against hybrid ngp: 0 failures.
-- The plugin's tests with `NGP_COMPILER=full-send`: 432 of 438 pass. The same 6 fail on the engine before; they cover
+- The plugin's tests with `NGP_COMPILER=full-send`: 434 of 445 pass and 5 are skipped, for the output cache. The same 6 fail on the engine before; they cover
   NgModule remote scoping, which full-send doesn't support.
 - `bench/with-rolldown.mjs`: Rolldown has a copy of mimalloc too, and on macOS two copies that share a thread-local slot
   crash the process. Ours is built with a slot of its own.
