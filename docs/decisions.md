@@ -349,6 +349,7 @@ The `ng build` row is the playground copied into a CLI project with an `angular.
 **Cost.** Every app copies the same file, and an app that forgets the `afterEach` gets a confusing error. The plugin could export a ready-made setup module instead, at the cost of hiding which test environment runs.
 
 **Revisit when** apps start copying the file with changes nobody needs, or Angular's own Vitest builder settles on a setup the plugin could reuse.
+
 ## 29. Type-check with tsgo over the app's sources and ngp's type-check blocks, in a child process
 
 *16 October 2026. How `tsgo` is installed and run is replaced by 86.*
@@ -492,6 +493,7 @@ It also fixes the opposite mistake. Under 22, a template reported more than 50 m
 **Cost.** Inline `styles` are measured as written, because ngp compiles and ships them that way, so they come out larger than under `ng build`, which minifies them. The budgets plugin depends on running between `vite:css` and the styles plugin: if either moves, the measure silently changes. Lazy chunks are named after their file, which may not match the names `ng build` gave them.
 
 **Revisit when** ngp can minify inline styles, or hands them to Vite.
+
 ## 41. Serve one locale in dev, translated at runtime
 
 *16 October 2026*
@@ -555,6 +557,7 @@ It also fixes the opposite mistake. Under 22, a template reported more than 50 m
 **Cost.** A `load` hook call for every app `.ts` module, and a disk read in a transform that races an edit. When another plugin's `load` supplies a module, its read time is unknown, and after a watcher edit its transforms reach the analyzer only if their code matches disk.
 
 **Revisit when** Vite passes `transform` the time or version of the code it read.
+
 ## 47. Public repo, with the bench repo still private
 
 *17 October 2026*
@@ -604,7 +607,6 @@ Putting the bench's helpers into the plugin was the alternative. A `serviceWorke
 **Cost.** Two patches to apps we don't own, which have to be re-made when the pin moves, and a stub API whose saved response ages. The typia program adds seconds to the plugin's start and build on Super Productivity that are typia's, not ngp's, and the tables can't separate them. GitHub's runners differ from run to run, so a number is comparable within its run, not across runs. A full run costs about an hour of CI per app, so it's run by hand, not on every push.
 
 **Revisit when** the plugin grows a service-worker option, when a third real app with a different shape (a library-heavy enterprise app, or a Nx workspace with many libs) is pinned, or when the generated apps can run on CI without the disk noise the private bench repo measured.
-
 
 ## 51. Draw the benchmark figures as inline SVG from the site's tokens
 
@@ -1076,7 +1078,6 @@ The move itself was small on the plugin's side. Of the 52 JavaScript files `tsc`
 
 **Revisit when** the generated apps are measured again, and when Ghostfolio's pin moves to a commit whose own Nx runs the pinned CLI, which drops `nxVersion`.
 
-
 ## 83. Generate code with `ngp-generate`, a bin in the plugin's package with the CLI schematics' output
 
 *4 December 2026*
@@ -1155,7 +1156,6 @@ A fix in the plugin would wrap every path that goes into or comes out of ngp's a
 **Cost.** A message rewritten in a later version still sends older versions to the same entry, so an entry keeps its anchor, and covers the old wording, until no supported version prints it. The page repeats what the detail pages say, and has to be kept in step with them by hand; `docs:check` checks the anchors, not the advice. Messages that quote someone else's text word for word, the Angular CLI's `fileReplacements` message and `@angular/localize`'s missing translations, carry no link, and neither do two messages that open pull requests rewrite: the native-engine message (#149) and the checker's exit code (#138).
 
 **Revisit when** a message's entry outgrows a paragraph, which is a sign it wants its own page, or when the docs site is versioned, since a link could then point at the version that printed it.
-
 
 ## 89. Restate the user's tsconfig file lists for the analyzer when it reads the full config
 
@@ -1738,6 +1738,22 @@ The config says almost nothing, because the library build reads `ng-package.json
 **Cost.** A second build path, with ng-packagr's manifest rules copied by hand. When ng-packagr changes one, this keeps the old one and nothing fails. One more optional peer, held at `^0.30.0` because `0.31` needs Rolldown `^1.5.0` and Vite 8.3.4 brings 1.2.14. It's on next only: a 22.3 release can't have it. It rests on a compile mode with one spec file upstream, and here on one fixture library and a second one with `@defer`, host directives and i18n messages, each compared with ng-packagr `22.4.0-next.0` once, by hand. The test checks the layout and the contents and builds an app against the package, but doesn't run ng-packagr. Known gaps: an import cycle between an NgModule's component and a component its template uses builds without `NG3003`; `url()` in styles isn't inlined; `ng-package.js`, `lib.cssUrl`, `lib.styleIncludePaths` and `lib.sass` aren't read; there's no output cache. `--watch` writes the old template or stylesheet after an edit to one. Untried: Windows, Nx's executors. The manifest differs from ng-packagr's in one place on purpose: no `tslib` dependency, because these bundles don't import it.
 
 **Revisit when** Angular's compliance suite runs ngp's partial mode, which is when the docs can stop telling people to compare with ng-packagr first; when ng-packagr builds on ngp itself; when Vite brings a Rolldown that `rolldown-plugin-dts` `0.31` accepts; or when the first real library shows a difference.
+
+## 138. Find the files with NgModules first, so the dev server analyzes only what the page asks for
+
+*30 December 2026. 136 and 137 are taken by open pull requests.*
+
+**Decision.** The native engine is built from a crate of ours, `toolchain/engine`, that depends on Angular's `ng-analyze`, exports its N-API classes unchanged, and adds two things: `ProgramFiles` and `analyzeFiles`. `ProgramFiles` follows the program's imports from the tsconfig's files with the analyzer's own resolver, parses each file for its imports only, and lists the files that import `NgModule`, in the order the analyzer would reach them. In the dev server, and under Vitest when there are entries, the plugin makes that list the analyzer's entry points with its public `setEntryPoints`, before anything is analyzed, and again after an edit that changes it (`program-files.ts`). What was read is recorded in Vite's cache directory with each file's and folder's times, size and inode. `analyzeFiles` analyzes a list of files on the engine's threads, for the type-check. One-shot builds, `vite build --watch`, library builds, Windows and the wasm engine keep the tsconfig's entry points.
+
+**Why.** For the first directive or pipe, the analyzer builds a map from every class to the NgModule that declares it, and analyzes the whole program for it. On large-angular-vite-demo, 23,256 files of which the start page needs about 600, that was a large part of a restart and most of the dev server's memory. The entry points decide three things in the analyzer: which files are searched for NgModules, in what order, which settles which of two NgModules wins, and the graph it looks for import cycles in. It only looks for a cycle from what an NgModule declares, and the NgModule's file reaches that. A class counts as an NgModule only when the decorator is imported from `@angular/core`, so a file without that import can't change any of the three, and listing a file too many changes nothing either.
+
+One library, because the alternatives cost more. A second `.node` would carry the parser and the resolver twice and need every place that builds, uploads and bundles the first one to know about it. A walk in JavaScript would have to answer as ngp's resolver does with another resolver, on `paths`, `exports`, barrels and `.js` specifiers, and a wrong answer is a component without its scope. Angular's source stays as it is: the crate is a consumer of it, as `ng_analyze.node` was.
+
+`analyzeFiles` is there because the first version made the first type-check slower. When the tsconfig selects the whole app, the check asks for every file's block, and the pass over the program that used to have run by then no longer had, so each file was analyzed on Node's thread. The analyzer's `request_metadata_core` runs such a request on its own threads and restarts it after an edit.
+
+**Cost.** Code that has to agree with ngp's `extract_imports` and has nothing but tests to hold it there. An import it misses hides an NgModule, and that NgModule's components compile without their scope, with an error at best. So it was compared: metadata, code, diagnostics and type-check block of every file, with the change and without, on OpenProject, where 332 files hold a class an NgModule declares, paperless-ngx, Squidex and large-angular-vite-demo, 23,256 files, without a difference. The test repeats it on a small app through edits, new and deleted files. The record is one more cache that could go stale: a file changed within two seconds of being read isn't recorded, and an edit that keeps size and modification time is still seen by its change time, but a file system that reports neither honestly would fool it. The native engine grew by 0.5 MB, 7%, on macOS arm64. The crate builds in CI on every platform, and the change was tried by hand on macOS only. The plugin reads the engine's object from a field of ngp's `NapiAnalyzer` that TypeScript calls private; if it's gone, the type-check is slower and nothing else changes. An app whose tsconfig `include`s everything keeps the faster start, and holds as much memory as before after its first type-check. No runner has timed any of this yet.
+
+**Revisit when** ngp finds NgModules without analyzing the program, or lets its map be built from a list, which would delete all of this; when a runner's numbers are in; when someone can check it on Windows; or when a component loses its NgModule's scope in the dev server only, which is what a mistake here looks like.
 
 ## 150. Let the whole-program pass finish before the analyzer hears about changed code
 
