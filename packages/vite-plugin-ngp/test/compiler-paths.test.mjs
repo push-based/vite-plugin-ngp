@@ -113,7 +113,7 @@ test('a type-check block imports a child component by a relative path', async ()
 test('the type check passes on a parent that binds a child\'s input, from the tsconfig\'s file list', async () => {
   const checker = new TypeChecker({tsconfig: path.join(root, 'tsconfig.json'), outDir: path.join(root, '.type-check'), cwd: root});
   // The tsconfig's files, spelled as the platform spells a path: with backslashes on Windows.
-  const files = checker.programFiles();
+  const files = await checker.programFiles();
   assert.deepEqual(files.map((file) => normalizePath(file)).toSorted(), [app, child, main].toSorted());
 
   const blocks = await compiler.typeCheckBlocks(files);
