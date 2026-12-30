@@ -1120,15 +1120,18 @@ code {
   display: flex;
   gap: var(--space-1);
   padding-inline: var(--space-4);
-  border-bottom: 1px solid var(--color-border);
+  /* The line under the tabs is drawn inside the strip, so the selected tab's underline can sit on
+     it without a negative margin: that made the strip a pixel taller inside than outside, and it
+     scrolled up and down. */
+  box-shadow: inset 0 -1px 0 var(--color-border);
   background: var(--color-surface-subtle);
   overflow-x: auto;
+  overflow-y: hidden;
 }
 .starts__tab {
   padding: var(--space-3) var(--space-4);
   border: 0;
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
   background: none;
   color: var(--color-text-muted);
   font: 600 0.9375rem/1.5rem var(--font-sans);
@@ -2243,15 +2246,18 @@ code {
   display: flex;
   gap: var(--space-1);
   padding-inline: var(--space-2);
-  border-bottom: 1px solid var(--color-border);
+  /* The line under the tabs is drawn inside the strip, so the selected tab's underline can sit on
+     it without a negative margin: that made the strip a pixel taller inside than outside, and it
+     scrolled up and down. */
+  box-shadow: inset 0 -1px 0 var(--color-border);
   background: var(--color-surface-subtle);
   overflow-x: auto;
+  overflow-y: hidden;
 }
 .create-command__tab {
   padding: var(--space-2) var(--space-3);
   border: 0;
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
   background: none;
   color: var(--color-text-muted);
   font: 500 0.8125rem/1.25rem var(--font-mono);
