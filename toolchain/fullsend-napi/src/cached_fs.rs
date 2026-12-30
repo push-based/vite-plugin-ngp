@@ -3,14 +3,15 @@
 //! system call for every folder above the file.
 //!
 //! It only answers from a listing what the listing proves: that an entry with exactly this name is
-//! there, and that it's a file or folder rather than a link. Anything else goes to the disk, so a
-//! file that appears later is found. `clear` forgets everything, when the plugin reports an edit.
+//! there, and that it's a file or folder rather than a link, or that nothing has the name. Resolving
+//! looks for a package.json in every folder, and nearly none has one. Anything else goes to the disk.
+//! `clear` forgets everything, when the plugin reports an edit.
 //!
 //! With a record of an earlier run's listings (record.rs), a folder that hasn't changed isn't listed.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::io::Result;
+use std::io::{ErrorKind, Result};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
@@ -39,6 +40,18 @@ impl Folder {
             Names::Listed(entries) => entries.get(name).copied(),
             Names::Recorded(record, listing) => record.kind(*listing, name),
         }
+    }
+
+    /// Whether nothing here can be meant by `name`. Many disks take a name in any case, and some in
+    /// any Unicode form, so that's only sure where every name is plain and none is like it.
+    fn lacks(&self, name: &OsStr) -> bool {
+        let name = name.as_encoded_bytes();
+        let differs = |entry: &[u8]| entry.is_ascii() && !entry.eq_ignore_ascii_case(name);
+        name.is_ascii()
+            && match &self.names {
+                Names::Listed(entries) => entries.keys().all(|entry| differs(entry.as_encoded_bytes())),
+                Names::Recorded(record, listing) => record.entries(*listing).all(|(entry, _)| differs(entry)),
+            }
     }
 
     /// What a record keeps, if it can keep the folder.
@@ -128,6 +141,22 @@ impl CachedFs {
 
     /// The folder of `path` and what `path` is in it, when that's a plain file or folder.
     fn entry(&self, path: &Path) -> Option<(Arc<Folder>, Kind)> {
+        self.look_up(path).ok()?
+    }
+
+    /// The same, None when only the disk can tell, and an error when `path` isn't there.
+    fn look_up(&self, path: &Path) -> Result<Option<(Arc<Folder>, Kind)>> {
+        let Some((folder, name)) = self.named(path) else { return Ok(None) };
+        match folder.kind(name) {
+            Some(Kind::Other) => Ok(None),
+            Some(kind) => Ok(Some((folder, kind))),
+            None if folder.lacks(name) => Err(ErrorKind::NotFound.into()),
+            None => Ok(None),
+        }
+    }
+
+    /// The folder of `path`, and its name there.
+    fn named<'a>(&self, path: &'a Path) -> Option<(Arc<Folder>, &'a OsStr)> {
         // `file_name` looks past a trailing `/.`, and a `..` depends on where links lead.
         if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
             return None;
@@ -136,30 +165,30 @@ impl CachedFs {
         if !path.as_os_str().as_encoded_bytes().ends_with(name.as_encoded_bytes()) {
             return None;
         }
-        let folder = self.folder(path.parent()?)?;
-        let kind = folder.kind(name)?;
-        (kind != Kind::Other).then_some((folder, kind))
+        Some((self.folder(path.parent()?)?, name))
     }
 }
 
 impl PhysicalFs for CachedFs {
     fn read(&self, path: &Path) -> Result<Vec<u8>> {
+        self.look_up(path)?;
         NativeFs.read(path)
     }
 
     fn read_to_string(&self, path: &Path) -> Result<String> {
+        self.look_up(path)?;
         NativeFs.read_to_string(path)
     }
 
     fn metadata(&self, path: &Path) -> Result<FileMetadata> {
-        match self.entry(path) {
+        match self.look_up(path)? {
             Some((_, kind)) => Ok(FileMetadata::new(kind == Kind::File, kind == Kind::Dir, false)),
             None => NativeFs.metadata(path),
         }
     }
 
     fn symlink_metadata(&self, path: &Path) -> Result<FileMetadata> {
-        match self.entry(path) {
+        match self.look_up(path)? {
             Some((_, kind)) => Ok(FileMetadata::new(kind == Kind::File, kind == Kind::Dir, false)),
             None => NativeFs.symlink_metadata(path),
         }
@@ -170,7 +199,7 @@ impl PhysicalFs for CachedFs {
     }
 
     fn canonicalize(&self, path: &Path) -> Result<PathBuf> {
-        match (self.entry(path), path.file_name()) {
+        match (self.look_up(path)?, path.file_name()) {
             (Some((folder, _)), Some(name)) => Ok(folder.real.join(name)),
             _ => NativeFs.canonicalize(path),
         }

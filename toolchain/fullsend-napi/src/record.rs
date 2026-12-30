@@ -169,7 +169,7 @@ impl Record {
     }
 
     /// A folder's entries, sorted by name.
-    fn entries(&self, folder: Listing) -> impl Iterator<Item = (&[u8], Kind)> {
+    pub fn entries(&self, folder: Listing) -> impl Iterator<Item = (&[u8], Kind)> {
         (0..folder.0.count).filter_map(move |entry| {
             let at = Reader { bytes: &self.bytes, at: folder.0.at + entry * 4 }.number()?;
             let mut entry = Reader { bytes: &self.bytes, at };
