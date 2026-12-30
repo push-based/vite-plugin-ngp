@@ -41,7 +41,8 @@ const THREADS: usize = 8;
 
 #[derive(Clone, Default)]
 struct File {
-    links: Box<[Link]>,
+    /// Its part of `Program::links`: where that starts, and how many.
+    links: (u32, u32),
     /// Its `templateUrl`s, as written.
     templates: Box<[Box<str>]>,
     names_ng_module: bool,
@@ -67,42 +68,62 @@ enum From<'a> {
 }
 
 /// Texts, each once, by their place. A large program has 29,000 paths, so it matters that nothing
-/// else holds them.
+/// else holds them, and that they aren't 29,000 allocations.
 #[derive(Clone, Default)]
 struct Texts {
-    list: Vec<Box<str>>,
+    /// All of them, one after the other.
+    all: String,
+    /// Where each ends.
+    ends: Vec<u32>,
     places: HashTable<u32>,
     state: RandomState,
 }
 
 impl Texts {
+    fn len(&self) -> usize {
+        self.ends.len()
+    }
+
+    fn get(&self, place: u32) -> &str {
+        nth(&self.all, &self.ends, place)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &str> {
+        (0..self.len() as u32).map(|place| self.get(place))
+    }
+
     fn find(&self, text: &str) -> Option<u32> {
-        self.places.find(self.state.hash_one(text), |&place| &*self.list[place as usize] == text).copied()
+        self.places.find(self.state.hash_one(text), |&place| self.get(place) == text).copied()
     }
 
     /// Its place, and whether it's new.
     fn place(&mut self, text: &str) -> (u32, bool) {
-        let Self { list, places, state } = self;
+        let Self { all, ends, places, state } = self;
         let entry = places.entry(
             state.hash_one(text),
-            |&place| &*list[place as usize] == text,
-            |&place| state.hash_one(&*list[place as usize]),
+            |&place| nth(all, ends, place) == text,
+            |&place| state.hash_one(nth(all, ends, place)),
         );
         match entry {
             Entry::Occupied(known) => (*known.get(), false),
             Entry::Vacant(entry) => {
-                let place = list.len() as u32;
+                let place = ends.len() as u32;
                 entry.insert(place);
-                list.push(text.into());
+                all.push_str(text);
+                ends.push(all.len() as u32);
                 (place, true)
             }
         }
     }
-}
 
-impl<'a> FromIterator<&'a str> for Texts {
-    fn from_iter<I: IntoIterator<Item = &'a str>>(texts: I) -> Self {
-        let mut all = Self::default();
+    /// With no room to spare: a program seldom gets more.
+    fn of<'a>(texts: impl ExactSizeIterator<Item = &'a str> + Clone) -> Self {
+        let mut all = Self {
+            all: String::with_capacity(texts.clone().map(str::len).sum()),
+            ends: Vec::with_capacity(texts.len()),
+            places: HashTable::with_capacity(texts.len()),
+            state: RandomState::default(),
+        };
         for text in texts {
             all.place(text);
         }
@@ -110,11 +131,19 @@ impl<'a> FromIterator<&'a str> for Texts {
     }
 }
 
+fn nth<'a>(all: &'a str, ends: &[u32], place: u32) -> &'a str {
+    let place = place as usize;
+    let start = if place == 0 { 0 } else { ends[place - 1] };
+    &all[start as usize..ends[place] as usize]
+}
+
 #[derive(Clone, Default)]
 pub struct Program {
     paths: Texts,
     /// By the place of their path.
     files: Vec<File>,
+    /// Every file's, in one list. A file that's read again gets a new part, and its old one stays.
+    links: Vec<Link>,
     /// Every specifier.
     names: Texts,
     roots: Vec<u32>,
@@ -135,9 +164,9 @@ impl Found {
         let Self { key, program, folders, asked, stamps } = self;
         let mut stamp_of = vec![None; program.files.len()];
         stamps.iter().for_each(|&(id, stamp)| stamp_of[id as usize] = stamp);
-        let sources = program.files.iter().zip(&program.paths.list).zip(stamp_of).map(|((file, path), stamp)| {
-            let links = file.links.iter().map(|link| (link.name, link.target)).collect();
-            (&**path, stamp, file.names_ng_module, links, &*file.templates)
+        let sources = program.files.iter().zip(program.paths.iter()).zip(stamp_of).map(|((file, path), stamp)| {
+            let links = program.links_of(file).iter().map(|link| (link.name, link.target)).collect();
+            (path, stamp, file.names_ng_module, links, &*file.templates)
         });
         let known = folders.iter().filter_map(|(path, folder)| {
             let (stamp, asked, entries) = folder.as_ref()?.recorded();
@@ -148,7 +177,7 @@ impl Found {
             folders: known.collect(),
             absent: folders.iter().filter(|(_, folder)| folder.is_none()).map(|(path, _)| path.as_path()).collect(),
             asks: asked.iter().map(|((ask, path), answer)| (*ask, path.as_path(), &**answer)).collect(),
-            names: program.names.list.iter().map(|name| &**name).collect(),
+            names: program.names.iter().collect(),
             sources: sources.collect(),
             roots: &program.roots,
         };
@@ -211,19 +240,20 @@ impl Program {
             let program = || {
                 let (roots, names, sources) = recorded.program(key)?;
                 let mut program = Self {
-                    paths: sources.iter().map(|(path, _)| *path).collect(),
-                    names: names.into_iter().collect(),
+                    paths: Texts::of(sources.iter().map(|(path, _)| *path)),
+                    files: Vec::with_capacity(sources.len()),
+                    links: Vec::with_capacity(sources.iter().map(|(_, source)| source.links.len()).sum()),
+                    names: Texts::of(names.into_iter()),
                     roots,
                     ..Self::default()
                 };
-                program.files.extend(sources.into_iter().map(|(_, source)| File {
-                    links: source.links.into_iter().map(|(name, target)| Link { name, target }).collect(),
-                    templates: source.templates.into(),
-                    names_ng_module: source.names_ng_module,
-                    read: true,
-                }));
+                for (_, source) in sources {
+                    let links = program.add_links(source.links.into_iter().map(|(name, target)| Link { name, target }));
+                    let templates = source.templates.into();
+                    program.files.push(File { links, templates, names_ng_module: source.names_ng_module, read: true });
+                }
                 // A text that's there twice would move all that follow.
-                let is_whole = program.paths.list.len() == program.files.len();
+                let is_whole = program.paths.len() == program.files.len();
                 (is_whole && program.read_roots(analyzer, tsconfig)? == program.roots).then_some(program)
             };
             let program = program();
@@ -268,7 +298,18 @@ impl Program {
     }
 
     fn path(&self, id: u32) -> &Path {
-        Path::new(&*self.paths.list[id as usize])
+        Path::new(self.paths.get(id))
+    }
+
+    fn links_of(&self, file: &File) -> &[Link] {
+        let (start, count) = file.links;
+        &self.links[start as usize..][..count as usize]
+    }
+
+    fn add_links(&mut self, links: impl Iterator<Item = Link>) -> (u32, u32) {
+        let start = self.links.len();
+        self.links.extend(links);
+        (start as u32, (self.links.len() - start) as u32)
     }
 
     /// Follows edits the analyzer has been told about. Whether the entry points changed.
@@ -310,7 +351,7 @@ impl Program {
         self.walk(host.as_ref(), unread, From::Analyzer);
         let is_same = |(id, before): &(u32, File)| {
             let now = &self.files[*id as usize];
-            now.links == before.links && now.names_ng_module == before.names_ng_module
+            self.links_of(now) == self.links_of(before) && now.names_ng_module == before.names_ng_module
         };
         if appeared.is_empty() && before.iter().all(is_same) {
             return false;
@@ -348,29 +389,29 @@ impl Program {
         let gone: HashSet<u32> = moved.iter().filter_map(|path| self.paths.find(&path.to_string_lossy())).collect();
         let names: HashSet<String> = moved.iter().flat_map(|path| names_for(path)).collect();
         // Every import of the same name from the same folder leads to the same file.
-        let mut affected: HashMap<(&Path, u32), Vec<(u32, usize)>> = HashMap::new();
+        let mut affected: HashMap<(&Path, u32), (u32, Vec<usize>)> = HashMap::new();
         for (id, file) in (0..).zip(&self.files) {
-            for (at, link) in file.links.iter().enumerate() {
-                let specifier = &self.names.list[link.name as usize];
+            for (at, link) in (file.links.0 as usize..).zip(self.links_of(file)) {
+                let specifier = self.names.get(link.name);
                 let keeps = link.target != NONE
                     && !gone.contains(&link.target)
                     && !names.contains(last_part(specifier))
                     && names_directly(self.path(id), specifier, self.path(link.target));
                 if !keeps {
-                    affected.entry((folder(self.path(id)), link.name)).or_default().push((id, at));
+                    affected.entry((folder(self.path(id)), link.name)).or_insert((id, Vec::new())).1.push(at);
                 }
             }
         }
         let affected: Vec<_> = affected.into_iter().collect();
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(THREADS);
         let this = &*self;
-        let found: Vec<(Vec<(u32, usize)>, Option<PathBuf>)> = std::thread::scope(|scope| {
+        let found: Vec<(Vec<usize>, Option<PathBuf>)> = std::thread::scope(|scope| {
             let parts: Vec<_> = affected
                 .chunks(affected.len().div_ceil(threads).max(500))
                 .map(|part| {
                     scope.spawn(move || {
-                        let each = part.iter().map(|((_, name), links)| {
-                            (links.clone(), resolve(host, this.path(links[0].0), &this.names.list[*name as usize]))
+                        let each = part.iter().map(|((_, name), (id, links))| {
+                            (links.clone(), resolve(host, this.path(*id), this.names.get(*name)))
                         });
                         each.collect::<Vec<_>>()
                     })
@@ -380,8 +421,8 @@ impl Program {
         });
         for (links, path) in found {
             let target = path.map_or(NONE, |path| self.id(&path));
-            for (id, at) in links {
-                self.files[id as usize].links[at].target = target;
+            for at in links {
+                self.links[at].target = target;
             }
         }
     }
@@ -434,8 +475,9 @@ impl Program {
                         state.queue.push_back((target, path));
                     }
                 }
+                let links = state.program.add_links(links.into_iter());
                 let Source { names_ng_module, templates, .. } = source;
-                state.program.files[id as usize] = File { links: links.into(), templates: templates.into(), names_ng_module, read: true };
+                state.program.files[id as usize] = File { links, templates: templates.into(), names_ng_module, read: true };
                 state.reading -= 1;
                 drop(state);
                 ready.notify_all();
@@ -473,7 +515,7 @@ impl Program {
         }
         let mut next = 0;
         while let Some(&id) = order.get(next) {
-            for link in self.files[id as usize].links.iter().filter(|link| link.target != NONE) {
+            for link in self.links_of(&self.files[id as usize]).iter().filter(|link| link.target != NONE) {
                 add(&mut order, link.target);
             }
             next += 1;

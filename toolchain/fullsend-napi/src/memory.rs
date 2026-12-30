@@ -3,7 +3,9 @@
 //! The compile and analyzer threads go idle when a build has compiled its last module, so without
 //! this they'd hold the whole program's analysis, 3 GB for 27,000 files, while Rolldown bundles.
 
-/// Has every thread that worked for a compiler release what it no longer uses.
+/// Has every thread that worked for a compiler release what it no longer uses. The last `collect` has
+/// to come after theirs: mimalloc lets one thread at a time return pages to the system, and the
+/// others leave theirs for a later one.
 #[cfg(feature = "mimalloc")]
 pub fn give_back() {
     use crate::pool;
@@ -33,24 +35,28 @@ pub fn collect() {
 
 /// Runs `collect` on each of a pool's `size` threads. A pool gives a job to any free thread, so each
 /// thread waits, briefly, until all of them have one. A thread busy with another compiler's work
-/// is left out: it collects what it holds as it allocates.
+/// is left out: it collects what it holds as it allocates. Returns once the others have collected.
 #[cfg(feature = "mimalloc")]
 fn on_every_thread(size: usize, spawn: impl Fn(Box<dyn FnOnce() + Send>)) {
     use std::sync::{Arc, Condvar, Mutex};
     use std::time::Duration;
 
     let gate = Arc::new((Mutex::new(0usize), Condvar::new()));
+    let wait = move |gate: &(Mutex<usize>, Condvar), collected: usize| {
+        let (arrived, all) = gate;
+        let mut arrived = arrived.lock().unwrap();
+        *arrived += collected;
+        all.notify_all();
+        let _ = all.wait_timeout_while(arrived, Duration::from_millis(100), |arrived| *arrived < size);
+    };
     for _ in 0..size {
         let gate = gate.clone();
         spawn(Box::new(move || {
             collect();
-            let (arrived, all) = &*gate;
-            let mut arrived = arrived.lock().unwrap();
-            *arrived += 1;
-            all.notify_all();
-            let _ = all.wait_timeout_while(arrived, Duration::from_millis(100), |arrived| *arrived < size);
+            wait(&gate, 1);
         }));
     }
+    wait(&gate, 0);
 }
 
 /// Options the bindings don't name, by their place in mimalloc's `mi_option_e`.

@@ -294,8 +294,7 @@ impl Compiler {
             let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).unwrap_or_default();
             let (mut program, record) = read.map_or((None, None), |(program, record)| (Some(program), record));
             // They hold every folder of the program by now, and a page's files are in a few of them.
-            compiler.fs.clear();
-            compiler.project.clear_resolver_cache();
+            compiler.forget_lookups();
             let mut state = state.lock().unwrap();
             if let (Some(read), ProgramState::Reading(changes)) = (&mut program, &*state) {
                 read.update(analyzer, tsconfig, changes);
@@ -316,6 +315,16 @@ impl Compiler {
             }
             memory::collect();
         });
+    }
+
+    fn is_reading(&self) -> bool {
+        self.program.as_ref().is_some_and(|(state, _)| matches!(&*state.lock().unwrap(), ProgramState::Reading(_)))
+    }
+
+    /// Forgets the folders it listed and where each import led, as every edit does.
+    fn forget_lookups(&self) {
+        self.fs.clear();
+        self.project.clear_resolver_cache();
     }
 
     fn wait_for_program(&self) {
@@ -942,12 +951,21 @@ impl FullSendCompiler {
         updates.emit(compiler, &file_path, &class_name, styles)
     }
 
-    /// Gives back what a burst of work left unused, for when nothing more is asked for a while.
+    /// Gives back what a burst of work left unused, for when nothing more is asked for a while. The
+    /// compiler may be closed by then, and `close` does as much.
     #[napi(ts_return_type = "Promise<void>")]
     pub fn trim<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        let compiler = self.compiler.clone();
         let (deferred, promise) = env.create_deferred()?;
         std::thread::spawn(move || {
-            memory::give_back();
+            if let Some(compiler) = compiler {
+                // While the program is read, its record is made from what's asked.
+                if !compiler.is_reading() {
+                    compiler.forget_lookups();
+                }
+                drop(compiler);
+                memory::give_back();
+            }
             deferred.resolve(|_| Ok(()));
         });
         Ok(promise)

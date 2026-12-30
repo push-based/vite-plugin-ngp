@@ -393,10 +393,9 @@ const CONTEXT_NAMES = new Set(['$implicit', '$index', '$count']);
  */
 const PENDING_EDIT_MS = 1000;
 
-/** Compiles in a row that are a page loading rather than edits, and how it counts as loaded. */
-const PAGE_MODULES = 100;
-const PAGE_QUIET_MS = 3000;
-const PAGE_MAX_WAIT_MS = 60_000;
+/** When a dev server that has compiled something is idle, and how long it's waited for. */
+const QUIET_MS = 3000;
+const MAX_WAIT_MS = 60_000;
 
 export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   const replacements: Replacements = {byFile: new Map(), byReplacement: new Map()};
@@ -557,12 +556,13 @@ function compilerPlugin(
   const watchedResources = new Set<string>();
   /** Requests and compiles in flight: the first type-check waits until there are none. */
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
-  /** Modules compiled since a page last settled. */
-  let compiledForPage = 0;
-  const countCompile = (ngp: NgpCompiler) => {
-    if (++compiledForPage === PAGE_MODULES) {
-      void activity.whenIdle(PAGE_MAX_WAIT_MS, PAGE_QUIET_MS).then(() => {
-        compiledForPage = 0;
+  /** Compilers that have worked since the server was last idle. */
+  const untrimmed = new Set<NgpCompiler>();
+  const trimWhenIdle = (ngp: NgpCompiler) => {
+    if (!untrimmed.has(ngp)) {
+      untrimmed.add(ngp);
+      void activity.whenIdle(MAX_WAIT_MS, QUIET_MS).then(() => {
+        untrimmed.delete(ngp);
         ngp.trim();
       });
     }
@@ -1360,7 +1360,7 @@ function compilerPlugin(
           compiling();
         }
         if (serve && ngp instanceof NgpCompiler) {
-          countCompile(ngp);
+          trimWhenIdle(ngp);
         }
         if (debug) {
           const ms = (performance.now() - start).toFixed(1);

@@ -364,3 +364,39 @@ test('takes the program from the record, unless something could lead an import e
     assert.deepEqual([next.owners[file], next.readAll], [[owner], true], what);
   }
 });
+
+test('compiles the same after a trim, sees an edit, and has nothing to trim once closed', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ngp-trim-')));
+  try {
+    fs.mkdirSync(path.join(root, 'node_modules'));
+    fs.symlinkSync(angular, path.join(root, 'node_modules/@angular'));
+    const write = (name, text) => fs.writeFileSync(path.join(root, name), text);
+    write('tsconfig.json', JSON.stringify({compilerOptions: {target: 'es2022', module: 'preserve', moduleResolution: 'bundler'}, files: ['app.ts']}));
+    write('tip.ts', directive('Tip').replace('standalone: false', 'standalone: true'));
+    const app = (from) => `import {Component} from '@angular/core';\nimport {Tip} from '${from}';\n@Component({selector: 'app-root', imports: [Tip], template: '<p tip></p>'})\nexport class App {}\n`;
+    write('app.ts', app('./tip'));
+    const file = path.join(root, 'app.ts');
+    const compiler = new FullSendCompiler(JSON.stringify({tsconfigPath: path.join(root, 'tsconfig.json'), rootDir: root, enableHmr: true, externalRuntimeStyles: false, supportJitMode: true, fewFiles: true, recordPath: path.join(root, 'record')}));
+    const compile = async (text) => {
+      const {code, diagnostics} = await compiler.processFile(file, text);
+      assert.equal(diagnostics, '[]');
+      return code;
+    };
+    const before = await compile(app('./tip'));
+    assert.match(before, /dependencies: \[Tip\]/);
+    await compiler.trim();
+    assert.equal(await compile(app('./tip')), before);
+
+    await compiler.trim();
+    fs.renameSync(path.join(root, 'tip.ts'), path.join(root, 'moved.ts'));
+    write('app.ts', app('./moved'));
+    compiler.invalidateFiles(JSON.stringify([['tip.ts', DELETED], ['moved.ts', CREATED]].map(([name, updateType]) => ({filePath: path.join(root, name), updateType}))));
+    compiler.updateFileContent(JSON.stringify([{filePath: file, content: app('./moved')}]));
+    assert.equal(await compile(app('./moved')), before.replace('./tip', './moved'));
+
+    await compiler.close();
+    await compiler.trim();
+  } finally {
+    fs.rmSync(root, {recursive: true, force: true});
+  }
+});
