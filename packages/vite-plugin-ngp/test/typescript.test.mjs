@@ -4,11 +4,12 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {test} from 'node:test';
-import {ts} from '../dist/typescript.js';
+import {typescript} from '../dist/typescript.js';
 
 test('parses with the TypeScript @angular/compiler-cli uses', () => {
   const require = createRequire(import.meta.url);
   const angularTs = createRequire(require.resolve('@angular/compiler-cli/package.json'))('typescript');
+  const ts = typescript();
   assert.equal(ts, angularTs);
   assert.match(ts.version, /^6\./);
   assert.equal(typeof ts.createSourceFile, 'function');
