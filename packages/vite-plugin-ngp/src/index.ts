@@ -615,6 +615,12 @@ function compilerPlugin(
         // The program is then the files the entries import, which the build asks about anyway. The
         // wasm engine would run the pass on this thread, and below four cores it hasn't been measured.
         analyzeAhead,
+        // A page or a spec asks for part of the program. A build asks for all of it, and without
+        // entries there's no program: each file the analyzer is asked about is on its own.
+        programRecord:
+          (config.command === 'serve' || testing) && (entries.length > 0 || options.entryOnlyTsconfig === false)
+            ? path.join(config.cacheDir, 'vite-plugin-ngp', `${path.basename(analyzerTsconfig, '.json')}.program`)
+            : undefined,
         sourceMaps: readsSourceMaps(config),
         fileReplacements: replacements.byFile,
         cache: cache ?? undefined,
