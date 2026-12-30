@@ -22,6 +22,36 @@ async function browserHelper() {
   return import('../lib/browser.mjs');
 }
 
+/**
+ * What the server's process holds, in MB, on Linux: each mapped file, and the memory of no file by
+ * the size of its regions. The allocators in the engine reserve a few large ones, and V8 many small.
+ */
+function held(pid) {
+  if (process.platform !== 'linux') return undefined;
+  const files = {};
+  const regions = [];
+  let region;
+  for (const line of fs.readFileSync(`/proc/${pid}/smaps`, 'utf8').split('\n')) {
+    const head = /^([0-9a-f]+)-([0-9a-f]+) \S+ \S+ \S+ (\d+)\s*(.*)$/.exec(line);
+    if (head) region = {size: (parseInt(head[2], 16) - parseInt(head[1], 16)) / 2 ** 20, name: head[4]};
+    const rss = /^Rss:\s+(\d+) kB/.exec(line);
+    if (!rss || rss[1] === '0') continue;
+    const mb = Number(rss[1]) / 1024;
+    if (region.name.startsWith('/')) files[path.basename(region.name)] = (files[path.basename(region.name)] ?? 0) + mb;
+    else regions.push([mb, region.size, region.name]);
+  }
+  const round = (mb) => Math.round(mb * 10) / 10;
+  const sum = (list) => round(list.reduce((total, [mb]) => total + mb, 0));
+  return {
+    files: Object.fromEntries(Object.entries(files).filter(([, mb]) => mb > 1).map(([name, mb]) => [name, round(mb)])),
+    small: sum(regions.filter(([, size]) => size < 4)),
+    medium: sum(regions.filter(([, size]) => size >= 4 && size < 64)),
+    large: sum(regions.filter(([, size]) => size >= 64)),
+    largest: regions.sort((a, b) => b[0] - a[0]).slice(0, 8).map(([mb, size, name]) => `${round(mb)} of ${round(size)} ${name}`.trim()),
+    processes: execFileSync('ps', ['-Ao', 'ppid=,rss=,comm='], {encoding: 'utf8'}).trim().split('\n').map((row) => row.trim().split(/\s+/)).filter(([ppid]) => Number(ppid) === pid).map(([, rss, ...name]) => `${name.join(' ')} ${Math.round(rss / 1024)}`),
+  };
+}
+
 /** One run of the server. `edits` is how often each of the two files is edited. */
 async function session({root, app, config, cache, edits, memory, browser, openApp}) {
   const started = Date.now();
@@ -46,6 +76,7 @@ async function session({root, app, config, cache, edits, memory, browser, openAp
     // The type-check runs behind the page.
     await sleep(8000);
     result.settledMB = memory(server.pid);
+    result.settled = held(server.pid);
     const marks = {template: 1, code: 2};
     const change = async (kind, mark) => {
       const shown = new Promise((resolve, reject) => {
@@ -67,6 +98,7 @@ async function session({root, app, config, cache, edits, memory, browser, openAp
     if (edits) {
       await sleep(4000);
       result.afterMB = memory(server.pid);
+      result.after = held(server.pid);
     }
     await page.context.close();
     return result;
