@@ -68,6 +68,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Dev server
 
 - The dev server starts sooner on a large app and holds less memory. The first directive or pipe a page asked for made ngp's analyzer go through every file of the app, to find the NgModule that declares it, and keep them all. The plugin now finds the files that can hold an NgModule first, by reading only imports, and the analyzer looks in those. The compiled output is the same. An app whose tsconfig `include`s all its files gets the earlier start, but the first type-check still fills the memory, unless you set `typeCheck: false`. Builds, Windows and `engine: 'wasm'` work as before. [How it works](how-it-works#analyzing-only-what-the-page-asks-for)
+- A dev server holds about 70 MB less. It no longer loads TypeScript or `@angular/compiler-cli`, which it needed only to read your tsconfig, to compare a component before and after an edit, and to link libraries. A separate process reads the tsconfig and exits, Vite's parser compares the edit, and the linker loads with the first library that needs linking, so a start with no cache still holds them. Measured on a Mac, on an app of 26,000 modules whose dev server takes 2 GB. An edit that needs a page reload also stops waiting for ngp to analyze the file first. See [How it works](how-it-works#what-a-dev-server-doesnt-load)
 
 ### This site
 

@@ -1755,6 +1755,18 @@ One library, because the alternatives cost more. A second `.node` would carry th
 
 **Revisit when** ngp finds NgModules without analyzing the program, or lets its map be built from a list, which would delete all of this; when a runner's numbers are in; when someone can check it on Windows; or when a component loses its NgModule's scope in the dev server only, which is what a mistake here looks like.
 
+## 140. Keep TypeScript and compiler-cli out of the dev server
+
+*30 December 2026. 136 to 139 are taken by open pull requests.*
+
+**Decision.** The dev server reads the tsconfig in a child process that exits (`tsconfig.ts`), decides whether an edit can be applied in place with Vite's parser instead of TypeScript (`hmr-candidates.ts`), and loads the linker, the library build and TypeScript itself only when something calls them. One reader serves the compilers and the type-check, and reads again when a file of the tsconfig's `extends` chain changes or a file is added or deleted. A build, Vitest and `entryOnlyTsconfig: false` read the tsconfig in their own process. This changes how [decision 23](#23-update-inline-templates-and-styles-in-place-with-the-clis-rules) compares an edit, not its rules.
+
+**Why.** ngp needs `@angular/compiler`, but not compiler-cli, and compiler-cli brings TypeScript. The plugin loaded both to answer a few small questions, and held them all day. On the marketplace demo (26,000 modules, warm start, macOS, two runs each) the server's process took 2,000 MB before and 1,930 after. A worker thread was tried for the tsconfig and gave none of the memory back. The edit comparison now runs before the plugin asks for the file's metadata, so an edit that reloads the page doesn't wait for the file's analysis.
+
+**Cost.** Starting the child takes about 40 ms longer than reading in process, beside the analyzer's own start and off the main thread. If it fails, the plugin reads in process, so a broken tsconfig reports what it did. A file Vite's parser rejects reloads the page, where TypeScript's would have compared what it could parse. A start with no cache still loads compiler-cli, to link the libraries it pre-bundles.
+
+**Revisit when** the analyzer hands out the options it reads from the tsconfig, which would leave the child only the type-check's list of files.
+
 ## 150. Let the whole-program pass finish before the analyzer hears about changed code
 
 *31 December 2026. 136 to 149 are taken by open pull requests.*
