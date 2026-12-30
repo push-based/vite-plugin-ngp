@@ -402,6 +402,30 @@ test('a template reported after the batch window sends its update without waitin
   assert.ok(wait < 25, `waited ${wait} ms after a report that came after the window`);
 });
 
+test('a template that reads only what the class has sends its update without waiting', async () => {
+  sent = [];
+  await write('app.html', TEMPLATE('count', 'Now'));
+  await settle(() => updates().length > 0);
+  assert.equal(updates().length, 1);
+  assert.ok(lastWait() < 5, `waited ${lastWait()} ms for a class change the template doesn't need`);
+});
+
+test('a template that reads a member the class lacks waits for the class of its save', async () => {
+  sent = [];
+  writeFileSync(path.join(root, 'src/app.html'), TEMPLATE('total'));
+  // Reported at once: on macOS the watcher's own report can take the whole window.
+  reportAgain('app.html');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  writeFileSync(path.join(root, 'src/app.ts'), COMPONENT('total', 'green'));
+  await settle(() => reloads().length > 0);
+  assert.equal(updates().length, 0);
+  assert.equal(reloads().length, 1);
+  await write('app.ts', COMPONENT('count', 'green'));
+  await write('app.html', TEMPLATE('count'));
+  await settle(() => reloads().length > 1);
+  await server.environments.client.transformRequest('/src/app.ts');
+});
+
 test('a template reported before a late class change sends no update', async () => {
   sent = [];
   const restore = delayReports('app.ts', 200);

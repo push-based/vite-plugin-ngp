@@ -116,7 +116,7 @@ From writing an external template to the new element in the page. "reload" means
 - **The plugin updates a template in 60 to 73 ms at every size**, because an edit regenerates only the edited component's update.
 - **`ng serve` rebuilds**, and takes 3.6 seconds at 5,000 components.
 - **Analog reloads the page by default**, in 4.4 seconds at 5,000 components. Its opt-in component HMR didn't work on the generated apps.
-- **`@oxc-angular/vite` updates in about 10 ms.** Most of the gap is a wait the plugin chooses: it holds a template update until 50 ms after the template was written, in case the same save also changes the component's class ([How it works](how-it-works#component-hmr)).
+- **`@oxc-angular/vite` updates in about 10 ms.** Most of the gap was a wait the plugin chose: until 30 December 2026 it held every template update until 50 ms after the template was written, in case the same save also changed the component's class. Now it only holds one that reads a member the class doesn't have ([How it works](how-it-works#component-hmr)). These numbers are from before that.
 
 <details>
 <summary>Analog with its HMR turned on</summary>

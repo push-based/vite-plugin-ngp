@@ -27,6 +27,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - The dev server starts sooner on a large app and holds less memory. The first directive or pipe a page asked for made ngp's analyzer go through every file of the app, to find the NgModule that declares it, and keep them all. The plugin now finds the files that can hold an NgModule first, by reading only imports, and the analyzer looks in those. The compiled output is the same. An app whose tsconfig `include`s all its files gets the earlier start, but the first type-check still fills the memory, unless you set `typeCheck: false`. Builds, Windows and `engine: 'wasm'` work as before. [How it works](how-it-works#analyzing-only-what-the-page-asks-for)
 - A dev server holds about 70 MB less. It no longer loads TypeScript or `@angular/compiler-cli`, which it needed only to read your tsconfig, to compare a component before and after an edit, and to link libraries. A separate process reads the tsconfig and exits, Vite's parser compares the edit, and the linker loads with the first library that needs linking, so a start with no cache still holds them. Measured on a Mac, on an app of 26,000 modules whose dev server takes 2 GB. An edit that needs a page reload also stops waiting for ngp to analyze the file first. See [How it works](how-it-works#what-a-dev-server-doesnt-load)
+- **A template edit is on the page in about 23 ms, down from 67.** The plugin held every template update for 50 ms in case the same save also changed the component's class. It now holds one only when the template reads a member the class doesn't have yet. See [How it works](how-it-works#component-hmr).
+- **An edit of a component's class shows up sooner, by more than a quarter.** The type-check after it used to start while the page was still reloading, and took the cores the reload needed. It now starts when the server has gone quiet, 2.2 seconds after the edit at the latest. In the same app: 730 ms, down from 1,011. See [Type-checking](type-checking).
+
+Both were measured on GitHub's four-core runners, on an app of 26,000 modules.
 
 ### This site
 
