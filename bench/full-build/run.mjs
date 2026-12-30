@@ -1,12 +1,18 @@
-// Times the marketplace app's production build, cold: browser bundle, server bundle and type check,
-// with the app's own Vite config, and the same two bundles from Analog's `fastCompile`, which checks
-// no types. Every variant runs on this machine in each round, and the order rotates, so a slow
-// machine or a cold disk doesn't favour one of them.
+// Times the marketplace app on three compilers: the released one (`ngp`), full-send, and Analog's
+// `fastCompile`, which checks no types.
+//
+// - Full builds, cold: browser bundle, server bundle and type check, with the app's own Vite config.
+// - Incremental builds: the same build again after one page changed, with the caches the last left.
+// - The dev server (serve.mjs).
+//
+// Every variant runs on this machine in each round, and the order rotates, so a slow machine or a
+// cold disk doesn't favour one of them.
 //
 // node run.mjs --today <checkout> --next <checkout> --rounds 3 --offset 0 --out result.json
 //   --today  the app as its repository has it, installed with `npm ci`. This puts it on Analog.
 //   --next   the app after pin.mjs, with the packed plugin
-//   --only   the variants to build, with commas between them
+//   --only   the variants to run, with commas between them
+//   --edits  how often the dev server's page is edited in each way, 0 to leave the dev server out
 import {execFileSync, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
@@ -14,6 +20,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {parseArgs} from 'node:util';
 import {prepareAnalog} from './analog.mjs';
+import {edit, restore} from './edit.mjs';
+import {serveAll} from './serve.mjs';
 
 const {values: args} = parseArgs({
   options: {
@@ -22,22 +30,24 @@ const {values: args} = parseArgs({
     rounds: {type: 'string', default: '3'},
     offset: {type: 'string', default: '0'},
     out: {type: 'string'},
-    only: {type: 'string'},
+    only: {type: 'string', default: 'analog,ngp,full-send-tsrs,full-send-unchecked'},
+    edits: {type: 'string', default: '5'},
   },
 });
 if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next));
+/** The ones with `compared` also build incrementally and serve. */
 const VARIANTS = {
-  analog: {root: args.today, config: 'vite.config.analog.mts', check: false},
-  ngp: {root: args.next, options: "typeChecker: 'tsrs', "},
+  analog: {root: args.today, config: 'vite.config.analog.mts', check: false, compared: true},
+  ngp: {root: args.next, options: "typeChecker: 'tsrs', ", compared: true},
   'full-send': {root: args.next, options: "compiler: 'full-send', "},
-  'full-send-tsrs': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', "},
+  'full-send-tsrs': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", compared: true},
   'full-send-unchecked': {root: args.next, options: "compiler: 'full-send', typeCheck: false, ", check: false},
   // The browser bundle alone.
   'analog-browser': {root: args.today, config: 'vite.config.analog.mts', check: false, browserOnly: ['  builder: {},\n', '']},
   'full-send-tsrs-browser': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", browserOnly: ["ssr: { allowedHosts: ['localhost'] }", 'ssr: false']},
 };
-const only = args.only?.split(',');
-const ids = Object.keys(VARIANTS).filter((id) => VARIANTS[id].root && (!only || only.includes(id)));
+const only = args.only.split(',');
+const ids = Object.keys(VARIANTS).filter((id) => VARIANTS[id].root && only.includes(id));
 
 function replaceOnce(text, from, to) {
   if (text.split(from).length !== 2) throw new Error(`expected one ${JSON.stringify(from)} in the app's Vite config`);
@@ -88,10 +98,10 @@ function bundleSeconds(output) {
   );
 }
 
-async function build(id) {
+async function build(id, {keepCache = false} = {}) {
   const {root, app, dist, cache, browserOnly} = VARIANTS[id];
   fs.rmSync(dist, {recursive: true, force: true});
-  fs.rmSync(cache, {recursive: true, force: true});
+  if (!keepCache) fs.rmSync(cache, {recursive: true, force: true});
   const started = performance.now();
   const child = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--config', `vite.config.bench-${id}.mts`], {
     cwd: app,
@@ -135,7 +145,13 @@ const result = {
   node: process.version,
   builds: {},
   output: {},
+  incremental: {},
+  incrementalOutput: {},
+  serve: {},
 };
+const save = () => args.out && fs.writeFileSync(args.out, JSON.stringify(result, null, 2));
+const describe = (sample) =>
+  `${sample.seconds.toFixed(1)} s (browser ${sample.browser}, server ${sample.server ?? 'none'}, check ${sample.checkSeconds?.toFixed(1) ?? 'none'}), ${sample.peakMB} MB`;
 console.log(JSON.stringify(result.machine));
 for (let round = 0; round < Number(args.rounds); round++) {
   const shift = (Number(args.offset) + round) % ids.length;
@@ -143,15 +159,46 @@ for (let round = 0; round < Number(args.rounds); round++) {
     const sample = {round, ...(await build(id))};
     (result.builds[id] ??= []).push(sample);
     result.output[id] = outputHash(id);
-    console.log(
-      `round ${round + 1} ${id}: ${sample.seconds.toFixed(1)} s (browser ${sample.browser}, server ${sample.server ?? 'none'}, check ${sample.checkSeconds?.toFixed(1) ?? 'none'}), ${sample.peakMB} MB`,
-    );
-    if (args.out) fs.writeFileSync(args.out, JSON.stringify(result, null, 2));
+    console.log(`round ${round + 1} ${id}: ${describe(sample)}`);
+    if (VARIANTS[id].compared) {
+      edit(VARIANTS[id].root, {template: round, code: round});
+      const again = {round, ...(await build(id, {keepCache: true}))};
+      restore();
+      (result.incremental[id] ??= []).push(again);
+      result.incrementalOutput[id] = outputHash(id);
+      console.log(`round ${round + 1} ${id}, incremental: ${describe(again)}`);
+    }
+    save();
   }
 }
-const reference = result.output['ngp']?.hash;
-for (const id of ids.filter((id) => reference && id.startsWith('full-send') && !VARIANTS[id].browserOnly)) {
-  const same = result.output[id].hash === reference;
-  console.log(`${id}'s output ${same ? 'is identical to' : 'DIFFERS from'} ngp's (${result.output[id].files} files)`);
-  if (!same) process.exitCode = 1;
+const same = (outputs, id) => outputs[id].hash === outputs['ngp']?.hash;
+for (const id of ids.filter((id) => result.output['ngp'] && id.startsWith('full-send') && !VARIANTS[id].browserOnly)) {
+  const isSame = same(result.output, id) && (!VARIANTS[id].compared || same(result.incrementalOutput, id));
+  console.log(`${id}'s output ${isSame ? 'is identical to' : 'DIFFERS from'} ngp's (${result.output[id].files} files)`);
+  if (!isSame) process.exitCode = 1;
+}
+
+if (Number(args.edits)) {
+  const variants = ids
+    .filter((id) => VARIANTS[id].compared)
+    .map((id) => {
+      const {root, app, options} = VARIANTS[id];
+      const config = `vite.config.bench-serve-${id}.mts`;
+      const source = fs.readFileSync(path.join(import.meta.dirname, `vite.config.serve-${options ? 'ngp' : 'analog'}.mts`), 'utf8');
+      fs.writeFileSync(path.join(app, config), options ? replaceOnce(source, 'ngp({ ', `ngp({ ${options}`) : source);
+      return {id, root, app, config};
+    });
+  await serveAll({
+    variants,
+    rounds: Number(args.rounds),
+    offset: Number(args.offset),
+    edits: Number(args.edits),
+    memory: treeMemory,
+    onSample(id, sample) {
+      (result.serve[id] ??= []).push(sample);
+      const {cold, warm} = sample;
+      console.log(`round ${sample.round + 1} ${id}, dev server: cold ${cold.firstMs} ms, ${cold.settledMB} MB; warm ${warm.firstMs} ms, ${warm.settledMB} MB; template ${warm.templateMs}; code ${warm.codeMs}; after ${warm.afterMB} MB`);
+      save();
+    },
+  });
 }

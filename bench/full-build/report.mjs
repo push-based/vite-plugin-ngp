@@ -1,4 +1,4 @@
-// Merges the runners' result files into one Markdown table: node report.mjs <result.json...>
+// Merges the runners' result files into Markdown tables: node report.mjs <result.json...>
 import * as fs from 'node:fs';
 
 const median = (values) => {
@@ -16,17 +16,30 @@ const LABELS = {
   'full-send-tsrs-browser': 'full-send, browser only, tsrs check',
 };
 const results = process.argv.slice(2).map((file) => JSON.parse(fs.readFileSync(file, 'utf8')));
-console.log('| Variant | Full build | Range | Browser | Server | Type check | Peak memory | Builds |\n|---|---|---|---|---|---|---|---|');
+for (const [kind, title] of [['builds', 'Full build'], ['incremental', 'Incremental build, one page changed']]) {
+  console.log(`\n### ${title}\n\n| Variant | Time | Range | Browser | Server | Type check | Peak memory | Builds |\n|---|---|---|---|---|---|---|---|`);
+  for (const [id, label] of Object.entries(LABELS)) {
+    const builds = results.flatMap((r) => r[kind]?.[id] ?? []);
+    if (!builds.length) continue;
+    const of = (key) => median(builds.map((b) => b[key]));
+    const all = builds.map((b) => b.seconds);
+    console.log(
+      `| ${label} | **${of('seconds').toFixed(1)} s** | ${Math.min(...all).toFixed(1)}–${Math.max(...all).toFixed(1)} | ${of('browser').toFixed(1)} s | ${builds[0].server === undefined ? 'none' : `${of('server').toFixed(1)} s`} | ${builds[0].checkSeconds === null ? 'none' : `${of('checkSeconds').toFixed(1)} s`} | ${(of('peakMB') / 1024).toFixed(1)} GB | ${builds.length} |`,
+    );
+  }
+}
+console.log('\n### Dev server\n\n| Variant | Cold start | Warm start | Template edit | Class edit | Memory, cold | Memory, warm | After the edits | Sessions |\n|---|---|---|---|---|---|---|---|---|');
 for (const [id, label] of Object.entries(LABELS)) {
-  const builds = results.flatMap((r) => r.builds[id] ?? []);
-  if (!builds.length) continue;
-  const of = (key) => median(builds.map((b) => b[key]));
-  const all = builds.map((b) => b.seconds);
+  const sessions = results.flatMap((r) => r.serve?.[id] ?? []);
+  if (!sessions.length) continue;
+  const of = (get) => median(sessions.flatMap(get));
+  const seconds = (get) => `**${(of(get) / 1000).toFixed(2)} s**`;
+  const gigabytes = (get) => `${(of(get) / 1024).toFixed(2)} GB`;
   console.log(
-    `| ${label} | **${of('seconds').toFixed(1)} s** | ${Math.min(...all).toFixed(1)}–${Math.max(...all).toFixed(1)} | ${of('browser').toFixed(1)} s | ${builds[0].server === undefined ? 'none' : `${of('server').toFixed(1)} s`} | ${builds[0].checkSeconds === null ? 'none' : `${of('checkSeconds').toFixed(1)} s`} | ${(of('peakMB') / 1024).toFixed(1)} GB | ${builds.length} |`,
+    `| ${label} | ${seconds((s) => s.cold.firstMs)} | ${seconds((s) => s.warm.firstMs)} | ${of((s) => s.warm.templateMs).toFixed(0)} ms | ${of((s) => s.warm.codeMs).toFixed(0)} ms | ${gigabytes((s) => s.cold.settledMB)} | ${gigabytes((s) => s.warm.settledMB)} | ${gigabytes((s) => s.warm.afterMB)} | ${sessions.length} |`,
   );
 }
-console.log('\nMedian seconds per runner:\n');
+console.log('\nMedian seconds of a full build per runner:\n');
 for (const r of results) {
   const each = Object.entries(r.builds).map(([id, builds]) => `${id} ${median(builds.map((b) => b.seconds)).toFixed(1)}`);
   const same = Object.keys(r.output).every((id) => !id.startsWith('full-send') || id.endsWith('-browser') || r.output[id].hash === r.output['ngp']?.hash);
