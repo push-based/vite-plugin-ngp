@@ -12,6 +12,7 @@
 //   --today  the app as its repository has it, installed with `npm ci`. This puts it on Analog.
 //   --next   the app after pin.mjs, with the packed plugin
 //   --only   the variants to run, with commas between them
+//   --builds how often each variant builds, if not as often as it serves (--rounds)
 //   --edits  how often the dev server's page is edited in each way, 0 to leave the dev server out
 import {execFileSync, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -32,16 +33,17 @@ const {values: args} = parseArgs({
     out: {type: 'string'},
     only: {type: 'string', default: 'analog,ngp,full-send-tsrs,full-send-unchecked'},
     edits: {type: 'string', default: '5'},
+    builds: {type: 'string', default: '0'},
   },
 });
 if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next));
-/** The ones with `compared` also build incrementally and serve. */
+/** The ones with `compared` also build incrementally and serve, and those with `serves` only serve. */
 const VARIANTS = {
   analog: {root: args.today, config: 'vite.config.analog.mts', check: false, compared: true},
   ngp: {root: args.next, options: "typeChecker: 'tsrs', ", compared: true},
   'full-send': {root: args.next, options: "compiler: 'full-send', "},
   'full-send-tsrs': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", compared: true},
-  'full-send-unchecked': {root: args.next, options: "compiler: 'full-send', typeCheck: false, ", check: false},
+  'full-send-unchecked': {root: args.next, options: "compiler: 'full-send', typeCheck: false, ", check: false, serves: true},
   // The browser bundle alone.
   'analog-browser': {root: args.today, config: 'vite.config.analog.mts', check: false, browserOnly: ['  builder: {},\n', '']},
   'full-send-tsrs-browser': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", browserOnly: ["ssr: { allowedHosts: ['localhost'] }", 'ssr: false']},
@@ -154,7 +156,7 @@ const save = () => args.out && fs.writeFileSync(args.out, JSON.stringify(result,
 const describe = (sample) =>
   `${sample.seconds.toFixed(1)} s (browser ${sample.browser}, server ${sample.server ?? 'none'}, check ${sample.checkSeconds?.toFixed(1) ?? 'none'}), ${sample.peakMB} MB`;
 console.log(JSON.stringify(result.machine));
-for (let round = 0; round < Number(args.rounds); round++) {
+for (let round = 0; round < Number(args.builds ?? args.rounds); round++) {
   const shift = (Number(args.offset) + round) % ids.length;
   for (const id of [...ids.slice(shift), ...ids.slice(0, shift)]) {
     const sample = {round, ...(await build(id))};
@@ -181,7 +183,7 @@ for (const id of ids.filter((id) => result.output['ngp'] && id.startsWith('full-
 
 if (Number(args.edits)) {
   const variants = ids
-    .filter((id) => VARIANTS[id].compared)
+    .filter((id) => VARIANTS[id].compared || VARIANTS[id].serves)
     .map((id) => {
       const {root, app, options} = VARIANTS[id];
       const config = `vite.config.bench-serve-${id}.mts`;
