@@ -835,15 +835,24 @@ code {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
-  gap: var(--space-12);
-  padding-block: var(--space-24);
+  gap: var(--space-16);
+  padding-block: var(--space-20);
 }
 
 .hero__title {
   margin: 0;
   color: var(--color-text-heading);
   letter-spacing: -0.03em;
-  max-width: 14ch;
+  max-width: 16ch;
+  text-wrap: balance;
+}
+
+/* The two things the plugin joins, in the brand's violet running into its red. */
+.hero__accent {
+  background: linear-gradient(90deg, var(--color-primary-600), var(--color-secondary-500));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .hero__lead {
@@ -857,14 +866,79 @@ code {
   gap: var(--space-3);
 }
 
-.hero__logo {
-  display: block;
-  width: 15rem;
+.hero__watch svg {
+  color: var(--color-brand-hover);
 }
 
-.hero__logo svg {
-  width: 100%;
-  height: auto;
+/* The hero's picture of what the plugin is: your app above, Vite below, the plugin between them. */
+.bridge {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 19rem;
+}
+
+.bridge__side {
+  padding: var(--space-5);
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.bridge__label {
+  margin: 0 0 var(--space-3);
+  font-weight: 600;
+  color: var(--color-text-heading);
+}
+
+.bridge__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bridge__chips li {
+  padding: var(--space-0-5) var(--space-2-5);
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-100);
+  font: 500 0.75rem/1.25rem var(--font-mono);
+  color: var(--color-text);
+}
+
+.bridge__span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.bridge__line {
+  width: 2px;
+  height: var(--space-8);
+  background: linear-gradient(var(--color-primary-300), var(--color-secondary-300));
+}
+
+.bridge__line:last-child {
+  background: linear-gradient(var(--color-secondary-300), var(--color-primary-300));
+}
+
+.bridge__logo {
+  display: flex;
+}
+
+.bridge__call {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-primary-200);
+  border-radius: var(--radius-full);
+  background: var(--color-primary-50);
+  color: var(--color-primary-700);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
 }
 
 .brand app-logo {
@@ -901,15 +975,6 @@ code {
   max-width: none;
 }
 
-.fact__value {
-  margin: 0;
-  font-size: 2rem;
-  line-height: 2.5rem;
-  font-weight: 600;
-  color: var(--color-text-heading);
-  letter-spacing: -0.02em;
-}
-
 .step__number {
   display: inline-grid;
   place-items: center;
@@ -933,12 +998,228 @@ code {
   margin-bottom: var(--space-4);
 }
 
-/* Home: What works */
-
-.features__lead {
-  max-width: 40rem;
-  margin: 0 0 var(--space-6);
+/* Home: a section's opening paragraph, under its title. */
+.section h2 + .section__lead {
+  margin-top: calc(-1 * var(--space-4));
 }
+
+.section__lead {
+  max-width: 44rem;
+  margin: 0 0 var(--space-8);
+}
+
+/* A section the page links to stops below the sticky header. */
+.section[id] {
+  scroll-margin-top: var(--space-16);
+}
+
+/* Home: What it is. Three rules as cards, then what the plugin does next to what it leaves alone. */
+.rules {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0 0 var(--space-6);
+  padding: 0;
+  list-style: none;
+}
+
+.rules .pb-card {
+  max-width: none;
+}
+
+.rule__number {
+  font: 600 0.8125rem/1.25rem var(--font-mono);
+  color: var(--color-brand-hover);
+}
+
+.rule .pb-card-title {
+  padding-top: 0;
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+}
+
+.scope {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--color-neutral-100);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.scope__column {
+  padding: var(--space-8);
+}
+
+.scope__column + .scope__column {
+  border-left: 1px solid var(--color-neutral-100);
+  background: var(--color-neutral-50);
+}
+
+.scope__title {
+  margin: 0 0 var(--space-4);
+  font: 600 0.8125rem/1.25rem var(--font-mono);
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.scope__list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+}
+
+.scope__list--does li {
+  position: relative;
+  padding-left: var(--space-7);
+}
+
+/* A drawn tick, in the brand's violet. */
+.scope__list--does li::before {
+  content: '';
+  position: absolute;
+  left: var(--space-1);
+  top: 0.3rem;
+  width: 0.4rem;
+  height: 0.75rem;
+  border: solid var(--color-brand-hover);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.scope__list--leaves div {
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.scope__list--leaves dt {
+  color: var(--color-text-heading);
+  font-weight: 500;
+}
+
+.scope__list--leaves dd {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+/* Home: Setup. A tab per place a reader starts from; each panel is its text beside its code. The
+   tabs look like the create command's, so the page has one kind of tab. */
+.starts {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.starts__tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding-inline: var(--space-4);
+  /* The line under the tabs is drawn inside the strip, so the selected tab's underline can sit on
+     it without a negative margin: that made the strip a pixel taller inside than outside, and it
+     scrolled up and down. */
+  box-shadow: inset 0 -1px 0 var(--color-border);
+  background: var(--color-surface-subtle);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.starts__tab {
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--color-text-muted);
+  font: 600 0.9375rem/1.5rem var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.starts__tab:hover {
+  color: var(--color-text-heading);
+}
+.starts__tab[aria-selected='true'] {
+  color: var(--color-text-heading);
+  border-bottom-color: var(--color-brand);
+}
+.starts__tab:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+.starts__panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-10);
+  align-items: start;
+  padding: var(--space-8);
+}
+.starts__panel[hidden] {
+  display: none;
+}
+.starts__title {
+  margin: 0 0 var(--space-3);
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  color: var(--color-text-heading);
+}
+.starts__text > p {
+  margin: 0 0 var(--space-4);
+}
+.starts__notes {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+}
+.starts__notes li {
+  padding-left: var(--space-4);
+  border-left: 2px solid var(--color-primary-200);
+}
+.starts__text code {
+  white-space: nowrap;
+}
+.starts__notes strong {
+  color: var(--color-text-heading);
+}
+.starts__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  font-weight: 500;
+}
+.starts__links a::after {
+  content: ' →';
+  content: ' →' / '';
+}
+.starts__code > :first-child {
+  margin-top: 0;
+}
+.starts__code > :last-child {
+  margin-bottom: 0;
+}
+.starts__code .create-command {
+  max-width: none;
+  margin-bottom: var(--space-3);
+}
+
+/* Home: Setup. The steps of one request sit under the picker. */
+.steps__title {
+  margin: var(--space-12) 0 var(--space-4);
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  color: var(--color-text-heading);
+}
+
+/* Home: What works */
 
 .features {
   display: grid;
@@ -1638,10 +1919,6 @@ code {
   .hero__inner {
     padding-block: var(--space-12);
   }
-  .hero__logo {
-    width: 7rem;
-    order: -1;
-  }
   .docs {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-6);
@@ -1818,6 +2095,75 @@ code {
   flex: 1 1 18rem;
 }
 
+/* A card says what was measured, then the plugin's number over the other tool's, so no number
+   stands without its app and its comparison. */
+.fact__label {
+  margin: 0;
+  font: 600 0.75rem/1.25rem var(--font-mono);
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.fact__pair {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+.fact__pair div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.fact__pair dd {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.fact__pair dt {
+  font: 500 0.8125rem/1.25rem var(--font-mono);
+}
+
+/* The plugin's number sits over its name at every card width; the other tool's stays on one line. */
+.fact__pair .fact__ours {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.fact__ours dd {
+  font-size: 2rem;
+  line-height: 2.5rem;
+  color: var(--color-text-heading);
+}
+
+.fact__ours dt {
+  color: var(--color-brand-hover);
+}
+
+.fact__theirs dd {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  color: var(--color-text-muted);
+}
+
+.fact__theirs dt {
+  color: var(--color-text-muted);
+}
+
+.measured__app {
+  margin: 0 0 var(--space-4);
+}
+
+.measured__run .facts--four .pb-card {
+  flex: 1 1 13.5rem;
+  padding: var(--space-6);
+}
+
 .fact__source {
   margin-top: auto;
   padding-top: var(--space-2);
@@ -1900,15 +2246,18 @@ code {
   display: flex;
   gap: var(--space-1);
   padding-inline: var(--space-2);
-  border-bottom: 1px solid var(--color-border);
+  /* The line under the tabs is drawn inside the strip, so the selected tab's underline can sit on
+     it without a negative margin: that made the strip a pixel taller inside than outside, and it
+     scrolled up and down. */
+  box-shadow: inset 0 -1px 0 var(--color-border);
   background: var(--color-surface-subtle);
   overflow-x: auto;
+  overflow-y: hidden;
 }
 .create-command__tab {
   padding: var(--space-2) var(--space-3);
   border: 0;
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
   background: none;
   color: var(--color-text-muted);
   font: 500 0.8125rem/1.25rem var(--font-mono);
@@ -1998,12 +2347,9 @@ code {
   gap: var(--space-2) var(--space-6);
   margin-top: var(--space-6);
 }
-/* Phones: drop the hero's logo and tighten the hero, so the headline, the lead, the command and
-   the buttons fill the first screen. The header carries the logo already. */
+/* Phones: tighten the hero, so the headline, the lead, the command and the buttons fill the first
+   screen. */
 @media (max-width: 34rem) {
-  .hero__logo {
-    display: none;
-  }
   .hero__inner {
     padding-block: var(--space-8);
   }
@@ -2028,72 +2374,252 @@ code {
     content: none;
   }
 }
-/* Home: "When to use which". Four cards, one per tool. On wide screens each card spans the same
-   six rows of the parent grid (subgrid: name, four facts, note), so "Compiles", "Compiler" and the rest line up across cards
-   and read like a table's rows. On phones they stack, one card per tool, with no sideways scroll. */
-.alts__lead {
-  margin: calc(-1 * var(--space-4)) 0 var(--space-6);
-  max-width: 44rem;
+
+/* Home: the livestream. A poster that becomes the player when pressed, with the recording's
+   chapters beside it. Nothing is asked of YouTube before that. */
+.stream {
+  border-block: 1px solid var(--color-border);
+  background:
+    radial-gradient(50rem 26rem at 100% 0%, var(--color-primary-50), transparent 70%),
+    var(--color-surface-subtle);
 }
-.alts {
+.stream__inner {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-4);
-  margin: 0 0 var(--space-6);
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: var(--space-8);
+  align-items: start;
+}
+.stream__player {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  background: var(--color-primary-700);
+  box-shadow: var(--shadow-md);
+  scroll-margin-top: var(--space-20);
+}
+.stream__player iframe,
+.stream__poster,
+.stream__poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.stream__poster img {
+  object-fit: cover;
+}
+.stream__play {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  display: grid;
+  place-items: center;
+  width: var(--space-16);
+  height: var(--space-16);
+  border-radius: var(--radius-full);
+  background: #ffffff;
+  color: var(--color-primary-600);
+  box-shadow: var(--shadow-md);
+  transform: translate(-50%, -50%);
+  transition: transform .2s ease-out;
+}
+.stream__poster:hover .stream__play {
+  transform: translate(-50%, -50%) scale(1.08);
+}
+.stream__poster:focus-visible {
+  outline: none;
+}
+.stream__poster:focus-visible .stream__play {
+  box-shadow: var(--shadow-focus), var(--shadow-md);
+}
+.stream__chapters-title {
+  margin: 0 0 var(--space-2);
+  font: 600 0.8125rem/1.25rem var(--font-mono);
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+.stream__chapters ol {
+  margin: 0;
   padding: 0;
   list-style: none;
 }
-.alts .alt {
+.stream__chapters li + li {
+  border-top: 1px solid var(--color-neutral-200);
+}
+.stream__chapters li a {
   display: grid;
-  grid-row: span 6;
-  grid-template-rows: subgrid;
+  grid-template-columns: 4.25rem minmax(0, 1fr);
   gap: var(--space-3);
-  max-width: none;
-  padding: var(--space-6);
-}
-.alt--ours {
-  border-color: var(--color-primary-400);
-}
-.alt__name {
-  padding-top: 0;
-  font-family: var(--font-mono);
+  padding-block: var(--space-3);
+  color: var(--color-text-heading);
   font-size: 0.9375rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+  line-height: 1.375rem;
+  text-decoration: none;
 }
-.alt__facts {
-  display: grid;
-  grid-row: span 4;
-  grid-template-rows: subgrid;
-  margin: 0;
+.stream__time {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-brand-hover);
 }
-.alt__facts dt {
-  font-size: 0.75rem;
-  line-height: 1rem;
+.stream__who {
+  display: block;
+  font-size: 0.8125rem;
   color: var(--color-text-muted);
 }
-.alt__facts dd {
-  margin: var(--space-0-5) 0 0;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  color: var(--color-text);
+.stream__chapters li a:hover .stream__chapter {
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-300);
+  text-underline-offset: 0.2em;
 }
-.alt__note {
-  margin: 0;
-  font-size: 0.75rem;
-  line-height: 1rem;
-  color: var(--color-text-muted);
+.stream__chapters li a:hover .stream__who {
+  text-decoration: none;
 }
-.alts__loses {
+.stream__chapters li a:focus-visible {
+  outline: none;
+  border-radius: var(--radius-base);
+  box-shadow: var(--shadow-focus);
+}
+.stream__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin-top: var(--space-4);
+}
+:root[data-theme='dark'] .stream {
+  background:
+    radial-gradient(50rem 26rem at 100% 0%, color-mix(in srgb, var(--color-primary-500) 14%, transparent), transparent 70%),
+    var(--color-surface-subtle);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .stream {
+    background:
+      radial-gradient(50rem 26rem at 100% 0%, color-mix(in srgb, var(--color-primary-500) 14%, transparent), transparent 70%),
+      var(--color-surface-subtle);
+  }
+}
+
+/* Home: the FAQ. One toggle per question across the page's width, the first one open. A
+   <details>, so it works before the page hydrates. */
+.faq__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-8);
+  margin: var(--space-8) 0 0;
+}
+.faq__more p {
+  flex: 1 1 24rem;
   max-width: 44rem;
+  margin: 0;
+  color: var(--color-text-muted);
 }
+.faq__more strong {
+  color: var(--color-text-heading);
+}
+.faq__more .pb-btn {
+  flex: none;
+}
+.faq {
+  border-top: 1px solid var(--color-neutral-200);
+}
+.faq__item {
+  border-bottom: 1px solid var(--color-neutral-200);
+  scroll-margin-top: var(--space-20);
+}
+.faq__item summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-block: var(--space-4);
+  cursor: pointer;
+  list-style: none;
+}
+.faq__item summary::-webkit-details-marker {
+  display: none;
+}
+.faq__item summary:focus-visible {
+  outline: none;
+  border-radius: var(--radius-base);
+  box-shadow: var(--shadow-focus);
+}
+.faq__item h3 {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  color: var(--color-text-heading);
+}
+.faq__item summary:hover h3 {
+  color: var(--color-brand-hover);
+}
+/* A drawn chevron that turns over when the answer is open. */
+.faq__chevron {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: var(--space-1);
+  border: solid var(--color-neutral-400);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-25%) rotate(45deg);
+  transition: transform .2s ease-out;
+}
+.faq__item[open] .faq__chevron {
+  transform: translateY(25%) rotate(-135deg);
+}
+.faq__item > p {
+  max-width: 48rem;
+  margin: 0;
+  padding-bottom: var(--space-5);
+}
+@media (prefers-reduced-motion: reduce) {
+  .faq__chevron {
+    transition: none;
+  }
+}
+
 @media (max-width: 64rem) {
-  .alts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .bridge {
+    display: none;
+  }
+  .hero__inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rules {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stream__inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 48rem) {
+  .starts__panel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+    padding: var(--space-5);
+  }
+  .starts__tabs {
+    padding-inline: var(--space-2);
+  }
+  .starts__tab {
+    padding-inline: var(--space-3);
+  }
+  .scope {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .scope__column + .scope__column {
+    border-left: 0;
+    border-top: 1px solid var(--color-neutral-100);
   }
 }
 @media (max-width: 34rem) {
-  .alts {
+  .scope__column {
+    padding: var(--space-5);
+  }
+  .scope__list--leaves div {
     grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
 }

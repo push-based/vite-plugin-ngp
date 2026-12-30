@@ -58,7 +58,7 @@ await cp(path.join(site, 'content/charts'), path.join(client, 'charts'), {recurs
 const today = new Date().toISOString().slice(0, 10);
 // The home page's date is the last commit to its files, not the build's: Google stops trusting
 // lastmod when it changes on every deploy without the page changing.
-const homeUpdated = lastCommit('src/app/pages/home.ts', 'src/app/pages/home.html', 'content/_home-snippet.md');
+const homeUpdated = lastCommit('src/app/pages/home.ts', 'src/app/pages/home.html', 'content/_home-cli.md', 'content/_home-nx.md', 'content/_home-analog.md');
 const urls = [
   {loc: siteUrl, lastmod: homeUpdated || today},
   ...docs.map((d) => ({loc: `${siteUrl}${d.path}/`, lastmod: d.doc.updated || today})),
