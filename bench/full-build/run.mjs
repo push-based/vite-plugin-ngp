@@ -51,6 +51,15 @@ for (const [id, variant] of Object.entries(VARIANTS)) {
   fs.writeFileSync(path.join(variant.app, `vite.config.bench-${id}.mts`), config);
 }
 
+/** The most the build's own process ever held, which Linux keeps count of, in MB. */
+function mainPeak(pid) {
+  try {
+    return Number(/VmHWM:\s+(\d+)/.exec(fs.readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1] ?? 0) / 1024;
+  } catch {
+    return 0;
+  }
+}
+
 /** Resident memory of `root` and everything it started, in MB. */
 function treeMemory(root) {
   const rows = execFileSync('ps', ['-Ao', 'pid=,ppid=,rss='], {encoding: 'utf8'})
@@ -79,7 +88,11 @@ async function build(id) {
   child.stdout.on('data', (chunk) => (output += chunk));
   child.stderr.on('data', (chunk) => (output += chunk));
   let peakMB = 0;
-  const sampler = setInterval(() => (peakMB = Math.max(peakMB, treeMemory(child.pid))), 250);
+  let mainPeakMB = 0;
+  const sampler = setInterval(() => {
+    peakMB = Math.max(peakMB, treeMemory(child.pid));
+    mainPeakMB = Math.max(mainPeakMB, mainPeak(child.pid));
+  }, 250);
   const code = await new Promise((resolve) => child.on('close', resolve));
   const seconds = (performance.now() - started) / 1000;
   clearInterval(sampler);
@@ -89,7 +102,7 @@ async function build(id) {
     console.log(output.slice(-4000));
     throw new Error(`${id}: exit ${code}, or a bundle or the type check is missing from its output`);
   }
-  return {seconds, browser, server, checkSeconds: check ? Number(check) / 1000 : null, peakMB};
+  return {seconds, browser, server, checkSeconds: check ? Number(check) / 1000 : null, peakMB: Math.round(Math.max(peakMB, mainPeakMB))};
 }
 
 /** One hash over every file a build wrote, by path and content. */

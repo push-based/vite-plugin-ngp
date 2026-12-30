@@ -27,6 +27,6 @@ for (const [id, label] of Object.entries(LABELS)) {
 console.log('\nMedian seconds per runner:\n');
 for (const r of results) {
   const each = Object.entries(r.builds).map(([id, builds]) => `${id} ${median(builds.map((b) => b.seconds)).toFixed(1)}`);
-  const same = ['full-send', 'full-send-tsrs', 'full-send-unchecked'].every((id) => r.output[id].hash === r.output['ngp'].hash);
+  const same = Object.keys(r.output).every((id) => !id.startsWith('full-send') || r.output[id].hash === r.output['ngp']?.hash);
   console.log(`- ${r.machine.cpu}, ${r.machine.cores} cores, ${r.machine.memoryGB} GB: ${each.join(', ')}; full-send's output ${same ? 'identical to' : 'DIFFERENT from'} ngp's`);
 }
