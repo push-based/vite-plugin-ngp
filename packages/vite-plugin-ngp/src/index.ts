@@ -339,10 +339,26 @@ class Spans {
 }
 
 /**
- * How long after its write a template update waits for the rest of its save. An editor saving all
- * files, a git checkout or a rename across files writes them within a few milliseconds.
+ * How long after its write a template update waits for the rest of its save, when its template may
+ * need it. An editor saving all files, a git checkout or a rename across files writes them within a
+ * few milliseconds.
  */
 const EDIT_BATCH_MS = 50;
+
+/**
+ * Whether the updates' templates read only members that `source`, the class on the page, names. One
+ * that reads another is half of a save that changes the class too. A name a template declares, such
+ * as a structural directive's, isn't told apart from a member: that costs a wait, not an answer.
+ */
+function readsOnly(updates: HmrUpdate[], source: string): boolean {
+  const named = new Set(source.match(/[\w$\u0080-\uffff]+/g));
+  return updates.every(({code}) =>
+    Array.from(code.matchAll(/\bctx(?:_r\d+)?(?:\.([\w$\u0080-\uffff]+)|\[)/g)).every(([, name]) => name && (named.has(name) || CONTEXT_NAMES.has(name))),
+  );
+}
+
+/** What an `@for` or an `ng-template` view's own context holds. */
+const CONTEXT_NAMES = new Set(['$implicit', '$index', '$count']);
 
 /**
  * How long a template update waits for the watcher to report a class change that's already on
@@ -735,26 +751,38 @@ function compilerPlugin(
     // Counted from the write, not the watcher's report: on macOS the report alone often takes
     // longer than the window.
     const written = (await fs.promises.stat(file).catch(() => null))?.mtimeMs ?? Date.now();
+    const saved = Math.min(written, Date.now()) + EDIT_BATCH_MS;
     // Timed apart from the wait: on a starved machine the stat alone has taken 26 ms.
     spans?.lap('stat');
-    const wait = Math.min(EDIT_BATCH_MS, written + EDIT_BATCH_MS - Date.now());
-    if (wait > 0) {
-      await new Promise((resolve) => setTimeout(resolve, wait));
-    }
-    spans?.lap('wait');
-    const page = await pageClass(owner);
-    spans?.lap('class');
-    if (page === 'reloading') {
-      // The page reloads for the class change, and then loads this template with it.
-      invalidate();
-      return;
-    }
     try {
-      if (page === 'unknown') {
-        throw new Error(`${path.basename(owner)} changed on disk, and the watcher never reported it`);
+      let updates: HmrUpdate[] | undefined;
+      /** The class change the updates were made after. */
+      let madeAfter: TsEdit | undefined;
+      // Until nothing about the class has changed since the updates were made.
+      for (;;) {
+        const page = await pageClass(owner);
+        if (page === 'reloading') {
+          // The page reloads for the class change, and then loads this template with it.
+          invalidate();
+          return;
+        }
+        if (page === 'unknown') {
+          throw new Error(`${path.basename(owner)} changed on disk, and the watcher never reported it`);
+        }
+        spans?.lap('class');
+        const edit = tsEdits.get(owner);
+        if (updates && madeAfter === edit) {
+          break;
+        }
+        updates = await ngp.hmrUpdates(owner, file);
+        madeAfter = edit;
+        spans?.lap('emit');
+        const wait = readsOnly(updates, lastSeen(owner) ?? '') ? 0 : saved - Date.now();
+        if (wait > 0) {
+          await new Promise((resolve) => setTimeout(resolve, wait));
+        }
+        spans?.lap('wait');
       }
-      const updates = await ngp.hmrUpdates(owner, file);
-      spans?.lap('emit');
       if (updates.length > 0) {
         await sendUpdates(environment, owner, updates, timestamp, spans);
         return;

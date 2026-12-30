@@ -1738,3 +1738,23 @@ The config says almost nothing, because the library build reads `ng-package.json
 **Cost.** A second build path, with ng-packagr's manifest rules copied by hand. When ng-packagr changes one, this keeps the old one and nothing fails. One more optional peer, held at `^0.30.0` because `0.31` needs Rolldown `^1.5.0` and Vite 8.3.4 brings 1.2.14. It's on next only: a 22.3 release can't have it. It rests on a compile mode with one spec file upstream, and here on one fixture library and a second one with `@defer`, host directives and i18n messages, each compared with ng-packagr `22.4.0-next.0` once, by hand. The test checks the layout and the contents and builds an app against the package, but doesn't run ng-packagr. Known gaps: an import cycle between an NgModule's component and a component its template uses builds without `NG3003`; `url()` in styles isn't inlined; `ng-package.js`, `lib.cssUrl`, `lib.styleIncludePaths` and `lib.sass` aren't read; there's no output cache. `--watch` writes the old template or stylesheet after an edit to one. Untried: Windows, Nx's executors. The manifest differs from ng-packagr's in one place on purpose: no `tslib` dependency, because these bundles don't import it.
 
 **Revisit when** Angular's compliance suite runs ngp's partial mode, which is when the docs can stop telling people to compare with ng-packagr first; when ng-packagr builds on ngp itself; when Vite brings a Rolldown that `rolldown-plugin-dts` `0.31` accepts; or when the first real library shows a difference.
+
+## 139. Hold a template update only when it needs the class to change, and check types once the page is back
+
+*30 December 2026. 136 to 138 are taken by open pull requests. Narrows 48, and changes 53 for checks after an edit.*
+
+**Decision.** Two waits after an edit now depend on what the edit does.
+
+A template update goes out at once if every member it reads is named in the class the page has. The plugin finds the members in the update module ngp generated (`ctx.count`, `ctx_r1.count`) and looks for each name among the words of the class file the browser last loaded. An update that reads any other name waits as before, until 50 ms after the template was written. Before either is sent, the plugin checks again that the class on the page is the latest one on disk, as in [decision 35](#35-hold-a-template-update-only-while-the-pages-class-is-out-of-date), and makes the update again if the class changed in place meanwhile.
+
+A type-check after an edit starts once 200 ms have passed without another edit and the server has been quiet for 100 ms, or 2 s after the 200 ms at the latest. It used to start 300 ms after the edit.
+
+**Why.** On an app of 26,000 modules, on five GitHub runners with four cores and three sessions each, with `typeChecker: 'tsrs'`: a template edit went from 67 to 23 ms until it's on the page, and an edit of a component's class from 1,011 to 730 ms. The two versions ran on different runners, and the second five were slower: a cold start took 16.6 s there, against 12.5 s. So the class edit gained more than that shows. Runs 52813855475 and 52822143526 of the `bench-full-build` workflow, on the branch `bench/full-send-refresh`.
+
+The 50 ms are there for one case: a save that writes the template and then the class, where the template uses something only the new class has. Its update would throw on the page's class, and the page would reload after an error. A template that only reads what the class already names can't fail that way, and that's nearly every template edit. Reading the names from ngp's output, not from the template, leaves the parsing to ngp.
+
+The type-check takes every core it can get. After an edit that reloads the page, 300 ms falls inside the reload on a machine with four cores.
+
+**Cost.** A name can stay while its meaning changes: a save that turns `count` from a signal into a number, template first, can show the wrong value or an error for the moment until the class's reload. The check of the class on disk right before sending leaves only the milliseconds between the two writes for that. A word in the class file that isn't a member counts as one, with the same effect. A template that reads a structural directive's own context (`ctx.ngIf`) waits without needing to. A type error after an edit that reloads the page is reported as much later as the reload runs past 200 ms, and up to 2 s later in an app that always has a request open, such as an event stream.
+
+**Revisit when** `.ts` edits can be applied in place. Then one update can carry both files, and nothing has to wait.

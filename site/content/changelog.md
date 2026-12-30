@@ -7,6 +7,15 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 30 December 2026
+
+### Dev server
+
+- **A template edit is on the page in about 23 ms, down from 67.** The plugin held every template update for 50 ms in case the same save also changed the component's class. It now holds one only when the template reads a member the class doesn't have yet. See [How it works](how-it-works#component-hmr).
+- **An edit of a component's class shows up sooner, by more than a quarter.** The type-check after it used to start while the page was still reloading, and took the cores the reload needed. It now starts when the server has gone quiet, 2.2 seconds after the edit at the latest. In the same app: 730 ms, down from 1,011. See [Type-checking](type-checking).
+
+Both were measured on GitHub's four-core runners, on an app of 26,000 modules.
+
 ## 28 December 2026
 
 ### Migrating
