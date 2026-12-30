@@ -6,9 +6,9 @@
 // the compiler over the program as soon as it starts, and the transform hook hands out what's
 // ready. Three things follow from having the whole program early:
 //
-// - the type-check starts then, beside the bundling, instead of once every module is transformed;
-// - the compiler closes then, so its analysis, most of a big build's memory, is gone before
-//   Rolldown reaches its own peak;
+// - the compiler, the type-check and Rolldown run one after the other, each on every core, so a big
+//   build holds the memory of one of them at a time;
+// - a type error stops the build before Rolldown has rendered anything;
 // - the browser and server bundles take the same modules, which compile the same way in a build.
 //
 // The program is compiled from the files on disk, or from their replacements. A module another
@@ -70,8 +70,8 @@ export class AheadProgram {
   /** The files a compile leaves as they are, once the analyzer has listed them. */
   private readonly unchanged = new Set<string>();
   private readonly compiler: Promise<NgpCompiler>;
-  /** Set once the analyzer has listed the program. Resolves when the compiler is closed. */
-  private freed: Promise<void> | null = null;
+  /** Resolves when the compiler and the check are done and their memory is back with the system. */
+  private readonly freed: Promise<unknown>;
   /** How many environments build from it, and how many of those have each module. */
   private readonly environments: number;
   private readonly takenBy = new Map<string, number>();
@@ -96,18 +96,21 @@ export class AheadProgram {
       () => this.closing,
     );
     this.checked = options.check && blocks.then((b) => options.check!.run(b));
-    // Awaited at the end of the build, if it gets that far.
-    this.checked?.catch(() => {});
+    // What it found is reported at the end of the build, if it gets that far.
+    const checked = this.checked?.then(
+      () => options.log?.('checked the types'),
+      () => {},
+    );
+    this.freed = Promise.allSettled([this.done, checked]);
   }
 
   /**
    * The module as compiled from disk, or null when it can't be: it isn't there, or doesn't compile.
    *
-   * One asked for while the analyzer is still going through the program is compiled right away.
-   * After that everyone waits until the program is compiled and the compiler has given its memory
-   * back. Rolldown takes as much memory for a module as the compiler does, and going through the
-   * modules while the compiler still held its own made the build's peak a fifth higher. No time is
-   * lost by waiting: Vite would only take Node's main thread, which the compiles need.
+   * It waits until the program is compiled, the compiler has given its memory back and the
+   * type-check is through. Once it can, Rolldown reads the whole program within half a second, and
+   * it holds that to the end, so whatever still runs then adds its memory to Rolldown's. The
+   * compiler and the checker keep the cores busy in the meantime.
    */
   async module(file: string): Promise<CompiledModule | null> {
     await this.freed;
@@ -154,7 +157,6 @@ export class AheadProgram {
     const {check, log} = this.options;
     const compiler = await this.compiler;
     const blocks: string[] = [];
-    let free = () => {};
     log?.('opened');
     try {
       const program = new Set<string>();
@@ -173,7 +175,6 @@ export class AheadProgram {
         }
       }
       log?.(`analyzed ${program.size} files, compiled ${this.modules.size} modules`);
-      this.freed = new Promise((resolve) => (free = resolve));
       // Each module's block is written as it's compiled. The app's other files are only checked.
       if (check) {
         blocks.push(...(await compiler.writeTypeCheckBlocks(checked.filter((file) => !program.has(file)), (file) => check.blockPath(file))));
@@ -192,10 +193,7 @@ export class AheadProgram {
       return blocks;
     } finally {
       this.closed = true;
-      this.closing = compiler.close().then(() => {
-        free();
-        log?.('closed the compiler');
-      });
+      this.closing = compiler.close().then(() => log?.('closed the compiler'));
     }
   }
 

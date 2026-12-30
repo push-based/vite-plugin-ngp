@@ -283,6 +283,10 @@ interface CompilerApi extends StylesPluginContext {
   cache(): OutputCache | null;
   /** Has this environment's build take its modules from the program others use too. */
   shareProgram(shared: SharedProgram): void;
+  /** Whether a build's type-check runs while Rolldown renders the chunks. One compiled ahead is done by then. */
+  checksWhileRendering(): boolean;
+  /** Waits for a build's type-check. Type errors fail the build. */
+  reportTypeCheck(context: {error(message: string): never}): Promise<void>;
   /** Each component stylesheet in an app module, from the browser compiler's analyzer. */
   componentStyles(file: string): Promise<ComponentStyle[]>;
   /** The `@angular/ssr` files, once Vite's root is known. Null without `@angular/ssr`. */
@@ -380,6 +384,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     : null;
   const plugins: Plugin[] = [
     compiler,
+    typeCheckReportPlugin(compiler.api),
     ...(options.fileReplacements?.length ? [fileReplacementsPlugin(options.fileReplacements, replacements)] : []),
     // Measures component stylesheets before the styles plugin scopes them.
     ...(options.budgets?.length ? [budgetsPlugin(options.budgets, compiler.api)] : []),
@@ -398,7 +403,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     ...(i18n ? [i18n] : []),
     ...(options.ssr && !isVitest()
       ? [
-          angularSsrPlugin(() => compiler.api.angularSsr(), ssrOptionsOf(options)?.allowedHosts ?? ['localhost'], () => polyfills),
+          ...angularSsrPlugin(() => compiler.api.angularSsr(), ssrOptionsOf(options)?.allowedHosts ?? ['localhost'], () => polyfills),
           serverTemplatePlugin(
             () => !compiler.api.angularSsr(),
             () => (i18n?.api as I18nApi | undefined)?.folders() ?? [''],
@@ -413,6 +418,22 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     return [...plugins.map(onlyInDevServer), libraryPlugin(options)];
   }
   return plugins;
+}
+
+/**
+ * Has a build wait for its type-check before it writes anything. It's a plugin of its own because
+ * Rolldown copies every chunk into JavaScript for each plugin with a `generateBundle` hook, and
+ * a build that compiles its program ahead needs none.
+ */
+function typeCheckReportPlugin(api: CompilerApi): Plugin {
+  return {
+    name: 'vite-plugin-ngp:type-check',
+    apply: 'build',
+    applyToEnvironment: (environment) => environment.config.consumer === 'client' && api.checksWhileRendering(),
+    generateBundle() {
+      return api.reportTypeCheck(this);
+    },
+  };
 }
 
 /** The same plugin, left out of `vite build`. */
@@ -600,12 +621,26 @@ function compilerPlugin(
     return (await Promise.race([edit.inPlace, timeout])) ? 'current' : 'reloading';
   }
 
+  async function reportTypeCheck(context: {error(message: string): never}): Promise<void> {
+    const checked = await buildCheck;
+    buildCheck = null;
+    if (!checked) {
+      return;
+    }
+    const report = buildReport(checked, config.root);
+    if (report.error) {
+      context.error(report.error);
+    }
+    config.logger.info(report.info);
+  }
+
   function getChecker(): TypeChecker {
     return (checker ??= new TypeChecker({
       tsconfig: resolveTsconfig(config.root, options.tsconfig, testing),
       outDir: path.join(config.cacheDir, 'vite-plugin-ngp/type-check'),
       cwd: config.root,
       checker: typeChecker,
+      oneShot: isOneShot(),
     }));
   }
 
@@ -895,6 +930,8 @@ function compilerPlugin(
         return compiler ? (await compiler).componentStyles(file) : [];
       },
       angularSsr: () => angularSsr,
+      checksWhileRendering: () => typeCheck && !compilesAhead(),
+      reportTypeCheck,
     },
     // Before Vite's own TypeScript transform: ngp returns TypeScript, and Vite strips the types.
     enforce: 'pre',
@@ -1157,8 +1194,8 @@ function compilerPlugin(
       build = new BuildCompiler(program, () => openCompiler('server', {}));
     },
 
-    // Type errors fail the build. The check starts once every module is transformed, and runs
-    // while Rolldown renders and minifies the chunks. A program compiled ahead has started its own.
+    // The type-check starts once every module is transformed, and runs while Rolldown renders and
+    // minifies the chunks. That of a program compiled ahead is done, so its errors come before that.
     async buildEnd(error) {
       if (startedProgram && !error) {
         await build?.program.done;
@@ -1166,23 +1203,10 @@ function compilerPlugin(
       if (typeCheck && !error && config.command === 'build' && this.environment.config.consumer === 'client') {
         buildCheck = build ? build.checked(runTypeCheck) : runTypeCheck();
         buildCheck.catch(() => {});
+        if (build) {
+          await reportTypeCheck(this);
+        }
       }
-    },
-
-    async generateBundle() {
-      if (!buildCheck) {
-        return;
-      }
-      const checked = await buildCheck;
-      buildCheck = null;
-      if (!checked) {
-        return;
-      }
-      const report = buildReport(checked, config.root);
-      if (report.error) {
-        this.error(report.error);
-      }
-      config.logger.info(report.info);
     },
 
     // Also runs for each environment when the dev server closes: a check still writing to the cache

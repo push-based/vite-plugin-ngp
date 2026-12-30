@@ -101,11 +101,22 @@ The redesign that follows from that last paragraph (`packages/vite-plugin-ngp/sr
 names the program, so a build starts compiling all of it at once instead of waiting for Vite to ask for each module.
 
 - **One compile for both bundles.** Rolldown calls the plugin only for code that mentions Angular or has a decorator.
-- **The type-check starts early**, from blocks the engine writes itself, and runs beside the bundling.
-- **The compiler closes before Rolldown needs the memory.** `memory.rs` has every thread give back what it freed: without
-  that, closing it returned nothing. Modules are held back until then, which took the demo's peak from 6.2 to 5.4 GB.
+- **The compiler, the type-check and Rolldown run one after the other.** Rolldown reads the whole program within half a
+  second once it gets the modules, and holds it to the end. So it gets none until the compiler has closed and the check
+  is through. `memory.rs` has every thread give back what it freed: without that, closing the compiler returned nothing.
+- **The type-check has the machine to itself**, reading blocks the engine wrote. With tsrs it writes no build info: a
+  warm check of the demo takes as long as one without, and writing it costs 0.7 s.
+- **Only plugins that read the output have output hooks.** Rolldown copies every chunk into JavaScript for each of them.
 - **Six threads analyze** (`pool.rs`). They share one lock on the table of file names, and sixteen took longer.
 - **A module another plugin changed** is compiled from its changed code, and the type-check runs again over that.
+
+The demo ([large-angular-vite-demo](https://github.com/push-based/large-angular-vite-demo), 26,000 modules in each
+bundle), type-checked, empty cache, median of three, 30 Dec 2026, Apple M4 Max. Memory is the peak of all processes:
+
+| | Check beside Rolldown | One after the other |
+|---|---:|---:|
+| Browser bundle | 10.2 s, 5.3 GB | 10.9 s, 3.9 GB |
+| Browser and server bundles | 15.2 s, 5.6 GB | 14.9 s, 5.0 GB |
 
 It has a cost: a full-send build no longer caches compiled modules, since reading an entry takes longer than compiling.
 

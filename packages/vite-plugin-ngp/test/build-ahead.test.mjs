@@ -91,7 +91,7 @@ test('a module that does not compile is reported once Vite asks for it', {skip},
 });
 
 /** A compiler that only counts, for the queue and the hand-out themselves. */
-function fakeProgram({files, users = 1, compile = async () => {}}) {
+function fakeProgram({files, users = 1, compile = async () => {}, check = null}) {
   const events = [];
   const compiler = {
     async *analyzeProgram() {
@@ -109,7 +109,7 @@ function fakeProgram({files, users = 1, compile = async () => {}}) {
       events.push('closed');
     },
   };
-  const program = new AheadProgram({open: async () => compiler, concurrency: 2, read: async (file) => `code of ${file}`, finish: (module) => module, check: null}, users);
+  const program = new AheadProgram({open: async () => compiler, concurrency: 2, read: async (file) => `code of ${file}`, finish: (module) => module, check}, users);
   return {program, events};
 }
 
@@ -129,7 +129,7 @@ test('modules are handed out once the compiler is closed, and forgotten once eve
   assert.equal(await browser.transform('/plain.ts', 'code of /plain.ts'), null);
 });
 
-test('a module asked for after the analysis waits until the compiler is closed', async () => {
+test('a module waits until the program is compiled and the compiler closed', async () => {
   let release;
   const held = new Promise((resolve) => (release = resolve));
   const {program, events} = fakeProgram({files: ['/a.ts', '/b.ts'], compile: (file) => (file === '/b.ts' ? held : undefined)});
@@ -140,4 +140,24 @@ test('a module asked for after the analysis waits until the compiler is closed',
   release();
   await asked;
   assert.deepEqual(events, ['compiled /a.ts', 'compiled /b.ts', 'closed', 'handed out /a.ts']);
+});
+
+test('a module waits for the type-check, and is handed out whatever that finds', async () => {
+  for (const finish of ['resolve', 'reject']) {
+    let end;
+    const check = {
+      files: () => [],
+      blockPath: (file) => `${file}.block`,
+      run: () => new Promise((resolve, reject) => (end = {resolve, reject}[finish])),
+      abort: () => {},
+    };
+    const {program, events} = fakeProgram({files: ['/a.ts'], check});
+    const asked = program.module('/a.ts').then(() => events.push('handed out /a.ts'));
+    await program.done;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(events, ['compiled /a.ts', 'closed']);
+    end(finish === 'reject' ? new Error('no checker') : {diagnostics: [], durationMs: 1});
+    await asked;
+    assert.equal(events.at(-1), 'handed out /a.ts');
+  }
 });

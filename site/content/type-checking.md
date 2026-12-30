@@ -80,7 +80,7 @@ npm install -D tsrs
 ngp({typeChecker: 'tsrs'})
 ```
 
-The plugin lists tsrs only as an optional peer dependency, so your app picks the version; the plugin was written against 0.16.0-ts7.1.0-dev.20260929. Without it, the check reports one error naming the option and the install command, in the terminal and the overlay in dev, and `vite build` fails with it. Each checker keeps its own incremental build info, so switching never reads the other's.
+The plugin lists tsrs only as an optional peer dependency, so your app picks the version; the plugin was written against 0.16.0-ts7.1.0-dev.20260929. Without it, the check reports one error naming the option and the install command, in the terminal and the overlay in dev, and `vite build` fails with it. Each checker keeps its own incremental build info, so switching never reads the other's. `vite build` with tsrs keeps none: checking without it takes no longer than checking with it, and writing it does.
 
 **What it buys.** On the repo's bench, from writing a template type error until the dev server's terminal names it, and from removing it until the terminal reports the app clean. Medians of 10 edits per app after 2 warm-ups, on GitHub's 4-core runners on 21 December 2026, one runner per app, with the results in `bench/results/2026-12-21-runner-22.3.x-standalone-*.json` ([Performance](performance#type-errors-in-the-dev-server)):
 
