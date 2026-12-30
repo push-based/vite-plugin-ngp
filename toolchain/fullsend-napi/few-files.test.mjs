@@ -1,5 +1,5 @@
 // `fewFiles` (src/program.rs) against a compiler that takes its entry points from the tsconfig: the
-// same metadata, code and type-check block for every file of a small NgModule app, at the start and
+// same metadata, code, update modules and type-check block for every file of a small NgModule app, at the start and
 // after each edit, and every file whose metadata an edit changed reported as stale.
 //
 //   node --test toolchain/fullsend-napi/few-files.test.mjs     (after build-engines.sh fullsend-native)
@@ -15,7 +15,7 @@ const here = import.meta.dirname;
 const {FullSendCompiler} = createRequire(import.meta.url)(process.env.ENGINE ?? path.join(here, '../out/engines/fullsend-native/ng_fullsend.node'));
 const angular = path.join(here, '../../packages/vite-plugin-ngp/node_modules/@angular');
 
-const CREATED = 0, DELETED = 1;
+const CREATED = 0, DELETED = 1, CHANGED = 2;
 const ngModule = (name, declarations) =>
   `import {NgModule} from '@angular/core';\n${declarations.map(([cls, from]) => `import {${cls}} from '${from}';\n`).join('')}` +
   `@NgModule({declarations: [${declarations.map(([cls]) => cls).join(', ')}], exports: [${declarations.map(([cls]) => cls).join(', ')}]})\nexport class ${name} {}\n`;
@@ -38,13 +38,25 @@ const APP = {
   'libs/shared/highlight.ts': directive('Highlight'),
 };
 
-function app(config) {
+/** No NgModules: an update module then comes from the compiler's own project. */
+const STANDALONE = {
+  'src/main.ts': `import {App} from './app';\nexport const app = App;\nexport const lazy = () => import('./lazy');\n`,
+  'src/app.ts': `import {Component} from '@angular/core';\nimport {Highlight} from './highlight';\nimport {Loop} from './loop';\n@Component({selector: 'app-root', imports: [Highlight, Loop], templateUrl: './app.html'})\nexport class App {}\n`,
+  'src/app.html': `<p highlight plain>{{ 1 }}</p>@defer {<app-loop />}`,
+  // Imports the component that imports it, so both are in one chunk.
+  'src/loop.ts': `import {Component, forwardRef} from '@angular/core';\nimport {App} from './app';\n@Component({selector: 'app-loop', imports: [forwardRef(() => App)], template: '<app-root plain />'})\nexport class Loop {}\n@Component({selector: 'app-second', template: 'second'})\nexport class Second {}\n`,
+  'src/lazy.ts': `import {Component} from '@angular/core';\n@Component({selector: 'app-lazy', template: '<p plain>lazy</p>', standalone: false})\nexport class Lazy {}\n`,
+  'src/highlight.ts': `import {Directive} from '@angular/core';\n@Directive({selector: '[highlight]'})\nexport class Highlight {}\n`,
+  'src/plain.ts': directive('Plain'),
+};
+
+function app(config, files = APP) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'few-files-')));
   const write = (file, text) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
     fs.writeFileSync(path.join(root, file), text);
   };
-  Object.entries(APP).forEach(([file, text]) => write(file, text));
+  Object.entries(files).forEach(([file, text]) => write(file, text));
   fs.mkdirSync(path.join(root, 'node_modules'));
   fs.symlinkSync(angular, path.join(root, 'node_modules/@angular'));
   const compilerOptions = {target: 'es2022', module: 'preserve', moduleResolution: 'bundler', strict: true, paths: {'@shared': ['./libs/shared/index.ts']}};
@@ -61,7 +73,8 @@ function app(config) {
       const {code, diagnostics} = await compiler.processFile(full, fs.readFileSync(full, 'utf8'));
       const metadata = JSON.parse(await compiler.getMetadataForFile(full));
       const owners = metadata.classes.map((cls) => (cls.component ?? cls.directive ?? cls.pipe)?.declaringNgModule?.filePath ?? null);
-      found[file] = {metadata, owners, code, diagnostics, block: await compiler.getTcbForFile(full)};
+      const updates = metadata.classes.map(({className}) => compiler.emitHmrUpdateModule(full, className));
+      found[file] = {metadata, owners, updates, code, diagnostics, block: await compiler.getTcbForFile(full)};
     }
     return found;
   };
@@ -168,6 +181,58 @@ test("leaves installed packages out of the tsconfig's globs, as TypeScript does"
   write('node_modules/package/alone.module.ts', ngModule('PackageModule', [['Alone', '../../src/alone']]));
   await restart();
   assert.deepEqual((await check())['src/alone.ts'], [null]);
+});
+
+test('makes update modules in a program without NgModules, and once one comes', async (t) => {
+  const {root, few, check, write, edit, create, remove, close} = app({files: ['src/main.ts']}, STANDALONE);
+  t.after(close);
+  const update = (file, className) => few.emitHmrUpdateModule(path.join(root, file), className);
+  const send = (file, content) => few.updateFileContent(JSON.stringify([{filePath: path.join(root, file), content}]));
+  // The first thing asked of it, while it still reads the program.
+  assert.match(update('src/app.ts', 'App'), /highlight/);
+  await check();
+  assert.match(update('src/loop.ts', 'Second'), /second/);
+  assert.equal(update('src/highlight.ts', 'Highlight'), null);
+
+  await t.test('from the text it was sent', async () => {
+    const text = STANDALONE['src/loop.ts'].replace(`'second'`, `'edited'`);
+    send('src/loop.ts', text);
+    assert.match(update('src/loop.ts', 'Second'), /edited/);
+    // Opens the second project, which reads the file's old text from disk.
+    write('src/lazy.module.ts', ngModule('LazyModule', [['Lazy', './lazy'], ['Plain', './plain']]));
+    write('src/main.ts', `import './lazy.module';\n${STANDALONE['src/main.ts']}`);
+    few.invalidateFiles(JSON.stringify([{filePath: path.join(root, 'src/lazy.module.ts'), updateType: CREATED}, {filePath: path.join(root, 'src/main.ts'), updateType: CHANGED}]));
+    assert.match(update('src/loop.ts', 'Second'), /edited/);
+    write('src/loop.ts', text);
+    assert.deepEqual((await check())['src/lazy.ts'], ['lazy.module.ts']);
+  });
+  await t.test('as the component was compiled, when its NgModule sets its scope', async () => {
+    const file = path.join(root, 'src/lazy.ts');
+    const compiled = async () => (await few.processFile(file, fs.readFileSync(file, 'utf8'))).code;
+    assert.match(await compiled(), /dependencies: \[i1\.Plain\]/);
+    few.setRemoteScoped(`${file}#Lazy`, true);
+    assert.doesNotMatch(await compiled(), /dependencies/);
+    assert.match(update('src/lazy.ts', 'Lazy'), /lazy/);
+    assert.doesNotMatch(update('src/lazy.ts', 'Lazy'), /dependencies/);
+    // With the NgModule in reach the update would have them. No update means a reload.
+    send('src/lazy.ts', `export * from './lazy.module';\n${STANDALONE['src/lazy.ts']}`);
+    assert.equal(update('src/lazy.ts', 'Lazy'), null);
+    few.setRemoteScoped(`${file}#Lazy`, false);
+    send('src/lazy.ts', STANDALONE['src/lazy.ts']);
+    await check();
+  });
+  await t.test('and again once the NgModule is gone', async () => {
+    await edit('src/main.ts', STANDALONE['src/main.ts']);
+    assert.deepEqual((await remove('src/lazy.module.ts'))['src/lazy.ts'], [null]);
+    await edit('src/lazy.ts', STANDALONE['src/lazy.ts'].replace('lazy</p>', 'later</p>'));
+    assert.match(update('src/lazy.ts', 'Lazy'), /later/);
+  });
+  await t.test('and once its file is gone', async () => {
+    update('src/lazy.ts', 'Lazy');
+    await remove('src/lazy.ts');
+    await create('src/lazy.ts', STANDALONE['src/lazy.ts']);
+    assert.match(update('src/lazy.ts', 'Lazy'), /lazy/);
+  });
 });
 
 test('follows an edit made while it reads the program', async (t) => {

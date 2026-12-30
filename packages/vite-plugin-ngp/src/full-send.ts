@@ -35,8 +35,32 @@ interface FullSendCompiler {
   /** Resolves once every block handed over so far is on disk. */
   tcbsWritten(): Promise<void>;
   emitHmrUpdateModule(filePath: string, className: string, stylesJson?: string): string | null;
+  /** Whether a component, as `<file>#<Class>`, gets no `dependencies`: its NgModule sets its scope. */
+  setRemoteScoped(classKey: string, isScoped: boolean): void;
   /** Resolves once the memory is back with the system. */
   close(): Promise<void>;
+}
+
+/** Hybrid reads this set as it compiles; full-send is told of each change. */
+class RemoteScopedClasses extends Set<string> {
+  constructor(private readonly compiler: FullSendCompiler) {
+    super();
+  }
+
+  override add(classKey: string): this {
+    if (!this.has(classKey)) {
+      this.compiler.setRemoteScoped(classKey, true);
+    }
+    return super.add(classKey);
+  }
+
+  override delete(classKey: string): boolean {
+    const had = super.delete(classKey);
+    if (had) {
+      this.compiler.setRemoteScoped(classKey, false);
+    }
+    return had;
+  }
 }
 
 interface FullSendBinding {
@@ -82,8 +106,6 @@ export async function fullSendId(toolchainDir: string): Promise<string> {
 /**
  * Loads the binding and builds one compiler. Its `getTcbForFile` generates type-check blocks with
  * whitespace preserved and no HMR, as `typeCheckHybrid` does for ngp, from the same analyzer.
- *
- * Not supported: NgModule remote scoping (the caller turns it off).
  */
 export async function createFullSend(
   toolchainDir: string,
@@ -168,6 +190,7 @@ export async function createFullSend(
   const hybrid = {
     analyzer,
     optionDiagnostics: JSON.parse(main.optionDiagnostics()) as HybridCompiler['optionDiagnostics'],
+    remoteScopedClasses: new RemoteScopedClasses(main),
     // full-send keeps its own per-file state, invalidated by the edits the analyzer forwards.
     applyInvalidations() {},
     async processFile(filePath: string, content: string, metadata?: AnalysisResult, tcbPath?: string): Promise<ProcessedFile> {

@@ -311,10 +311,8 @@ export class NgpCompiler {
     let analyzer: Analyzer;
     let hybrid: HybridCompiler;
     let typeCheckHybrid: HybridCompiler;
-    let remoteScoped: Set<string> | null;
     if (fullSend) {
-      // Experimental: full-send stands in for the analyzer and both HybridCompilers. It has no
-      // remote scoping, so NgModule-declared components keep their own dependencies.
+      // Experimental: full-send stands in for the analyzer and both HybridCompilers.
       ({analyzer, hybrid, typeCheckHybrid} = await createFullSend(options.toolchainDir, options.analyzerTsconfig, hybridOptions, {
         styledMetadata: options.preprocessInlineStyle ? (file) => compiler!.metadata(file) : null,
         stylesheet: library?.stylesheet ?? null,
@@ -327,7 +325,6 @@ export class NgpCompiler {
         analyzer.close();
         throw new Error(hybrid.optionDiagnostics.map((d) => `NG${d.code}: ${d.messageText}`).join('\n\n') + seeTroubleshooting('angular-compiler-options'));
       }
-      remoteScoped = null;
     } else {
       const engineAnalyzer = await api.createAnalyzer(options.analyzerTsconfig, {
         optimize: true,
@@ -375,12 +372,12 @@ export class NgpCompiler {
       // when ngp built a block from the compile's own parse, which collapses whitespace and so put
       // every span after a collapsed run too early. It builds one from `diagNodes` now, either way.
       typeCheckHybrid = new api.HybridCompiler(analyzer, {...hybridOptions, ...session, enableHmr: false, preserveWhitespaces: true});
-      // Not under `staticDefer`, which compiles in HMR mode for another reason and runs no HMR.
-      remoteScoped = options.enableHmr ? new Set<string>() : null;
-      if (remoteScoped) {
-        hybrid.remoteScopedClasses = remoteScoped;
+      if (options.enableHmr) {
+        hybrid.remoteScopedClasses = new Set();
       }
     }
+    // Not under `staticDefer`, which compiles in HMR mode for another reason and runs no HMR.
+    const remoteScoped = options.enableHmr ? hybrid.remoteScopedClasses! : null;
     const replacements = options.fileReplacements ?? new Map<string, string>();
     // The ngp build, the engine, and every option that reaches ngp. `tcbConfig` is left out of
     // `hybrid` because it follows from the compiler options below. The root stays in: ngp writes

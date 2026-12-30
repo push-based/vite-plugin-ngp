@@ -16,7 +16,6 @@ mod record;
 mod styles;
 mod tcb;
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
@@ -41,7 +40,7 @@ use serde::{Deserialize, Serialize};
 use crate::cached_fs::CachedFs;
 use crate::metadata::FileMetadata;
 use crate::program::{Change, Program};
-use crate::styles::Styles;
+use crate::styles::{FileStyles, Styles};
 
 #[cfg(feature = "mimalloc")]
 #[global_allocator]
@@ -279,7 +278,7 @@ impl Compiler {
 
     /// Reads the program on threads of its own, and makes the files that can declare an NgModule
     /// the analyzer's entry points.
-    fn read_program(self: &Arc<Self>) {
+    fn read_program(self: &Arc<Self>, updates: Option<Arc<Updates>>) {
         let compiler = self.clone();
         std::thread::spawn(move || {
             let Some((state, ready)) = &compiler.program else { return };
@@ -305,6 +304,10 @@ impl Compiler {
             *state = ProgramState::Read(program);
             drop(state);
             ready.notify_all();
+            if let Some(updates) = updates.filter(|_| !compiler.program_is(Program::has_no_ng_modules)) {
+                // Before the first edit asks for it. If it can't be opened, that edit says why.
+                let _ = updates.apart(&compiler, |_| Ok(()));
+            }
             // Without it, the next run reads everything again.
             if let (Some(record), Some(path)) = (record, &*compiler.record_path.lock().unwrap()) {
                 let _ = record.save(path);
@@ -319,6 +322,13 @@ impl Compiler {
         }
     }
 
+    /// Whether the program is read, and `is_so` of it.
+    fn program_is(&self, is_so: impl Fn(&Program) -> bool) -> bool {
+        self.program
+            .as_ref()
+            .is_some_and(|(state, _)| matches!(&*state.lock().unwrap(), ProgramState::Read(Some(program)) if is_so(program)))
+    }
+
     /// Tells the program about edits the analyzer has. The files whose analysis that makes stale:
     /// those an NgModule that came or went could declare.
     fn follow(&self, changes: Vec<Change>) -> Result<Vec<String>> {
@@ -327,10 +337,14 @@ impl Compiler {
         match &mut *state.lock().unwrap() {
             ProgramState::Reading(earlier) => earlier.extend(changes),
             ProgramState::Read(Some(program)) => {
-                if program.update(analyzer, &self.tsconfig_path, &changes) {
-                    return analyzer
+                let changed = program.update(analyzer, &self.tsconfig_path, &changes);
+                // An update module leaves its file as the entry point, and that may be gone.
+                let removed = changes.iter().any(|change| matches!(change, Change::Existence(_)));
+                if changed || removed {
+                    let stale = analyzer
                         .set_entry_points_core(paths(program.entry_points()))
-                        .map_err(Error::from_reason);
+                        .map_err(Error::from_reason)?;
+                    return Ok(if changed { stale } else { Vec::new() });
                 }
             }
             ProgramState::Read(None) => {}
@@ -454,16 +468,110 @@ fn from_json<'a, T: Deserialize<'a>>(json: &'a str, what: &str) -> Result<T> {
     serde_json::from_str(json).map_err(|e| Error::from_reason(format!("Invalid {what} JSON: {e}")))
 }
 
+/// Makes a component's update module. ng-transform finds the chunk of the component's file by
+/// analyzing every file the project reaches, so the file is made the project's only entry point:
+/// that leaves the file's own imports rather than the whole app.
+///
+/// The compiler's own project does it in a program without NgModules, where an analysis comes out the
+/// same whatever the entry points are: it has analyzed most of those files already. Other programs
+/// need its entry points as they are, so they get a second project over the same tsconfig and edits.
+struct Updates {
+    request: OpenRequest,
+    config: ProjectConfig,
+    second: Mutex<Second>,
+}
+
+#[derive(Default)]
+struct Second {
+    project: Option<Compiler>,
+    /// The files whose text the plugin sent before the project was open.
+    sent: HashSet<String>,
+}
+
+impl Updates {
+    fn emit(&self, main: &Compiler, file_path: &str, class_name: &str, styles: Option<FileStyles>) -> Result<Option<String>> {
+        let emit = |compiler: &Compiler| {
+            if let Some(styles) = styles {
+                compiler.styles.set(file_path, styles);
+            }
+            // The same one again changes nothing.
+            compiler
+                .project
+                .analyzer()
+                .set_entry_points_core(vec![file_path.to_string()])
+                .map_err(Error::from_reason)?;
+            compiler
+                .styles
+                .drive(compiler.host.as_deref(), compiler.project.emit_hmr_update_module_async(file_path, class_name))
+                .map_err(Error::from_reason)
+        };
+        main.wait_for_program();
+        if main.program_is(|program| program.has_no_ng_modules() && program.has(file_path)) {
+            return emit(main);
+        }
+        let is_scoped = main.remote_scoped_classes.read().unwrap().contains(&format!("{file_path}#{class_name}"));
+        self.apart(main, |second| {
+            let module = emit(second)?;
+            // A component whose NgModule sets its scope was compiled without `dependencies`, and so
+            // is its update: from its own file the project doesn't reach the NgModule. When it does,
+            // the update would use imports the component doesn't have, so the page reloads instead.
+            let declares_it = || -> Result<bool> {
+                let file = second.metadata(file_path)?;
+                Ok(file.iter().flat_map(|file| &file.classes).any(|class| {
+                    class.class_name.as_deref() == Some(class_name)
+                        && class.component.as_ref().is_some_and(|component| component.declaring_ng_module.is_some())
+                }))
+            };
+            Ok(if is_scoped && declares_it()? { None } else { module })
+        })
+    }
+
+    /// Runs `work` on the second project, opened the first time.
+    fn apart<T>(&self, main: &Compiler, work: impl FnOnce(&Compiler) -> Result<T>) -> Result<T> {
+        let mut second = self.second.lock().unwrap();
+        if second.project.is_none() {
+            let root_dir = Path::new(&self.request.root_dir);
+            let project = Compiler::open(&main.tsconfig_path, self.config.clone(), root_dir, &self.request, main.fs.clone())?;
+            let updates = std::mem::take(&mut second.sent)
+                .into_iter()
+                .filter_map(|file_path| {
+                    let content = main.project.read_file(Path::new(&file_path)).ok()?;
+                    Some(FileUpdate { file_path, content, id_kind: None, format: None })
+                })
+                .collect();
+            project.project.analyzer().update_file_content_core(updates).map_err(Error::from_reason)?;
+            second.project = Some(project);
+        }
+        work(second.project.as_ref().unwrap())
+    }
+
+    /// Passes on texts `main` was given. It must have them already: `apart` reads them from there.
+    fn sent(&self, updates: Vec<FileUpdate>) -> Result<()> {
+        let mut second = self.second.lock().unwrap();
+        let Some(Compiler { project, .. }) = &second.project else {
+            second.sent.extend(updates.into_iter().map(|update| update.file_path));
+            return Ok(());
+        };
+        project.clear_resolver_cache();
+        project.analyzer().update_file_content_core(updates).map_err(Error::from_reason)?;
+        Ok(())
+    }
+
+    /// Passes on edits `main` was told of.
+    fn invalidated(&self, updates: Vec<FileInvalidation>) -> Result<()> {
+        if let Some(Compiler { project, .. }) = &self.second.lock().unwrap().project {
+            project.clear_resolver_cache();
+            project.analyzer().invalidate_files_core(updates).map_err(Error::from_reason)?;
+        }
+        Ok(())
+    }
+}
+
 #[napi]
 pub struct FullSendCompiler {
     compiler: Option<Arc<Compiler>>,
-    /// With HMR on: a second project over the same tsconfig and edits, whose only entry point is
-    /// the file an update module was last asked for. ng-transform finds the chunk of an update's
-    /// file by analyzing every file the project reaches; here that's the file's own imports
-    /// rather than the whole app.
-    hmr: Option<Compiler>,
-    /// The file `hmr` was last pointed at.
-    hmr_entry: RefCell<Option<String>>,
+    /// With HMR on.
+    updates: Option<Arc<Updates>>,
     /// The pass `analyzeAhead` started, until its last file is handed out.
     ahead: Arc<Mutex<Option<(UnboundedReceiver<std::result::Result<CompilationChunk, String>>, pool::FewAnalyzerThreads)>>>,
 }
@@ -505,21 +613,19 @@ impl FullSendCompiler {
         // Both read the tsconfig, and every folder its globs include.
         let is_recorded = req.few_files && req.record_path.is_some();
         let fs = Arc::new(if is_recorded { CachedFs::noting() } else { CachedFs::default() });
-        let hmr = req
-            .enable_hmr
-            .then(|| Compiler::open(&tsconfig_path, config.clone(), root_dir, &req, fs.clone()))
-            .transpose()?;
-        let mut compiler = Compiler::open(&tsconfig_path, config, root_dir, &req, fs)?;
+        let mut compiler = Compiler::open(&tsconfig_path, config.clone(), root_dir, &req, fs)?;
         if req.few_files {
             memory::claim_little();
         }
         compiler.program = req.few_files.then(|| (Mutex::new(ProgramState::Reading(Vec::new())), Condvar::new()));
         let compiler = Arc::new(compiler);
-        compiler.read_program();
+        let updates = req
+            .enable_hmr
+            .then(|| Arc::new(Updates { request: req, config, second: Mutex::default() }));
+        compiler.read_program(updates.clone());
         Ok(Self {
             compiler: Some(compiler),
-            hmr,
-            hmr_entry: RefCell::new(None),
+            updates,
             ahead: Arc::default(),
         })
     }
@@ -606,20 +712,16 @@ impl FullSendCompiler {
             })
             .collect();
         let paths: Vec<String> = updates.iter().map(|u| u.file_path.clone()).collect();
-        if let Some(Compiler { project: hmr, fs, .. }) = &self.hmr {
-            fs.clear();
-            hmr.clear_resolver_cache();
-            hmr.analyzer()
-                .update_file_content_core(updates.clone())
-                .map_err(Error::from_reason)?;
-        }
         self.compiler()?.fs.clear();
         let project = self.project()?;
         project.clear_resolver_cache();
         let mut invalidated = project
             .analyzer()
-            .update_file_content_core(updates)
+            .update_file_content_core(updates.clone())
             .map_err(Error::from_reason)?;
+        if let Some(second) = &self.updates {
+            second.sent(updates)?;
+        }
         let changes = paths.iter().map(|path| Change::Content(path.into())).collect();
         invalidated.extend(self.compiler()?.follow(changes)?);
         self.forget(&paths, &invalidated)?;
@@ -652,13 +754,6 @@ impl FullSendCompiler {
             })
             .collect::<Result<Vec<_>>>()?;
         let paths: Vec<String> = updates.iter().map(|u| u.file_path.clone()).collect();
-        if let Some(Compiler { project: hmr, fs, .. }) = &self.hmr {
-            fs.clear();
-            hmr.clear_resolver_cache();
-            hmr.analyzer()
-                .invalidate_files_core(updates.clone())
-                .map_err(Error::from_reason)?;
-        }
         self.compiler()?.fs.clear();
         let changes = updates
             .iter()
@@ -671,8 +766,11 @@ impl FullSendCompiler {
         project.clear_resolver_cache();
         let mut invalidated = project
             .analyzer()
-            .invalidate_files_core(updates)
+            .invalidate_files_core(updates.clone())
             .map_err(Error::from_reason)?;
+        if let Some(second) = &self.updates {
+            second.invalidated(updates)?;
+        }
         invalidated.extend(self.compiler()?.follow(changes)?);
         self.forget(&paths, &invalidated)?;
         to_json(&invalidated)
@@ -697,12 +795,16 @@ impl FullSendCompiler {
         })
     }
 
-    /// Hybrid's `remoteScopedClasses`, which the plugin sets with HMR on: JSON `string[]` of
-    /// `<file>#<Class>`. Not part of the plugin's interface.
+    /// Adds a component, as `<file>#<Class>`, to those whose NgModule sets their scope, or takes it
+    /// out: hybrid's `remoteScopedClasses`. The next compile of its file leaves out `dependencies`.
     #[napi]
-    pub fn set_remote_scoped_classes(&self, classes_json: String) -> Result<()> {
-        let classes: Vec<String> = from_json(&classes_json, "classes")?;
-        *self.compiler()?.remote_scoped_classes.write().unwrap() = classes.into_iter().collect();
+    pub fn set_remote_scoped(&self, class: String, is_scoped: bool) -> Result<()> {
+        let mut classes = self.compiler()?.remote_scoped_classes.write().unwrap();
+        if is_scoped {
+            classes.insert(class);
+        } else {
+            classes.remove(&class);
+        }
         Ok(())
     }
 
@@ -823,27 +925,12 @@ impl FullSendCompiler {
         class_name: String,
         styles_json: Option<String>,
     ) -> Result<Option<String>> {
-        self.compiler()?;
-        let Some(hmr) = &self.hmr else {
+        let compiler = self.compiler()?;
+        let Some(updates) = &self.updates else {
             return Ok(None);
         };
-        if let Some(json) = &styles_json {
-            hmr.styles.set(&file_path, from_json(json, "styles")?);
-        }
-        let mut entry = self.hmr_entry.borrow_mut();
-        if entry.as_deref() != Some(file_path.as_str()) {
-            hmr.project
-                .analyzer()
-                .set_entry_points_core(vec![file_path.clone()])
-                .map_err(Error::from_reason)?;
-            *entry = Some(file_path.clone());
-        }
-        hmr.styles
-            .drive(
-                hmr.host.as_deref(),
-                hmr.project.emit_hmr_update_module_async(&file_path, &class_name),
-            )
-            .map_err(Error::from_reason)
+        let styles = styles_json.map(|json| from_json(&json, "styles")).transpose()?;
+        updates.emit(compiler, &file_path, &class_name, styles)
     }
 
     /// Drops the project. Every later call throws. A thread frees what it held, which takes a few
@@ -852,18 +939,18 @@ impl FullSendCompiler {
     #[napi(ts_return_type = "Promise<void>")]
     pub fn close<'env>(&mut self, env: &'env Env) -> Result<Object<'env>> {
         let compiler = self.compiler.take();
-        let hmr = self.hmr.take();
+        let updates = self.updates.take();
         // Whoever closes it may delete the folder next.
         if let Some(compiler) = &compiler {
             *compiler.record_path.lock().unwrap() = None;
         }
-        for project in compiler.iter().map(|c| &c.project).chain(hmr.iter().map(|c| &c.project)) {
-            project.analyzer().cancel_current_analysis();
+        if let Some(compiler) = &compiler {
+            compiler.project.analyzer().cancel_current_analysis();
         }
         let (deferred, promise) = env.create_deferred()?;
         std::thread::spawn(move || {
             if compiler.is_some() {
-                drop((compiler, hmr));
+                drop((compiler, updates));
                 memory::give_back();
             }
             deferred.resolve(|_| Ok(()));

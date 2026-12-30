@@ -243,6 +243,15 @@ impl Program {
         self.entry_points.iter().map(|&id| self.path(id))
     }
 
+    /// Whether no file it has read, still part of the program or not, imports `NgModule`.
+    pub fn has_no_ng_modules(&self) -> bool {
+        !self.files.iter().any(|file| file.names_ng_module)
+    }
+
+    pub fn has(&self, path: &str) -> bool {
+        self.paths.find(path).is_some_and(|id| self.files[id as usize].read)
+    }
+
     /// The files that may have a component whose `templateUrl` is `template`: those that say so, or
     /// if none does, those where only the analyzer can tell.
     pub fn owners_of_template(&self, template: &Path) -> Vec<&Path> {

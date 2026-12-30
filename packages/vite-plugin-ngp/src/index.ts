@@ -81,9 +81,7 @@ export interface NgpPluginOptions {
    * Experimental, bench/full-send only. Which Angular compiler turns each module into JavaScript:
    * `'hybrid'`, ngp's HybridCompiler, or `'full-send'`, the pure-Rust compiler from
    * alxhub/angular's full-send branch. `'full-send'` needs a toolchain built with the
-   * `fullsend-native` engine (`engines/fullsend-native/ng_fullsend.node`), and doesn't support
-   * NgModule remote scoping in HMR (NgModule-declared components keep their own dependencies).
-   * Defaults to `'hybrid'`.
+   * `fullsend-native` engine (`engines/fullsend-native/ng_fullsend.node`). Defaults to `'hybrid'`.
    */
   compiler?: 'hybrid' | 'full-send';
   /**
