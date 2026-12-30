@@ -1,5 +1,5 @@
-import {ChangeDetectionStrategy, Component, inject} from '@angular/core';
-import {DomSanitizer} from '@angular/platform-browser';
+import {ChangeDetectionStrategy, Component, type ElementRef, inject, signal, viewChild} from '@angular/core';
+import {DomSanitizer, type SafeResourceUrl} from '@angular/platform-browser';
 import {RouterLink} from '@angular/router';
 import {copyCodeOnClick} from '../layout/copy-code';
 import {CreateCommand} from '../layout/create-command';
@@ -10,10 +10,13 @@ import restartChart from '../../../content/charts/dev-warm.svg?raw';
 
 /** The home page's title and description, for its meta tags and, in scripts/cards.mjs, its social card. */
 export const HOME_PAGE = {
-  title: 'Angular on Vite, one module at a time',
+  title: 'The bridge between Angular and Vite',
   description:
-    "A Vite plugin whose dev server compiles only the Angular files a page asks for, with Angular's own compiler and type-checking, through ngp.",
+    "A Vite plugin with one job: compile Angular for Vite, one module at a time, with ngp, the Angular team's new compiler. Type-checked, and measured in the open.",
 };
+
+/** The recording of the livestream of 18 December 2026, on PushBased's YouTube channel. */
+const STREAM_ID = 'SP89CWmwwdQ';
 
 @Component({
   selector: 'app-home',
@@ -22,7 +25,9 @@ export const HOME_PAGE = {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Home {
-  protected readonly snippet = inject(DomSanitizer).bypassSecurityTrustHtml(snippet.html);
+  private readonly sanitizer = inject(DomSanitizer);
+
+  protected readonly snippet = this.sanitizer.bypassSecurityTrustHtml(snippet.html);
   protected readonly copyCode = copyCodeOnClick;
 
   constructor() {
@@ -31,10 +36,29 @@ export class Home {
 
   /**
    * The Performance page's restart chart, drawn by bench/charts.mjs. Inlined like the docs pages'
-   * figures, so its `var(--color-...)` fills follow the theme. The cards beside it are written out
-   * in home.html, so `pnpm docs:check` checks every source link.
+   * figures, so its `var(--color-...)` fills follow the theme. The numbers beside it are written
+   * out in home.html, so `pnpm docs:check` checks every source link.
    */
-  protected readonly restartChart = inject(DomSanitizer).bypassSecurityTrustHtml(restartChart);
+  protected readonly restartChart = this.sanitizer.bypassSecurityTrustHtml(restartChart);
+
+  /**
+   * What the plugin takes on and what it leaves alone. The left column is status.md's "What works";
+   * the right is what an app brings itself, each with the page that shows the two together.
+   */
+  protected readonly does = [
+    'Compiles components, directives, pipes and NgModules, one module for each request Vite makes',
+    'Updates templates and styles in the page, in place',
+    'Type-checks templates and TypeScript beside the build',
+    'Links Angular libraries, in pre-bundling and in builds',
+    "Takes angular.json's build options under their own names: fileReplacements, budgets, polyfills, assets",
+  ];
+  protected readonly leaves = [
+    {what: 'Routing', to: "Angular's router, or Analog's file routes"},
+    {what: 'Server rendering', to: '@angular/ssr, as ng new --ssr lays it out'},
+    {what: 'The dev server and the bundle', to: 'Vite and Rolldown'},
+    {what: 'Running specs', to: 'Vitest'},
+    {what: 'API routes, content, deployment', to: 'a meta-framework, such as Analog'},
+  ];
 
   /** What works beyond the dev server, each claim from status.md and the page it links. */
   protected readonly features: {path: string; fragment?: string; title: string; body: string}[] = [
@@ -69,6 +93,16 @@ export class Home {
       body: "ngp-generate writes components, services, pipes, guards and the rest as ng generate names them, with Vitest specs. A test builds and runs one of each.",
     },
     {
+      path: 'converting-a-workspace',
+      title: 'Converting a workspace',
+      body: 'A generator for Nx and the Angular CLI reads your build, serve and unit-test targets and writes the Vite and Vitest setup that says the same.',
+    },
+    {
+      path: 'migrating-from-ng-build',
+      title: 'Migrating from ng build',
+      body: 'fileReplacements, budgets, polyfills and assets keep their angular.json names and shapes. The page says where every other build option goes.',
+    },
+    {
       path: 'creating-an-app',
       fragment: 'the-monorepo-layout',
       title: 'A monorepo',
@@ -85,9 +119,9 @@ export class Home {
       body: 'vp create, vp dev, vp build and vp test on an app made or moved with Vite+, server rendering and per-locale builds included.',
     },
     {
-      path: 'migrating-from-ng-build',
-      title: 'Migrating from ng build',
-      body: 'fileReplacements, budgets, polyfills and assets keep their angular.json names and shapes. The page says where every other build option goes.',
+      path: 'migrating-from-analog',
+      title: 'Inside Analog',
+      body: "Swap Analog's angular() for ngp() and keep its file routes, API routes, content and Nitro. The page has the four lines that change.",
     },
   ];
 
@@ -97,37 +131,43 @@ export class Home {
     {title: 'Vite does the rest', body: "The plugin returns TypeScript and a source map. Vite strips the types, and other plugins see ordinary modules."},
   ];
 
-  /** The "When to use which" cards. Every claim is from content/comparison.md: its "At a glance" table and "Which one to pick". */
-  protected readonly alternatives = [
-    {
-      name: 'ng serve',
-      compiles: 'The whole program, before serving',
-      compiler: 'ngc',
-      typeChecks: 'Yes',
-      pick: 'You ship an Angular app today and need it to keep working. Nothing here replaces it yet.',
-    },
-    {
-      name: 'Analog',
-      compiles: 'The whole program, before serving',
-      compiler: 'ngc',
-      typeChecks: 'Off by default; on with disableTypeChecking: false',
-      pick: "You need Vite's plugins, file-based routing or a meta-framework in production. Set disableTypeChecking: false, so it type-checks.",
-      note: 'Its opt-in fastCompile compiles per file with its own compiler and doesn’t type-check. Its experimental ngp mode runs ngp, as this plugin does, but analyzes every file at startup.',
-    },
-    {
-      name: '@oxc-angular/vite',
-      compiles: 'Per file, on request',
-      compiler: 'VoidZero’s, in Rust',
-      typeChecks: 'No',
-      pick: 'You want the fastest builds and can do without template type-checking and Angular’s own compiler. Its maintainers call it experimental.',
-    },
-    {
-      name: 'vite-plugin-ngp',
-      compiles: 'Per file, on request',
-      compiler: 'ngp: Angular’s analyzer and template compiler',
-      typeChecks: 'Yes, in a separate process',
-      pick: 'You want per-module compilation with Angular’s own compiler and type-checking, and can keep Angular on a minor the plugin has a release for. ngp itself is still a prototype.',
-      ours: true,
-    },
-  ];
+  /**
+   * The livestream. The chapters and their times are the ones the recap article links, so each
+   * can be checked against it: https://push-based.io/article/angular-meets-vite-livestream-recap
+   */
+  protected readonly stream = {
+    url: `https://www.youtube.com/watch?v=${STREAM_ID}`,
+    recap: 'https://push-based.io/article/angular-meets-vite-livestream-recap',
+    chapters: [
+      {at: '3:12', seconds: 192, title: 'Why so many frameworks build on Vite', who: 'Alexander Lichter'},
+      {at: '21:14', seconds: 1274, title: "Angular's history, told through its build tools", who: 'Alex Rickabaugh'},
+      {at: '41:08', seconds: 2468, title: 'What an open compiler makes possible', who: ''},
+      {at: '57:57', seconds: 3477, title: 'Why vite-plugin-ngp exists, and how it is built', who: 'Christopher Holder'},
+      {at: '1:13:23', seconds: 4403, title: 'Beyond the build: runtimes and agents', who: ''},
+      {at: '1:30:58', seconds: 5458, title: 'Your questions: the compiler on npm, and what happens to the plugin', who: ''},
+    ],
+  };
+
+  /** The player's address once someone presses play; until then the page asks YouTube for nothing. */
+  protected readonly playing = signal<SafeResourceUrl | null>(null);
+  private readonly player = viewChild<ElementRef<HTMLElement>>('player');
+
+  /**
+   * Plays the recording in the page, from `seconds`. The poster and the chapters are ordinary links
+   * to YouTube, so they work before the page hydrates, and a click with a modifier key, which asks
+   * for a new tab, still gets one.
+   */
+  protected play(event: MouseEvent, seconds = 0): void {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    // The id is a constant and `seconds` a number from the list above, so the address is ours.
+    this.playing.set(
+      this.sanitizer.bypassSecurityTrustResourceUrl(
+        `https://www.youtube-nocookie.com/embed/${STREAM_ID}?autoplay=1&start=${Math.trunc(seconds)}`,
+      ),
+    );
+    this.player()?.nativeElement.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  }
 }
