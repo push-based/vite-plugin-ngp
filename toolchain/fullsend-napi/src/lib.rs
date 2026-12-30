@@ -53,7 +53,9 @@ struct OpenRequest {
     root_dir: String,
     enable_hmr: bool,
     external_runtime_styles: bool,
-    support_jit_mode: bool,
+    /// This and the i18n options come from the tsconfig unless they're given.
+    #[serde(default)]
+    support_jit_mode: Option<bool>,
     #[serde(default)]
     preserve_whitespaces: Option<bool>,
     #[serde(default)]
@@ -588,6 +590,13 @@ impl FullSendCompiler {
     }
 }
 
+/// Scopes a component's stylesheet to it, as `encapsulateStyle` of `@angular/compiler` does.
+#[napi]
+pub fn encapsulate_style(css: String, component_id: String) -> String {
+    let [content, host] = ["_ngcontent", "_nghost"].map(|attr| format!("{attr}-{component_id}"));
+    ng_shadow_css::ShadowCss::new().shim_css_text(&css, &content, &host)
+}
+
 #[napi]
 impl FullSendCompiler {
     #[napi(constructor)]
@@ -603,13 +612,13 @@ impl FullSendCompiler {
         options.emit_declaration_only = false;
         options.enable_hmr = req.enable_hmr;
         options.external_runtime_styles = req.external_runtime_styles;
-        options.support_jit_mode = Some(req.support_jit_mode);
+        options.support_jit_mode = req.support_jit_mode.or(options.support_jit_mode);
         options.preserve_whitespaces = req.preserve_whitespaces;
         options.enable_i18n_legacy_message_id_format =
-            req.enable_i18n_legacy_message_id_format.unwrap_or(true);
+            req.enable_i18n_legacy_message_id_format.unwrap_or(options.enable_i18n_legacy_message_id_format);
         options.i18n_normalize_line_endings_in_icus =
-            req.i18n_normalize_line_endings_in_icus.unwrap_or(false);
-        options.i18n_use_external_ids = req.i18n_use_external_ids;
+            req.i18n_normalize_line_endings_in_icus.unwrap_or(options.i18n_normalize_line_endings_in_icus);
+        options.i18n_use_external_ids = req.i18n_use_external_ids.or(options.i18n_use_external_ids);
         // Both read the tsconfig, and every folder its globs include.
         let is_recorded = req.few_files && req.record_path.is_some();
         let fs = Arc::new(if is_recorded { CachedFs::noting() } else { CachedFs::default() });
@@ -931,6 +940,17 @@ impl FullSendCompiler {
         };
         let styles = styles_json.map(|json| from_json(&json, "styles")).transpose()?;
         updates.emit(compiler, &file_path, &class_name, styles)
+    }
+
+    /// Gives back what a burst of work left unused, for when nothing more is asked for a while.
+    #[napi(ts_return_type = "Promise<void>")]
+    pub fn trim<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        let (deferred, promise) = env.create_deferred()?;
+        std::thread::spawn(move || {
+            memory::give_back();
+            deferred.resolve(|_| Ok(()));
+        });
+        Ok(promise)
     }
 
     /// Drops the project. Every later call throws. A thread frees what it held, which takes a few

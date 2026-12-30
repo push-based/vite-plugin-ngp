@@ -137,9 +137,31 @@ has to know which NgModule declares it. For the first one it analyzes the whole 
 - **Edits are followed**, and so are files that come and go: an NgModule that starts or stops declaring a component
   makes that component's file stale.
 
+- **One compiler makes the hot updates too.** An update module lists what its whole import cycle uses, which took a second
+  project. A program without NgModules gives the same from the first one, and saves 40 to 50 MB after many edits.
+- **A component's scope comes from its NgModule's file**, for its compile and its updates alike, as in the hybrid
+  compiler. Before, 314 of OpenProject's 337 components got an update that didn't fit the page.
+
 `few-files.test.mjs` compares it with an analyzer that reads the whole program, at the start and after each kind of
 edit. Every file of four apps also compiles to the same metadata, code, diagnostics and type-check block: 26,679 files,
 332 of them with a class that an NgModule declares.
+
+## A dev server that doesn't load TypeScript
+
+`typescript`, `@angular/compiler-cli` and `@angular/compiler` take 130 MB, and a dev server held them for a few answers:
+
+- **What the tsconfig says**: the engine reads it itself. The type-check needs the list of files too, and asks a process
+  that exits (`tsconfig.ts`). A worker thread doesn't give the memory back.
+- **Whether an edit can be applied in place** (`hmr-candidates.ts`): Vite's parser. It's asked before the edited file is
+  analyzed, so an edit that needs a reload no longer waits for that.
+- **Scoping a component's stylesheet**: Angular's own port in Rust. It gives the same for every stylesheet of the four
+  apps. It treats a byte order mark differently, so those stylesheets still go to Angular's JavaScript.
+- **Linking**: loaded by the first library to link, which is on a start with no cache.
+
+And three seconds after a page's last compile, the engine gives back what the compiles left unused.
+
+The start page of the demo with a warm cache, main process: 487 MB before, 380 MB now, and 423 MB with `fastCompile`
+(local, macOS, Apple M4 Max).
 
 ## Three compilers, three workloads
 
@@ -152,8 +174,8 @@ full builds, incremental builds after one page changed, and the dev server. It r
 - `bench/outputs.mjs`: all 1,089 files the same as from the engine before, with maps, diagnostics and type-check blocks,
   with and without HMR.
 - `toolchain/fullsend-napi/smoke.mjs`, against hybrid ngp: 0 failures.
-- The plugin's tests with `NGP_COMPILER=full-send`: 435 of 446 pass and 5 are skipped, for the output cache. The same 6 fail on the engine before; they cover
-  NgModule remote scoping, which full-send doesn't support.
+- The plugin's tests with `NGP_COMPILER=full-send`: all pass but two, which look inside the hybrid compiler's analyzer
+  (`entry-points.test.mjs`), and five are skipped, for the output cache.
 - `bench/with-rolldown.mjs`: Rolldown has a copy of mimalloc too, and on macOS two copies that share a thread-local slot
   crash the process. Ours is built with a slot of its own.
 

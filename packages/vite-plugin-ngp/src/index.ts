@@ -1,5 +1,5 @@
 import * as fs from 'node:fs';
-import {isBuiltin} from 'node:module';
+import {createRequire, isBuiltin} from 'node:module';
 import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {
@@ -31,17 +31,18 @@ import {AheadProgram, ANGULAR_CODE, BuildCompiler, type SharedProgram} from './b
 import {compilesWithFullSend, NgpCompiler, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
 import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
 import {addEventDispatchContract, serverTemplatePlugin} from './event-dispatch.js';
+import {fullSendEncapsulateStyle} from './full-send.js';
 import {i18nPlugin, type I18nApi, type I18nOptions} from './i18n.js';
-import {libraryPlugin, type LibraryOptions} from './library.js';
+import type {LibraryOptions} from './library.js';
 import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
-import {link, LINKER_MARKER} from './linker.js';
-import {linkerKey, withoutSourceMapComment} from './linker-filter.js';
+import {LINKER_MARKER, linkerKey, withoutSourceMapComment} from './linker-filter.js';
 import type {LinkHookOptions} from './link-hook.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {resolveToolchain, type Engine} from './ngp-api.js';
 import {cacheScope, OutputCache} from './output-cache.js';
 import {polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
 import {vitestSetupPlugin} from './vitest-setup.js';
+import {Tsconfig} from './tsconfig.js';
 import {
   buildReport,
   FIRST_CHECK_QUIET_MS,
@@ -383,6 +384,11 @@ const CONTEXT_NAMES = new Set(['$implicit', '$index', '$count']);
  */
 const PENDING_EDIT_MS = 1000;
 
+/** Compiles in a row that are a page loading rather than edits, and how it counts as loaded. */
+const PAGE_MODULES = 100;
+const PAGE_QUIET_MS = 3000;
+const PAGE_MAX_WAIT_MS = 60_000;
+
 export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   const replacements: Replacements = {byFile: new Map(), byReplacement: new Map()};
   const compiler = compilerPlugin(options, replacements);
@@ -429,6 +435,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   // other apps compile again, the linker and the optimizer least of all. The dev server keeps the
   // app's plugins, and so does Vitest, which runs a library's specs like an app's.
   if (options.library && !isVitest()) {
+    const {libraryPlugin} = createRequire(import.meta.url)('./library.js') as typeof import('./library.js');
     return [...plugins.map(onlyInDevServer), libraryPlugin(options)];
   }
   return plugins;
@@ -531,6 +538,7 @@ function compilerPlugin(
     throw new Error(`[vite-plugin-ngp] workspaceRoot must be a path, not ${JSON.stringify(options.workspaceRoot)}` + seeTroubleshooting('invalid-option'));
   }
   let checker: TypeChecker | null = null;
+  let tsconfigReader: Tsconfig | null = null;
   let devCheck: ReturnType<typeof startDevTypeCheck> | null = null;
   /**
    * The dev server's watcher, and the files outside Vite's root it has been told about: templates,
@@ -540,6 +548,16 @@ function compilerPlugin(
   const watchedResources = new Set<string>();
   /** Requests and compiles in flight: the first type-check waits until there are none. */
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
+  /** Modules compiled since a page last settled. */
+  let compiledForPage = 0;
+  const countCompile = (ngp: NgpCompiler) => {
+    if (++compiledForPage === PAGE_MODULES) {
+      void activity.whenIdle(PAGE_MAX_WAIT_MS, PAGE_QUIET_MS).then(() => {
+        compiledForPage = 0;
+        ngp.trim();
+      });
+    }
+  };
   let typeCheckOverlay = false;
   let buildCheck: Promise<TypeCheckResult | null> | null = null;
   /**
@@ -648,9 +666,15 @@ function compilerPlugin(
     config.logger.info(report.info);
   }
 
+  /** The compilers and the type-check read one. */
+  function getTsconfig(): Tsconfig {
+    return (tsconfigReader ??= new Tsconfig(resolveTsconfig(config.root, options.tsconfig, testing), config.command === 'serve' && !testing));
+  }
+
   function getChecker(): TypeChecker {
     return (checker ??= new TypeChecker({
-      tsconfig: resolveTsconfig(config.root, options.tsconfig, testing),
+      tsconfig: getTsconfig().file,
+      config: getTsconfig(),
       outDir: path.join(config.cacheDir, 'vite-plugin-ngp/type-check'),
       cwd: config.root,
       checker: typeChecker,
@@ -664,7 +688,7 @@ function compilerPlugin(
    */
   async function runTypeCheck(compiler: NgpCompiler | Promise<NgpCompiler> = getCompiler('client')): Promise<TypeCheckResult> {
     const ngp = await compiler;
-    const files = new Set([...getChecker().programFiles(), ...ngp.knownFiles().filter((f) => TS_MODULE.test(f))]);
+    const files = new Set([...(await getChecker().programFiles()), ...ngp.knownFiles().filter((f) => TS_MODULE.test(f))]);
     return getChecker().check(await ngp.typeCheckBlocks(files));
   }
 
@@ -710,7 +734,7 @@ function compilerPlugin(
 
   async function openCompiler(consumer: Consumer, {analyzeAhead = false, cache}: {analyzeAhead?: boolean; cache?: OutputCache}): Promise<NgpCompiler> {
     const toolchainDir = resolveToolchain(options.toolchain);
-    const tsconfig = resolveTsconfig(config.root, options.tsconfig, testing);
+    const tsconfig = getTsconfig().file;
     const analyzerTsconfig =
       options.entryOnlyTsconfig === false
         ? await writeFullTsconfig({tsconfig, engine, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')})
@@ -719,6 +743,7 @@ function compilerPlugin(
       toolchainDir,
       engine,
       tsconfig,
+      config: getTsconfig(),
       rootDir: options.workspaceRoot === undefined ? undefined : path.resolve(config.root, options.workspaceRoot),
       analyzerTsconfig,
       // A page or a spec asks for part of the program. A build asks for all of it, and without
@@ -949,6 +974,9 @@ function compilerPlugin(
       hmr: () => hmr,
       linkStyles: () => config.command === 'serve' && !testing,
       sourceMaps: () => readsSourceMaps(config),
+      ...(compilesWithFullSend(options.compiler)
+        ? {encapsulateStyle: (css: string, componentId: string) => fullSendEncapsulateStyle(resolveToolchain(options.toolchain), css, componentId)}
+        : {}),
       once: (key, make) => (build ? build.program.once(key, make) : make()),
       shareProgram(program) {
         shared = program;
@@ -1314,6 +1342,9 @@ function compilerPlugin(
         } finally {
           compiling();
         }
+        if (serve && ngp instanceof NgpCompiler) {
+          countCompile(ngp);
+        }
         if (debug) {
           const ms = (performance.now() - start).toFixed(1);
           // To stderr, like Vite's own DEBUG output: Vitest silences Vite's logger.
@@ -1538,6 +1569,16 @@ const LINKER_FILTER = {
   id: {include: /\.[cm]?js(?:[?#]|$)/, exclude: /[\\/]node_modules[\\/]\.vite[\\/]/},
   code: LINKER_MARKER,
 };
+
+/**
+ * Links with linker.ts, loaded by the first library that needs it: it brings in Angular's compiler
+ * and TypeScript, 130 MB that a dev server with its dependencies pre-bundled has no use for.
+ */
+function link(code: string, id: string, jit: boolean) {
+  linker ??= createRequire(import.meta.url)('./linker.js') as typeof import('./linker.js');
+  return linker.link(code, id, jit);
+}
+let linker: typeof import('./linker.js') | undefined;
 
 /** The linker as a Rolldown plugin, for Vite's dependency pre-bundling. */
 function linkerRolldownPlugin(jit = false): RolldownPlugin {

@@ -4,7 +4,6 @@ import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
-import {readConfiguration} from '@angular/compiler-cli';
 import type {ViteDevServer} from 'vite';
 import {
   codeFrame,
@@ -16,6 +15,7 @@ import {
   type Diagnostic,
 } from './type-check-diagnostics.js';
 import {seeTroubleshooting} from './troubleshooting.js';
+import {Tsconfig} from './tsconfig.js';
 
 /** Which TypeScript 7 runs the check: Microsoft's Go port, or Oxc's Rust port. */
 export type TypeCheckerKind = 'tsgo' | 'tsrs';
@@ -23,6 +23,8 @@ export type TypeCheckerKind = 'tsgo' | 'tsrs';
 export interface TypeCheckerOptions {
   /** The app's tsconfig. The check extends it. */
   tsconfig: string;
+  /** What reads it, when something else reads it too. */
+  config?: Tsconfig;
   /** Where the type-check blocks, the check's tsconfig and its build info go. */
   outDir: string;
   /** Working directory for the checker, which prints paths relative to it. `tsrs` is resolved from here. */
@@ -67,26 +69,25 @@ export class TypeChecker {
   private command: string[] | null = null;
   /** Block contents on disk, by block path. */
   private readonly written = new Map<string, string>();
-  private rootNames: string[] | null = null;
+  private readonly config: Tsconfig;
   private child: ChildProcess | null = null;
 
   constructor(private readonly options: TypeCheckerOptions) {
     this.checker = options.checker ?? 'tsgo';
+    this.config = options.config ?? new Tsconfig(options.tsconfig);
     this.tcbDir = path.join(options.outDir, 'blocks');
     this.configFile = path.join(options.outDir, 'tsconfig.json');
   }
 
   /** The app's .ts files, as its tsconfig includes them: these are what get checked. */
-  programFiles(): string[] {
-    this.rootNames ??= readConfiguration(this.options.tsconfig)
-      .rootNames.filter((f) => /\.[cm]?ts$/.test(f) && !/\.d\.[cm]?ts$/.test(f))
-      .map((f) => path.resolve(f));
-    return this.rootNames;
+  async programFiles(): Promise<string[]> {
+    const {rootNames} = await this.config.read();
+    return rootNames.filter((f) => /\.[cm]?ts$/.test(f) && !/\.d\.[cm]?ts$/.test(f)).map((f) => path.resolve(f));
   }
 
   /** Call when a file is added or deleted, so the next check re-expands the tsconfig's globs. */
   filesChanged(): void {
-    this.rootNames = null;
+    this.config.filesChanged();
   }
 
   /** Runs one check over `blocks`, the type-check block of each component file. */
@@ -181,7 +182,7 @@ export class TypeChecker {
 
   private async writeConfig(blocks: string[]): Promise<void> {
     const fsRoot = path.parse(this.options.tsconfig).root;
-    const userRootDirs = (readConfiguration(this.options.tsconfig).options.rootDirs as string[] | undefined) ?? [];
+    const userRootDirs = ((await this.config.read()).options['rootDirs'] as string[] | undefined) ?? [];
     const config = {
       extends: this.options.tsconfig,
       compilerOptions: {

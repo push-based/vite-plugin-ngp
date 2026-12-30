@@ -233,7 +233,7 @@ test(`reports planted errors at template locations, and nothing for a clean app,
   const outDir = path.join(dir, 'node_modules/.vite/type-check');
   const typeChecker = new TypeChecker({tsconfig, outDir, cwd: dir, checker});
   const check = async () => {
-    const {diagnostics} = await typeChecker.check(await compiler.typeCheckBlocks(typeChecker.programFiles()));
+    const {diagnostics} = await typeChecker.check(await compiler.typeCheckBlocks(await typeChecker.programFiles()));
     return diagnostics.map((d) => `${path.relative(dir, d.file ?? '')}:${d.line}:${d.column} ${d.code}`);
   };
 

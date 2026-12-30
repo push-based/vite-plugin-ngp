@@ -13,7 +13,8 @@ import {setTimeout as sleep} from 'node:timers/promises';
 
 const here = import.meta.dirname;
 const {FullSendCompiler} = createRequire(import.meta.url)(process.env.ENGINE ?? path.join(here, '../out/engines/fullsend-native/ng_fullsend.node'));
-const angular = path.join(here, '../../packages/vite-plugin-ngp/node_modules/@angular');
+/** Where pnpm puts it, and where a hoisted install does. */
+const angular = ['../../packages/vite-plugin-ngp/node_modules/@angular', '../../node_modules/@angular'].map((folder) => path.join(here, folder)).find(fs.existsSync);
 
 const CREATED = 0, DELETED = 1, CHANGED = 2;
 const ngModule = (name, declarations) =>

@@ -1,0 +1,64 @@
+// The app's tsconfig as the plugin reads it, in this process and in one of its own, and what a dev
+// server gets by without loading.
+
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import {test} from 'node:test';
+import {pathToFileURL} from 'node:url';
+import {Tsconfig} from '../dist/tsconfig.js';
+
+function app(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ngp-tsconfig-')));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const write = (file, content) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
+    fs.writeFileSync(path.join(root, file), typeof content === 'string' ? content : JSON.stringify(content));
+  };
+  write('tsconfig.base.json', {compilerOptions: {target: 'es2022', paths: {'@lib/*': ['./libs/*']}}, angularCompilerOptions: {supportJitMode: false}});
+  write('tsconfig.json', {extends: './tsconfig.base.json', compilerOptions: {rootDirs: ['./src', './gen']}, include: ['src']});
+  write('src/a.ts', 'export {};');
+  return {root, write, tsconfig: path.join(root, 'tsconfig.json')};
+}
+
+test('a process of its own reads the same as this one', async (t) => {
+  const {root, tsconfig} = app(t);
+  const [here, apart] = await Promise.all([new Tsconfig(tsconfig).read(), new Tsconfig(tsconfig, true).read()]);
+  assert.deepEqual(apart, JSON.parse(JSON.stringify(here)));
+  assert.equal(apart.options.supportJitMode, false);
+  assert.deepEqual(apart.options.rootDirs, [path.join(root, 'src'), path.join(root, 'gen')]);
+  assert.deepEqual(apart.rootNames, [path.join(root, 'src/a.ts')]);
+  assert.deepEqual(apart.configFiles.toSorted(), [path.join(root, 'tsconfig.base.json'), tsconfig]);
+});
+
+test('reads once, and again after an edit to a config it extends or a new file', async (t) => {
+  const {root, write, tsconfig} = app(t);
+  const config = new Tsconfig(tsconfig);
+  const first = await config.read();
+  assert.equal(await config.read(), first);
+
+  write('tsconfig.base.json', {angularCompilerOptions: {supportJitMode: true}});
+  fs.utimesSync(path.join(root, 'tsconfig.base.json'), new Date(), new Date(Date.now() + 5000));
+  const second = await config.read();
+  assert.equal(second.options.supportJitMode, true);
+
+  write('src/b.ts', 'export {};');
+  assert.equal(await config.read(), second);
+  config.filesChanged();
+  assert.deepEqual((await config.read()).rootNames, ['a', 'b'].map((name) => path.join(root, `src/${name}.ts`)));
+});
+
+test('loading the plugin loads neither TypeScript nor Angular\'s compiler', () => {
+  // `require.cache` lists CommonJS, TypeScript among it, and a load hook sees every ES module.
+  const script = `
+    import {registerHooks, createRequire} from 'node:module';
+    const urls = [];
+    registerHooks({load: (url, context, next) => (urls.push(url), next(url, context))});
+    const {angular, ngp} = await import(${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, '../dist/index.js')).href)});
+    (ngp ?? angular)();
+    console.log(JSON.stringify([...urls, ...Object.keys(createRequire(import.meta.url).cache)].filter((url) => /[\\\\/](?:typescript|@angular[\\\\/]compiler(?:-cli)?)[\\\\/]/.test(url))));
+  `;
+  assert.deepEqual(JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], {encoding: 'utf8'})), []);
+});

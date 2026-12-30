@@ -133,6 +133,8 @@ export interface Analyzer {
    * `getMetadataForFile` doesn't have to do it on Node's. Safe beside edits and everything else.
    */
   analyzeFiles?(files: string[]): Promise<void>;
+  /** Full-send only: gives the system back what its threads hold and don't use. */
+  trim?(): Promise<void>;
   /** Full-send resolves a promise once it has given its memory back. */
   close(): void | Promise<void>;
 }
@@ -215,7 +217,7 @@ export interface HybridCompilerOptions {
   transformStylesheet?: (code: string, context: StylesheetContext) => Promise<{code: string; dependencies?: string[]} | null>;
   tcbConfig: unknown;
   rootDir: string;
-  supportJitMode: boolean;
+  supportJitMode?: boolean;
   enableHmr: boolean;
   /** Keep whitespace in templates. A component's own `preserveWhitespaces` wins. */
   preserveWhitespaces?: boolean;

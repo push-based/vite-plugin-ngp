@@ -18,6 +18,7 @@ crate-type = ["cdylib"]
 [dependencies]
 ng-analyze = { path = "../.cache/angular/packages/compiler-cli/preprocessor/ng-analyze" }
 ng-transform = { path = "../.cache/angular/packages/compiler-cli/preprocessor/crates/ng-transform" }
+ng-shadow-css = { path = "../.cache/angular/packages/compiler-cli/preprocessor/crates/ng-shadow-css" }
 ng-template-parser = { path = "../.cache/angular/packages/compiler-cli/preprocessor/crates/ng-template-parser" }
 # The type of the analyzer's file system.
 oxc_resolver = "11.24.2"

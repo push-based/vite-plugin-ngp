@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import * as fs from 'node:fs/promises';
+import {createRequire} from 'node:module';
 import * as path from 'node:path';
-import {encapsulateStyle} from '@angular/compiler';
 import MagicString from 'magic-string';
 import {normalizePath, preprocessCSS, type EnvironmentModuleNode, type Plugin, type ResolvedConfig} from 'vite';
 import type {InlineStyle, InlineStylePreprocessor, NgpCompiler} from './compiler.js';
@@ -67,6 +67,8 @@ export interface StylesPluginContext {
   linkStyles(): boolean;
   /** Whether anything reads this build's source maps. */
   sourceMaps(): boolean;
+  /** Scopes CSS to a component id. Default: Angular's own. */
+  encapsulateStyle?: EncapsulateStyle;
   /**
    * `make()`, or what it returned for the same key in this build, for work the browser and server
    * bundles both need done.
@@ -107,7 +109,7 @@ export function stylesPlugin(context: StylesPluginContext): Plugin {
       filter: {id: {include: CSS_LANGS, exclude: /\/node_modules\//}},
       handler(code, id) {
         const query = id.split('?', 2)[1] ?? '';
-        const css = context.once(`scoped\0${query}\0${code}`, () => scopeStylesheet(code, new URLSearchParams(query)));
+        const css = context.once(`scoped\0${query}\0${code}`, () => scopeStylesheet(code, new URLSearchParams(query), context.encapsulateStyle));
         return css === null ? null : {code: css, map: null};
       },
     },
@@ -280,12 +282,18 @@ export function devStylesheetUrl(
   };
 }
 
+type EncapsulateStyle = (css: string, componentId: string) => string;
+
+/** Loaded by the first stylesheet: `@angular/compiler` is 50 MB that full-send does without. */
+export const angularEncapsulateStyle: EncapsulateStyle = (css, componentId) =>
+  (createRequire(import.meta.url)('@angular/compiler') as typeof import('@angular/compiler')).encapsulateStyle(css, componentId);
+
 /**
  * Scopes a compiled stylesheet for its component, or returns null to leave it alone. Dev
  * requests carry the runtime's `ngcomp` id, which is empty for `None` and `ShadowDom`. Build
  * imports of emulated stylesheets carry `ngp-scoped`, and get a placeholder id.
  */
-export function scopeStylesheet(css: string, params: URLSearchParams): string | null {
+export function scopeStylesheet(css: string, params: URLSearchParams, encapsulateStyle: EncapsulateStyle = angularEncapsulateStyle): string | null {
   if (params.has(SCOPED_QUERY)) {
     return encapsulateStyle(css, ID_PLACEHOLDER);
   }

@@ -7,8 +7,8 @@ import {createHash} from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import * as path from 'node:path';
-import {VERSION} from '@angular/compiler';
 import type {StylesheetPreprocessor} from './compiler.js';
+import {angularEncapsulateStyle} from './styles.js';
 import type {AnalysisResult, Analyzer, FileUpdateType, HybridCompiler, HybridCompilerOptions, NgpDiagnostic, ProcessedFile} from './ngp-api.js';
 
 /** The `fullsend-native` engine's compiler. Compiles and analysis run on threads of its own. */
@@ -37,6 +37,7 @@ interface FullSendCompiler {
   emitHmrUpdateModule(filePath: string, className: string, stylesJson?: string): string | null;
   /** Whether a component, as `<file>#<Class>`, gets no `dependencies`: its NgModule sets its scope. */
   setRemoteScoped(classKey: string, isScoped: boolean): void;
+  trim(): Promise<void>;
   /** Resolves once the memory is back with the system. */
   close(): Promise<void>;
 }
@@ -64,6 +65,7 @@ class RemoteScopedClasses extends Set<string> {
 }
 
 interface FullSendBinding {
+  encapsulateStyle(css: string, componentId: string): string;
   FullSendCompiler: new (requestJson: string) => FullSendCompiler;
 }
 
@@ -98,6 +100,18 @@ export function fullSendBindingPath(toolchainDir: string): string {
   return path.join(toolchainDir, 'engines/fullsend-native/ng_fullsend.node');
 }
 
+/**
+ * `encapsulateStyle` of `@angular/compiler`, without loading it. JavaScript counts a byte order
+ * mark as white space and Rust doesn't, and U+0085 is the other way around, so a rule after either
+ * is scoped differently: Angular's own takes those.
+ */
+export function fullSendEncapsulateStyle(toolchainDir: string, css: string, componentId: string): string {
+  if (/[\ufeff\u0085]/.test(css)) {
+    return angularEncapsulateStyle(css, componentId);
+  }
+  return (createRequire(import.meta.url)(fullSendBindingPath(toolchainDir)) as FullSendBinding).encapsulateStyle(css, componentId);
+}
+
 /** A hash of the binding, for the output cache: preprocessor/ alone doesn't say which full-send built it. */
 export async function fullSendId(toolchainDir: string): Promise<string> {
   return `fullsend:${createHash('sha256').update(await fs.readFile(fullSendBindingPath(toolchainDir))).digest('hex')}`;
@@ -120,7 +134,8 @@ export async function createFullSend(
         `with the fullsend-native engine.`,
     );
   });
-  const {FullSendCompiler} = createRequire(import.meta.url)(bindingPath) as FullSendBinding;
+  const require = createRequire(import.meta.url);
+  const {FullSendCompiler} = require(bindingPath) as FullSendBinding;
   const request = {
     tsconfigPath,
     rootDir: options.rootDir,
@@ -131,7 +146,7 @@ export async function createFullSend(
     i18nNormalizeLineEndingsInICUs: options.i18nNormalizeLineEndingsInICUs,
     i18nUseExternalIds: options.i18nUseExternalIds,
     partial: options.compilationMode === 'partial',
-    angularVersion: VERSION.full,
+    angularVersion: (require('@angular/compiler/package.json') as {version: string}).version,
     transformStyles: context.styledMetadata !== null || context.stylesheet !== null,
     sourceMaps: context.sourceMaps,
     emitTcb: context.oneShot,
@@ -181,6 +196,9 @@ export async function createFullSend(
       for (let ready = await main.analyzed(); ready; ready = await main.analyzed()) {
         yield {files: [...ready.angular.map((filePath) => ({filePath})), ...ready.others.map((filePath) => ({filePath, unchanged: true}))]};
       }
+    },
+    trim() {
+      return main.trim();
     },
     close() {
       return main.close();

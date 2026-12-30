@@ -1,7 +1,6 @@
 import * as fs from 'node:fs/promises';
 import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
-import {readConfiguration} from '@angular/compiler-cli';
 import {hmrCandidates} from './hmr-candidates.js';
 import {
   FileUpdateType,
@@ -24,6 +23,7 @@ import {analyzeWhatsAsked} from './program-files.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
 import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
+import {Tsconfig} from './tsconfig.js';
 import {vitePath, withWindowsPaths} from './windows-paths.js';
 
 /**
@@ -49,6 +49,8 @@ export interface CompilerOptions {
   engine: Engine;
   /** The user's tsconfig: compiler options come from here, and rootDir when none is given. */
   tsconfig: string;
+  /** What reads it, when something else reads it too. */
+  config?: Tsconfig;
   /**
    * The folder ngp writes paths in compiled code relative to (`workspaceRoot`). Default: the
    * tsconfig's folder.
@@ -268,10 +270,19 @@ export class NgpCompiler {
 
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
     const fullSend = compilesWithFullSend(options.compiler);
-    const {api, binding} = await loadNgp(options.toolchainDir, options.engine);
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
-    const ngOptions = readConfiguration(options.tsconfig).options;
+    const ngp = fullSend ? null : await loadNgp(options.toolchainDir, options.engine);
+    const [engineAnalyzer, ngOptions] = await Promise.all([
+      ngp?.api.createAnalyzer(options.analyzerTsconfig, {
+        optimize: true,
+        enableHmr,
+        backend: options.engine,
+        ...ngp.binding,
+      }),
+      // full-send reads the tsconfig itself, so there only the output cache's key needs it.
+      fullSend && !options.cache ? null : (options.config ?? new Tsconfig(options.tsconfig)).read().then((contents) => contents.options),
+    ]);
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
     const library = options.library;
@@ -280,9 +291,9 @@ export class NgpCompiler {
       // Partial mode keeps `optimize`: ngp still resolves each template's dependencies and
       // generates its type-check block, and only the emitted definitions change.
       ...(library ? {compilationMode: 'partial' as const} : {}),
-      tcbConfig: api.buildTypeCheckingConfig(ngOptions, false),
+      tcbConfig: ngp?.api.buildTypeCheckingConfig(ngOptions, false),
       rootDir,
-      supportJitMode: ngOptions['supportJitMode'] !== false,
+      supportJitMode: ngOptions ? ngOptions['supportJitMode'] !== false : undefined,
       enableHmr,
       // An app's stylesheets go through Vite's CSS pipeline instead: see styles.ts. A library's
       // have to be in the component, since the package ships no stylesheet for a runtime to load.
@@ -303,15 +314,15 @@ export class NgpCompiler {
         : {}),
       // The i18n options ngc reads from angularCompilerOptions. They change the message ids in the
       // `$localize` calls ngp emits, so they have to match what the translation files were made with.
-      enableI18nLegacyMessageIdFormat: ngOptions['enableI18nLegacyMessageIdFormat'] as boolean | undefined,
-      i18nNormalizeLineEndingsInICUs: ngOptions['i18nNormalizeLineEndingsInICUs'] as boolean | undefined,
-      i18nUseExternalIds: ngOptions['i18nUseExternalIds'] as boolean | undefined,
+      enableI18nLegacyMessageIdFormat: ngOptions?.['enableI18nLegacyMessageIdFormat'] as boolean | undefined,
+      i18nNormalizeLineEndingsInICUs: ngOptions?.['i18nNormalizeLineEndingsInICUs'] as boolean | undefined,
+      i18nUseExternalIds: ngOptions?.['i18nUseExternalIds'] as boolean | undefined,
     };
     let compiler: NgpCompiler | undefined;
     let analyzer: Analyzer;
     let hybrid: HybridCompiler;
     let typeCheckHybrid: HybridCompiler;
-    if (fullSend) {
+    if (!ngp || !engineAnalyzer) {
       // Experimental: full-send stands in for the analyzer and both HybridCompilers.
       ({analyzer, hybrid, typeCheckHybrid} = await createFullSend(options.toolchainDir, options.analyzerTsconfig, hybridOptions, {
         styledMetadata: options.preprocessInlineStyle ? (file) => compiler!.metadata(file) : null,
@@ -326,12 +337,7 @@ export class NgpCompiler {
         throw new Error(hybrid.optionDiagnostics.map((d) => `NG${d.code}: ${d.messageText}`).join('\n\n') + seeTroubleshooting('angular-compiler-options'));
       }
     } else {
-      const engineAnalyzer = await api.createAnalyzer(options.analyzerTsconfig, {
-        optimize: true,
-        enableHmr,
-        backend: options.engine,
-        ...binding,
-      });
+      const {api, binding} = ngp;
       // On Windows the engine and Vite spell a file's path differently: see windows-paths.ts.
       analyzer =
         process.platform === 'win32'
@@ -393,7 +399,7 @@ export class NgpCompiler {
           // Left out when on, so the entries written before the option existed still hit.
           ...(options.sourceMaps === false ? {sourceMaps: false} : {}),
           hybrid: {...hybridOptions, tcbConfig: undefined},
-          ngOptions: stableJson(withoutLocation(ngOptions)),
+          ngOptions: stableJson(withoutLocation(ngOptions!)),
         })
       : '';
     compiler = new NgpCompiler(
@@ -977,11 +983,15 @@ export class NgpCompiler {
    * is the file's content before the edit, as `update` returned it.
    */
   async inlineHmrUpdates(tsFile: string, previous: string, current: string): Promise<HmrUpdate[] | null> {
+    // Most edits change more, and the page can reload without waiting for the file's new analysis.
+    const changed = hmrCandidates(tsFile, previous, current);
+    if (!changed?.length) {
+      return changed && [];
+    }
     await this.updates;
     const metadata = await this.analyzer.getMetadataForFile(tsFile);
     const components = new Set((metadata?.classes ?? []).filter((cls) => cls.component).map((cls) => cls.className));
-    const changed = hmrCandidates(tsFile, previous, current, (name) => components.has(name));
-    return changed && this.emitUpdates(tsFile, changed);
+    return changed.every((name) => components.has(name)) ? this.emitUpdates(tsFile, changed) : null;
   }
 
   /** Resolves to null if ngp has no update module for one of the classes. */
@@ -1041,6 +1051,11 @@ export class NgpCompiler {
     const relative = this.relative(tsFile);
     const file = relative.startsWith('..') || path.isAbsolute(relative) ? tsFile : relative;
     return encodeURIComponent(`${file}@${className}`);
+  }
+
+  /** For when a page has loaded: gives back the memory that compiling its modules left unused. */
+  trim(): void {
+    void this.analyzer.trim?.();
   }
 
   /** Resolves once the engine's memory is free, which nothing has to wait for. */

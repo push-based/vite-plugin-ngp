@@ -21,7 +21,7 @@ import type {TypeCheckResult} from './type-check.js';
 /** The type-check of a program, from blocks its compiler has written. */
 export interface ProgramCheck {
   /** Every file the app's tsconfig includes, whether or not the program has it. */
-  files(): Iterable<string>;
+  files(): Iterable<string> | Promise<Iterable<string>>;
   /** Where a component file's block goes. */
   blockPath(file: string): string;
   run(blocks: string[]): Promise<TypeCheckResult>;
@@ -162,7 +162,7 @@ export class AheadProgram {
       const program = new Set<string>();
       // Expanding the tsconfig's globs takes this thread, which has little to do until the analyzer
       // is through.
-      const checked = check ? [...check.files()] : [];
+      const checked = check ? [...(await check.files())] : [];
       const queue = new Queue(this.options.concurrency, (file: string) => this.compile(file));
       for await (const files of compiler.analyzeProgram()) {
         for (const {filePath, unchanged} of files) {
