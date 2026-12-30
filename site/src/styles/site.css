@@ -1112,7 +1112,107 @@ code {
   color: var(--color-text-muted);
 }
 
-/* Home: Setup. The steps of one request sit under the snippet. */
+/* Home: Setup. A tab per place a reader starts from; each panel is its text beside its code. The
+   tabs look like the create command's, so the page has one kind of tab. */
+.starts {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.starts__tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding-inline: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  overflow-x: auto;
+}
+.starts__tab {
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--color-text-muted);
+  font: 600 0.9375rem/1.5rem var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.starts__tab:hover {
+  color: var(--color-text-heading);
+}
+.starts__tab[aria-selected='true'] {
+  color: var(--color-text-heading);
+  border-bottom-color: var(--color-brand);
+}
+.starts__tab:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+.starts__panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-10);
+  align-items: start;
+  padding: var(--space-8);
+}
+.starts__panel[hidden] {
+  display: none;
+}
+.starts__title {
+  margin: 0 0 var(--space-3);
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  color: var(--color-text-heading);
+}
+.starts__text > p {
+  margin: 0 0 var(--space-4);
+}
+.starts__notes {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+}
+.starts__notes li {
+  padding-left: var(--space-4);
+  border-left: 2px solid var(--color-primary-200);
+}
+.starts__text code {
+  white-space: nowrap;
+}
+.starts__notes strong {
+  color: var(--color-text-heading);
+}
+.starts__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  font-weight: 500;
+}
+.starts__links a::after {
+  content: ' →';
+  content: ' →' / '';
+}
+.starts__code > :first-child {
+  margin-top: 0;
+}
+.starts__code > :last-child {
+  margin-bottom: 0;
+}
+.starts__code .create-command {
+  max-width: none;
+  margin-bottom: var(--space-3);
+}
+
+/* Home: Setup. The steps of one request sit under the picker. */
 .steps__title {
   margin: var(--space-12) 0 var(--space-4);
   font-size: 1.125rem;
@@ -2478,6 +2578,17 @@ code {
   }
 }
 @media (max-width: 48rem) {
+  .starts__panel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+    padding: var(--space-5);
+  }
+  .starts__tabs {
+    padding-inline: var(--space-2);
+  }
+  .starts__tab {
+    padding-inline: var(--space-3);
+  }
   .scope {
     grid-template-columns: minmax(0, 1fr);
   }

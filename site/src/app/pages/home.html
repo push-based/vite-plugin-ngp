@@ -10,8 +10,8 @@
         </p>
         <app-create-command class="hero__command" name="hero" />
         <p class="hero__existing">
-          Already have an Angular app? <a routerLink="/getting-started">Getting started</a> moves it to Vite, and
-          <a routerLink="/converting-a-workspace">the convert generator</a> moves a whole workspace.
+          Already have an app? <a href="#setup">Start from it</a>: an Angular CLI app, an Nx workspace or an Analog
+          app.
         </p>
         <div class="hero__actions">
           <a class="pb-btn pb-btn-lg pb-btn-primary" routerLink="/getting-started">Get started</a>
@@ -264,23 +264,167 @@
   </div>
 </section>
 
-<section class="section">
+<section class="section" id="setup">
   <div class="container">
-    <div class="split">
-      <div>
-        <p class="text-subtitle eyebrow">Setup</p>
-        <h2 class="text-section-title">One plugin in your Vite config</h2>
-        <p>
-          Install the package and Vite. The package carries its own ngp, built from Angular's source, so there's nothing else
-          to build or point it at. Add <code>ngp()</code> to <code>vite.config.ts</code>, put your
-          <code>index.html</code> in the project root with a script tag for <code>src/main.ts</code>, keep
-          <code>main.ts</code> as <code>ng new</code> wrote it, and run <code>npx vite</code>. The same transform runs
-          in production builds and in server rendering: this site is an Angular app compiled by the plugin and
-          prerendered with Angular SSR.
-        </p>
-        <a class="pb-btn pb-btn-tertiary" routerLink="/getting-started">Read the setup guide <span class="pb-arrow" aria-hidden="true">→</span></a>
+    <p class="text-subtitle eyebrow">Setup</p>
+    <h2 class="text-section-title">Start from the app you have</h2>
+    <p class="section__lead">
+      Each of these ends the same way: <code>ngp()</code> in a Vite config, and your app's code as it was. The package
+      carries its own ngp, built from Angular's source, so there's nothing else to build or point it at. This site is
+      one such app, compiled by the plugin and prerendered with Angular SSR.
+    </p>
+
+    <div class="starts">
+      <div class="starts__tabs" role="tablist" aria-label="Where you start from">
+        @for (item of starts; track item.id; let i = $index) {
+          <button
+            #startTab
+            type="button"
+            role="tab"
+            class="starts__tab"
+            [id]="'start-tab-' + item.id"
+            [attr.aria-controls]="'start-panel-' + item.id"
+            [attr.aria-selected]="i === start()"
+            [attr.tabindex]="i === start() ? 0 : -1"
+            (click)="start.set(i)"
+            (keydown)="moveStart($event, i)">
+            {{ item.label }}
+          </button>
+        }
       </div>
-      <div class="prose" (click)="copyCode($event)" [innerHTML]="snippet"></div>
+
+      <div class="starts__panel" role="tabpanel" id="start-panel-cli" aria-labelledby="start-tab-cli" [hidden]="start() !== 0">
+        <div class="starts__text">
+          <h3 class="starts__title">Let the generator read angular.json</h3>
+          <p>
+            Install the plugin and run its generator in the workspace. It reads your <code>build</code> and
+            <code>serve</code> targets and writes the Vite setup that says the same: a <code>vite.config.mts</code>, the
+            <code>index.html</code> Vite builds from, and scripts that run <code>vite</code> and
+            <code>vite build</code>. <code>--dry-run</code> prints every change and writes nothing.
+          </p>
+          <ul class="starts__notes">
+            <li>
+              <strong>What converts.</strong> Targets on the application builder or <code>browser-esbuild</code>, and
+              unit-test targets on the Vitest runner.
+            </li>
+            <li>
+              <strong>What stays.</strong> A webpack <code>browser</code> target, Karma and Jest. The report names each
+              project it left, and why.
+            </li>
+            <li>
+              <strong>By hand.</strong> Install <code>vite</code> beside the plugin, add <code>ngp()</code> to
+              <code>vite.config.ts</code>, and put <code>index.html</code> in the project root with a script tag for
+              <code>src/main.ts</code>. <code>main.ts</code> stays as <code>ng new</code> wrote it.
+            </li>
+          </ul>
+          <p class="starts__links">
+            <a routerLink="/converting-a-workspace">Converting a workspace</a>
+            <a routerLink="/getting-started">Getting started, by hand</a>
+            <a routerLink="/migrating-from-ng-build">Where each ng build option goes</a>
+          </p>
+        </div>
+        <div class="prose starts__code" (click)="copyCode($event)" [innerHTML]="cliSnippet"></div>
+      </div>
+
+      <div class="starts__panel" role="tabpanel" id="start-panel-nx" aria-labelledby="start-tab-nx" [hidden]="start() !== 1">
+        <div class="starts__text">
+          <h3 class="starts__title">One app at a time, the rest stays on Nx</h3>
+          <p>
+            The same generator runs under Nx. Name a project, and it writes that app's <code>vite.config.mts</code> and
+            <code>index.html</code> in the app's folder and rewrites its <code>build</code> and <code>serve</code>
+            targets to run Vite. <code>nx build shop</code> and <code>nx serve shop</code> keep working, with the
+            configurations, caching, <code>dependsOn</code>, inputs and outputs the old targets had.
+          </p>
+          <ul class="starts__notes">
+            <li>
+              <strong>Libraries compile from source.</strong> The app reaches them through the paths in
+              <code>tsconfig.base.json</code>, which Vite reads with <code>resolve.tsconfigPaths</code>. An edit in a
+              library updates the page in place, with no library build in between.
+            </li>
+            <li>
+              <strong>Specs convert in the same run</strong> when they're on the Vitest runner: one Vitest config for
+              the workspace, and one target default. Jest targets stay as they are.
+            </li>
+            <li>
+              <strong>Both toolchains can run side by side.</strong>&ngsp;<code>--keepLegacy</code> keeps each old target as
+              <code>build-legacy</code>, <code>serve-legacy</code> and <code>test-legacy</code>, so you compare before
+              you delete.
+            </li>
+            <li>
+              <strong>Where it's thin.</strong> Moving an app by hand was checked on Ghostfolio, an Nx 23 workspace with
+              two Angular libraries. The generator's build conversion has run on fixtures and a new app, and not yet
+              on an existing Nx app.
+            </li>
+          </ul>
+          <p class="starts__links">
+            <a routerLink="/nx">Migrating inside an Nx workspace</a>
+            <a routerLink="/converting-a-workspace" fragment="build-targets-in-an-nx-workspace">What the generator writes for Nx</a>
+            <a routerLink="/libraries">Building a library</a>
+          </p>
+        </div>
+        <div class="prose starts__code" (click)="copyCode($event)" [innerHTML]="nxSnippet"></div>
+      </div>
+
+      <div class="starts__panel" role="tabpanel" id="start-panel-analog" aria-labelledby="start-tab-analog" [hidden]="start() !== 2">
+        <div class="starts__text">
+          <h3 class="starts__title">Keep Analog, swap its compiler</h3>
+          <p>
+            Analog is a meta-framework with a compiler inside, and this plugin is only a compiler. Swap Analog's
+            <code>angular()</code> for <code>ngp()</code> in <code>vite.config.ts</code>, and its file routes, API
+            routes, content and Nitro keep working.
+          </p>
+          <ul class="starts__notes">
+            <li>
+              <strong>Two files change:</strong>&ngsp;<code>vite.config.ts</code> and <code>package.json</code>. Pages,
+              <code>main.server.ts</code>, API routes and content stay as they are.
+            </li>
+            <li>
+              <strong>Expect type errors Analog never showed you.</strong> The plugin type-checks your templates, in
+              the dev server and in <code>vite build</code>.
+            </li>
+            <li>
+              <strong>Checked on</strong> an app from <code>create-analog</code>, on Analog 3.1.0, with pages, a server
+              <code>load</code>, content, prerendering and specs.
+            </li>
+          </ul>
+          <p class="starts__links">
+            <a routerLink="/migrating-from-analog">Migrating from Analog</a>
+            <a routerLink="/analog">Coming from Analog</a>
+          </p>
+        </div>
+        <div class="prose starts__code" (click)="copyCode($event)" [innerHTML]="analogSnippet"></div>
+      </div>
+
+      <div class="starts__panel" role="tabpanel" id="start-panel-new" aria-labelledby="start-tab-new" [hidden]="start() !== 3">
+        <div class="starts__text">
+          <h3 class="starts__title">Let the scaffolder write it</h3>
+          <p>
+            It asks for a directory, a template and a layout, writes the app, and stops: it installs nothing and runs no
+            <code>git init</code>. What it writes is the app Getting started describes, with routing, a spec and
+            <code>ng new</code>'s size budgets.
+          </p>
+          <ul class="starts__notes">
+            <li><strong>Server rendering.</strong> The <code>app-ssr</code> template adds <code>@angular/ssr</code>.</li>
+            <li>
+              <strong>A monorepo.</strong>&ngsp;<code>--monorepo</code> puts the app in <code>apps/web</code> next to a
+              library in <code>libs/ui</code>, compiled from source.
+            </li>
+            <li>
+              <strong>Vite+.</strong>&ngsp;<code>vp create</code>, <code>vp dev</code>, <code>vp build</code> and
+              <code>vp test</code> run the same app.
+            </li>
+          </ul>
+          <p class="starts__links">
+            <a routerLink="/creating-an-app">Creating an app</a>
+            <a routerLink="/tutorial">The tutorial</a>
+            <a routerLink="/vite-plus">Using Vite+</a>
+          </p>
+        </div>
+        <div class="starts__code">
+          <app-create-command name="setup" />
+          <p class="text-caption muted">Then install, and run the <code>dev</code> script. The scaffolder prints both commands.</p>
+        </div>
+      </div>
     </div>
 
     <h3 class="steps__title">What the dev server does on each request</h3>

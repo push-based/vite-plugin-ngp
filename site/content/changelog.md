@@ -12,6 +12,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### This site
 
 - The home page now says what the plugin is for: the bridge between Angular and Vite, and nothing past that. It lists what the plugin does next to what it leaves to Angular, to Vite or to a meta-framework, and no longer describes the plugin as compiling one module at a time, which is how the dev server works today and not what the plugin is. Each benchmark card now shows the plugin's number over the other tool's, with the app it was measured on. The four-tool comparison is no longer on it. [Compared with alternatives](comparison) still has it.
+- The home page's setup section starts from the app you have, with a tab each for an Angular CLI app, an Nx workspace, an Analog app and no app yet. The Nx tab has the generator's command for one project, the targets it writes, and what was and wasn't checked. [Migrating inside an Nx workspace](nx)
 - The home page has the recording of the Angular Meets Vite livestream of 18 December 2026, with its chapters, and plays it in the page. It asks YouTube for nothing until you press play. [How it works](how-it-works)
 - The home page ends with ten questions, each a toggle with its answer: what ngp is, whether you can ship an app with the plugin, how it differs from Analog, which Angular it runs on, what happens when Angular publishes ngp, and where it's weak. [Status and limits](status#where-its-weakest)
 

@@ -1,11 +1,13 @@
-import {ChangeDetectionStrategy, Component, type ElementRef, inject, signal, viewChild} from '@angular/core';
+import {ChangeDetectionStrategy, Component, type ElementRef, inject, signal, viewChild, viewChildren} from '@angular/core';
 import {DomSanitizer, type SafeResourceUrl} from '@angular/platform-browser';
 import {RouterLink} from '@angular/router';
 import {copyCodeOnClick} from '../layout/copy-code';
 import {CreateCommand} from '../layout/create-command';
 import {Logo} from '../layout/logo';
 import {Seo} from '../layout/seo';
-import snippet from '../../../content/_home-snippet.md';
+import analogSnippet from '../../../content/_home-analog.md';
+import cliSnippet from '../../../content/_home-cli.md';
+import nxSnippet from '../../../content/_home-nx.md';
 import restartChart from '../../../content/charts/dev-warm.svg?raw';
 
 /** The home page's title and description, for its meta tags and, in scripts/cards.mjs, its social card. */
@@ -27,8 +29,41 @@ const STREAM_ID = 'SP89CWmwwdQ';
 export class Home {
   private readonly sanitizer = inject(DomSanitizer);
 
-  protected readonly snippet = this.sanitizer.bypassSecurityTrustHtml(snippet.html);
   protected readonly copyCode = copyCodeOnClick;
+
+  /**
+   * Setup: one tab per place a reader starts from. Each panel is written out in home.html, so
+   * `pnpm docs:check` checks its links; the code beside it is a Markdown file, highlighted at build.
+   * The first tab is the one in the prerendered page.
+   */
+  protected readonly starts = [
+    {id: 'cli', label: 'An Angular CLI app'},
+    {id: 'nx', label: 'An Nx workspace'},
+    {id: 'analog', label: 'An Analog app'},
+    {id: 'new', label: 'No app yet'},
+  ] as const;
+  protected readonly start = signal(0);
+  private readonly startTabs = viewChildren<ElementRef<HTMLButtonElement>>('startTab');
+  protected readonly cliSnippet = this.sanitizer.bypassSecurityTrustHtml(cliSnippet.html);
+  protected readonly nxSnippet = this.sanitizer.bypassSecurityTrustHtml(nxSnippet.html);
+  protected readonly analogSnippet = this.sanitizer.bypassSecurityTrustHtml(analogSnippet.html);
+
+  /** Arrow keys, Home and End move between the setup tabs and select the one they land on. */
+  protected moveStart(event: KeyboardEvent, from: number): void {
+    const last = this.starts.length - 1;
+    const to = {
+      ArrowRight: from === last ? 0 : from + 1,
+      ArrowLeft: from === 0 ? last : from - 1,
+      Home: 0,
+      End: last,
+    }[event.key];
+    if (to === undefined) {
+      return;
+    }
+    event.preventDefault();
+    this.start.set(to);
+    this.startTabs()[to]?.nativeElement.focus();
+  }
 
   constructor() {
     inject(Seo).set({...HOME_PAGE, title: `vite-plugin-ngp: ${HOME_PAGE.title}`, path: ''});
