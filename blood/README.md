@@ -131,6 +131,9 @@ has to know which NgModule declares it. For the first one it analyzes the whole 
   without any, it analyzes nothing but what the page asks for.
 - **The next start reads almost nothing.** `record.rs` keeps the folder listings and each file's imports in Vite's
   `cacheDir`. A file or folder counts as unchanged when its inode, size and times are the same.
+- **On macOS, memory pages are claimed as they fill up** (`memory.rs`). What the walk gave back counted as the process's
+  again as soon as the analysis reused a little of it: 236 MB in the engine for 582 compiled files, against 133 MB now
+  (local, Apple M4 Max). Linux isn't affected.
 - **Edits are followed**, and so are files that come and go: an NgModule that starts or stops declaring a component
   makes that component's file stale.
 

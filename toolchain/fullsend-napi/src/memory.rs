@@ -53,14 +53,37 @@ fn on_every_thread(size: usize, spawn: impl Fn(Box<dyn FnOnce() + Send>)) {
     }
 }
 
-/// Leaves the allocator working while the process exits. It otherwise takes itself down from an exit
-/// handler, and a compile or the program walk that's still running then fails to allocate and
-/// writes that to the terminal.
+/// Options the bindings don't name, by their place in mimalloc's `mi_option_e`.
 #[cfg(feature = "mimalloc")]
-#[napi_derive::module_init]
-fn keep_until_the_end() {
-    /// `mi_option_destroy_on_exit`, which the bindings don't name. Above 1, nothing is done on exit.
-    const DESTROY_ON_EXIT: libmimalloc_sys::mi_option_t = 22;
-    // SAFETY: it sets a number, before any thread of ours starts.
-    unsafe { libmimalloc_sys::mi_option_set(DESTROY_ON_EXIT, 2) }
+mod options {
+    use libmimalloc_sys::{mi_option_set, mi_option_t};
+
+    const DESTROY_ON_EXIT: mi_option_t = 22;
+    const PAGE_COMMIT_ON_DEMAND: mi_option_t = 40;
+
+    /// Leaves the allocator working while the process exits. It otherwise takes itself down from an
+    /// exit handler, and a compile or the program walk that's still running then fails to allocate
+    /// and writes that to the terminal. Above 1, nothing is done on exit.
+    #[napi_derive::module_init]
+    fn keep_until_the_end() {
+        // SAFETY: it sets a number.
+        unsafe { mi_option_set(DESTROY_ON_EXIT, 2) }
+    }
+
+    /// Claims a page as it fills up. Memory that was given back still counts as the process's on
+    /// macOS once a page there is claimed again, all 64 or 512 KB of it, however little is used. What
+    /// the program walk frees is soon claimed again: 100 MB on the 26,000-module demo.
+    pub fn claim_little() {
+        if cfg!(target_os = "macos") {
+            // SAFETY: it sets a number that's read for each new page.
+            unsafe { mi_option_set(PAGE_COMMIT_ON_DEMAND, 1) }
+        }
+    }
 }
+
+#[cfg(feature = "mimalloc")]
+pub use options::claim_little;
+
+/// The system's allocator does this itself.
+#[cfg(not(feature = "mimalloc"))]
+pub fn claim_little() {}

@@ -504,6 +504,9 @@ impl FullSendCompiler {
             .then(|| Compiler::open(&tsconfig_path, config.clone(), root_dir, &req))
             .transpose()?;
         let mut compiler = Compiler::open(&tsconfig_path, config, root_dir, &req)?;
+        if req.few_files {
+            memory::claim_little();
+        }
         compiler.program = req.few_files.then(|| (Mutex::new(ProgramState::Reading(Vec::new())), Condvar::new()));
         let compiler = Arc::new(compiler);
         compiler.read_program();
