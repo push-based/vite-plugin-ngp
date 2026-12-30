@@ -32,6 +32,15 @@ export class Home {
   protected readonly copyCode = copyCodeOnClick;
 
   /**
+   * The Angular release this branch builds ngp from (toolchain/versions.env), for the callout under
+   * the hero. Read from the build, so the page names its own release line on every branch: a minor
+   * for a released line, `22.3`, and the exact version for a prerelease, `22.4.0-next.2`. Which
+   * docs version a reader is in is the version banner's to say, not this page's.
+   */
+  protected readonly angular = SITE_BUILD.angular;
+  protected readonly runsOn = this.angular.includes('-') ? this.angular : this.angular.split('.').slice(0, 2).join('.');
+
+  /**
    * Setup: one tab per place a reader starts from. Each panel is written out in home.html, so
    * `pnpm docs:check` checks its links; the code beside it is a Markdown file, highlighted at build.
    * The first tab is the one in the prerendered page.
