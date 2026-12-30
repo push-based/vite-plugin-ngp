@@ -100,7 +100,7 @@ export class Home {
     {
       path: 'type-checking',
       title: 'Type-checking',
-      body: "Templates and TypeScript, checked with TypeScript 7 in a separate process. Errors show in the terminal and Vite's overlay, and fail vite build.",
+      body: "Templates and TypeScript, checked with TypeScript 7 in a separate process. Errors show in the terminal and Vite's overlay, and fail vite build. Opt into tsrs, and a large app's errors show in half the time.",
     },
     {
       path: 'styles',

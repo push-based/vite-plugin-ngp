@@ -583,9 +583,13 @@
       <details class="faq__item" id="faq-type-checking">
         <summary><h3>Does it type-check my templates?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
         <p>
-          Yes. Templates and TypeScript are checked with TypeScript 7 in a separate process. Errors show in the
-          terminal and in Vite's overlay, and they fail <code>vite build</code>.
-          <a routerLink="/type-checking">Type-checking</a>
+          Yes. Templates and TypeScript are checked with TypeScript 7 in a separate process, so the check never holds
+          the page up. Errors show in the terminal and in Vite's overlay, and they fail <code>vite build</code>. The
+          checker is your choice, and it changes the numbers. The default is <code>tsgo</code>, TypeScript 7's own
+          compiler. <code>typeChecker: 'tsrs'</code> runs the same check with tsrs, the Oxc project's port of it to
+          Rust: on an app of 5,000 components a type error shows in 0.9 seconds where <code>tsgo</code> takes 1.9, and
+          a production build takes 2.2 seconds and 0.9 GB less. tsrs is pre-1.0, which is why you opt in.
+          <a routerLink="/type-checking" fragment="checking-with-tsrs">Checking with tsrs</a>
         </p>
       </details>
 
