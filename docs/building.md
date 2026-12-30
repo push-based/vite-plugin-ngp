@@ -38,13 +38,13 @@ pnpm toolchain
 2. **Fetches ngp's sources** ([fetch-angular.sh](../toolchain/fetch-angular.sh)). It does a sparse fetch of `packages/compiler-cli/preprocessor` plus the Cargo files at the pinned commit, about 1,500 files instead of the whole Angular repo.
 3. **Installs Rust** ([setup-rust.sh](../toolchain/setup-rust.sh)). It installs rustup with the pinned Rust version and the `wasm32` target, and builds `wasm-bindgen-cli` from source. This step is most of the first build's time.
 4. **Compiles the TypeScript backend** ([build-backend.sh](../toolchain/build-backend.sh)), with `tsc` against the `@angular/*` packages `pnpm install` just installed. They come from the same commit, which is why every Angular version in this repo is pinned exactly. The published package accepts a range of Angular, and CI's last steps run the tests on the newest release in it ([decision 72](decisions.md)).
-5. **Builds the analyzer engines** ([build-engines.sh](../toolchain/build-engines.sh)) with Cargo: the native N-API addon, which the plugin uses by default, and the wasm build, the fallback for platforms without a native build.
+5. **Builds the analyzer engines** ([build-engines.sh](../toolchain/build-engines.sh)) with Cargo: the native N-API addon, which the plugin uses by default, and the wasm build, the fallback for platforms without a native build. The native one is built from [toolchain/engine](../toolchain/engine), a small crate of ours that depends on Angular's `ng-analyze` and exports it whole, plus the plugin's own `ProgramFiles` and `analyzeFiles` ([decision 138](decisions.md#138-find-the-files-with-ngmodules-first-so-the-dev-server-analyzes-only-what-the-page-asks-for)). Angular's source isn't changed. The crate starts from Angular's `Cargo.lock`, so both use the same crate versions, and the script fails if one differs.
 
 The result:
 
 ```text
 toolchain/out/preprocessor/        ngp's TypeScript backend (api.js is what the plugin imports)
-toolchain/out/engines/native/      ng_analyze.node
+toolchain/out/engines/native/      ng_analyze.node, with ProgramFiles in it
 toolchain/out/engines/wasm/        ng_analyze.js and ng_analyze_bg.wasm
 ```
 
@@ -67,7 +67,8 @@ This starts Vite on the playground at http://localhost:5173. For a production bu
 | You changed | Run |
 |---|---|
 | The plugin's source | nothing: `pnpm dev` and `pnpm test` rebuild it |
-| `toolchain/versions.env`, to move to a newer Angular commit | update every `@angular/*` pin to the matching `ANGULAR_NPM_VERSION`, then `pnpm install` and `pnpm toolchain`. `@angular/ssr` is the exception: the Angular CLI releases it, so pin its newest release of that minor ([decision 81](decisions.md#81-pin-the-latest-stable-angular-patch-and-give-angularssr-its-own-version)) |
+| `toolchain/versions.env`, to move to a newer Angular commit | update every `@angular/*` pin to the matching `ANGULAR_NPM_VERSION`, then `pnpm install` and `pnpm toolchain`. `@angular/ssr` is the exception: the Angular CLI releases it, so pin its newest release of that minor ([decision 81](decisions.md#81-pin-the-latest-stable-angular-patch-and-give-angularssr-its-own-version)). Compare `parse` in [toolchain/engine/src/program.rs](../toolchain/engine/src/program.rs) with ngp's `ng-analyze/src/analyzer/imports.rs`, which it mirrors |
+| `toolchain/engine` | `bash toolchain/build-engines.sh native`, then the tests: [entry-points.test.mjs](../packages/vite-plugin-ngp/test/entry-points.test.mjs) covers it |
 | Only one engine | `bash toolchain/build-engines.sh native` (or `wasm`) |
 
 To start over, delete `toolchain/.cache` and `toolchain/out`.
