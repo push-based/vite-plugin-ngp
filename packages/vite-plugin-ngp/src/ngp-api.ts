@@ -114,6 +114,12 @@ export interface Analyzer {
    * module specifiers and read the tsconfig's file list again, which `Changed` doesn't.
    */
   invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]): Promise<string[]>;
+  /**
+   * Replaces the tsconfig's files as what the program starts from. Resolves to every file whose
+   * analysis is now stale: none when they're the same files in the same order. Full-send finds them
+   * itself.
+   */
+  setEntryPoints?(files: string[]): Promise<string[]>;
   getTsFileForTemplate(templatePath: string): Promise<{tsFilePath: string}[] | null>;
   /**
    * Analyzes the whole program, yielding its files a chunk at a time. The native engine works
@@ -122,6 +128,11 @@ export interface Analyzer {
    * then ends early without an error.
    */
   analyzeOptimized(): AsyncIterable<{files: ProgramFile[]}>;
+  /**
+   * Not ngp's: `analyzeWhatsAsked` adds it. Analyzes files on the engine's threads, so that
+   * `getMetadataForFile` doesn't have to do it on Node's. Safe beside edits and everything else.
+   */
+  analyzeFiles?(files: string[]): Promise<void>;
   /** Full-send resolves a promise once it has given its memory back. */
   close(): void | Promise<void>;
 }

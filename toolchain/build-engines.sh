@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build ngp's Rust analyzer, from Angular's Cargo.lock:
-#   native   N-API addon (Cargo feature `napi`), loaded in-process. The plugin's default.
+#   native   N-API addon, loaded in-process. The plugin's default. Built from toolchain/engine, which
+#            exports the analyzer (its Cargo feature `napi`) and the plugin's `ProgramFiles`.
 #   wasm     wasm-bindgen build for Node, single-threaded. Runs anywhere, up to 2x slower.
 #   fullsend-wasm  bench/full-send only: ng-transform, the pure-Rust compiler, as Alan's wasm binding.
 #            The crate declares no cdylib, so `cargo rustc --crate-type cdylib` makes one.
@@ -30,7 +31,7 @@ dylib_name() {
     *) echo "unsupported OS $(uname -s)" >&2; exit 1 ;;
   esac
 }
-dylib="$(dylib_name ng_analyze)"
+dylib="$(dylib_name ngp_engine)"
 
 # The wasm build's JS glue is CommonJS; the native addon is loaded with require().
 write_cjs_marker() { printf '{"type": "commonjs"}\n' > "$1/package.json"; }
@@ -41,7 +42,15 @@ for engine in "${engines[@]}"; do
   mkdir -p "$out/$engine"
   case "$engine" in
     native)
-      cargo build --manifest-path "$manifest" --locked --release -p ng-analyze --lib --features napi
+      # A package beside Angular's workspace. It starts from Angular's lock: Cargo adds the package
+      # and drops what it doesn't use. A crate it had to look up would show as a new checksum.
+      lock="$here/engine/Cargo.lock"
+      cp "$here/.cache/angular/Cargo.lock" "$lock"
+      cargo build --manifest-path "$here/engine/Cargo.toml" --release --lib
+      if grep '^checksum' "$lock" | grep -vxFf "$here/.cache/angular/Cargo.lock"; then
+        echo "toolchain/engine uses a crate version that isn't in Angular's Cargo.lock" >&2
+        exit 1
+      fi
       cp "$CARGO_TARGET_DIR/release/$dylib" "$out/native/ng_analyze.node"
       write_cjs_marker "$out/native"
       ;;

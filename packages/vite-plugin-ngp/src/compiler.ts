@@ -20,6 +20,7 @@ import {
 } from './ngp-api.js';
 import {createFullSend, fullSendId} from './full-send.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
+import {analyzeWhatsAsked} from './program-files.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
 import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
@@ -56,11 +57,6 @@ export interface CompilerOptions {
   /** The tsconfig the analyzer reads. See writeEntryTsconfig for why it can differ. */
   analyzerTsconfig: string;
   /**
-   * Full-send only: the file it keeps the program's imports in between runs of a dev server or
-   * Vitest, so that a start doesn't read every file again.
-   */
-  programRecord?: string;
-  /**
    * Emit component HMR code, as the CLI's dev server does. An NgModule's file then sets the scope
    * of the components it declares: see remote-scopes.ts.
    */
@@ -75,6 +71,12 @@ export interface CompilerOptions {
    * beside the transforms. For a build on the native engine: see `analyzeAhead`.
    */
   analyzeAhead?: boolean;
+  /**
+   * For a compiler that's asked about a few files of the program, a dev server's or Vitest's:
+   * analyze those, not all of them, with the same results. The path is of a file to keep between
+   * runs. Only on the native engine, and not on Windows: see program-files.ts.
+   */
+  programRecord?: string;
   /**
    * Generate a source map with each module, which is the default. Off for a build that won't emit
    * source maps: nothing reads them there, and a module's `map` is then the empty string.
@@ -334,7 +336,12 @@ export class NgpCompiler {
         ...binding,
       });
       // On Windows the engine and Vite spell a file's path differently: see windows-paths.ts.
-      analyzer = process.platform === 'win32' ? withWindowsPaths(engineAnalyzer) : engineAnalyzer;
+      analyzer =
+        process.platform === 'win32'
+          ? withWindowsPaths(engineAnalyzer)
+          : options.programRecord && binding.nativeBinding
+            ? analyzeWhatsAsked(engineAnalyzer, binding.nativeBinding, options.analyzerTsconfig, options.programRecord)
+            : engineAnalyzer;
       // ngp asks the analyzer for a file's metadata and compiles the `styles` it finds there, in a
       // module and in an HMR update alike. So the analyzer it's given answers with each inline style
       // already compiled to CSS. `compiler` exists by the time ngp asks.
@@ -880,10 +887,14 @@ export class NgpCompiler {
     // Kept by the path Vite names each file by, which is how dropStale finds the ones to drop. A
     // tsconfig's file list spells them with backslashes on Windows; elsewhere they're in that form
     // already, and resolving each one again would cost every check about 0.5 µs a file.
-    const named = path.sep === '/' ? files : new Set(Array.from(files, vitePath));
+    const named = path.sep === '/' ? [...files] : [...new Set(Array.from(files, vitePath))];
     if (this.blocksAtOnce > 1) {
-      await this.generateAtOnce([...named].filter((file) => !this.tcbs.has(file)));
+      await this.generateAtOnce(named.filter((file) => !this.tcbs.has(file)));
     }
+    // The first check asks for the whole program, of which a dev server has analyzed what the page
+    // needed. Nothing waits for this: a file it hasn't reached is analyzed when its block is made,
+    // and a failure is that file's to report.
+    this.analyzer.analyzeFiles?.(named.filter((file) => !this.tcbs.has(file))).catch(() => {});
     for (const file of named) {
       let tcb = this.tcbs.get(file);
       if (tcb === undefined) {

@@ -723,7 +723,13 @@ function compilerPlugin(
       tsconfig,
       rootDir: options.workspaceRoot === undefined ? undefined : path.resolve(config.root, options.workspaceRoot),
       analyzerTsconfig,
-      programRecord: path.join(config.cacheDir, 'vite-plugin-ngp/program.bin'),
+      // A page or a spec asks for part of the program. A build asks for all of it, and without
+      // entries there's no program: each file the analyzer is asked about is on its own.
+      programRecord:
+        compilesWithFullSend(options.compiler) ||
+        ((config.command === 'serve' || testing) && (entries.length > 0 || options.entryOnlyTsconfig === false))
+          ? path.join(config.cacheDir, 'vite-plugin-ngp', `${path.basename(analyzerTsconfig, '.json')}.program`)
+          : undefined,
       enableHmr: hmr && consumer === 'client',
       oneShot: isOneShot(),
       analyzeAhead,

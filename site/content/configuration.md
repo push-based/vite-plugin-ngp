@@ -612,7 +612,7 @@ The plugin takes these from your Vite config. None of them needs a value for the
 | Setting | What the plugin does with it |
 |---|---|
 | `root` | Resolves every relative path in its options from it, and looks for your tsconfig there |
-| `cacheDir` | Keeps three things below `vite-plugin-ngp/` in it: the output cache, the tsconfig the analyzer reads, and the type-check's tsconfig and build info. TypeScript resolves the check's `types` entries, such as `vite/client`, from there, so a `cacheDir` outside your project breaks the check for an app that lists `types` |
+| `cacheDir` | Keeps four things below `vite-plugin-ngp/` in it: the output cache, the tsconfig the analyzer reads, what the dev server read of your app's imports, and the type-check's tsconfig and build info. TypeScript resolves the check's `types` entries, such as `vite/client`, from there, so a `cacheDir` outside your project breaks the check for an app that lists `types` |
 | `command` | `serve` gets HMR and stylesheets as `<link>`s. `build` gets the output cache, the budgets and the inlined styles. Vitest counts as `serve`, with the cache on, and HMR and `<link>`s off |
 | `build.sourcemap` | When no environment of a `vite build` sets it, or `sourcemap` on a Rolldown output, the plugin generates no source map for the modules it compiles and optimizes. The output cache keeps the two kinds of build apart, so turning it on compiles each module once more |
 | `build.outDir` | With `ssr`, the parent of `client/` and `server/`. With `i18n`, the parent of one folder per locale, below each of those |
@@ -641,6 +641,7 @@ You don't configure these, but they explain what you see when you debug:
 - A dev-server middleware that answers `/@ng/component` requests with component updates.
 - With `entryOnlyTsconfig`: the generated tsconfig the analyzer reads, `vite-plugin-ngp/tsconfig.entry.<hash>.json` in Vite's cache directory. It extends yours and lists only `entries`.
 - With `entryOnlyTsconfig: false`: `vite-plugin-ngp/tsconfig.full/tsconfig.full.<hash>.json` instead. It extends yours and restates its `files`, `include` and `exclude` as TypeScript resolves them.
+- In the dev server, `vite-plugin-ngp/tsconfig.<entry or full>.<hash>.program`: which files import what, and when each last changed, so the next start doesn't read them all again. Deleting it costs you one slower start. See [Analyzing only what the page asks for](how-it-works#analyzing-only-what-the-page-asks-for).
 - With `typeCheck`: a `vite-plugin-ngp/type-check` folder in Vite's cache directory, holding the type-check blocks, the check's tsconfig and its incremental build info. In the dev server, a script tag in `index.html` loads `/@ngp/type-check-client.js`, under `base` and from `server.origin` when you set it, which shows type errors in Vite's overlay. It's left out when `server.hmr.overlay` is `false`.
 - A resolver for component stylesheet names in the dev server, like `card.ngp-de07cd19.css`, and a transform that scopes component stylesheets after Vite's CSS plugin has compiled them. See [Component styles](styles).
 - It reads `server.origin`: when you set it, a page on another origin loads component stylesheets and the type-check overlay's script from that origin plus `base`, not from its own. See [Pages on another origin](how-it-works#pages-on-another-origin).
