@@ -16,6 +16,7 @@ const LABELS = {
   'full-send-tsrs-browser': 'full-send, browser only, tsrs check',
 };
 const results = process.argv.slice(2).map((file) => JSON.parse(fs.readFileSync(file, 'utf8')));
+console.log(`The plugin at ${[...new Set(results.map((r) => r.commit))].join(', ')}.`);
 for (const [kind, title] of [['builds', 'Full build'], ['incremental', 'Incremental build, one page changed']]) {
   console.log(`\n### ${title}\n\n| Variant | Time | Range | Browser | Server | Type check | Peak memory | Builds |\n|---|---|---|---|---|---|---|---|`);
   for (const [id, label] of Object.entries(LABELS)) {

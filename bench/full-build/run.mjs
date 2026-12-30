@@ -143,6 +143,7 @@ function outputHash(id) {
 const result = {
   machine: {cpu: os.cpus()[0].model, cores: os.availableParallelism(), memoryGB: Math.round(os.totalmem() / 2 ** 30)},
   node: process.version,
+  commit: execFileSync('git', ['rev-parse', 'HEAD'], {cwd: import.meta.dirname, encoding: 'utf8'}).trim(),
   builds: {},
   output: {},
   incremental: {},
