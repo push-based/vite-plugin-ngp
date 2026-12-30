@@ -535,11 +535,13 @@
       </details>
 
       <details class="faq__item" id="faq-production">
-        <summary><h3>Can I ship an app with it?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
+        <summary><h3>Is it production ready?</h3><span class="faq__chevron" aria-hidden="true"></span></summary>
         <p>
-          We do, on client projects at PushBased. Know two things first. Angular hasn't published ngp on npm, so each
-          release of the plugin carries its own build of it and runs on one Angular minor. And a few things
-          <code>ng build</code> does haven't moved, the service worker among them.
+          Yes. The plugin compiles with ngp, Angular's own compiler, which already runs on a good part of Google's
+          codebase. What Angular hasn't done yet is publish it on npm. Its source is part of every Angular release,
+          though, so each release of the plugin builds ngp from one Angular release and is numbered after it. That's
+          how the two stay compatible. We use the plugin on client projects at PushBased. A few things
+          <code>ng build</code> does haven't moved, the service worker among them:
           <a routerLink="/status">Status and limits</a> has the whole list, and
           <a routerLink="/compatibility">Compatibility</a> says which versions were run.
         </p>
