@@ -56,6 +56,11 @@ export interface CompilerOptions {
   /** The tsconfig the analyzer reads. See writeEntryTsconfig for why it can differ. */
   analyzerTsconfig: string;
   /**
+   * Full-send only: the file it keeps the program's imports in between runs of a dev server or
+   * Vitest, so that a start doesn't read every file again.
+   */
+  programRecord?: string;
+  /**
    * Emit component HMR code, as the CLI's dev server does. An NgModule's file then sets the scope
    * of the components it declares: see remote-scopes.ts.
    */
@@ -314,6 +319,7 @@ export class NgpCompiler {
         sourceMaps: options.sourceMaps !== false,
         oneShot: options.oneShot === true,
         cached: Boolean(options.cache),
+        recordPath: options.programRecord ?? null,
       }));
       if (hybrid.optionDiagnostics.length > 0) {
         analyzer.close();

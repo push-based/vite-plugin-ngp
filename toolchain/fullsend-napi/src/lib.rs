@@ -11,13 +11,15 @@ mod fingerprint;
 mod memory;
 mod metadata;
 mod pool;
+mod program;
+mod record;
 mod styles;
 mod tcb;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::{FutureExt, StreamExt};
@@ -38,6 +40,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cached_fs::CachedFs;
 use crate::metadata::FileMetadata;
+use crate::program::{Change, Program};
 use crate::styles::Styles;
 
 #[cfg(feature = "mimalloc")]
@@ -83,6 +86,12 @@ struct OpenRequest {
     /// Give each file's metadata a hash of its whole analysis, for the output cache's key.
     #[serde(default)]
     fingerprint: bool,
+    /// The plugin asks for the files a page loads rather than the program's: program.rs.
+    #[serde(default)]
+    few_files: bool,
+    /// With `fewFiles`: where to keep what reading the program found for the next run (record.rs).
+    #[serde(default)]
+    record_path: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -172,6 +181,18 @@ struct Compiler {
     tcb_options: TransformOptions,
     tcb_cache: tcb::TcbCache,
     tcb_writer: Arc<tcb::Writer>,
+    /// With `fewFiles`: the program, once it's been read. No file is analyzed before.
+    program: Option<(Mutex<ProgramState>, Condvar)>,
+    tsconfig_path: PathBuf,
+    /// Locked while the record is written, and None once the compiler is closed.
+    record_path: Mutex<Option<PathBuf>>,
+}
+
+enum ProgramState {
+    /// With the edits since the reading started.
+    Reading(Vec<Change>),
+    /// None when it couldn't be: the analyzer then takes its entry points from the tsconfig.
+    Read(Option<Program>),
 }
 
 impl Compiler {
@@ -245,7 +266,82 @@ impl Compiler {
             tcb_options,
             tcb_cache: tcb::TcbCache::default(),
             tcb_writer: Arc::default(),
+            program: None,
+            tsconfig_path: tsconfig_path.to_path_buf(),
+            record_path: Mutex::new(req.record_path.clone()),
         })
+    }
+
+    /// Reads the program on threads of its own, and makes the files that can declare an NgModule
+    /// the analyzer's entry points.
+    fn read_program(self: &Arc<Self>) {
+        let compiler = self.clone();
+        std::thread::spawn(move || {
+            let Some((state, ready)) = &compiler.program else { return };
+            let analyzer = compiler.project.analyzer();
+            let tsconfig = &compiler.tsconfig_path;
+            let record_path = compiler.record_path.lock().unwrap().clone();
+            let read = || match &record_path {
+                Some(path) => Program::read_disk(analyzer, tsconfig, &compiler.fs, path),
+                None => Program::read(analyzer, tsconfig).map(|program| (program, None)),
+            };
+            let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).unwrap_or_default();
+            let (mut program, record) = read.map_or((None, None), |(program, record)| (Some(program), record));
+            // They hold every folder of the program by now, and a page's files are in a few of them.
+            compiler.fs.clear();
+            compiler.project.clear_resolver_cache();
+            let mut state = state.lock().unwrap();
+            if let (Some(read), ProgramState::Reading(changes)) = (&mut program, &*state) {
+                read.update(analyzer, tsconfig, changes);
+                if analyzer.set_entry_points_core(paths(read.entry_points())).is_err() {
+                    program = None;
+                }
+            }
+            *state = ProgramState::Read(program);
+            drop(state);
+            ready.notify_all();
+            // Without it, the next run reads everything again.
+            if let (Some(record), Some(path)) = (record, &*compiler.record_path.lock().unwrap()) {
+                let _ = record.save(path);
+            }
+            memory::collect();
+        });
+    }
+
+    fn wait_for_program(&self) {
+        if let Some((state, ready)) = &self.program {
+            drop(ready.wait_while(state.lock().unwrap(), |state| matches!(state, ProgramState::Reading(_))));
+        }
+    }
+
+    /// Tells the program about edits the analyzer has. The files whose analysis that makes stale:
+    /// those an NgModule that came or went could declare.
+    fn follow(&self, changes: Vec<Change>) -> Result<Vec<String>> {
+        let Some((state, _)) = &self.program else { return Ok(Vec::new()) };
+        let analyzer = self.project.analyzer();
+        match &mut *state.lock().unwrap() {
+            ProgramState::Reading(earlier) => earlier.extend(changes),
+            ProgramState::Read(Some(program)) => {
+                if program.update(analyzer, &self.tsconfig_path, &changes) {
+                    return analyzer
+                        .set_entry_points_core(paths(program.entry_points()))
+                        .map_err(Error::from_reason);
+                }
+            }
+            ProgramState::Read(None) => {}
+        }
+        Ok(Vec::new())
+    }
+
+    /// The component that uses a template, when nothing has asked for the component yet.
+    fn owner_of_template(&self, template: &Path) -> Option<String> {
+        let (state, _) = self.program.as_ref()?;
+        match &*state.lock().unwrap() {
+            ProgramState::Read(Some(program)) => {
+                program.owner_of_template(template).map(|path| path.to_string_lossy().into_owned())
+            }
+            _ => None,
+        }
     }
 
     fn metadata(&self, file_path: &str) -> Result<Option<AnalysisResult>> {
@@ -343,6 +439,10 @@ impl Compiler {
     }
 }
 
+fn paths(files: &[PathBuf]) -> Vec<String> {
+    files.iter().map(|path| path.to_string_lossy().into_owned()).collect()
+}
+
 fn to_json<T: Serialize>(value: &T) -> Result<String> {
     serde_json::to_string(value).map_err(|e| Error::from_reason(format!("Cannot serialize: {e}")))
 }
@@ -403,9 +503,12 @@ impl FullSendCompiler {
             .enable_hmr
             .then(|| Compiler::open(&tsconfig_path, config.clone(), root_dir, &req))
             .transpose()?;
-        let compiler = Compiler::open(&tsconfig_path, config, root_dir, &req)?;
+        let mut compiler = Compiler::open(&tsconfig_path, config, root_dir, &req)?;
+        compiler.program = req.few_files.then(|| (Mutex::new(ProgramState::Reading(Vec::new())), Condvar::new()));
+        let compiler = Arc::new(compiler);
+        compiler.read_program();
         Ok(Self {
-            compiler: Some(Arc::new(compiler)),
+            compiler: Some(compiler),
             hmr,
             hmr_entry: RefCell::new(None),
             ahead: Arc::default(),
@@ -423,6 +526,7 @@ impl FullSendCompiler {
     pub fn get_metadata_for_file<'env>(&self, env: &'env Env, file_path: String) -> Result<Object<'env>> {
         let compiler = self.compiler()?.clone();
         on_thread(env, move || {
+            compiler.wait_for_program();
             let Some(file) = compiler.metadata(&file_path)? else { return Ok(None) };
             let hash = compiler.fingerprint.then(|| fingerprint::fingerprint(&file)).transpose();
             to_json(&FileMetadata::new(&file, hash.map_err(|error| Error::from_reason(error.to_string()))?)).map(Some)
@@ -503,10 +607,12 @@ impl FullSendCompiler {
         self.compiler()?.fs.clear();
         let project = self.project()?;
         project.clear_resolver_cache();
-        let invalidated = project
+        let mut invalidated = project
             .analyzer()
             .update_file_content_core(updates)
             .map_err(Error::from_reason)?;
+        let changes = paths.iter().map(|path| Change::Content(path.into())).collect();
+        invalidated.extend(self.compiler()?.follow(changes)?);
         self.forget(&paths, &invalidated)?;
         to_json(&invalidated)
     }
@@ -545,12 +651,20 @@ impl FullSendCompiler {
                 .map_err(Error::from_reason)?;
         }
         self.compiler()?.fs.clear();
+        let changes = updates
+            .iter()
+            .map(|update| match update.update_type {
+                FileUpdateType::Changed => Change::Content(PathBuf::from(&update.file_path)),
+                _ => Change::Existence(PathBuf::from(&update.file_path)),
+            })
+            .collect();
         let project = self.project()?;
         project.clear_resolver_cache();
-        let invalidated = project
+        let mut invalidated = project
             .analyzer()
             .invalidate_files_core(updates)
             .map_err(Error::from_reason)?;
+        invalidated.extend(self.compiler()?.follow(changes)?);
         self.forget(&paths, &invalidated)?;
         to_json(&invalidated)
     }
@@ -558,9 +672,17 @@ impl FullSendCompiler {
     /// JSON `TemplateUsage[]` (`{tsFilePath, symbolId}`), or null when no component uses the file.
     #[napi]
     pub fn get_ts_file_for_template(&self, template_path: String) -> Result<Option<String>> {
-        self.project()?
-            .analyzer()
-            .get_ts_file_for_template_core(template_path)
+        let compiler = self.compiler()?;
+        let find = || compiler.project.analyzer().get_ts_file_for_template_core(template_path.clone());
+        let mut usages = find();
+        if usages.is_none() {
+            if let Some(owner) = compiler.owner_of_template(Path::new(&template_path)) {
+                // The analyzer knows the templates of the files it has analyzed.
+                compiler.metadata(&owner)?;
+                usages = find();
+            }
+        }
+        usages
             .as_ref()
             .map(to_json)
             .transpose()
@@ -608,6 +730,7 @@ impl FullSendCompiler {
     ) -> Result<Object<'env>> {
         let compiler = self.compiler()?.clone();
         on_thread(env, move || {
+            compiler.wait_for_program();
             if let Some(json) = &styles_json {
                 compiler.styles.set(&file_path, from_json(json, "styles")?);
             }
@@ -622,7 +745,10 @@ impl FullSendCompiler {
     #[napi(ts_return_type = "Promise<string | null>")]
     pub fn get_tcb_for_file<'env>(&self, env: &'env Env, file_path: String, code: Option<String>) -> Result<Object<'env>> {
         let compiler = self.compiler()?.clone();
-        on_thread(env, move || compiler.type_check_block(&file_path, code))
+        on_thread(env, move || {
+            compiler.wait_for_program();
+            compiler.type_check_block(&file_path, code)
+        })
     }
 
     /// Writes the type-check blocks of files a build doesn't compile, from the compile threads. In:
@@ -718,6 +844,10 @@ impl FullSendCompiler {
     pub fn close<'env>(&mut self, env: &'env Env) -> Result<Object<'env>> {
         let compiler = self.compiler.take();
         let hmr = self.hmr.take();
+        // Whoever closes it may delete the folder next.
+        if let Some(compiler) = &compiler {
+            *compiler.record_path.lock().unwrap() = None;
+        }
         for project in compiler.iter().map(|c| &c.project).chain(hmr.iter().map(|c| &c.project)) {
             project.analyzer().cancel_current_analysis();
         }

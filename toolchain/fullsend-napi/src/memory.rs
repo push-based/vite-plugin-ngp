@@ -21,8 +21,12 @@ pub fn give_back() {
 #[cfg(not(feature = "mimalloc"))]
 pub fn give_back() {}
 
+#[cfg(not(feature = "mimalloc"))]
+pub fn collect() {}
+
+/// Releases what this thread no longer uses, and what threads that have ended left.
 #[cfg(feature = "mimalloc")]
-fn collect() {
+pub fn collect() {
     // SAFETY: it only touches the calling thread's heap and the pages no thread owns.
     unsafe { libmimalloc_sys::mi_collect(true) }
 }
@@ -47,4 +51,16 @@ fn on_every_thread(size: usize, spawn: impl Fn(Box<dyn FnOnce() + Send>)) {
             let _ = all.wait_timeout_while(arrived, Duration::from_millis(100), |arrived| *arrived < size);
         }));
     }
+}
+
+/// Leaves the allocator working while the process exits. It otherwise takes itself down from an exit
+/// handler, and a compile or the program walk that's still running then fails to allocate and
+/// writes that to the terminal.
+#[cfg(feature = "mimalloc")]
+#[napi_derive::module_init]
+fn keep_until_the_end() {
+    /// `mi_option_destroy_on_exit`, which the bindings don't name. Above 1, nothing is done on exit.
+    const DESTROY_ON_EXIT: libmimalloc_sys::mi_option_t = 22;
+    // SAFETY: it sets a number, before any thread of ours starts.
+    unsafe { libmimalloc_sys::mi_option_set(DESTROY_ON_EXIT, 2) }
 }

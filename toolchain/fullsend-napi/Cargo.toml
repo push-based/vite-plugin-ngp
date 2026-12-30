@@ -21,6 +21,11 @@ ng-transform = { path = "../.cache/angular/packages/compiler-cli/preprocessor/cr
 ng-template-parser = { path = "../.cache/angular/packages/compiler-cli/preprocessor/crates/ng-template-parser" }
 # The type of the analyzer's file system.
 oxc_resolver = "11.24.2"
+# program.rs parses each file for its imports, with the analyzer's parser.
+oxc_allocator = "0.144.0"
+oxc_ast = "0.144.0"
+oxc_ast_visit = "0.144.0"
+oxc_parser = "0.144.0"
 futures = { version = "0.3", features = ["executor"] }
 napi = { version = "3", default-features = false, features = ["napi4"] }
 napi-derive = "3"
@@ -35,6 +40,11 @@ libmimalloc-sys = { version = "0.1", default-features = false, features = ["exte
 
 [features]
 mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
+
+# Cargo runs macOS's `strip` on a release build. It can leave the symbol names off an 8-byte boundary,
+# depending on how many symbols there are, and macOS then refuses to load the library.
+[profile.release]
+strip = "none"
 
 [build-dependencies]
 napi-build = "2"

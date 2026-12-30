@@ -120,12 +120,36 @@ bundle), type-checked, empty cache, median of three, 30 Dec 2026, Apple M4 Max. 
 
 It has a cost: a full-send build no longer caches compiled modules, since reading an entry takes longer than compiling.
 
+## A dev server that analyzes what the page asks for
+
+A page of the demo asks for about 600 of the program's 29,000 files. But to compile a directive or a pipe, ngp's analyzer
+has to know which NgModule declares it. For the first one it analyzes the whole program, and keeps the result: 1.7 GB.
+
+- **Only files that import `NgModule` can hold one.** `program.rs` follows the program's imports itself, with ngp's own
+  resolver, and parses each file without analyzing it. The files that import `NgModule` become the analyzer's entry
+  points through its public API, in the order it would have found them. It then finds the same NgModules. In an app
+  without any, it analyzes nothing but what the page asks for.
+- **The next start reads almost nothing.** `record.rs` keeps the folder listings and each file's imports in Vite's
+  `cacheDir`. A file or folder counts as unchanged when its inode, size and times are the same.
+- **Edits are followed**, and so are files that come and go: an NgModule that starts or stops declaring a component
+  makes that component's file stale.
+
+`few-files.test.mjs` compares it with an analyzer that reads the whole program, at the start and after each kind of
+edit. Every file of four apps also compiles to the same metadata, code, diagnostics and type-check block: 26,679 files,
+332 of them with a class that an NgModule declares.
+
+## Three compilers, three workloads
+
+`bench/full-build` times the demo on GitHub's runners with the released compiler, full-send and Analog's `fastCompile`:
+full builds, incremental builds after one page changed, and the dev server. It runs on a push to
+`bench/full-send-refresh`, and the tables are in the run's summary. Those are the numbers to quote.
+
 ## The same output
 
 - `bench/outputs.mjs`: all 1,089 files the same as from the engine before, with maps, diagnostics and type-check blocks,
   with and without HMR.
 - `toolchain/fullsend-napi/smoke.mjs`, against hybrid ngp: 0 failures.
-- The plugin's tests with `NGP_COMPILER=full-send`: 434 of 445 pass and 5 are skipped, for the output cache. The same 6 fail on the engine before; they cover
+- The plugin's tests with `NGP_COMPILER=full-send`: 435 of 446 pass and 5 are skipped, for the output cache. The same 6 fail on the engine before; they cover
   NgModule remote scoping, which full-send doesn't support.
 - `bench/with-rolldown.mjs`: Rolldown has a copy of mimalloc too, and on macOS two copies that share a thread-local slot
   crash the process. Ours is built with a slot of its own.

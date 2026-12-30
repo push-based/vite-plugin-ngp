@@ -707,6 +707,7 @@ function compilerPlugin(
       tsconfig,
       rootDir: options.workspaceRoot === undefined ? undefined : path.resolve(config.root, options.workspaceRoot),
       analyzerTsconfig,
+      programRecord: path.join(config.cacheDir, 'vite-plugin-ngp/program.bin'),
       enableHmr: hmr && consumer === 'client',
       oneShot: isOneShot(),
       analyzeAhead,

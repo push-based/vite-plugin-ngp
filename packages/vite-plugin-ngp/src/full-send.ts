@@ -66,6 +66,8 @@ export interface FullSendContext {
    * hands over what the plugin reads: with this it adds a hash of the rest.
    */
   cached: boolean;
+  /** Where the engine keeps which files the program has, and what they import, for the next run. */
+  recordPath: string | null;
 }
 
 export function fullSendBindingPath(toolchainDir: string): string {
@@ -112,6 +114,9 @@ export async function createFullSend(
     sourceMaps: context.sourceMaps,
     emitTcb: context.oneShot,
     fingerprint: context.cached,
+    // A dev server or Vitest compiles the modules it's asked for, often a small part of the program.
+    fewFiles: !context.oneShot,
+    recordPath: context.oneShot ? null : context.recordPath,
   };
   const main = new FullSendCompiler(JSON.stringify(request));
 

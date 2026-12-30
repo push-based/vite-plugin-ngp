@@ -5,31 +5,60 @@
 //! It only answers from a listing what the listing proves: that an entry with exactly this name is
 //! there, and that it's a file or folder rather than a link. Anything else goes to the disk, so a
 //! file that appears later is found. `clear` forgets everything, when the plugin reports an edit.
+//!
+//! With a record of an earlier run's listings (record.rs), a folder that hasn't changed isn't listed.
 
 use std::collections::HashMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::Result;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::SystemTime;
 
 use oxc_resolver::FileMetadata;
 use ng_analyze::physical_fs::{DirEntry, NativeFs, PhysicalFs};
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    File,
-    Dir,
-    Other,
+use crate::record::{Entries, Kind, Listing, Record, Stamp};
+
+pub struct Folder {
+    real: PathBuf,
+    /// Taken before the folder was listed. None if a change since could have the same one.
+    stamp: Option<Stamp>,
+    names: Names,
 }
 
-struct Folder {
-    real: PathBuf,
-    entries: HashMap<OsString, Kind>,
+enum Names {
+    Listed(HashMap<OsString, Kind>),
+    Recorded(Arc<Record>, Listing),
 }
+
+impl Folder {
+    fn kind(&self, name: &OsStr) -> Option<Kind> {
+        match &self.names {
+            Names::Listed(entries) => entries.get(name).copied(),
+            Names::Recorded(record, listing) => record.kind(*listing, name),
+        }
+    }
+
+    /// What a record keeps, if it can keep the folder.
+    pub fn recorded(&self) -> Option<(Stamp, Entries<'_>)> {
+        let entries = match &self.names {
+            Names::Listed(entries) => Entries::Listed(entries),
+            Names::Recorded(record, listing) => Entries::Recorded(record, *listing),
+        };
+        Some((self.stamp?, entries))
+    }
+}
+
+pub type Folders = HashMap<PathBuf, Option<Arc<Folder>>>;
 
 #[derive(Default)]
 pub struct CachedFs {
-    folders: RwLock<HashMap<PathBuf, Option<Arc<Folder>>>>,
+    folders: RwLock<Folders>,
+    recorded: RwLock<Arc<Record>>,
+    /// Whether a folder had to be listed.
+    listed: AtomicBool,
 }
 
 impl CachedFs {
@@ -37,11 +66,35 @@ impl CachedFs {
         self.folders.write().unwrap().clear();
     }
 
+    /// Takes an earlier run's listings.
+    pub fn trust(&self, recorded: Arc<Record>) {
+        *self.recorded.write().unwrap() = recorded;
+    }
+
+    /// Ends the use of `trust`'s listings and forgets everything. Returns what it knew, and
+    /// whether that includes a folder it had to list.
+    pub fn take(&self) -> (Folders, bool) {
+        *self.recorded.write().unwrap() = Arc::default();
+        (std::mem::take(&mut self.folders.write().unwrap()), self.listed.load(Ordering::Relaxed))
+    }
+
+    /// The folder as an earlier run listed it, if it hasn't changed since.
+    fn recorded(&self, path: &Path, stamp: Option<Stamp>) -> Option<Names> {
+        let recorded = self.recorded.read().unwrap();
+        let (then, listing) = recorded.folder(path)?;
+        (Some(then) == stamp).then(|| Names::Recorded(recorded.clone(), listing))
+    }
+
     fn folder(&self, path: &Path) -> Option<Arc<Folder>> {
         if let Some(folder) = self.folders.read().unwrap().get(path) {
             return folder.clone();
         }
         let list = || -> Result<Folder> {
+            let now = SystemTime::now();
+            let stamp = Stamp::of(path);
+            if let Some(names) = self.recorded(path, stamp) {
+                return Ok(Folder { real: self.real_folder(path)?, stamp, names });
+            }
             let mut entries = HashMap::new();
             for entry in std::fs::read_dir(path)? {
                 let entry = entry?;
@@ -55,7 +108,9 @@ impl CachedFs {
                 };
                 entries.insert(entry.file_name(), kind);
             }
-            Ok(Folder { real: self.real_folder(path)?, entries })
+            self.listed.store(true, Ordering::Relaxed);
+            let stamp = stamp.filter(|stamp| stamp.is_settled(now));
+            Ok(Folder { real: self.real_folder(path)?, stamp, names: Names::Listed(entries) })
         };
         let folder = list().ok().map(Arc::new);
         self.folders.write().unwrap().insert(path.to_path_buf(), folder.clone());
@@ -82,7 +137,7 @@ impl CachedFs {
             return None;
         }
         let folder = self.folder(path.parent()?)?;
-        let kind = *folder.entries.get(name)?;
+        let kind = folder.kind(name)?;
         (kind != Kind::Other).then_some((folder, kind))
     }
 }
