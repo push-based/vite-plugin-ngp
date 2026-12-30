@@ -29,6 +29,14 @@ import {assetsPlugin, validateAssets, type AssetPattern} from './assets.js';
 import {budgetsPlugin, type Budget} from './budgets.js';
 import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
 import {NgpCompiler, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
+import {
+  loadPendingUpdates,
+  PENDING_EVENT,
+  RESOLVED_UPDATES_CLIENT,
+  UPDATE_EVENT,
+  UPDATES_CLIENT,
+  UPDATES_CLIENT_CODE,
+} from './component-updates.js';
 import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
 import {addEventDispatchContract, serverTemplatePlugin} from './event-dispatch.js';
 import {i18nPlugin, type I18nApi, type I18nOptions} from './i18n.js';
@@ -730,7 +738,7 @@ function compilerPlugin(
       graph.invalidateModule(mod);
     }
     for (const update of updates) {
-      environment.hot.send({type: 'custom', event: 'angular:component-update', data: {id: update.id, timestamp}});
+      environment.hot.send({type: 'custom', event: UPDATE_EVENT, data: {id: update.id, timestamp}});
       config.logger.info(`hmr update ${decodeURIComponent(update.id)}`, {timestamp: true});
     }
     if (spans) {
@@ -1068,8 +1076,7 @@ function compilerPlugin(
         return renderPages;
       }
       // Compiled components import their update module from `<module dir>/@ng/component?c=<id>`,
-      // once at startup and again after each angular:component-update. No update means an empty
-      // module, and that has to be instant: every component on the page asks at startup.
+      // after each angular:component-update. No update means an empty module.
       server.middlewares.use((req, res, next) => {
         if (!req.url?.includes('/@ng/component')) {
           return next();
@@ -1078,6 +1085,12 @@ function compilerPlugin(
         res.setHeader('Content-Type', 'text/javascript');
         res.setHeader('Cache-Control', 'no-cache');
         res.end((id && componentUpdates.get(id)) ?? '');
+      });
+      // A page that loads may have missed an update to a component it had fetched already.
+      server.environments.client.hot.on(PENDING_EVENT, (_data, client) => {
+        for (const id of componentUpdates.keys()) {
+          client.send(UPDATE_EVENT, {id: encodeURIComponent(id), timestamp: Date.now()});
+        }
       });
       // Angular's runtime sends this when it can't apply an update.
       server.environments.client.hot.on('angular:invalidate', (data: {id?: string; message?: string}) => {
@@ -1127,16 +1140,19 @@ function compilerPlugin(
       return closeCompilers();
     },
 
-    // The dev server's overlay client for type errors.
+    // The dev server's clients: the overlay for type errors, and the updates a page may have missed.
     resolveId: {
-      filter: {id: /^\/@ngp\/type-check-client\.js$/},
-      handler: () => OVERLAY_CLIENT_ID,
+      filter: {id: /^\/@ngp\/type-check-client\.js$|^\/@ng\/pending-updates$/},
+      handler: (id) => (id === UPDATES_CLIENT ? RESOLVED_UPDATES_CLIENT : OVERLAY_CLIENT_ID),
     },
     load: {
-      filter: {id: {include: [/^\0vite-plugin-ngp:type-check-client$/, TS_MODULE], exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]}},
+      filter: {id: {include: [/^\0vite-plugin-ngp:type-check-client$/, /^\0ngp:pending-updates$/, TS_MODULE], exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]}},
       handler(id) {
         if (id === OVERLAY_CLIENT_ID) {
           return OVERLAY_CLIENT;
+        }
+        if (id === RESOLVED_UPDATES_CLIENT) {
+          return UPDATES_CLIENT_CODE;
         }
         // Vite reads the file after every load hook returns nothing. transform tells the compiler
         // when, so code read before a watcher edit can't undo it.
@@ -1233,7 +1249,8 @@ function compilerPlugin(
         }
         failed.delete(file);
         // `{mappings: ''}` is Rollup's "no map, and none is missing".
-        return {code: result.code, map: result.map === '' ? {mappings: ''} : result.map};
+        const output = hmr && this.environment.config.consumer === 'client' ? loadPendingUpdates(result.code) : result.code;
+        return {code: output, map: result.map === '' ? {mappings: ''} : result.map};
       },
     },
 

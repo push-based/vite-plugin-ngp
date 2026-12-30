@@ -31,6 +31,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - **An edit of a component's class shows up sooner, by more than a quarter.** The type-check after it used to start while the page was still reloading, and took the cores the reload needed. It now starts when the server has gone quiet, 2.2 seconds after the edit at the latest. In the same app: 730 ms, down from 1,011. See [Type-checking](type-checking).
 
 Both were measured on GitHub's four-core runners, on an app of 26,000 modules.
+- A page no longer sends one request per component when it loads or reloads. Angular's HMR code has every component ask for an update to itself at load, and the answer was almost always empty. The page now asks once for all of them. [Component HMR](how-it-works#component-hmr)
 
 ### This site
 
