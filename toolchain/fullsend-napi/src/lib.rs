@@ -186,6 +186,8 @@ struct Compiler {
     tsconfig_path: PathBuf,
     /// Locked while the record is written, and None once the compiler is closed.
     record_path: Mutex<Option<PathBuf>>,
+    /// The record is only good for a program read with the same.
+    record_key: String,
 }
 
 enum ProgramState {
@@ -197,13 +199,15 @@ enum ProgramState {
 
 impl Compiler {
     /// `Project::open`, or the same project on the host that hands `transform_style` out.
-    fn open(tsconfig_path: &Path, config: ProjectConfig, root_dir: &Path, req: &OpenRequest) -> Result<Self> {
+    fn open(tsconfig_path: &Path, config: ProjectConfig, root_dir: &Path, req: &OpenRequest, fs: Arc<CachedFs>) -> Result<Self> {
         let tcb_options = TransformOptions {
             preserve_whitespaces: Some(true),
             enable_hmr: false,
             ..config.options.clone()
         };
-        let fs = Arc::new(CachedFs::default());
+        // What an import leads to depends on these, and on how full-send resolves it.
+        let options = (&config.preserve_symlinks, &config.options.node_modules_path_override, &config.root_dirs);
+        let record_key = format!("{}\n{tsconfig_path:?}\n{root_dir:?}\n{options:?}", include_str!("../../versions.env"));
         // As `Project::open` sets the analyzer up.
         let analyzer_options = AnalyzerOptions {
             tsconfig_path: Some(tsconfig_path.to_string_lossy().into_owned()),
@@ -269,6 +273,7 @@ impl Compiler {
             program: None,
             tsconfig_path: tsconfig_path.to_path_buf(),
             record_path: Mutex::new(req.record_path.clone()),
+            record_key,
         })
     }
 
@@ -282,7 +287,7 @@ impl Compiler {
             let tsconfig = &compiler.tsconfig_path;
             let record_path = compiler.record_path.lock().unwrap().clone();
             let read = || match &record_path {
-                Some(path) => Program::read_disk(analyzer, tsconfig, &compiler.fs, path),
+                Some(path) => Program::read_disk(analyzer, tsconfig, &compiler.fs, path, compiler.record_key.clone()),
                 None => Program::read(analyzer, tsconfig).map(|program| (program, None)),
             };
             let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).unwrap_or_default();
@@ -439,8 +444,8 @@ impl Compiler {
     }
 }
 
-fn paths(files: &[PathBuf]) -> Vec<String> {
-    files.iter().map(|path| path.to_string_lossy().into_owned()).collect()
+fn paths<'a>(files: impl Iterator<Item = &'a Path>) -> Vec<String> {
+    files.map(|path| path.to_string_lossy().into_owned()).collect()
 }
 
 fn to_json<T: Serialize>(value: &T) -> Result<String> {
@@ -499,11 +504,14 @@ impl FullSendCompiler {
         options.i18n_normalize_line_endings_in_icus =
             req.i18n_normalize_line_endings_in_icus.unwrap_or(false);
         options.i18n_use_external_ids = req.i18n_use_external_ids;
+        // Both read the tsconfig, and every folder its globs include.
+        let is_recorded = req.few_files && req.record_path.is_some();
+        let fs = Arc::new(if is_recorded { CachedFs::noting() } else { CachedFs::default() });
         let hmr = req
             .enable_hmr
-            .then(|| Compiler::open(&tsconfig_path, config.clone(), root_dir, &req))
+            .then(|| Compiler::open(&tsconfig_path, config.clone(), root_dir, &req, fs.clone()))
             .transpose()?;
-        let mut compiler = Compiler::open(&tsconfig_path, config, root_dir, &req)?;
+        let mut compiler = Compiler::open(&tsconfig_path, config, root_dir, &req, fs)?;
         if req.few_files {
             memory::claim_little();
         }

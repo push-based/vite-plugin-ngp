@@ -163,6 +163,14 @@ test("finds every NgModule the tsconfig's globs include, and new ones", async (t
   assert.deepEqual((await create('src/new.module.ts', ngModule('NewModule', [['Alone', './alone']])))['src/alone.ts'], ['new.module.ts']);
 });
 
+test("leaves installed packages out of the tsconfig's globs, as TypeScript does", async (t) => {
+  const {check, write, restart, close} = app({include: ['**/*.ts'], exclude: ['src/unreached.module.ts']});
+  t.after(close);
+  write('node_modules/package/alone.module.ts', ngModule('PackageModule', [['Alone', '../../src/alone']]));
+  await restart();
+  assert.deepEqual((await check())['src/alone.ts'], [null]);
+});
+
 test('follows an edit made while it reads the program', async (t) => {
   const {root, few, check, close} = app({files: ['src/main.ts']});
   t.after(close);
@@ -184,8 +192,8 @@ test('starts from the record of the last run, and sees what changed since', asyn
     for (let i = 0; i < 100 && !fs.existsSync(record); i++) await sleep(20);
     // Its layout is in src/record.rs.
     const bytes = fs.readFileSync(record);
-    const folders = bytes.readUInt32LE('ngp-program-2\n'.length);
-    const sources = 'ngp-program-2\n'.length + 4 + folders * 4;
+    const lists = 'ngp-program-3\n'.length + 4;
+    const sources = lists + 4 + bytes.readUInt32LE(lists) * 4;
     const text = (at) => bytes.toString('utf8', at + 4, at + 4 + bytes.readUInt32LE(at));
     const files = Array.from({length: bytes.readUInt32LE(sources)}, (_, nth) => text(bytes.readUInt32LE(sources + 4 + nth * 4)));
     return files.map((file) => path.relative(root, file)).sort();
@@ -223,5 +231,71 @@ test('starts from the record of the last run, and sees what changed since', asyn
     fs.writeFileSync(record, bytes);
     await project.restart();
     assert.deepEqual(await check(), last);
+  }
+});
+
+test('takes the program from the record, unless something could lead an import elsewhere', async (t) => {
+  const project = app({files: ['src/main.ts']});
+  t.after(project.close);
+  const {check, write, root, record} = project;
+  const at = (file) => path.join(root, file);
+  const base = (shared) => JSON.stringify({compilerOptions: {baseUrl: '.', paths: {'@shared': [shared]}}});
+  const manifest = (entry) => JSON.stringify({name: 'linked', type: 'module', exports: entry});
+  const library = (name) => ngModule(`${name}Module`, [['Alone', '../../src/alone']]);
+  write('tsconfig.json', JSON.stringify({extends: './tsconfig.base.json', files: ['src/main.ts'], compilerOptions: {target: 'es2022', module: 'preserve', moduleResolution: 'bundler', strict: true}}));
+  write('tsconfig.base.json', base('./libs/shared/index.ts'));
+  write('libs/linked/package.json', manifest('./none.ts'));
+  for (const name of ['none', 'one', 'two']) write(`libs/linked/${name}.ts`, name === 'none' ? 'export {};\n' : library(name));
+  write('libs/other/package.json', manifest('./other.ts'));
+  write('libs/other/other.ts', library('other'));
+  write('libs/shared/other.ts', "export * from './highlight';\nexport class SharedModule {}\n");
+  fs.symlinkSync('../libs/linked', at('node_modules/linked'));
+  write('src/main.ts', `import 'linked';\nimport './late/late.module';\n${APP['src/main.ts']}`);
+
+  /** Starts again. Whether it read the whole program, which it then records. */
+  const restart = async () => {
+    const before = fs.statSync(record, {throwIfNoEntry: false})?.ino;
+    await project.restart();
+    const owners = await check();
+    for (let i = 0; i < 10 && fs.statSync(record, {throwIfNoEntry: false})?.ino === before; i++) await sleep(20);
+    return {owners, readAll: fs.statSync(record).ino !== before};
+  };
+  /** Records everything, with nothing too young for it. */
+  const settle = async () => {
+    await sleep(2100);
+    fs.rmSync(record, {force: true});
+    assert.equal((await restart()).readAll, true);
+    assert.equal((await restart()).readAll, false, 'nothing changed');
+  };
+  await settle();
+  const {owners: first} = await restart();
+  assert.deepEqual([first['libs/shared/highlight.ts'], first['src/alone.ts']], [['shared.module.ts'], [null]]);
+
+  write('build.log', 'x');
+  write('src/lazy/notes.txt', 'x');
+  fs.mkdirSync(at('dist'));
+  assert.deepEqual(await restart(), {owners: first, readAll: false}, 'files and folders no import names');
+
+  const {'src/lazy/routes.ts': routes} = APP;
+  write('routes.tmp', `import '../unreached.module';\n${routes}`);
+  fs.renameSync(at('routes.tmp'), at('src/lazy/routes.ts'));
+  let next = await restart();
+  assert.deepEqual([next.owners['src/alone.ts'], next.readAll], [['unreached.module.ts'], false], 'a source saved by replacing it');
+  write('src/lazy/routes.ts', routes);
+  assert.deepEqual(await restart(), {owners: first, readAll: false}, 'a source changed back');
+
+  // Each from a record of how it was before.
+  const changes = {
+    'a folder that was not there': [() => write('src/late/late.module.ts', library('late').replace('../../src/', '../')), 'src/alone.ts', 'late.module.ts'],
+    'a file that was there': [() => fs.rmSync(at('src/late'), {recursive: true}), 'src/alone.ts', null],
+    "a package's entry": [() => write('libs/linked/package.json', manifest('./one.ts')), 'src/alone.ts', 'one.ts'],
+    'where a link leads': [() => (fs.rmSync(at('node_modules/linked')), fs.symlinkSync('../libs/other', at('node_modules/linked'))), 'src/alone.ts', 'other.ts'],
+    'a tsconfig another extends': [() => write('tsconfig.base.json', base('./libs/shared/other.ts')), 'libs/shared/highlight.ts', null],
+  };
+  for (const [what, [change, file, owner]] of Object.entries(changes)) {
+    await settle();
+    change();
+    next = await restart();
+    assert.deepEqual([next.owners[file], next.readAll], [[owner], true], what);
   }
 });

@@ -8,25 +8,31 @@
 //! `clear` forgets everything, when the plugin reports an edit.
 //!
 //! With a record of an earlier run's listings (record.rs), a folder that hasn't changed isn't listed.
+//! For the next record it notes what it asked the disk.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Result};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::SystemTime;
 
 use oxc_resolver::FileMetadata;
 use ng_analyze::physical_fs::{DirEntry, NativeFs, PhysicalFs};
 
-use crate::record::{Entries, Kind, Listing, Record, Stamp};
+use crate::record::{
+    content_answer, list_folder, metadata_answer, path_answer, unknown_content, Ask, Entries, Kind, Listing, Record, Stamp,
+};
+
+const PACKAGE_FOLDERS: [&str; 3] = ["node_modules", "bower_components", "jspm_packages"];
 
 pub struct Folder {
     real: PathBuf,
     /// Taken before the folder was listed. None if a change since could have the same one.
     stamp: Option<Stamp>,
     names: Names,
+    /// The names it was asked for, while they're noted.
+    asked: Option<Mutex<HashSet<OsString>>>,
 }
 
 enum Names {
@@ -35,6 +41,15 @@ enum Names {
 }
 
 impl Folder {
+    fn note(&self, name: &OsStr) {
+        if let Some(asked) = &self.asked {
+            let mut asked = asked.lock().unwrap();
+            if !asked.contains(name) {
+                asked.insert(name.to_os_string());
+            }
+        }
+    }
+
     fn kind(&self, name: &OsStr) -> Option<Kind> {
         match &self.names {
             Names::Listed(entries) => entries.get(name).copied(),
@@ -54,13 +69,14 @@ impl Folder {
             }
     }
 
-    /// What a record keeps, if it can keep the folder.
-    pub fn recorded(&self) -> Option<(Stamp, Entries<'_>)> {
+    /// What a record keeps.
+    pub fn recorded(&self) -> (Option<Stamp>, Vec<OsString>, Entries<'_>) {
         let entries = match &self.names {
             Names::Listed(entries) => Entries::Listed(entries),
             Names::Recorded(record, listing) => Entries::Recorded(record, *listing),
         };
-        Some((self.stamp?, entries))
+        let asked = self.asked.iter().flat_map(|asked| asked.lock().unwrap().iter().cloned().collect::<Vec<_>>());
+        (self.stamp, asked.collect(), entries)
     }
 }
 
@@ -70,12 +86,20 @@ pub type Folders = HashMap<PathBuf, Option<Arc<Folder>>>;
 pub struct CachedFs {
     folders: RwLock<Folders>,
     recorded: RwLock<Arc<Record>>,
-    /// Whether a folder had to be listed.
-    listed: AtomicBool,
+    /// The disk's answers, while they're noted: from `noting` to `take`, unless `clear` came between.
+    asked: Mutex<Option<Asked>>,
 }
 
+pub type Asked = HashMap<(Ask, PathBuf), Vec<u8>>;
+
 impl CachedFs {
+    /// One that notes what it asks the disk from the start: a resolver reads tsconfigs when it's made.
+    pub fn noting() -> Self {
+        Self { asked: Mutex::new(Some(Asked::new())), ..Self::default() }
+    }
+
     pub fn clear(&self) {
+        *self.asked.lock().unwrap() = None;
         self.folders.write().unwrap().clear();
     }
 
@@ -84,11 +108,40 @@ impl CachedFs {
         *self.recorded.write().unwrap() = recorded;
     }
 
-    /// Ends the use of `trust`'s listings and forgets everything. Returns what it knew, and
-    /// whether that includes a folder it had to list.
-    pub fn take(&self) -> (Folders, bool) {
+    /// Ends the use of `trust`'s listings and forgets everything. Returns the folders it knew, None
+    /// for one that isn't there, and what it asked the disk, if that's all it ever knew and asked.
+    pub fn take(&self) -> Option<(Folders, Asked)> {
         *self.recorded.write().unwrap() = Arc::default();
-        (std::mem::take(&mut self.folders.write().unwrap()), self.listed.load(Ordering::Relaxed))
+        let folders = std::mem::take(&mut *self.folders.write().unwrap());
+        Some((folders, self.asked.lock().unwrap().take()?))
+    }
+
+    fn note(&self, ask: Ask, path: &Path, answer: impl FnOnce() -> Vec<u8>) {
+        if let Some(asked) = &mut *self.asked.lock().unwrap() {
+            asked.insert((ask, path.to_path_buf()), answer());
+        }
+    }
+
+    fn ask_metadata(&self, path: &Path) -> Result<FileMetadata> {
+        let found = NativeFs.metadata(path);
+        self.note(Ask::Metadata, path, || metadata_answer(&found));
+        found
+    }
+
+    fn ask_real_path(&self, path: &Path) -> Result<PathBuf> {
+        let found = NativeFs.canonicalize(path);
+        self.note(Ask::RealPath, path, || path_answer(&found));
+        found
+    }
+
+    fn ask_content<T>(&self, path: &Path, read: impl FnOnce() -> Result<T>) -> Result<T> {
+        let (now, stamp) = (SystemTime::now(), Stamp::of(path));
+        let content = read();
+        self.note(Ask::Content, path, || match stamp {
+            Some(stamp) if !stamp.is_settled(now) => unknown_content(),
+            stamp => content_answer(stamp),
+        });
+        content
     }
 
     /// The folder as an earlier run listed it, if it hasn't changed since.
@@ -102,28 +155,16 @@ impl CachedFs {
         if let Some(folder) = self.folders.read().unwrap().get(path) {
             return folder.clone();
         }
+        let asked = self.asked.lock().unwrap().is_some().then(Mutex::default);
         let list = || -> Result<Folder> {
             let now = SystemTime::now();
             let stamp = Stamp::of(path);
             if let Some(names) = self.recorded(path, stamp) {
-                return Ok(Folder { real: self.real_folder(path)?, stamp, names });
+                return Ok(Folder { real: self.real_folder(path)?, stamp, names, asked });
             }
-            let mut entries = HashMap::new();
-            for entry in std::fs::read_dir(path)? {
-                let entry = entry?;
-                let kind = entry.file_type()?;
-                let kind = if kind.is_file() {
-                    Kind::File
-                } else if kind.is_dir() {
-                    Kind::Dir
-                } else {
-                    Kind::Other
-                };
-                entries.insert(entry.file_name(), kind);
-            }
-            self.listed.store(true, Ordering::Relaxed);
+            let entries = list_folder(path)?;
             let stamp = stamp.filter(|stamp| stamp.is_settled(now));
-            Ok(Folder { real: self.real_folder(path)?, stamp, names: Names::Listed(entries) })
+            Ok(Folder { real: self.real_folder(path)?, stamp, names: Names::Listed(entries), asked })
         };
         let folder = list().ok().map(Arc::new);
         self.folders.write().unwrap().insert(path.to_path_buf(), folder.clone());
@@ -135,7 +176,7 @@ impl CachedFs {
     fn real_folder(&self, path: &Path) -> Result<PathBuf> {
         match (self.entry(path), path.file_name()) {
             (Some((parent, Kind::Dir)), Some(name)) => Ok(parent.real.join(name)),
-            _ => std::fs::canonicalize(path),
+            _ => self.ask_real_path(path),
         }
     }
 
@@ -147,6 +188,7 @@ impl CachedFs {
     /// The same, None when only the disk can tell, and an error when `path` isn't there.
     fn look_up(&self, path: &Path) -> Result<Option<(Arc<Folder>, Kind)>> {
         let Some((folder, name)) = self.named(path) else { return Ok(None) };
+        folder.note(name);
         match folder.kind(name) {
             Some(Kind::Other) => Ok(None),
             Some(kind) => Ok(Some((folder, kind))),
@@ -172,40 +214,60 @@ impl CachedFs {
 impl PhysicalFs for CachedFs {
     fn read(&self, path: &Path) -> Result<Vec<u8>> {
         self.look_up(path)?;
-        NativeFs.read(path)
+        self.ask_content(path, || NativeFs.read(path))
     }
 
     fn read_to_string(&self, path: &Path) -> Result<String> {
         self.look_up(path)?;
-        NativeFs.read_to_string(path)
+        self.ask_content(path, || NativeFs.read_to_string(path))
     }
 
     fn metadata(&self, path: &Path) -> Result<FileMetadata> {
         match self.look_up(path)? {
             Some((_, kind)) => Ok(FileMetadata::new(kind == Kind::File, kind == Kind::Dir, false)),
-            None => NativeFs.metadata(path),
+            None => self.ask_metadata(path),
         }
     }
 
     fn symlink_metadata(&self, path: &Path) -> Result<FileMetadata> {
         match self.look_up(path)? {
             Some((_, kind)) => Ok(FileMetadata::new(kind == Kind::File, kind == Kind::Dir, false)),
-            None => NativeFs.symlink_metadata(path),
+            None => {
+                let found = NativeFs.symlink_metadata(path);
+                self.note(Ask::LinkMetadata, path, || metadata_answer(&found));
+                found
+            }
         }
     }
 
     fn read_link(&self, path: &Path) -> Result<PathBuf> {
-        NativeFs.read_link(path)
+        let found = NativeFs.read_link(path);
+        self.note(Ask::LinkTarget, path, || path_answer(&found));
+        found
     }
 
     fn canonicalize(&self, path: &Path) -> Result<PathBuf> {
         match (self.look_up(path)?, path.file_name()) {
             (Some((folder, _)), Some(name)) => Ok(folder.real.join(name)),
-            _ => NativeFs.canonicalize(path),
+            _ => self.ask_real_path(path),
         }
     }
 
+    /// Only asked to expand a tsconfig's `include`, a folder at a time. As in TypeScript, a wildcard
+    /// doesn't lead into the folders packages are installed in; ng-analyze goes there when the
+    /// tsconfig has an `exclude` of its own.
     fn read_dir(&self, path: &Path) -> Result<Vec<DirEntry>> {
-        NativeFs.read_dir(path)
+        let Some(folder) = self.folder(path).filter(|_| path.is_absolute()) else { return NativeFs.read_dir(path) };
+        let entry = |(name, kind): (&[u8], Kind)| DirEntry {
+            name: String::from_utf8_lossy(name).into_owned(),
+            is_file: kind == Kind::File,
+            is_dir: kind == Kind::Dir,
+            is_symlink: kind == Kind::Other,
+        };
+        let entries = match &folder.names {
+            Names::Listed(entries) => entries.iter().map(|(name, kind)| entry((name.as_encoded_bytes(), *kind))).collect(),
+            Names::Recorded(record, listing) => record.entries(*listing).map(entry).collect::<Vec<_>>(),
+        };
+        Ok(entries.into_iter().filter(|entry| !(entry.is_dir && PACKAGE_FOLDERS.contains(&&*entry.name))).collect())
     }
 }
