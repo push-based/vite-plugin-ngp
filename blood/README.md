@@ -54,5 +54,62 @@ cargo run --release --features blood,mimalloc --bin bench -- <corpus> 1
 
 `corpus.mjs` writes the corpus from an unpacked `@angular/material` package and an app of `bench/`.
 
-`bench/compare.mjs` compares whole full-send engines. With mimalloc instead of the system allocator, full-send compiles
-the generated app (1,085 modules) in 871 ms instead of 1,084 on one thread, and in 248 ms instead of 345 on four.
+# All of full-send
+
+The second question: how fast can the complete full-send get while Angular's source stays as it is? Everything here is
+Rust: the binding in `toolchain/fullsend-napi`, and how the engine is built.
+
+The compile takes 31% less time on one thread and 39% less on four. A whole production build takes 11 to 18% less.
+
+The compile alone, generated app (1,089 files), fastest pass, 30 Dec 2026, Apple M4 Max:
+
+| | Before | Tuned | Time | Instructions |
+|---|---:|---:|---:|---:|
+| 1 thread | 1,049 ms, 363 MB | 729 ms, 462 MB | -31% | -45% |
+| 4 threads | 335 ms, 368 MB | 206 ms, 493 MB | -39% | -45% |
+
+`vite build` from start to exit, best of four, the same output files byte for byte:
+
+| | Before | Tuned | |
+|---|---:|---:|---:|
+| 5,000 components, no type-check, no cache | 3.84 s | 3.28 s | -15% |
+| 5,000 components, no type-check, empty cache | 4.62 s | 4.05 s | -12% |
+| 5,000 components, type-check, empty cache | 4.89 s | 4.34 s | -11% |
+| 5,000 components, type-check, full cache | 4.26 s | 3.49 s | -18% |
+| 1,000 components, type-check, empty cache | 1.47 s | 1.30 s | -12% |
+
+The type-check is tsrs. The builds of 5,000 components had four compile threads; the last row had the default number.
+
+- **mimalloc** is the largest part: 32% fewer instructions.
+- **Folder listings are remembered** (`cached_fs.rs`), so resolving an import rarely goes to disk. An edit clears them.
+- **The plugin gets the part of the analysis it reads** (`metadata.rs`): 7 MB of JSON for 5,000 components instead of 78,
+  which Node parsed on its main thread. The output cache's key needs the rest, so Rust adds a hash of it
+  (`fingerprint.rs`).
+- **Closing the compiler happens on another thread**, which saves about 0.1 s at the end of the larger build.
+- **Link-time optimization and a profile** (`bench/build-tuned.sh`) make up the rest.
+
+What it costs: 100 to 125 MB more memory, and an engine that takes two full compiles to build. `build-engines.sh` still
+builds the engine without mimalloc or the profile. All of this was measured on macOS only.
+
+On four threads or more, the build waits for the main thread more than for the compiler: Vite, Rolldown and the plugin's
+own JavaScript. With a full cache, which skips code generation, 5,000 components still take 3.5 s. What's left in the
+engine is spread over the template parser, the pipeline and the analyzer, with no single slow spot.
+
+## The same output
+
+- `bench/outputs.mjs`: all 1,089 files the same as from the engine before, with maps, diagnostics and type-check blocks,
+  with and without HMR.
+- `toolchain/fullsend-napi/smoke.mjs`, against hybrid ngp: 0 failures.
+- The plugin's tests with `NGP_COMPILER=full-send`: 432 of 438 pass. The same 6 fail on the engine before; they cover
+  NgModule remote scoping, which full-send doesn't support.
+- `bench/with-rolldown.mjs`: Rolldown has a copy of mimalloc too, and on macOS two copies that share a thread-local slot
+  crash the process. Ours is built with a slot of its own.
+
+## Run it
+
+```sh
+blood/bench/build-tuned.sh <app>
+node blood/bench/compare.mjs <app> 3 before=<ng_fullsend.node> tuned=toolchain/out/engines/fullsend-tuned/ng_fullsend.node
+```
+
+The app is one that `bench/` generates.
