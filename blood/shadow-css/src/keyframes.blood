@@ -1,0 +1,220 @@
+/// `@keyframes` and the animations that use them.
+namespace shadow_css
+
+priv const ANIMATION_KEYWORDS: [str; 27] = [
+    "inherit", "initial", "revert", "unset", "alternate", "alternate-reverse", "normal", "reverse", "backwards",
+    "both", "forwards", "none", "paused", "running", "ease", "ease-in", "ease-in-out", "ease-out", "linear",
+    "step-start", "step-end", "end", "jump-both", "jump-end", "jump-none", "jump-start", "start",
+]
+
+/// Puts the scope before the names of the keyframes that `css` declares, and where its animations use them.
+priv fn scope_keyframes(move css: std.bytes.Bytes, scope: [u8]) -> std.bytes.Bytes {
+    if !contains(css, "keyframes") && is_kept_as_is(css) { return css }
+    let names: Set<Vec<u8>> = Set.new()
+    let declared = process_rules(
+        css,
+        { rule, mut selector, mut content =>
+            push_keyframes_selector(rule.selector, scope, mut names, mut selector)
+            content.push_bytes(rule.content)
+        },
+    )
+    if names.len() == 0 && is_kept_as_is(declared) { return declared }
+    process_rules(
+        declared,
+        { rule, mut selector, mut content =>
+            selector.push_bytes(rule.selector)
+            let scoped = std.bytes.Bytes.with_capacity(rule.content.len() + 32)
+            push_animations(rule.content, "animation", scope, names, mut scoped)
+            push_animations(scoped, "animation-name", scope, names, mut content)
+        },
+    )
+}
+
+/// `KEYFRAMES_DECLARATION_RE`.
+priv fn push_keyframes_selector(selector: [u8], scope: [u8], mut names: Set<Vec<u8>>, mut out: std.bytes.Bytes) {
+    let .Some(name) = keyframes_name(selector) else {
+        out.push_bytes(selector)
+        return
+    }
+    let first = selector[name.from]
+    let is_quoted = (first == '"' || first == '\'') && name.to < selector.len() && selector[name.to] == first
+    let start = if is_quoted { name.from + 1 } else { name.from }
+    let _ = names.insert(unescape_quotes(selector[start..name.to], is_quoted))
+    out.push_bytes(selector[..start])
+    out.push_bytes(scope)
+    out.push_byte('_')
+    out.push_bytes(selector[start..])
+}
+
+/// Where the name of a `@keyframes` rule starts, with its quote, and where it ends, without.
+priv fn keyframes_name(s: [u8]) -> Option<Range> {
+    let at: u64 = if has_at(s, 0, "@-webkit-") { 9 } else { 1 }
+    if s.is_empty() || s[0] != '@' || !has_at(s, at, "keyframes") { return .None }
+    let start = skip_spaces(s, at + 9)
+    if start == at + 9 || start == s.len() { return .None }
+    let trimmed = spaces_start(s, start, s.len())
+    if (s[start] == '"' || s[start] == '\'') && trimmed >= start + 3 && s[trimmed - 1] == s[start]
+        && !has_line_end(s, start, trimmed) {
+        return .Some(Range { from: start, to: trimmed - 1 })
+    }
+    let line = start
+    while line < s.len() && !is_line_end(s, line) { line += 1 }
+    if line > start && line >= trimmed { .Some(Range { from: start, to: line }) } else { .None }
+}
+
+/// `UNESCAPE_QUOTES_RE`: drops the backslash that escapes each quote.
+priv fn unescape_quotes(name: [u8], is_quoted: bool) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(name.len())
+    let is_escaped = false
+    for b in name {
+        if is_quoted && is_escaped && (b == '"' || b == '\'') { out.truncate(out.len() - 1) }
+        is_escaped = b == '\\' && !is_escaped
+        out.push_byte(b)
+    }
+    out.into_vec()
+}
+
+/// `ANIMATION_RULE_RE` and `ANIMATION_NAME_RULE_RE`: scopes the values of each `property`.
+priv fn push_animations(css: [u8], property: str, scope: [u8], names: Set<Vec<u8>>, mut out: std.bytes.Bytes) {
+    let done: u64 = 0
+    let at: u64 = 0
+    while true {
+        let found = find(css, at, property)
+        if found == css.len() { break }
+        at = found + 1
+        let start = if found >= done + 8 && has_at(css, found - 8, "-webkit-") { found - 8 } else { found }
+        let is_start = start == 0 || (start > done && is_before_property(css, done, start))
+        let colon = skip_spaces(css, found + property.len())
+        if !is_start || colon >= css.len() || css[colon] != ':' { continue }
+        let from = skip_spaces(css, colon + 1)
+        let to = from
+        while to < css.len() && css[to] != ';' && css[to] != '}' { to += 1 }
+        if to == from { continue }
+        out.push_bytes(css[done..from])
+        if property == "animation" {
+            push_animation(css[from..to], scope, names, mut out)
+        } else {
+            push_animation_names(css[from..to], scope, names, mut out)
+        }
+        done = to
+        at = to
+    }
+    out.push_bytes(css[done..])
+}
+
+priv fn is_before_property(css: [u8], from: u64, at: u64) -> bool {
+    css[at - 1] == ';' || css[at - 1] == '{' || space_len_before(css, from, at) > 0
+}
+
+priv fn push_animation_names(value: [u8], scope: [u8], names: Set<Vec<u8>>, mut out: std.bytes.Bytes) {
+    let start: u64 = 0
+    while true {
+        let comma = find_byte(value, start, ',')
+        push_animation_name(value[start..comma], scope, names, mut out)
+        if comma == value.len() { break }
+        out.push_byte(',')
+        start = comma + 1
+    }
+}
+
+/// `ANIMATION_DECLARATION_KEYFRAMES_RE`.
+priv fn push_animation(value: [u8], scope: [u8], names: Set<Vec<u8>>, mut out: std.bytes.Bytes) {
+    let done: u64 = 0
+    let at: u64 = 0
+    while at < value.len() {
+        let start = at
+        let found: Option<u64> = if at == 0 { animation_word_end(value, 0) } else { .None }
+        let spaces = skip_spaces(value, at)
+        if found is .None {
+            if spaces > at {
+                start = spaces
+            } else if value[at] == ',' {
+                start = at + 1
+            } else {
+                at += 1
+                continue
+            }
+            found = animation_word_end(value, start)
+        }
+        let .Some(end) = found else {
+            at = if spaces > at { spaces } else { at + 1 }
+            continue
+        }
+        out.push_bytes(value[done..start])
+        let word = value[start..end]
+        if is_animation_keyword(word) {
+            out.push_bytes(word)
+        } else {
+            push_animation_name(word, scope, names, mut out)
+        }
+        done = end
+        at = end
+    }
+    out.push_bytes(value[done..])
+}
+
+priv fn is_animation_keyword(word: [u8]) -> bool {
+    for keyword in ANIMATION_KEYWORDS {
+        if std.bytes.eq(keyword, word) { return true }
+    }
+    false
+}
+
+priv fn is_animation_word_end(value: [u8], end: u64) -> bool {
+    end == value.len() || value[end] == ',' || space_len(value, end) > 0
+}
+
+/// Where the string or word at `at` ends, if a comma, white space or the end is next.
+priv fn animation_word_end(value: [u8], at: u64) -> Option<u64> {
+    if at >= value.len() { return .None }
+    if value[at] == '"' || value[at] == '\'' { return string_end(value, at) }
+    let end = if value[at] == '-' { at + 1 } else { at }
+    if end >= value.len() || !std.text.is_ascii_alpha(value[end]) { return .None }
+    while end < value.len() && is_word_byte(value[end]) { end += 1 }
+    if is_animation_word_end(value, end) { .Some(end) } else { .None }
+}
+
+/// The end of the string at `at`. As the regex does when the longest reading fails, it goes back to read a backslash as
+/// a character of its own, so `"a\"` can be a whole string.
+priv fn string_end(value: [u8], at: u64) -> Option<u64> {
+    let quote = value[at]
+    let pending: Vec<u64> = [at + 1]
+    let seen: Set<u64> = Set.new()
+    while pending.try_pop() is .Some(from) {
+        let i = from
+        while i < value.len() && seen.insert(i) {
+            let b = value[i]
+            if b == quote {
+                if i > at + 1 && is_animation_word_end(value, i + 1) { return .Some(i + 1) }
+                break
+            }
+            if is_line_end(value, i) { break }
+            if b == '\\' && i + 1 < value.len() && (value[i + 1] == quote || value[i + 1] == '\\') {
+                pending.push(i + 1)
+                i += 1
+            }
+            i += 1
+        }
+    }
+    .None
+}
+
+/// `ANIMATION_KEYFRAME_RE`.
+priv fn push_animation_name(name: [u8], scope: [u8], names: Set<Vec<u8>>, mut out: std.bytes.Bytes) {
+    let start = skip_spaces(name, 0)
+    let end = spaces_start(name, start, name.len())
+    let is_quoted = end >= start + 3 && (name[start] == '"' || name[start] == '\'') && name[end - 1] == name[start]
+    if is_quoted {
+        start += 1
+        end -= 1
+    }
+    if start < end && !has_line_end(name, start, end)
+        && names.contains(unescape_quotes(name[start..end], is_quoted)) {
+        out.push_bytes(name[..start])
+        out.push_bytes(scope)
+        out.push_byte('_')
+        out.push_bytes(name[start..])
+    } else {
+        out.push_bytes(name)
+    }
+}

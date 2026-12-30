@@ -1,0 +1,364 @@
+/// The scoping of selectors.
+namespace shadow_css
+
+priv const SCOPED_AT_RULES: [str; 7] = [
+    "@media", "@supports", "@document", "@layer", "@container", "@scope", "@starting-style",
+]
+
+/// The attributes to add: `selector` to elements in the view, and `host` to the host.
+@derive(Copy)
+priv struct Scope {
+    selector: [u8],
+    host: [u8],
+}
+
+priv struct Scoper {
+    /// `SafeSelector`: what `[..]`, escapes and `:nth-*(..)` were, by the number of their placeholder.
+    placeholders: Vec<Vec<u8>> = [],
+    /// `_shouldScopeIndicator`
+    should_scope: bool = false,
+}
+
+/// `_scopeSelectors`.
+priv fn scope_rules(mut scoper: Scoper, css: [u8], scope: Scope) -> std.bytes.Bytes {
+    process_rules(
+        css,
+        { rule, mut selector, mut content =>
+            if has_at(rule.selector, 0, "@") {
+                selector.push_bytes(rule.selector)
+                if is_scoped_at_rule(rule.selector) {
+                    content.push_bytes(scope_rules(mut scoper, rule.content, scope).view_of())
+                } else if has_at(rule.selector, 0, "@font-face") || has_at(rule.selector, 0, "@page") {
+                    push_without_scoping(rule.content, mut content)
+                } else {
+                    content.push_bytes(rule.content)
+                }
+            } else if rule.is_block {
+                push_scoped(mut scoper, rule.selector, scope, true, mut selector)
+                let has_blocks = find_byte(rule.content, 0, '{') < rule.content.len()
+                if has_blocks && find_deep(rule.selector, 0) is .None {
+                    content.push_bytes(scope_rules(mut scoper, rule.content, scope).view_of())
+                } else {
+                    push_without_scoping(rule.content, mut content)
+                }
+            } else {
+                selector.push_bytes(rule.selector)
+                content.push_bytes(rule.content)
+            }
+        },
+    )
+}
+
+priv fn is_scoped_at_rule(selector: [u8]) -> bool {
+    for name in SCOPED_AT_RULES {
+        if has_at(selector, 0, name) { return true }
+    }
+    false
+}
+
+/// `_scopeSelector`, with `SELECTOR_SPLIT_RE`: each selector of the list on its own.
+priv fn push_scoped(mut scoper: Scoper, selector: [u8], scope: Scope, is_parent: bool, mut out: std.bytes.Bytes) {
+    let start: u64 = 0
+    let from: u64 = 0
+    while true {
+        let comma = find_byte(selector, from, ',')
+        if comma == selector.len() { break }
+        from = comma + 1
+        if is_inside_parens(selector, from) { continue }
+        let end = if comma > start && selector[comma - 1] == ' ' { comma - 1 } else { comma }
+        push_scoped_one(mut scoper, selector[start..end], scope, is_parent, mut out)
+        out.push_str(", ")
+        if from < selector.len() && selector[from] == ' ' { from += 1 }
+        start = from
+    }
+    push_scoped_one(mut scoper, selector[start..], scope, is_parent, mut out)
+}
+
+/// Scopes a selector up to its first `::ng-deep`.
+priv fn push_scoped_one(mut scoper: Scoper, selector: [u8], scope: Scope, is_parent: bool, mut out: std.bytes.Bytes) {
+    let deep = find_deep(selector, 0)
+    let shallow = selector[..if deep is .Some(place) { place.from } else { selector.len() }]
+    if is_scoped(shallow, scope.selector) {
+        out.push_bytes(shallow)
+    } else {
+        push_scoped_shallow(mut scoper, shallow, scope, is_parent, mut out)
+    }
+    while deep is .Some(place) {
+        let from = place.to
+        deep = find_deep(selector, from)
+        out.push_byte(' ')
+        out.push_bytes(selector[from..if deep is .Some(next) { next.from } else { selector.len() }])
+    }
+}
+
+/// `SHADOW_DEEP_SELECTORS`.
+priv fn find_deep(s: [u8], from: u64) -> Option<Range> {
+    for at in from..s.len() {
+        let b = s[at]
+        if b == '>' && has_at(s, at, ">>>") { return .Some(Range { from: at, to: at + 3 }) }
+        if b == '/' && has_at(s, at, "/deep/") { return .Some(Range { from: at, to: at + 6 }) }
+        if b == ':' && has_at(s, at, "::ng-deep") { return .Some(Range { from: at, to: at + 9 }) }
+    }
+    .None
+}
+
+/// `_makeScopeMatcher`: whether a line of `selector` starts with the scope already.
+priv fn is_scoped(selector: [u8], scope: [u8]) -> bool {
+    let at: u64 = 0
+    while true {
+        let found = find(selector, at, scope)
+        if found == selector.len() { return false }
+        at = found + 1
+        let end = found + scope.len()
+        if (found == 0 || selector[found - 1] == '\n') && is_scope_end(selector, end) { return true }
+    }
+    false
+}
+
+priv fn is_scope_end(selector: [u8], end: u64) -> bool {
+    if end == selector.len() || space_len(selector, end) > 0 { return true }
+    let b = selector[end]
+    b == '>' || b == '~' || b == '+' || b == '[' || b == '.' || b == ',' || b == '{' || b == ':'
+}
+
+/// `_applySelectorScope`, with `SELECTOR_COMBINATOR_SEP_RE`.
+priv fn push_scoped_shallow(
+    mut scoper: Scoper,
+    whole: [u8],
+    given: Scope,
+    is_parent: bool,
+    mut out: std.bytes.Bytes,
+) {
+    let name = without_is(given.selector)
+    let scope = Scope { selector: name.view_of(), host: given.host }
+    let safe = if is_parent { protect(mut scoper.placeholders, whole) } else { std.bytes.Bytes.new() }
+    let selector = if is_parent { safe.view_of() } else { whole }
+    if is_parent || scoper.should_scope { scoper.should_scope = !contains(selector, HOST_NO_COMBINATOR) }
+    let scoped = std.bytes.Bytes.with_capacity(selector.len() + 48)
+    let start: u64 = 0
+    let at: u64 = 0
+    while at < selector.len() {
+        let sign = selector[at]
+        let is_separator = sign == ' ' || sign == '>' || sign == '+' || (sign == '~' && !has_at(selector, at + 1, "="))
+        if !is_separator || is_inside_parens(selector, at + 1) {
+            at += 1
+            continue
+        }
+        let part = selector[start..at]
+        let is_hex_next = at + 1 < selector.len() && std.text.is_ascii_hexdigit(selector[at + 1])
+        at = skip_spaces(selector, at + 1)
+        // The space in `.\fc ber` ends the escape, and separates nothing.
+        if is_hex_next && has_escape_placeholder(part) { continue }
+        push_scoped_part(mut scoper, part, scope, mut scoped)
+        scoped.push_byte(' ')
+        scoped.push_byte(sign)
+        scoped.push_byte(' ')
+        start = at
+    }
+    push_scoped_part(mut scoper, selector[start..], scope, mut scoped)
+    push_restored(scoper.placeholders, scoped, mut out)
+}
+
+/// `_pseudoFunctionAwareScopeSelectorPart`: scopes inside `:is(..)` and `:where(..)` if there is nothing else, and the
+/// whole part if there is.
+priv fn push_scoped_part(mut scoper: Scoper, part: [u8], scope: Scope, mut out: std.bytes.Bytes) {
+    if is_only_functions(part) {
+        let at: u64 = 0
+        while at < part.len() {
+            let inside = at + function_len(part, at)
+            let end = function_end(part, inside)
+            // It drops the last character, whether it's a `)` or not.
+            let last = end - 1
+            while last > inside && (part[last] & 0xC0) == 0x80 { last -= 1 }
+            let inner = part[inside..std.num.max(last, inside)]
+            if contains(inner, HOST_NO_COMBINATOR) { scoper.should_scope = true }
+            out.push_bytes(part[at..inside])
+            push_scoped(mut scoper, inner, scope, false, mut out)
+            out.push_byte(')')
+            at = end
+        }
+        return
+    }
+    let has_host = contains(part, HOST_NO_COMBINATOR)
+    if has_host { scoper.should_scope = true }
+    if scoper.should_scope {
+        push_scoped_simple(part, scope, has_host, mut out)
+    } else {
+        out.push_bytes(part)
+    }
+}
+
+priv fn is_only_functions(part: [u8]) -> bool {
+    let at: u64 = 0
+    while at < part.len() {
+        let len = function_len(part, at)
+        if len == 0 { return false }
+        at = function_end(part, at + len)
+    }
+    true
+}
+
+/// `CSS_PREFIX_WITH_PSEUDO_SELECTOR_FUNCTION`: the length of a `:where(` or `:is(` at `at`, or 0.
+priv fn function_len(s: [u8], at: u64) -> u64 {
+    if has_word(s, at, ":where(") { 7 } else if has_word(s, at, ":is(") { 4 } else { 0 }
+}
+
+/// The end of the function whose `(` ends at `inside`: after its `)`, or the end if it has none.
+priv fn function_end(s: [u8], inside: u64) -> u64 {
+    let depth: u64 = 1
+    let at = inside
+    while at < s.len() && depth > 0 {
+        if s[at] == '(' { depth += 1 } else if s[at] == ')' { depth -= 1 }
+        at += 1
+    }
+    at
+}
+
+/// `_scopeSelectorPart`.
+priv fn push_scoped_simple(part: [u8], scope: Scope, has_host: bool, mut out: std.bytes.Bytes) {
+    let trimmed = trim(part)
+    if trimmed.is_empty() || std.bytes.eq(trimmed, "&") || is_only_comments(trimmed) {
+        out.push_bytes(part)
+        return
+    }
+    if has_host {
+        let text = put_host(part, scope.host)
+        if is_host_outside_function(part) {
+            out.push_bytes(text.view_of())
+        } else {
+            push_with_scope(text, scope.selector, mut out)
+        }
+        return
+    }
+    let text = replace_host(part, "")
+    if text.is_empty() { out.push_bytes(trimmed) } else { push_with_scope(text, scope.selector, mut out) }
+}
+
+/// `BEFORE_COLON_AFTER_RE`: puts the attribute before the first colon.
+priv fn push_with_scope(text: [u8], name: [u8], mut out: std.bytes.Bytes) {
+    let colon = find_byte(text, 0, ':')
+    out.push_bytes(text[..colon])
+    out.push_byte('[')
+    out.push_bytes(name)
+    out.push_byte(']')
+    out.push_bytes(text[colon..])
+}
+
+/// `ONLY_COMMENT_PLACEHOLDERS_RE`
+priv fn is_only_comments(text: [u8]) -> bool {
+    let at: u64 = 0
+    while at < text.len() {
+        if !has_at(text, at, COMMENT) { return false }
+        at += COMMENT.len()
+    }
+    true
+}
+
+/// `POLYFILL_HOST_NO_COMBINATOR_OUTSIDE_PSEUDO_FUNCTION`
+priv fn is_host_outside_function(part: [u8]) -> bool {
+    let at: u64 = 0
+    while true {
+        let found = find(part, at, HOST_NO_COMBINATOR)
+        if found == part.len() { break }
+        at = found + HOST_NO_COMBINATOR.len()
+        let paren = at
+        while paren < part.len() && part[paren] != '(' && part[paren] != ')' { paren += 1 }
+        if paren == part.len() || part[paren] == '(' { return true }
+    }
+    false
+}
+
+/// `_applySimpleSelectorScope`, for a selector that has the marker of a host: puts the attribute of the host after what
+/// follows the marker, up to a colon or parenthesis.
+///
+/// One marker at a time from the start, because what is around a marker can become another one.
+priv fn put_host(selector: [u8], host: [u8]) -> std.bytes.Bytes {
+    let attribute = join("[", host, "]")
+    let text = selector.to_vec()
+    while true {
+        let found = find(text, 0, HOST_NO_COMBINATOR)
+        if found == text.len() { break }
+        let start = found + HOST_NO_COMBINATOR.len()
+        let at = start
+        while at < text.len() && !is_host_end(text, at) { at += 1 }
+        let next = std.bytes.Bytes.with_capacity(text.len() + attribute.len())
+        next.push_bytes(text[..found])
+        next.push_bytes(text[start..at])
+        next.push_bytes(attribute)
+        next.push_bytes(text[at..])
+        text = next.into_vec()
+    }
+    replace_host(text, attribute)
+}
+
+priv fn is_host_end(s: [u8], at: u64) -> bool {
+    s[at] == ',' || s[at] == ':' || s[at] == ')' || space_len(s, at) > 0
+}
+
+/// `POLYFILL_HOST_RE`
+priv fn replace_host(s: [u8], with: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let at: u64 = 0
+    while true {
+        let found = find_word(s, at, HOST)
+        if found == s.len() { break }
+        out.push_bytes(s[at..found])
+        out.push_bytes(with)
+        at = found + HOST.len()
+    }
+    out.push_bytes(s[at..])
+    out
+}
+
+/// `IS_RE`: `[is=name]` is `name`.
+priv fn without_is(scope: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(scope.len())
+    let at: u64 = 0
+    while true {
+        let found = find(scope, at, "[is=")
+        if found == scope.len() { break }
+        let close = find_byte(scope, found + 4, ']')
+        if close == scope.len() { break }
+        out.push_bytes(scope[at..found])
+        out.push_bytes(scope[found + 4..close])
+        at = close + 1
+    }
+    out.push_bytes(scope[at..])
+    out
+}
+
+/// `_stripScopingSelectors`.
+priv fn push_without_scoping(css: [u8], mut out: std.bytes.Bytes) {
+    if find_deep(css, 0) is .None && !contains(css, HOST_NO_COMBINATOR) && is_kept_as_is(css) {
+        out.push_bytes(css)
+        return
+    }
+    let stripped = process_rules(
+        css,
+        { rule, mut selector, mut content =>
+            push_without_markers(rule.selector, mut selector)
+            content.push_bytes(rule.content)
+        },
+    )
+    out.push_bytes(stripped.view_of())
+}
+
+priv fn push_without_markers(selector: [u8], mut out: std.bytes.Bytes) {
+    let text = std.bytes.Bytes.with_capacity(selector.len())
+    let at: u64 = 0
+    while find_deep(selector, at) is .Some(place) {
+        text.push_bytes(selector[at..place.from])
+        text.push_byte(' ')
+        at = place.to
+    }
+    text.push_bytes(selector[at..])
+    // POLYFILL_HOST_NO_COMBINATOR_RE
+    let s = text.view_of()
+    let found = find(s, 0, HOST_NO_COMBINATOR)
+    out.push_bytes(s[..found])
+    if found == s.len() { return }
+    let end = found + HOST_NO_COMBINATOR.len()
+    while end < s.len() && s[end] != ',' && space_len(s, end) == 0 { end += 1 }
+    out.push_byte(' ')
+    out.push_bytes(s[end..])
+}

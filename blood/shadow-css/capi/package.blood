@@ -1,0 +1,7 @@
+/// The C interface, for Rust to call. Its own package, so that a Blood program that uses shadow_css need not allow FFI.
+Package {
+    name: "shadow_css.capi"
+    caps: []
+    deps: [Dep { name: "shadow_css" }]
+    ffi: Ffi { symbols: ["shadow_css_*"] }
+}

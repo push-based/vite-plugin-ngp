@@ -1,0 +1,33 @@
+# Runs Angular's own tests for `ng-shadow-css`, unchanged, on the Rust twin or on the Blood port:
+# this crate takes the name and the API of Angular's, and `--features` picks what is behind them.
+[package]
+name = "ng-shadow-css"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[features]
+twin = []
+blood = []
+mimalloc = ["dep:mimalloc"]
+
+[dependencies]
+twin = { package = "shadow-css-twin", path = "../rust-twin" }
+angular = { package = "ng-shadow-css", path = "../../../toolchain/.cache/angular/packages/compiler-cli/preprocessor/crates/ng-shadow-css" }
+mimalloc = { version = "0.1", default-features = false, optional = true }
+
+[dev-dependencies]
+regex = "1"
+
+[[test]]
+name = "shadow_css"
+path = "../../../toolchain/.cache/angular/packages/compiler-cli/preprocessor/crates/ng-shadow-css/tests/shadow_css/main.rs"
+
+# The best that each language has: the port is built with `--lto full`.
+[profile.release]
+debug = 1
+lto = "fat"
+codegen-units = 1
+panic = "abort"

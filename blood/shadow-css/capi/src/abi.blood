@@ -1,0 +1,18 @@
+/// Each function writes its output to `out` if it fits, and returns its length plus one. If `out` is too small, call
+/// again with a buffer of that length. 0 is a trap: a bug in the port.
+namespace shadow_css.capi
+
+@export("shadow_css_shim")
+pub fn shim(css: [u8], selector: [u8], host: [u8], mut out: [u8]) -> u64 {
+    give(shadow_css.shim(css, selector, host), mut out)
+}
+
+@export("shadow_css_variables")
+pub fn variables(css: [u8], mut out: [u8]) -> u64 {
+    give(shadow_css.namespace_variables(css), mut out)
+}
+
+priv fn give(text: [u8], mut out: [u8]) -> u64 {
+    if text.len() <= out.len() { let _ = std.slice.copy_from(mut out, text) }
+    text.len() + 1
+}

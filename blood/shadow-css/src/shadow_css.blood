@@ -1,0 +1,124 @@
+/// CSS scoping for `ViewEncapsulation.Emulated`: a port of Angular's `ng-shadow-css` crate, which ports `shadow_css.ts`.
+///
+/// Angular's runs about 35 backtracking regexes. This has a scanner for each, named in its comment, and gives the same
+/// output. `../rust-twin` is the same code in Rust, to tell what the scanners win from what Blood does.
+namespace shadow_css
+
+/// `ShadowCss.shimCssText`: `css` with `selector` added to each selector, and `host` in place of `:host`.
+pub fn shim(css: [u8], selector: [u8], host: [u8]) -> std.bytes.Bytes {
+    let comments: Vec<Range> = []
+    let bare = take_comments(css, mut comments)
+    let text = convert_host_context(convert_host(insert_host_markers(bare)))
+    if selector.len() > 0 {
+        text = scope_keyframes(move text, selector)
+        let scoper = Scoper {}
+        text = scope_rules(mut scoper, text, Scope { selector, host })
+    }
+    put_comments(trim(text), css, comments)
+}
+
+/// `COMMENT_RE`: puts `%COMMENT%` for each comment, and gives where each was.
+priv fn take_comments(css: [u8], mut comments: Vec<Range>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(css.len())
+    let at: u64 = 0
+    while true {
+        let open = find(css, at, "/*")
+        if open == css.len() { break }
+        let close = find(css, open + 2, "*/")
+        if close == css.len() { break }
+        out.push_bytes(css[at..open])
+        out.push_str(COMMENT)
+        comments.push(Range { from: open, to: close + 2 })
+        at = close + 2
+    }
+    out.push_bytes(css[at..])
+    out
+}
+
+/// Puts the comments back. Only a source map's stays: of the others, only their line breaks.
+priv fn put_comments(text: [u8], css: [u8], comments: Vec<Range>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 64)
+    let next: u64 = 0
+    let at: u64 = 0
+    while true {
+        let found = find(text, at, COMMENT)
+        if found == text.len() { break }
+        out.push_bytes(text[at..found])
+        at = found + COMMENT.len()
+        if next < comments.len() {
+            push_comment(css[comments[next].from..comments[next].to], mut out)
+        } else {
+            out.push_str("undefined")
+        }
+        next += 1
+    }
+    out.push_bytes(text[at..])
+    out
+}
+
+priv fn push_comment(comment: [u8], mut out: std.bytes.Bytes) {
+    if is_source_url(comment) {
+        out.push_bytes(comment)
+        return
+    }
+    let at: u64 = 0
+    while true {
+        let line = find_byte(comment, at, '\n')
+        if line == comment.len() { break }
+        if comment[line - 1] == '\r' { out.push_byte('\r') }
+        out.push_byte('\n')
+        at = line + 1
+    }
+}
+
+/// `COMMENT_WITH_HASH_RE`
+priv fn is_source_url(comment: [u8]) -> bool {
+    let at: u64 = 0
+    while true {
+        let open = find(comment, at, "/*")
+        if open == comment.len() { break }
+        at = open + 1
+        let hash = skip_spaces(comment, open + 2)
+        if hash == comment.len() || comment[hash] != '#' { continue }
+        let word = skip_spaces(comment, hash + 1)
+        if has_at(comment, word, "sourceURL=") || has_at(comment, word, "sourceMappingURL=") { return true }
+    }
+    false
+}
+
+/// `namespaceCssVariables`, with `CSS_VARIABLE_RE`: puts `%NS%` in the names of variables.
+pub fn namespace_variables(css: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(css.len() + css.len() / 8)
+    let done: u64 = 0
+    let at: u64 = 0
+    while true {
+        let name = find(css, at, "--")
+        if name == css.len() { break }
+        let from = at
+        let end = name + 2
+        while end < css.len() && (is_word_byte(css[end]) || css[end] >= 0x80) { end += 1 }
+        at = end
+        if end == name + 2 { continue }
+        let after = skip_spaces(css, end)
+        let is_declared = after < css.len() && css[after] == ':'
+        if !is_declared && !has_variable_prefix(css, from, name) { continue }
+        out.push_bytes(css[done..name])
+        if has_at(css[..end], name, "--global--") {
+            out.push_str("--")
+            out.push_bytes(css[name + 10..end])
+        } else {
+            out.push_str("--%NS%")
+            out.push_bytes(css[name + 2..end])
+        }
+        done = end
+    }
+    out.push_bytes(css[done..])
+    out
+}
+
+/// Whether `var(` or `@property` is right before `name`.
+priv fn has_variable_prefix(css: [u8], from: u64, name: u64) -> bool {
+    let end = spaces_start(css, from, name)
+    let before = css[from..end]
+    std.bytes.ends_with(before, "var(") || (end < name && std.bytes.ends_with(before, "@property"))
+}

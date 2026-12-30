@@ -1,0 +1,147 @@
+/// Text as bytes. White space and case are JavaScript's, as in the TypeScript that Angular ported to Rust.
+namespace shadow_css
+
+/// The length of the white space character at `at`, or 0: JavaScript's `\s`.
+@inline
+priv fn space_len(s: [u8], at: u64) -> u64 {
+    if at >= s.len() { return 0 }
+    let b = s[at]
+    if b < 0x80 { return if b == ' ' || (b >= 9 && b <= 13) { 1 } else { 0 } }
+    wide_space_len(s, at)
+}
+
+@cold
+priv fn wide_space_len(s: [u8], at: u64) -> u64 {
+    let a = s[at]
+    if a == 0xC2 { return if at + 1 < s.len() && s[at + 1] == 0xA0 { 2 } else { 0 } }
+    if a < 0xE1 || a > 0xEF || s.len() - at < 3 { return 0 }
+    let b = s[at + 1]
+    let c = s[at + 2]
+    let is_space = (a == 0xE1 && b == 0x9A && c == 0x80)
+        || (a == 0xE2 && b == 0x80 && (c <= 0x8A || c == 0xA8 || c == 0xA9 || c == 0xAF))
+        || (a == 0xE2 && b == 0x81 && c == 0x9F)
+        || (a == 0xE3 && b == 0x80 && c == 0x80)
+        || (a == 0xEF && b == 0xBB && c == 0xBF)
+    if is_space { 3 } else { 0 }
+}
+
+priv fn skip_spaces(s: [u8], from: u64) -> u64 {
+    let at = from
+    while true {
+        let len = space_len(s, at)
+        if len == 0 { break }
+        at += len
+    }
+    at
+}
+
+/// The length of the white space character that ends at `end`, or 0. It starts at `from` or later.
+priv fn space_len_before(s: [u8], from: u64, end: u64) -> u64 {
+    if s[end - 1] < 0x80 { return space_len(s, end - 1) }
+    if end >= from + 2 && space_len(s, end - 2) == 2 { return 2 }
+    if end >= from + 3 && space_len(s, end - 3) == 3 { return 3 }
+    0
+}
+
+/// Where the white space that ends at `end` starts, not before `from`.
+priv fn spaces_start(s: [u8], from: u64, end: u64) -> u64 {
+    let at = end
+    while at > from {
+        let len = space_len_before(s, from, at)
+        if len == 0 { break }
+        at -= len
+    }
+    at
+}
+
+/// Whether a line ends at `at`: what JavaScript's `.` doesn't match.
+priv fn is_line_end(s: [u8], at: u64) -> bool {
+    let b = s[at]
+    if b == '\n' || b == '\r' { return true }
+    b == 0xE2 && s.len() - at >= 3 && s[at + 1] == 0x80 && (s[at + 2] == 0xA8 || s[at + 2] == 0xA9)
+}
+
+priv fn has_line_end(s: [u8], from: u64, to: u64) -> bool {
+    for at in from..to {
+        if is_line_end(s, at) { return true }
+    }
+    false
+}
+
+priv fn char_len(first: u8) -> u64 {
+    if first < 0xC0 { 1 } else if first < 0xE0 { 2 } else if first < 0xF0 { 3 } else { 4 }
+}
+
+priv fn is_word_byte(b: u8) -> bool {
+    std.text.is_ascii_alnum(b) || b == '_' || b == '-'
+}
+
+/// Where the next `byte` is, or the length of `s`.
+@inline(always)
+priv fn find_byte(s: [u8], from: u64, byte: u8) -> u64 {
+    std.bytes.find_byte(s, from, s.len(), byte)
+}
+
+/// Where the next `needle` is, or the length of `s`.
+@inline
+priv fn find(s: [u8], from: u64, needle: [u8]) -> u64 {
+    std.bytes.find(s, from, s.len(), needle)
+}
+
+priv fn contains(s: [u8], needle: [u8]) -> bool {
+    find(s, 0, needle) < s.len()
+}
+
+priv fn has_at(s: [u8], at: u64, word: [u8]) -> bool {
+    at <= s.len() && std.bytes.starts_with(s[at..], word)
+}
+
+/// Whether the lowercase `word` is at `at`, in any case.
+priv fn has_word(s: [u8], at: u64, word: [u8]) -> bool {
+    if s.len() < at + word.len() { return false }
+    for i in 0..word.len() {
+        let b = s[at + i]
+        let lower = if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+        if lower != word[i] { return false }
+    }
+    true
+}
+
+/// `find` for a lowercase word that starts with a sign, in any case.
+priv fn find_word(s: [u8], from: u64, word: [u8]) -> u64 {
+    let at = find_byte(s, from, word[0])
+    while at < s.len() && !has_word(s, at, word) { at = find_byte(s, at + 1, word[0]) }
+    at
+}
+
+priv fn trim(s: [u8]) -> [u8] {
+    let start = skip_spaces(s, 0)
+    s[start..spaces_start(s, start, s.len())]
+}
+
+/// Whether a `)` that closes what `from` is inside of comes next, past at most three levels of balanced parentheses:
+/// the lookahead of `SELECTOR_SPLIT_RE` and `SELECTOR_COMBINATOR_SEP_RE`.
+priv fn is_inside_parens(s: [u8], from: u64) -> bool {
+    close_paren(s, from, 3) is .Some(_)
+}
+
+/// `PAREN_SUFFIX`: where the `(` at `at` closes, with at most two levels inside.
+priv fn paren_end(s: [u8], at: u64) -> Option<u64> {
+    if at >= s.len() || s[at] != '(' { return .None }
+    close_paren(s, at + 1, 2)
+}
+
+priv fn close_paren(s: [u8], from: u64, levels: u64) -> Option<u64> {
+    let depth: u64 = 0
+    for at in from..s.len() {
+        let b = s[at]
+        if b == '(' {
+            depth += 1
+            if depth > levels { return .None }
+        } else if b == ')' {
+            if depth == 0 { return .Some(at) }
+            depth -= 1
+        }
+    }
+    .None
+}

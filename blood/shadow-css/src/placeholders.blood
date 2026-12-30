@@ -1,0 +1,130 @@
+/// `SafeSelector`: hides the parts of a selector that look like something else.
+namespace shadow_css
+
+priv fn push_placeholder(mut all: Vec<Vec<u8>>, kind: str, text: [u8], mut out: std.bytes.Bytes) {
+    out.push_str(kind)
+    out.push_u64(all.len())
+    out.push_str("__")
+    all.push(text.to_vec())
+}
+
+/// `selector` with placeholders, which replace the ones in `all`.
+priv fn protect(mut all: Vec<Vec<u8>>, selector: [u8]) -> std.bytes.Bytes {
+    all.clear()
+    let text = std.bytes.Bytes.with_capacity(selector.len())
+    protect_attributes(mut all, selector, mut text)
+    if find_byte(text, 0, '\\') < text.len() { text = protect_escapes(mut all, text) }
+    if contains(text, ":nth-") { text = protect_nth(mut all, text) }
+    text
+}
+
+/// `ATTRIBUTE_SELECTOR_RE`
+priv fn protect_attributes(mut all: Vec<Vec<u8>>, s: [u8], mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    while true {
+        let open = find_byte(s, at, '[')
+        if open == s.len() { break }
+        let close = find_byte(s, open, ']')
+        if close == s.len() { break }
+        out.push_bytes(s[at..open])
+        push_placeholder(mut all, "__ph-", s[open..close + 1], mut out)
+        at = close + 1
+    }
+    out.push_bytes(s[at..])
+}
+
+/// `ESCAPE_SEQUENCE_RE`
+priv fn protect_escapes(mut all: Vec<Vec<u8>>, s: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 16)
+    let done: u64 = 0
+    let at: u64 = 0
+    while true {
+        let slash = find_byte(s, at, '\\')
+        if slash == s.len() { break }
+        at = slash + 1
+        if at == s.len() || is_line_end(s, at) { continue }
+        at += char_len(s[at])
+        out.push_bytes(s[done..slash])
+        push_placeholder(mut all, "__esc-ph-", s[slash..at], mut out)
+        done = at
+    }
+    out.push_bytes(s[done..])
+    out
+}
+
+/// `NTH_REGEX`
+priv fn protect_nth(mut all: Vec<Vec<u8>>, s: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let done: u64 = 0
+    let at: u64 = 0
+    while true {
+        let nth = find(s, at, ":nth-")
+        if nth == s.len() { break }
+        at = nth + 1
+        let open = nth + 5
+        while open < s.len() && is_word_byte(s[open]) { open += 1 }
+        if open == nth + 5 { continue }
+        let .Some(close) = paren_end(s, open) else { continue }
+        out.push_bytes(s[done..open])
+        push_placeholder(mut all, "__ph-", s[open..close + 1], mut out)
+        done = close + 1
+        at = done
+    }
+    out.push_bytes(s[done..])
+    out
+}
+
+/// `RESTORE_PLACEHOLDER_RE`.
+priv fn push_restored(all: Vec<Vec<u8>>, text: [u8], mut out: std.bytes.Bytes) {
+    let done: u64 = 0
+    let at: u64 = 0
+    while true {
+        let found = find(text, at, "__")
+        if found == text.len() { break }
+        at = found + 1
+        let digits = found
+        if has_at(text, found + 2, "ph-") {
+            digits = found + 5
+        } else if has_at(text, found + 2, "esc-ph-") {
+            digits = found + 9
+        } else {
+            continue
+        }
+        let .Some(end) = number_end(text, digits) else { continue }
+        out.push_bytes(text[done..found])
+        let index = number_of(text[digits..end])
+        if index < all.len() { out.push_bytes(all[index]) } else { out.push_str("undefined") }
+        done = end + 2
+        at = done
+    }
+    out.push_bytes(text[done..])
+}
+
+/// The number that `digits` spell, or one too large for any list.
+priv fn number_of(digits: [u8]) -> u64 {
+    let n: u64 = 0
+    for b in digits {
+        if n > 1000000000 { return n }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    n
+}
+
+/// Where the number at `at` ends, if `__` is next.
+priv fn number_end(text: [u8], at: u64) -> Option<u64> {
+    let end = at
+    while end < text.len() && std.text.is_ascii_digit(text[end]) { end += 1 }
+    if end > at && has_at(text, end, "__") { .Some(end) } else { .None }
+}
+
+/// `ESC_PLACEHOLDER_RE`
+priv fn has_escape_placeholder(text: [u8]) -> bool {
+    let at: u64 = 0
+    while true {
+        let found = find(text, at, "__esc-ph-")
+        if found == text.len() { break }
+        if number_end(text, found + 9) is .Some(_) { return true }
+        at = found + 1
+    }
+    false
+}

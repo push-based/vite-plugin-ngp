@@ -1,0 +1,11 @@
+[package]
+name = "shadow-css-twin"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# Blood's std.bytes.find uses SIMD, so the twin's does too.
+memchr = "2"
+
+[workspace]

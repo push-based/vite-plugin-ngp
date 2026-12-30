@@ -1,0 +1,66 @@
+/// Angular's `process_rules_spec` and `repeat_groups_spec`. The other specs run from `../conformance`, but these need a
+/// callback, or a function that has no C interface.
+namespace shadow_css
+
+priv fn seen(input: [u8]) -> str {
+    let log = std.bytes.Bytes.new()
+    let _ = process_rules(
+        input,
+        { rule, mut selector, mut content =>
+            log.push_byte('<')
+            log.push_bytes(rule.selector)
+            log.push_byte('|')
+            log.push_bytes(rule.content)
+            log.push_str(if rule.is_block { "|block>" } else { "|>" })
+            selector.push_bytes(rule.selector)
+            content.push_bytes(rule.content)
+        },
+    )
+    std.text.from_utf8_lossy(log.view_of())
+}
+
+test "works with empty css" { assert seen("") == "" }
+test "captures a rule without body" { assert seen("a;") == "<a||>" }
+test "captures css rules with body" { assert seen("a {b}") == "<a|b|block>" }
+test "captures css rules with nested rules" { assert seen("a {b {c}} d {e}") == "<a|b {c}|block><d|e|block>" }
+test "captures multiple rules where some have no body" {
+    assert seen("@import a ; b {c}") == "<@import a||><b|c|block>"
+}
+
+test "changes the selector and keeps the white space" {
+    let out = process_rules(
+        "@import a; b {c {d}} e {f}",
+        { rule, mut selector, mut content =>
+            selector.push_bytes(rule.selector)
+            selector.push_byte('2')
+            content.push_bytes(rule.content)
+        },
+    )
+    assert std.text.from_utf8_lossy(out.view_of()) == "@import a2; b2 {c {d}} e2 {f}"
+}
+
+test "changes the content" {
+    let out = process_rules(
+        "a {b}",
+        { rule, mut selector, mut content =>
+            selector.push_bytes(rule.selector)
+            content.push_bytes(rule.content)
+            content.push_byte('2')
+        },
+    )
+    assert std.text.from_utf8_lossy(out.view_of()) == "a {b2}"
+}
+
+priv fn repeated(times: u64) -> str {
+    let groups: Vec<Vec<str>> = [["a1", "b1", "c1"], ["a2", "b2", "c2"]]
+    repeat_groups(mut groups, times)
+    let rows: Vec<str> = []
+    for group in groups { rows.push(std.text.join(group, " ")) }
+    std.text.join(rows, ", ")
+}
+
+test "repeat_groups does nothing if times is 0" { assert repeated(0) == "a1 b1 c1, a2 b2 c2" }
+test "repeat_groups does nothing if times is 1" { assert repeated(1) == "a1 b1 c1, a2 b2 c2" }
+test "repeat_groups adds copies of the groups" {
+    assert repeated(3) == "a1 b1 c1, a2 b2 c2, a1 b1 c1, a2 b2 c2, a1 b1 c1, a2 b2 c2"
+}

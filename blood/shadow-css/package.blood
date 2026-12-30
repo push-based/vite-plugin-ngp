@@ -1,0 +1,7 @@
+/// CSS scoping for `ViewEncapsulation.Emulated`: Angular's `ng-shadow-css` crate, in Blood.
+Package {
+    name: "shadow_css"
+    version: "0.0.0"
+    src: "src"
+    caps: []
+}

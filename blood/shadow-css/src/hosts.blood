@@ -1,0 +1,219 @@
+/// `:host` and `:host-context`.
+namespace shadow_css
+
+priv const HOST: str = "-shadowcsshost"
+priv const HOST_CONTEXT: str = "-shadowcsscontext"
+priv const HOST_NO_COMBINATOR: str = "-shadowcsshost-no-combinator"
+
+/// `COLON_HOST_CONTEXT_RE`, then `COLON_HOST_RE`.
+priv fn insert_host_markers(css: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(css.len() + 64)
+    let done: u64 = 0
+    let at: u64 = 0
+    while true {
+        let found = find_word(css, at, ":host")
+        if found == css.len() { break }
+        at = found + 5
+        let is_context = has_word(css, at, "-context")
+        if is_context {
+            let after = at + 8
+            if after >= css.len() || css[after] != '(' { continue }
+            let first = skip_spaces(css, after + 1)
+            if first >= css.len() || css[first] == ')' { continue }
+            at = after
+        }
+        out.push_bytes(css[done..found])
+        out.push_str(if is_context { HOST_CONTEXT } else { HOST })
+        done = at
+    }
+    out.push_bytes(css[done..])
+    out
+}
+
+/// `CSS_COLON_HOST_RE`.
+priv fn convert_host(css: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(css.len() + 64)
+    let at: u64 = 0
+    while true {
+        let found = find_word(css, at, HOST)
+        if found == css.len() { break }
+        out.push_bytes(css[at..found])
+        let after = found + HOST.len()
+        let inside = Range { from: after, to: after }
+        let others = after
+        if paren_end(css, after) is .Some(end) {
+            inside = Range { from: after + 1, to: end }
+            others = end + 1
+        }
+        at = others
+        while at < css.len() && css[at] != ',' && css[at] != '{' { at += 1 }
+        let inner = css[inside.from..inside.to]
+        if split_top_level(inner, true).len() > 1 {
+            out.push_str(":host(")
+            out.push_bytes(inner)
+            out.push_byte(')')
+        } else {
+            out.push_str(HOST_NO_COMBINATOR)
+            let trimmed = trim(inner)
+            let host = find(trimmed, 0, HOST)
+            out.push_bytes(trimmed[..host])
+            if host < trimmed.len() { out.push_bytes(trimmed[host + HOST.len()..]) }
+        }
+        out.push_bytes(css[others..at])
+    }
+    out.push_bytes(css[at..])
+    out
+}
+
+/// The parts between commas outside parentheses. With `stops`, only up to a `)` too many.
+priv fn split_top_level(text: [u8], stops: bool) -> Vec<Range> {
+    let parts: Vec<Range> = []
+    let depth: i64 = 0
+    let start: u64 = 0
+    for at in 0..text.len() {
+        let b = text[at]
+        if b == '(' {
+            depth += 1
+        } else if b == ')' {
+            depth -= 1
+            if depth < 0 && stops {
+                parts.push(Range { from: start, to: at })
+                return parts
+            }
+        } else if b == ',' && depth == 0 {
+            parts.push(Range { from: start, to: at })
+            start = at + 1
+        }
+    }
+    parts.push(Range { from: start, to: text.len() })
+    parts
+}
+
+/// `CSS_COLON_HOST_CONTEXT_RE_GLOBAL`, on each part between top-level commas.
+priv fn convert_host_context(move css: std.bytes.Bytes) -> std.bytes.Bytes {
+    if find_word(css, 0, HOST_CONTEXT) == css.len() { return css }
+    let out = std.bytes.Bytes.with_capacity(css.len() + 256)
+    let parts = split_top_level(css, false)
+    for i in 0..parts.len() {
+        if i > 0 { out.push_byte(',') }
+        convert_host_context_part(css.view_range(parts[i].from, parts[i].to), mut out)
+    }
+    out
+}
+
+priv fn convert_host_context_part(css: [u8], mut out: std.bytes.Bytes) {
+    let done: u64 = 0
+    let at: u64 = 0
+    while true {
+        let found = find_word(css, at, HOST_CONTEXT)
+        if found == css.len() { break }
+        let .Some(close) = paren_end(css, found + HOST_CONTEXT.len()) else {
+            at = found + 1
+            continue
+        }
+        let start = found
+        if found >= done + 7 && has_word(css, found - 7, ":where(") {
+            start = found - 7
+        } else if found >= done + 4 && has_word(css, found - 4, ":is(") {
+            start = found - 4
+        }
+        let end = find_byte(css, close + 1, '{')
+        out.push_bytes(css[done..start])
+        push_host_contexts(css[start..end], css[start..found], mut out)
+        done = end
+        at = end
+    }
+    out.push_bytes(css[done..])
+}
+
+priv fn push_host_contexts(matched: [u8], prefix: [u8], mut out: std.bytes.Bytes) {
+    // Where in `matched` the rest starts, and the selectors of each group.
+    let rest: u64 = 0
+    let groups: Vec<Vec<Range>> = [[]]
+    while true {
+        let found = find(matched, rest, HOST_CONTEXT)
+        if found == matched.len() { break }
+        let open = found + HOST_CONTEXT.len()
+        if open >= matched.len() || matched[open] != '(' {
+            rest = open
+            continue
+        }
+        let inside = matched[open + 1..]
+        let added: Vec<Range> = []
+        let end: u64 = 0
+        for part in split_top_level(inside, true) {
+            end += part.to - part.from + 1
+            let from = part.from + skip_spaces(inside[part.from..part.to], 0)
+            let to = spaces_start(inside, from, part.to)
+            if from < to { added.push(Range { from: open + 1 + from, to: open + 1 + to }) }
+        }
+        let count = groups.len()
+        repeat_groups(mut groups, added.len())
+        for i in 0..added.len() {
+            for j in 0..count { groups[i * count + j].push(added[i]) }
+        }
+        rest = std.num.min(open + end + 1, matched.len())
+    }
+    for i in 0..groups.len() {
+        if i > 0 { out.push_str(", ") }
+        push_combined_contexts(matched, groups[i], matched[rest..], prefix, mut out)
+    }
+}
+
+/// `repeatGroups`: `groups` becomes `times` copies of itself, one after the other.
+pub fn repeat_groups<T: std.Clone>(mut groups: Vec<Vec<T>>, times: u64) {
+    let count = groups.len()
+    for _ in 1..std.num.max(times, 1) {
+        for i in 0..count { groups.push(groups[i].clone()) }
+    }
+}
+
+/// `combineHostContextSelectors`. `contexts` are places in `source`.
+priv fn push_combined_contexts(
+    source: [u8],
+    contexts: Vec<Range>,
+    others: [u8],
+    prefix: [u8],
+    mut out: std.bytes.Bytes,
+) {
+    if contexts.is_empty() {
+        out.push_str(HOST_NO_COMBINATOR)
+        out.push_bytes(others)
+        return
+    }
+    let last = contexts[contexts.len() - 1]
+    let combined: Vec<Vec<u8>> = [source[last.from..last.to].to_vec()]
+    for i in 1..contexts.len() {
+        let place = contexts[contexts.len() - 1 - i]
+        let context = source[place.from..place.to]
+        let next: Vec<Vec<u8>> = []
+        for other in combined { next.push(join(context, "", other)) }
+        for other in combined { next.push(join(context, " ", other)) }
+        for other in combined { next.push(join(other, " ", context)) }
+        combined = move next
+    }
+    let has_host = find_word(others, 0, HOST) < others.len()
+    for i in 0..combined.len() {
+        if i > 0 { out.push_byte(',') }
+        out.push_bytes(prefix)
+        out.push_bytes(combined[i])
+        if !has_host {
+            out.push_str(HOST_NO_COMBINATOR)
+            out.push_bytes(others)
+            out.push_str(", ")
+            out.push_bytes(prefix)
+            out.push_bytes(combined[i])
+            out.push_byte(' ')
+            out.push_str(HOST_NO_COMBINATOR)
+        }
+        out.push_bytes(others)
+    }
+}
+
+priv fn join(a: [u8], b: [u8], c: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(a.len() + b.len() + c.len())
+    out.push_bytes(a)
+    out.push_bytes(b)
+    out.push_bytes(c)
+    out.into_vec()
+}
