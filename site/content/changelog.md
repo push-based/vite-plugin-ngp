@@ -58,6 +58,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 30 December 2026
 
+### Dev server
+
+- The dev server starts sooner on a large app and holds less memory. The first directive or pipe a page asked for made ngp's analyzer go through every file of the app, to find the NgModule that declares it, and keep them all. The plugin now finds the files that can hold an NgModule first, by reading only imports, and the analyzer looks in those. The compiled output is the same. An app whose tsconfig `include`s all its files gets the earlier start, but the first type-check still fills the memory, unless you set `typeCheck: false`. Builds, Windows and `engine: 'wasm'` work as before. [How it works](how-it-works#analyzing-only-what-the-page-asks-for)
+
 ### This site
 
 - The home page now says what the plugin is for: the bridge between Angular and Vite, and nothing past that. It lists what the plugin does next to what it leaves to Angular, to Vite or to a meta-framework, and no longer describes the plugin as compiling one module at a time, which is how the dev server works today and not what the plugin is. Each benchmark card now shows the plugin's number over the other tool's, with the app it was measured on. The four-tool comparison is no longer on it. [Compared with alternatives](comparison) still has it.
