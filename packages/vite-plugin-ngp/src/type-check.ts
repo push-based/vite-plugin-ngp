@@ -277,10 +277,13 @@ function tsrsBin(root: string): string {
 
 /**
  * Runs checks after edits without ever running two at once. Each `schedule()` restarts a short
- * wait. A request that arrives while a check runs starts one more check when it finishes.
+ * wait, and after it the check waits for `ready`. A request that arrives while a check runs starts
+ * one more check when it finishes.
  */
 export class CheckScheduler {
   private timer: NodeJS.Timeout | null = null;
+  /** Which request the next check is for. One that waits for `ready` gives way to a later one. */
+  private latest = 0;
   private running: Promise<void> | null = null;
   private again = false;
   private closed = false;
@@ -288,6 +291,7 @@ export class CheckScheduler {
   constructor(
     private readonly run: () => Promise<void>,
     private readonly delayMs: number,
+    private readonly ready: () => Promise<void> = async () => {},
   ) {}
 
   schedule(delayMs = this.delayMs): void {
@@ -301,16 +305,25 @@ export class CheckScheduler {
     if (this.timer) {
       clearTimeout(this.timer);
     }
+    const request = ++this.latest;
     this.timer = setTimeout(() => {
       this.timer = null;
-      this.running = this.run().finally(() => {
-        this.running = null;
-        if (this.again) {
-          this.again = false;
-          this.schedule();
+      void this.ready().then(() => {
+        if (request === this.latest) {
+          this.start();
         }
       });
     }, delayMs);
+  }
+
+  private start(): void {
+    this.running = this.run().finally(() => {
+      this.running = null;
+      if (this.again) {
+        this.again = false;
+        this.schedule();
+      }
+    });
   }
 
   /** Cancels a pending check, and resolves when a running one has finished. */
@@ -321,6 +334,7 @@ export class CheckScheduler {
     }
     this.again = false;
     this.closed = true;
+    this.latest++;
     await this.running;
   }
 }
@@ -331,8 +345,7 @@ export class CheckScheduler {
  */
 export class ServerActivity {
   private inFlight = 0;
-  private timer: NodeJS.Timeout | null = null;
-  private readonly waiters = new Set<() => void>();
+  private readonly waiters = new Set<{quietMs: number; timer: NodeJS.Timeout | null; done(): void}>();
 
   /** @param quietMs how long nothing has to be in flight before the server counts as idle. */
   constructor(private readonly quietMs: number) {}
@@ -340,9 +353,11 @@ export class ServerActivity {
   /** Marks the start of a request or a compile. Returns what marks its end; calling it twice is fine. */
   begin(): () => void {
     this.inFlight++;
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
+    for (const waiter of this.waiters) {
+      if (waiter.timer) {
+        clearTimeout(waiter.timer);
+        waiter.timer = null;
+      }
     }
     let ended = false;
     return () => {
@@ -362,31 +377,34 @@ export class ServerActivity {
   };
 
   /** Resolves once nothing has been in flight for `quietMs`, or after `maxWaitMs`, whichever is first. */
-  whenIdle(maxWaitMs: number): Promise<void> {
+  whenIdle(maxWaitMs: number, quietMs = this.quietMs): Promise<void> {
     return new Promise((resolve) => {
-      const done = () => {
-        clearTimeout(cap);
-        this.waiters.delete(done);
-        resolve();
+      const waiter = {
+        quietMs,
+        timer: null as NodeJS.Timeout | null,
+        done: () => {
+          clearTimeout(cap);
+          if (waiter.timer) {
+            clearTimeout(waiter.timer);
+          }
+          this.waiters.delete(waiter);
+          resolve();
+        },
       };
-      const cap = setTimeout(done, maxWaitMs);
+      const cap = setTimeout(waiter.done, maxWaitMs);
       cap.unref();
-      this.waiters.add(done);
+      this.waiters.add(waiter);
       this.arm();
     });
   }
 
   private arm(): void {
-    if (this.inFlight > 0 || this.waiters.size === 0 || this.timer) {
+    if (this.inFlight > 0) {
       return;
     }
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      for (const waiter of [...this.waiters]) {
-        waiter();
-      }
-    }, this.quietMs);
-    this.timer.unref();
+    for (const waiter of this.waiters) {
+      waiter.timer ??= setTimeout(waiter.done, waiter.quietMs).unref();
+    }
   }
 }
 
@@ -438,9 +456,18 @@ export function buildReport(result: TypeCheckResult, root: string): {error?: str
 export const FIRST_CHECK_QUIET_MS = 500;
 /** Or this long after the server started listening, if it never goes quiet for that long. */
 export const FIRST_CHECK_MAX_WAIT_MS = 60_000;
+/** A check after an edit starts this long after the last edit, */
+const EDIT_CHECK_DELAY_MS = 200;
+/**
+ * and once the server has been quiet for this long: an edit can reload the page, and on a machine
+ * with few cores the check takes them from the page.
+ */
+const EDIT_CHECK_QUIET_MS = 100;
+/** Or this long after the edit, for an app that always has a request open, such as an event stream. */
+const EDIT_CHECK_MAX_WAIT_MS = 2000;
 
 /**
- * Checks once the dev server has gone idle after starting, and after every edit, debounced, and
+ * Checks once the dev server has gone idle, after starting and after every edit, debounced, and
  * reports to the terminal and the overlay. Reports go out only when the set of errors changes, so
  * an unrelated edit doesn't print the same errors again.
  */
@@ -500,7 +527,7 @@ export function startDevTypeCheck(options: {
     if (options.overlay) {
       hot.send(EVENT, {error: overlayError});
     }
-  }, 300);
+  }, EDIT_CHECK_DELAY_MS, () => options.activity.whenIdle(EDIT_CHECK_MAX_WAIT_MS, EDIT_CHECK_QUIET_MS));
 
   if (options.overlay) {
     // A page that loads after the check ran asks for the current errors.

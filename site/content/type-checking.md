@@ -9,7 +9,7 @@ ngp compiles a module without type-checking it, so a typo in a template compiles
 
 ## What you see
 
-In the dev server, the first check runs once the server has gone quiet after starting: half a second with no request to answer and no module to compile, which on a big app is once your first page has loaded. After that, a check runs 300 ms after each edit. Errors appear in the terminal and in Vite's error overlay, at the template line and column:
+In the dev server, the first check runs once the server has gone quiet after starting: half a second with no request to answer and no module to compile, which on a big app is once your first page has loaded. After an edit, a check runs once 200 ms have passed without another and the server has been quiet for 100 ms, so an edit that reloads the page is checked when the page is back. Errors appear in the terminal and in Vite's error overlay, at the template line and column:
 
 ```text
 [vite-plugin-ngp] type-check: 1 error (156 ms)
