@@ -1,9 +1,10 @@
-// Times the marketplace app's own production build, cold: browser bundle, server bundle and type
-// check, with the app's own Vite config. Every variant runs on this machine in each round, and the
-// order rotates, so a slow machine or a cold disk doesn't favour one of them.
+// Times the marketplace app's production build, cold: browser bundle, server bundle and type check,
+// with the app's own Vite config, and the same two bundles from Analog's `fastCompile`, which checks
+// no types. Every variant runs on this machine in each round, and the order rotates, so a slow
+// machine or a cold disk doesn't favour one of them.
 //
 // node run.mjs --today <checkout> --next <checkout> --rounds 3 --offset 0 --out result.json
-//   --today  the app as its repository has it, installed with `npm ci`
+//   --today  the app as its repository has it, installed with `npm ci`. This puts it on Analog.
 //   --next   the app after pin.mjs, with the packed plugin
 import {execFileSync, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -11,6 +12,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {parseArgs} from 'node:util';
+import {prepareAnalog} from './analog.mjs';
 
 const {values: args} = parseArgs({
   options: {
@@ -21,17 +23,18 @@ const {values: args} = parseArgs({
     out: {type: 'string'},
   },
 });
+if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next));
 const VARIANTS = {
-  today: {root: args.today, options: ''},
-  ngp: {root: args.next, options: ''},
+  analog: {root: args.today, config: 'vite.config.analog.mts', check: false},
+  ngp: {root: args.next, options: "typeChecker: 'tsrs', "},
   'full-send': {root: args.next, options: "compiler: 'full-send', "},
-  'ngp-tsrs': {root: args.next, options: "typeChecker: 'tsrs', "},
   'full-send-tsrs': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', "},
+  'full-send-unchecked': {root: args.next, options: "compiler: 'full-send', typeCheck: false, ", check: false},
 };
 const ids = Object.keys(VARIANTS).filter((id) => VARIANTS[id].root);
 
 function replaceOnce(text, from, to) {
-  if (text.split(from).length !== 2) throw new Error(`expected one ${JSON.stringify(from)} in vite.config.mts`);
+  if (text.split(from).length !== 2) throw new Error(`expected one ${JSON.stringify(from)} in the app's Vite config`);
   return text.replace(from, () => to);
 }
 
@@ -41,10 +44,10 @@ for (const [id, variant] of Object.entries(VARIANTS)) {
   variant.app = path.join(variant.root, 'apps/marketplace');
   variant.dist = path.join(variant.root, `dist/bench-${id}`);
   variant.cache = path.join(variant.root, `node_modules/.vite/bench-${id}`);
-  let config = fs.readFileSync(path.join(variant.app, 'vite.config.mts'), 'utf8');
+  let config = fs.readFileSync(path.join(variant.app, variant.config ?? 'vite.config.mts'), 'utf8');
   config = replaceOnce(config, "'node_modules/.vite/marketplace'", `'node_modules/.vite/bench-${id}'`);
   config = replaceOnce(config, "'dist/apps/marketplace'", `'dist/bench-${id}'`);
-  config = replaceOnce(config, '    ngp({', `    ngp({ ${variant.options}`);
+  if (variant.options) config = replaceOnce(config, '    ngp({', `    ngp({ ${variant.options}`);
   fs.writeFileSync(path.join(variant.app, `vite.config.bench-${id}.mts`), config);
 }
 
@@ -76,17 +79,17 @@ async function build(id) {
   child.stdout.on('data', (chunk) => (output += chunk));
   child.stderr.on('data', (chunk) => (output += chunk));
   let peakMB = 0;
-  const sampler = setInterval(() => (peakMB = Math.max(peakMB, treeMemory(child.pid))), 1000);
+  const sampler = setInterval(() => (peakMB = Math.max(peakMB, treeMemory(child.pid))), 250);
   const code = await new Promise((resolve) => child.on('close', resolve));
   const seconds = (performance.now() - started) / 1000;
   clearInterval(sampler);
   const [browser, server] = [...output.matchAll(/built in ([\d.]+)s/g)].map((m) => Number(m[1]));
   const check = output.match(/type-check: no errors \((\d+) ms\)/)?.[1];
-  if (code !== 0 || server === undefined || !check) {
+  if (code !== 0 || server === undefined || (!check && VARIANTS[id].check !== false)) {
     console.log(output.slice(-4000));
     throw new Error(`${id}: exit ${code}, or a bundle or the type check is missing from its output`);
   }
-  return {seconds, browser, server, checkSeconds: Number(check) / 1000, peakMB};
+  return {seconds, browser, server, checkSeconds: check ? Number(check) / 1000 : null, peakMB};
 }
 
 /** One hash over every file a build wrote, by path and content. */
@@ -114,11 +117,14 @@ for (let round = 0; round < Number(args.rounds); round++) {
     (result.builds[id] ??= []).push(sample);
     result.output[id] = outputHash(id);
     console.log(
-      `round ${round + 1} ${id}: ${sample.seconds.toFixed(1)} s (browser ${sample.browser}, server ${sample.server}, check ${sample.checkSeconds.toFixed(1)}), ${sample.peakMB} MB`,
+      `round ${round + 1} ${id}: ${sample.seconds.toFixed(1)} s (browser ${sample.browser}, server ${sample.server}, check ${sample.checkSeconds?.toFixed(1) ?? 'none'}), ${sample.peakMB} MB`,
     );
     if (args.out) fs.writeFileSync(args.out, JSON.stringify(result, null, 2));
   }
 }
-const same = result.output['full-send'].hash === result.output['ngp'].hash;
-console.log(`full-send's output ${same ? 'is identical to' : 'DIFFERS from'} ngp's (${result.output['full-send'].files} files)`);
-if (!same) process.exitCode = 1;
+const reference = result.output['ngp'].hash;
+for (const id of ids.filter((id) => id.startsWith('full-send'))) {
+  const same = result.output[id].hash === reference;
+  console.log(`${id}'s output ${same ? 'is identical to' : 'DIFFERS from'} ngp's (${result.output[id].files} files)`);
+  if (!same) process.exitCode = 1;
+}

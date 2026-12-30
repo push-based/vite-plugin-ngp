@@ -2,8 +2,9 @@
 // Code that a profile never saw is compiled for size, so everything the plugin calls has to run here.
 //
 //   node train.mjs <ng_fullsend.node> <app folder>
-import {readFileSync, readdirSync} from 'node:fs';
+import {mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {createRequire} from 'node:module';
+import {tmpdir} from 'node:os';
 import * as path from 'node:path';
 
 const [engine, app] = process.argv.slice(2);
@@ -19,12 +20,36 @@ const open = (options) => new FullSendCompiler(JSON.stringify({tsconfigPath: pat
 let updates = 0;
 
 for (let round = 0; round < 3; round++) {
-  // A build: with the cache's fingerprints, and a type-check block out of each compile.
-  const build = open({emitTcb: true, fingerprint: true});
-  await build.analyzeAhead();
-  await Promise.all(files.map(async ([file, code]) => [await build.getMetadataForFile(file), await build.processFile(file, code), await build.getTcbForFile(file)]));
-  build.close();
+  // A build that compiles its program ahead, as the plugin's does.
+  const build = open({emitTcb: true});
+  const blocks = mkdtempSync(path.join(tmpdir(), 'fullsend-blocks-'));
+  const blockPath = (file) => path.join(blocks, path.relative(app, file).replace(/\.ts$/, '.ngtypecheck.ts'));
+  const compiled = [];
+  build.analyzeAhead();
+  for (let program; (program = await build.analyzed()); ) {
+    for (const file of program.angular.filter((file) => !/\/node_modules\/|\.d\.ts$/.test(file))) {
+      compiled.push(
+        build.compileFile(file, blockPath(file)).then(({content, metadata, output}) => {
+          if (output) return;
+          const inline = {};
+          for (const {className, component} of JSON.parse(metadata).classes) {
+            if (component?.styles) inline[className] = component.styles;
+          }
+          return build.processFile(file, content, JSON.stringify({inline}), blockPath(file));
+        }),
+      );
+    }
+  }
+  await Promise.all(compiled);
+  await build.writeTcbs(JSON.stringify(files.map(([file]) => [file, blockPath(file)])));
+  await build.tcbsWritten();
+  await build.close();
+  rmSync(blocks, {recursive: true});
 }
+// One that compiles each module as Vite asks, with the output cache's fingerprints.
+const plain = open({fingerprint: true});
+await Promise.all(files.map(async ([file, code]) => [await plain.getMetadataForFile(file), await plain.processFile(file, code)]));
+await plain.close();
 // The dev server: no fingerprints, each block made on its own, and edits.
 const dev = open({enableHmr: true});
 await Promise.all(files.map(async ([file, code]) => [await dev.processFile(file, code), await dev.getTcbForFile(file, code)]));
@@ -35,5 +60,5 @@ for (const [file, code] of files) {
   }
   if (updates % 10 === 0) dev.updateFileContent(JSON.stringify([{filePath: file, content: `${code}\n// edited`}]));
 }
-dev.close();
+await dev.close();
 console.log(`${files.length} files, ${updates} HMR updates`);

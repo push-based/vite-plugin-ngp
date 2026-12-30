@@ -63,7 +63,11 @@ for engine in "${engines[@]}"; do
       # A package of its own beside Angular's workspace, so it gets Angular's lock to start
       # from: Cargo adds the crate and napi, and keeps every version Angular pins.
       cp "$here/.cache/angular/Cargo.lock" "$here/fullsend-napi/Cargo.lock"
-      cargo build --manifest-path "$here/fullsend-napi/Cargo.toml" --release --lib
+      # On macOS every copy of mimalloc uses the same thread-local slot, and Rolldown has a copy. This
+      # gives ours a slot of its own.
+      [[ "$(uname -s)" == Darwin ]] && export CFLAGS="-DMI_HAS_TLS_SLOT=0"
+      # bench/blood only: mimalloc. FULLSEND_FEATURES= builds with the system's allocator.
+      cargo build --manifest-path "$here/fullsend-napi/Cargo.toml" --release --lib --features "${FULLSEND_FEATURES-mimalloc}"
       cp "$CARGO_TARGET_DIR/release/$(dylib_name ng_fullsend)" "$out/fullsend-native/ng_fullsend.node"
       write_cjs_marker "$out/fullsend-native"
       ;;
