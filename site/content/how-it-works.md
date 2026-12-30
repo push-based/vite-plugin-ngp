@@ -67,6 +67,8 @@ In the dev server, ngp compiles each component with the same HMR code the Angula
 2. It sends `angular:component-update` over Vite's HMR channel.
 3. Angular's runtime fetches the update from `/@ng/component?c=<id>`, which the plugin serves, and swaps the new template into the running component.
 
+A save can also land while the page is still loading, after the browser fetched the component and before the component listens for updates. So a page that loads asks the server once, over Vite's websocket, which updates it holds, and a component on that list fetches its own. Under `ng serve` every component sends a request of its own at load.
+
 The plugin keeps the update until the browser compiles that component's file again, which a reload does, since the new code already contains the edit. With [`ssr`](server-rendering), the server compiles the file too, for its next render; until 22 December 2026 that compile deleted an update the browser hadn't fetched yet, and the edit was lost without a reload ([#258](https://github.com/push-based/vite-plugin-ngp/issues/258)).
 
 The component keeps its state: a counter at 2 stays at 2 while its heading changes. If the runtime can't apply an update, it says so, and the plugin reloads the page.

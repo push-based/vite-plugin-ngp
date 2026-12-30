@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 30 December 2026
 
+### Dev server
+
+- A page no longer sends one request per component when it loads or reloads. Angular's HMR code has every component ask for an update to itself at load, and the answer was almost always empty. The page now asks once for all of them. [Component HMR](how-it-works#component-hmr)
+
 ### This site
 
 - The home page now says what the plugin is for: the bridge between Angular and Vite, and nothing past that. It lists what the plugin does next to what it leaves to Angular, to Vite or to a meta-framework, and no longer describes the plugin as compiling one module at a time, which is how the dev server works today and not what the plugin is. Each benchmark card now shows the plugin's number over the other tool's, with the app it was measured on. The four-tool comparison is no longer on it. [Compared with alternatives](comparison) still has it.
