@@ -1,5 +1,4 @@
-import type * as TS from 'typescript';
-import {ts} from './typescript.js';
+import {parseSync, type ESTree} from 'vite';
 
 /**
  * Decorator fields whose edits a component update module can apply in place. The CLI also accepts
@@ -13,53 +12,40 @@ const HMR_FIELDS = new Set(['template', 'styles']);
  * can be updated in place. Resolves to the names of the component classes whose inline `template`
  * or `styles` changed, or to null when anything else changed, which needs a page reload.
  *
- * A port of `analyzeFileUpdates` in @angular/build (`hmr-candidates.ts`), with the same rules: the
- * files must have the same top-level statements, and every statement must be textually identical,
- * leading comments included, except inside the single decorator of a component class. There, only
- * the values of `template` and `styles` may differ, and adding or removing either counts as a
- * change. An empty list means nothing a component depends on changed: only trailing trivia did.
+ * `analyzeFileUpdates` in @angular/build (`hmr-candidates.ts`) with the same rules: the files must
+ * have the same top-level statements, and every statement must be textually identical, leading
+ * comments included, except inside the single decorator of a component class. There, only the
+ * values of `template` and `styles` may differ, and adding or removing either counts as a change.
+ * An empty list means nothing a component depends on changed: only trailing trivia did. Unlike the
+ * CLI's, it lets a class with several decorators be when the edit didn't touch it, and it parses
+ * with Vite's parser: loading TypeScript for this took 70 ms of the first edit, and 50 MB.
  *
- * `isComponent` says which class names the analyzer knows as components. Everything else, plain
- * classes and other Angular decorators included, has to be unchanged.
+ * It goes by the decorator's shape alone, so a class it names may not be a component: the caller
+ * checks that with the analyzer, and reloads the page if one isn't.
  */
 export function hmrCandidates(
   fileName: string,
   stale: string,
   updated: string,
-  isComponent: (className: string) => boolean,
 ): string[] | null {
-  const staleFile = ts.createSourceFile(fileName, stale, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
-  const updatedFile = ts.createSourceFile(fileName, updated, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
-  if (staleFile.statements.length !== updatedFile.statements.length) {
+  const staleStatements = statementsOf(fileName, stale);
+  const updatedStatements = statementsOf(fileName, updated);
+  if (!staleStatements || !updatedStatements || staleStatements.length !== updatedStatements.length) {
     return null;
   }
-  const same = (a: TS.TextRange | undefined, b: TS.TextRange | undefined) => equalText(staleFile, a, updatedFile, b);
   const candidates: string[] = [];
-  for (let i = 0; i < updatedFile.statements.length; i++) {
-    const before = staleFile.statements[i]!;
-    const after = updatedFile.statements[i]!;
-    const name = ts.isClassDeclaration(after) ? after.name?.text : undefined;
-    if (!ts.isClassDeclaration(after) || !name || !isComponent(name) || !ts.isClassDeclaration(before)) {
-      if (!same(before, after)) {
-        return null;
-      }
+  for (let i = 0; i < updatedStatements.length; i++) {
+    const [before, after] = [staleStatements[i]!, updatedStatements[i]!];
+    if (before.text === after.text) {
       continue;
     }
+    const name = after.class?.name;
     // The class itself: name, heritage, modifiers and members.
-    if (before.name?.text !== name || !same(before.heritageClauses, after.heritageClauses) || !same(before.members, after.members)) {
+    if (!name || before.class?.name !== name || before.class.shape !== after.class!.shape) {
       return null;
     }
-    const modifiers = (node: TS.ClassDeclaration) => (ts.getModifiers(node) ?? []).map((m) => m.kind).join();
-    if (modifiers(before) !== modifiers(after)) {
-      return null;
-    }
-    // Exactly one decorator, called with one object literal, under the same name.
-    const beforeCall = componentCall(before);
-    const afterCall = componentCall(after);
-    if (!beforeCall || !afterCall || !same(beforeCall.call.expression, afterCall.call.expression)) {
-      return null;
-    }
-    const change = compareFields(beforeCall.fields, afterCall.fields, same);
+    const [fieldsBefore, fieldsAfter] = [before.class.fields, after.class!.fields];
+    const change = fieldsBefore && fieldsAfter ? compareFields(fieldsBefore, fieldsAfter) : 'unsupported';
     if (change === 'unsupported') {
       return null;
     }
@@ -70,61 +56,82 @@ export function hmrCandidates(
   return candidates;
 }
 
-function componentCall(node: TS.ClassDeclaration) {
-  const decorators = ts.getDecorators(node) ?? [];
-  // The CLI rejects every component with more than one decorator too.
-  const call = decorators.length === 1 ? decorators[0]!.expression : undefined;
-  if (!call || !ts.isCallExpression(call) || call.arguments.length !== 1) {
+/** A property of the decorator's object literal, and the source text of its value. */
+type Field = {name: string; value: string};
+
+interface Statement {
+  /** With the comments before it. */
+  text: string;
+  class: {
+    name: string;
+    /** Everything that has to stay the same, as text: modifiers, heritage, members, and what the decorator calls. */
+    shape: string;
+    /** Null unless the class has exactly one decorator, called with one object literal of plain properties. */
+    fields: Field[] | null;
+  } | null;
+}
+
+/** Null for a file that doesn't parse. */
+function statementsOf(fileName: string, text: string): Statement[] | null {
+  const {program, errors} = parseSync(fileName, text, {lang: 'ts', sourceType: 'module', preserveParens: true});
+  if (errors.length > 0) {
     return null;
   }
-  const literal = call.arguments[0]!;
-  if (!ts.isObjectLiteralExpression(literal)) {
-    return null;
-  }
-  const fields: {name: string; value: TS.Expression}[] = [];
+  let end = 0;
+  return program.body.map((node) => {
+    const start = end;
+    end = node.end;
+    const declaration = node.type === 'ExportNamedDeclaration' || node.type === 'ExportDefaultDeclaration' ? node.declaration : node;
+    const cls = declaration?.type === 'ClassDeclaration' && declaration.id ? declaration : null;
+    return {text: text.slice(start, end), class: cls && describeClass(node.type, cls, text)};
+  });
+}
+
+function describeClass(exported: string, cls: ESTree.Class, text: string): Statement['class'] {
+  const members = cls.body.body;
+  const call = cls.decorators.length === 1 ? cls.decorators[0]!.expression : undefined;
+  const literal = call?.type === 'CallExpression' && call.arguments.length === 1 ? call.arguments[0]! : undefined;
+  const name = cls.id!.name;
+  return {
+    name,
+    shape: JSON.stringify([
+      exported,
+      cls.abstract,
+      cls.declare,
+      text.slice((cls.typeParameters ?? cls.id!).end, cls.body.start).trimEnd(),
+      text.slice(cls.body.start, members.at(-1)?.end ?? cls.body.start),
+      call?.type === 'CallExpression' ? text.slice(cls.decorators[0]!.start, call.callee.end) : null,
+    ]),
+    fields: literal?.type === 'ObjectExpression' ? fieldsOf(literal, text) : null,
+  };
+}
+
+function fieldsOf(literal: ESTree.ObjectExpression, text: string): Field[] | null {
+  const fields: Field[] = [];
   for (const property of literal.properties) {
     // Shorthand, spread, methods and computed names hide what the value is.
-    if (!ts.isPropertyAssignment(property) || ts.isComputedPropertyName(property.name)) {
+    if (property.type !== 'Property' || property.kind !== 'init' || property.method || property.shorthand || property.computed) {
       return null;
     }
-    fields.push({name: property.name.text, value: property.initializer});
+    const {key} = property;
+    const name = key.type === 'Identifier' ? key.name : key.type === 'Literal' ? String(key.value) : null;
+    if (name === null) {
+      return null;
+    }
+    fields.push({name, value: text.slice(key.end, property.value.end)});
   }
-  return {call, fields};
+  return fields;
 }
 
 /**
  * 'changed' when a `template` or `styles` value was edited, added or removed, 'unchanged' when
  * nothing was, and 'unsupported' when any other field changed, moved, or was added or removed.
  */
-function compareFields(
-  before: {name: string; value: TS.Expression}[],
-  after: {name: string; value: TS.Expression}[],
-  same: (a: TS.TextRange | undefined, b: TS.TextRange | undefined) => boolean,
-): 'changed' | 'unchanged' | 'unsupported' {
-  const hmrBefore = new Map(before.filter((f) => HMR_FIELDS.has(f.name)).map((f) => [f.name, f.value]));
-  const otherBefore = before.filter((f) => !HMR_FIELDS.has(f.name));
-  const otherAfter = after.filter((f) => !HMR_FIELDS.has(f.name));
-  if (otherBefore.length !== otherAfter.length) {
+function compareFields(before: Field[], after: Field[]): 'changed' | 'unchanged' | 'unsupported' {
+  const others = (fields: Field[]) => JSON.stringify(fields.filter((field) => !HMR_FIELDS.has(field.name)));
+  if (others(before) !== others(after)) {
     return 'unsupported';
   }
-  for (let i = 0; i < otherAfter.length; i++) {
-    if (otherBefore[i]!.name !== otherAfter[i]!.name || !same(otherBefore[i]!.value, otherAfter[i]!.value)) {
-      return 'unsupported';
-    }
-  }
-  let changed = false;
-  for (const field of after.filter((f) => HMR_FIELDS.has(f.name))) {
-    changed ||= !same(hmrBefore.get(field.name), field.value);
-    hmrBefore.delete(field.name);
-  }
-  // A field left over was removed.
-  return changed || hmrBefore.size > 0 ? 'changed' : 'unchanged';
-}
-
-/** Compares two ranges' source text, leading trivia included, the way the CLI does. */
-function equalText(a: TS.SourceFile, aRange: TS.TextRange | undefined, b: TS.SourceFile, bRange: TS.TextRange | undefined): boolean {
-  if (!aRange || !bRange) {
-    return aRange === bRange;
-  }
-  return a.text.slice(aRange.pos, aRange.end) === b.text.slice(bRange.pos, bRange.end);
+  const inPlace = (fields: Field[]) => JSON.stringify([...HMR_FIELDS].map((name) => fields.findLast((field) => field.name === name)?.value ?? null));
+  return inPlace(before) === inPlace(after) ? 'unchanged' : 'changed';
 }

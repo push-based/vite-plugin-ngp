@@ -40,8 +40,7 @@ export class Other {}
 export class Plain {}
 `;
 
-const components = (name) => name === 'Counter' || name === 'Other';
-const check = (updated, stale = BASE) => hmrCandidates('/app/counter.ts', stale, updated, components);
+const check = (updated, stale = BASE) => hmrCandidates('/app/counter.ts', stale, updated);
 const edit = (from, to) => {
   assert.ok(BASE.includes(from), `fixture contains ${from}`);
   return BASE.replace(from, to);
@@ -104,10 +103,6 @@ test('adding a statement reloads', () => {
   assert.equal(check(BASE + 'export const x = 1;\n'), null);
 });
 
-test('a template edit to a class the analyzer does not know as a component reloads', () => {
-  assert.equal(hmrCandidates('/app/counter.ts', BASE, edit('<p>{{ count }}</p>', '<h2>{{ count }}</h2>'), () => false), null);
-});
-
 test('a shorthand or spread decorator field reloads', () => {
   const shorthand = BASE.replace("  selector: 'app-other',\n", "  selector,\n");
   assert.equal(check(shorthand.replace('<span>other</span>', '<i>other</i>'), shorthand), null);
@@ -142,6 +137,11 @@ test('ngp emits an update module for an inline template edit, and none for a sel
     await compiler.update(file, stylesEdit, 'watcher');
     const styleUpdates = await compiler.inlineHmrUpdates(file, templateEdit, stylesEdit);
     assert.match(styleUpdates?.[0]?.code ?? '', /#00ff7f/);
+
+    // Someone else's decorator with a `template` of its own: the analyzer knows no component there.
+    const widget = (template) => `${stylesEdit}\n@Widget({template: '${template}'})\nclass NotAComponent {}\n`;
+    await compiler.update(file, widget('b'), 'watcher');
+    assert.equal(await compiler.inlineHmrUpdates(file, widget('a'), widget('b')), null);
 
     const selectorEdit = stylesEdit.replace("selector: 'app-rating'", "selector: 'app-stars'");
     await compiler.update(file, selectorEdit, 'watcher');

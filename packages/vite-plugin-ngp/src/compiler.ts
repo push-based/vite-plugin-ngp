@@ -1,6 +1,5 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import {readConfiguration} from '@angular/compiler-cli';
 import {hmrCandidates} from './hmr-candidates.js';
 import {
   FileUpdateType,
@@ -19,6 +18,7 @@ import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
 import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
+import {Tsconfig} from './tsconfig.js';
 import {vitePath, withWindowsPaths} from './windows-paths.js';
 
 /**
@@ -44,6 +44,8 @@ export interface CompilerOptions {
   engine: Engine;
   /** The user's tsconfig: compiler options come from here, and rootDir when none is given. */
   tsconfig: string;
+  /** What reads it, when something else reads it too. */
+  config?: Tsconfig;
   /**
    * The folder ngp writes paths in compiled code relative to (`workspaceRoot`). Default: the
    * tsconfig's folder.
@@ -224,13 +226,15 @@ export class NgpCompiler {
     const {api, binding} = await loadNgp(options.toolchainDir, options.engine);
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
-    const ngOptions = readConfiguration(options.tsconfig).options;
-    const engineAnalyzer = await api.createAnalyzer(options.analyzerTsconfig, {
-      optimize: true,
-      enableHmr,
-      backend: options.engine,
-      ...binding,
-    });
+    const [engineAnalyzer, {options: ngOptions}] = await Promise.all([
+      api.createAnalyzer(options.analyzerTsconfig, {
+        optimize: true,
+        enableHmr,
+        backend: options.engine,
+        ...binding,
+      }),
+      (options.config ?? new Tsconfig(options.tsconfig)).read(),
+    ]);
     // On Windows the engine and Vite spell a file's path differently: see windows-paths.ts.
     const analyzer = process.platform === 'win32' ? withWindowsPaths(engineAnalyzer) : engineAnalyzer;
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
@@ -823,11 +827,15 @@ export class NgpCompiler {
    * is the file's content before the edit, as `update` returned it.
    */
   async inlineHmrUpdates(tsFile: string, previous: string, current: string): Promise<HmrUpdate[] | null> {
+    // Most edits change more, and the page can reload without waiting for the file's new analysis.
+    const changed = hmrCandidates(tsFile, previous, current);
+    if (!changed?.length) {
+      return changed && [];
+    }
     await this.updates;
     const metadata = await this.analyzer.getMetadataForFile(tsFile);
     const components = new Set((metadata?.classes ?? []).filter((cls) => cls.component).map((cls) => cls.className));
-    const changed = hmrCandidates(tsFile, previous, current, (name) => components.has(name));
-    return changed && this.emitUpdates(tsFile, changed);
+    return changed.every((name) => components.has(name)) ? this.emitUpdates(tsFile, changed) : null;
   }
 
   /** Resolves to null if ngp has no update module for one of the classes. */
