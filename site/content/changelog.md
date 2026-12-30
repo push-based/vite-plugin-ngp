@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 30 December 2026
+
+### Dev server
+
+- The dev server starts sooner on a large app and holds less memory. The first directive or pipe a page asked for made ngp's analyzer go through every file of the app, to find the NgModule that declares it, and keep them all. The plugin now finds the files that can hold an NgModule first, by reading only imports, and the analyzer looks in those. The compiled output is the same. An app whose tsconfig `include`s all its files gets the earlier start, but the first type-check still fills the memory, unless you set `typeCheck: false`. Builds, Windows and `engine: 'wasm'` work as before. [How it works](how-it-works#analyzing-only-what-the-page-asks-for)
+
 ## 28 December 2026
 
 ### Migrating
