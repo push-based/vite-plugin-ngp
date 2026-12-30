@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 30 December 2026
+
+### Performance
+
+- An i18n build no longer makes source maps it throws away. The plugin made one for every translated chunk in every locale, even when the build writes none. paperless-ngx, in 38 languages, built in 8.9 seconds instead of 10.4 on an Apple M4 Max, as the median of three runs each, and every file came out the same. A build with `build.sourcemap` on still makes them all. [Internationalization](i18n#the-build)
+
 ## 28 December 2026
 
 ### Migrating
