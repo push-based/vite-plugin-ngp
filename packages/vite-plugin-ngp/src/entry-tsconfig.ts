@@ -2,7 +2,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type {Engine} from './ngp-api.js';
-import {ts} from './typescript.js';
+import {typescript} from './typescript.js';
 
 /**
  * Writes a tsconfig that extends the user's and lists only the entry points, and returns its path.
@@ -47,6 +47,7 @@ export async function writeFullTsconfig(options: {tsconfig: string; outDir: stri
   // ngp falls back to **/* when `files` and `include` are both empty, from the config's folder.
   // A folder of its own, holding only these JSON files, makes that fallback find nothing.
   const outDir = path.join(options.outDir, 'tsconfig.full');
+  const ts = typescript();
   let include: string[] = [];
   let exclude: string[] = [];
   const formatHost = {
