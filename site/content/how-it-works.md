@@ -61,6 +61,26 @@ A transform can carry code from before a save: Vite read the module, you saved, 
 
 After every update, ngp's analyzer reloads its tsconfig and walks the whole source tree to re-expand the `include` globs. At 5,000 components that made a one-line edit cost 172 ms. So the plugin gives the analyzer a generated tsconfig that extends yours and lists only the entry points. The analyzer finds every other file by following imports, and the same edit costs about 1 ms, with identical output. Turn this off with [`entryOnlyTsconfig: false`](configuration).
 
+### Analyzing only what the page asks for {#analyzing-only-what-the-page-asks-for}
+
+To compile a directive or a pipe, the analyzer has to know which NgModule declares it, and any file of your app could hold that NgModule. Left alone, it analyzes every file your entries reach as soon as the page asks for its first directive, and keeps the result in memory until you stop the server. On an app with thousands of files, of which a page loads a few hundred, that was a large part of a restart, and most of the memory.
+
+Only a file that imports `NgModule` can declare one. So before it analyzes anything, the plugin follows the same imports the analyzer would, and reads from each file only what it imports. That finds the files with NgModules, and the analyzer then looks in those and in what they import. It's the same answer from fewer files: your output doesn't change, whether your app has NgModules or not. An edit that adds an NgModule, removes one or moves a component to another one counts from the next compile, as before.
+
+What the plugin read is kept in Vite's cache directory, so the next start only checks which files changed.
+
+<details>
+<summary>When the whole program is analyzed after all</summary>
+
+- **In `vite build`**, which compiles every file anyway, and in a library build.
+- **On Windows, and with [`engine: 'wasm'`](configuration#engine).** Both work as they did before.
+- **By the dev server's type-check, when your tsconfig's `include` selects the whole app.** The check needs a type-check block for every file the tsconfig selects, so after the first one the analyzer holds them all, as it did before. The page doesn't wait for it: the check starts once the server is quiet, and the files are analyzed on the engine's own threads. A tsconfig that lists only `src/main.ts` in `files` keeps the memory low, and so does [`typeCheck: false`](configuration#typecheck).
+- **When most of your app hangs off NgModules.** The analyzer reads what an NgModule's file imports, and in an app built from NgModules that's nearly everything.
+
+Under Vitest it matters only with [`entryOnlyTsconfig: false`](configuration#entryonlytsconfig) or `entries`. Without either there's no program to go through, and each spec's imports are analyzed as they come.
+
+</details>
+
 ## Component HMR
 
 In the dev server, ngp compiles each component with the same HMR code the Angular CLI's compiler adds. When you edit a component's external template, or only the inline `template` or `styles` in its `.ts` file:
