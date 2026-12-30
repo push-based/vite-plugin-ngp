@@ -11,7 +11,7 @@
 //! order the analyzer would have reached them. It finds the same NgModules, and analyzes only what
 //! those files reach: nothing, in an app without NgModules. `update` follows each edit.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -49,7 +49,7 @@ struct File {
 }
 
 /// A module the file names.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Link {
     /// The specifier, in `names`.
     name: u32,
@@ -162,6 +162,9 @@ pub enum Change {
     Existence(PathBuf),
 }
 
+/// In place of a `templateUrl` that isn't a plain string.
+const UNKNOWN_TEMPLATE: &str = "";
+
 /// More changed sources than this, and the record is made anew: each start would read them again.
 const MOST_CHANGES: usize = 200;
 
@@ -240,14 +243,19 @@ impl Program {
         self.entry_points.iter().map(|&id| self.path(id))
     }
 
-    /// A file with a component whose `templateUrl` is `template`.
-    pub fn owner_of_template(&self, template: &Path) -> Option<&Path> {
-        let name = template.file_name()?.to_str()?;
-        let uses = |id: u32, url: &str| {
-            url.rsplit('/').next() == Some(name) && *normalize_path_structural(&folder(self.path(id)).join(url)) == *template
-        };
-        let owner = (0..).zip(&self.files).find(|(id, file)| file.templates.iter().any(|url| uses(*id, url)))?.0;
-        Some(self.path(owner))
+    /// The files that may have a component whose `templateUrl` is `template`: those that say so, or
+    /// if none does, those where only the analyzer can tell.
+    pub fn owners_of_template(&self, template: &Path) -> Vec<&Path> {
+        let name = template.file_name().unwrap_or_default().to_string_lossy();
+        let may_be = |url: &str| url == UNKNOWN_TEMPLATE || url.rsplit('/').next() == Some(&name);
+        let files = (0..).zip(&self.files).map(|(id, file)| (self.path(id), &file.templates));
+        let possible: Vec<_> = files.filter(|(_, urls)| urls.iter().any(|url| may_be(url))).collect();
+        let says_so = |path: &Path, urls: &[Box<str>]| urls.iter().any(|url| normalize(&folder(path).join(&**url)) == template);
+        let exact: Vec<&Path> = possible.iter().filter(|(path, urls)| says_so(path, urls)).map(|(path, _)| *path).collect();
+        if exact.is_empty() {
+            return possible.into_iter().map(|(path, _)| path).collect();
+        }
+        exact
     }
 
     fn path(&self, id: u32) -> &Path {
@@ -276,7 +284,7 @@ impl Program {
             }
             let path = canonical(path);
             let known = self.paths.find(&path.to_string_lossy());
-            again.extend(known);
+            again.extend(known.filter(|id| !again.contains(id)));
             if moved || known.is_none() {
                 appeared.push(path);
             }
@@ -287,27 +295,35 @@ impl Program {
             }
             self.resolve_again(host.as_ref(), &appeared);
         }
-        for &id in &again {
-            self.files[id as usize].read = false;
-        }
-        // A new root, or a file that a resolved import now leads to.
+        let before: Vec<_> = again.iter().map(|&id| (id, std::mem::take(&mut self.files[id as usize]))).collect();
+        // Those, and a new root, or a file that an import now leads to.
         let unread = (0..self.files.len() as u32).filter(|&id| !self.files[id as usize].read).collect();
         self.walk(host.as_ref(), unread, From::Analyzer);
+        let is_same = |(id, before): &(u32, File)| {
+            let now = &self.files[*id as usize];
+            now.links == before.links && now.names_ng_module == before.names_ng_module
+        };
+        if appeared.is_empty() && before.iter().all(is_same) {
+            return false;
+        }
         let entry_points = self.find_entry_points();
         let changed = entry_points != self.entry_points;
         self.entry_points = entry_points;
         changed
     }
 
-    /// The tsconfig's sources, as the analyzer takes them.
+    /// The tsconfig's files, as the analyzer takes them for its entry points.
     fn read_roots(&mut self, analyzer: &Analyzer, tsconfig: &Path) -> Option<Vec<u32>> {
         let config = load_and_resolve_tsconfig(tsconfig, analyzer.fs()).ok()?;
         let roots = config
             .files
             .into_iter()
-            .filter(|path| is_source(path))
-            .map(|path| self.id(&analyzer.fs().canonicalize(&path).unwrap_or(path)));
-        Some(roots.collect())
+            .filter(|path| ModuleFormat::from_path(path).is_some_and(ModuleFormat::is_compilation_root))
+            .map(|path| analyzer.fs().canonicalize(&path).unwrap_or_else(|_| normalize(&path)))
+            .collect::<Vec<_>>();
+        // How the analyzer tells that it's compiling `@angular/core`.
+        let is_core = roots.iter().any(|path| path.file_name().is_some_and(|name| name == "r3_symbols.ts"));
+        (!is_core).then(|| roots.iter().map(|path| self.id(path)).collect())
     }
 
     fn id(&mut self, path: &Path) -> u32 {
@@ -318,30 +334,46 @@ impl Program {
         id
     }
 
-    /// Finds again what an import leads to where a file that came or went can change the answer: it
-    /// led to that file, or to none, or it could mean that file by its name.
-    fn resolve_again(&mut self, host: &dyn AnalysisHost, appeared: &[PathBuf]) {
-        let moved: HashSet<u32> = appeared.iter().filter_map(|path| self.paths.find(&path.to_string_lossy())).collect();
-        let names: HashSet<String> = appeared.iter().flat_map(|path| names_for(path)).collect();
-        let has_index = appeared.iter().any(|path| stem(path) == "index");
-        let mut found = Vec::new();
+    /// Finds again what an import leads to where a file that came or went can change the answer.
+    fn resolve_again(&mut self, host: &dyn AnalysisHost, moved: &[PathBuf]) {
+        let gone: HashSet<u32> = moved.iter().filter_map(|path| self.paths.find(&path.to_string_lossy())).collect();
+        let names: HashSet<String> = moved.iter().flat_map(|path| names_for(path)).collect();
+        // Every import of the same name from the same folder leads to the same file.
+        let mut affected: HashMap<(&Path, u32), Vec<(u32, usize)>> = HashMap::new();
         for (id, file) in (0..).zip(&self.files) {
             for (at, link) in file.links.iter().enumerate() {
                 let specifier = &self.names.list[link.name as usize];
-                let last = specifier.rsplit('/').next().unwrap_or_default();
-                let affected = link.target == NONE
-                    || moved.contains(&link.target)
-                    || names.contains(last)
-                    // A path alias names a folder's index under any name.
-                    || (has_index && !specifier.starts_with('.'));
-                if affected {
-                    found.push((id, at, resolve(host, self.path(id), specifier)));
+                let keeps = link.target != NONE
+                    && !gone.contains(&link.target)
+                    && !names.contains(last_part(specifier))
+                    && names_directly(self.path(id), specifier, self.path(link.target));
+                if !keeps {
+                    affected.entry((folder(self.path(id)), link.name)).or_default().push((id, at));
                 }
             }
         }
-        for (id, at, path) in found {
+        let affected: Vec<_> = affected.into_iter().collect();
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(THREADS);
+        let this = &*self;
+        let found: Vec<(Vec<(u32, usize)>, Option<PathBuf>)> = std::thread::scope(|scope| {
+            let parts: Vec<_> = affected
+                .chunks(affected.len().div_ceil(threads).max(500))
+                .map(|part| {
+                    scope.spawn(move || {
+                        let each = part.iter().map(|((_, name), links)| {
+                            (links.clone(), resolve(host, this.path(links[0].0), &this.names.list[*name as usize]))
+                        });
+                        each.collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
+        });
+        for (links, path) in found {
             let target = path.map_or(NONE, |path| self.id(&path));
-            self.files[id as usize].links[at].target = target;
+            for (id, at) in links {
+                self.files[id as usize].links[at].target = target;
+            }
         }
     }
 
@@ -446,20 +478,38 @@ fn is_source(path: &Path) -> bool {
     ModuleFormat::from_path(path).is_some_and(ModuleFormat::is_ts_source)
 }
 
+fn last_part(specifier: &str) -> &str {
+    specifier.rsplit('/').next().unwrap_or_default()
+}
+
 fn stem(path: &Path) -> String {
     path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// The last parts a specifier for `path` can end in.
+/// The last parts a specifier for `path` can end in, when it names the file or its folder.
 fn names_for(path: &Path) -> Vec<String> {
-    let mut names = vec![stem(path), format!("{}.js", stem(path))];
+    let stem = stem(path);
+    let mut names = vec![format!("{stem}.js"), format!("{stem}.mjs"), format!("{stem}.cjs")];
     names.extend(path.file_name().map(|name| name.to_string_lossy().into_owned()));
-    if stem(path) == "index" {
+    if stem == "index" {
         names.extend(path.parent().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned()));
         // `import '.'` and `import '..'`
         names.extend([".".into(), "..".into(), String::new()]);
     }
+    names.push(stem);
     names
+}
+
+/// Whether `specifier` is the relative path of `target` from `importer`. Then only a file of the same
+/// name could take its place. Otherwise a `paths` entry, a package.json or a link leads there.
+fn names_directly(importer: &Path, specifier: &str, target: &Path) -> bool {
+    if !specifier.starts_with('.') {
+        return false;
+    }
+    let named = normalize(&folder(importer).join(specifier));
+    let is_beside = named.parent() == target.parent()
+        && names_for(target).iter().any(|name| named.file_name().is_some_and(|named| named == name.as_str()));
+    is_beside || (stem(target) == "index" && target.parent() == Some(&named))
 }
 
 /// The TypeScript source a specifier leads to. The analyzer's own resolver, which answers at once.
@@ -501,55 +551,81 @@ fn read_source(host: &dyn AnalysisHost, path: &Path, from: From, allocator: &mut
 fn parse(format: ModuleFormat, text: &str, allocator: &Allocator) -> Source {
     let mut source = Source::default();
     let parsed = Parser::new(allocator, text, format.to_oxc_source_type()).parse();
+    let requested = &parsed.module_record.requested_modules;
 
-    let mut names = Names::default();
+    // Each module once, where it's first named, and whether any of its imports has a value.
+    let mut names: Vec<&str> = Vec::new();
+    let mut values: HashSet<&str> = HashSet::new();
+    let mut add = |name: &'_ str, is_value: bool| {
+        // From the module record, which lives as long as `names`.
+        let Some((name, _)) = requested.get_key_value(name) else { return };
+        if !names.contains(&name.as_str()) {
+            names.push(name.as_str());
+        }
+        if is_value {
+            values.insert(name.as_str());
+        }
+    };
     for statement in &parsed.program.body {
         match statement {
             Statement::ImportDeclaration(import) => {
                 source.names_ng_module |= imports_ng_module(import);
-                let list = if is_type_only(import) { &mut names.types } else { &mut names.values };
-                list.push(import.source.value.as_str().into());
+                add(import.source.value.as_str(), !is_type_only(import));
             }
             Statement::ExportFromDeclaration(export) => {
                 let is_value = !export.export_kind.is_type()
                     && (export.specifiers.is_empty() || export.specifiers.iter().any(|s| !s.export_kind.is_type()));
-                let list = if is_value { &mut names.values } else { &mut names.types };
-                list.push(export.source.value.as_str().into());
+                add(export.source.value.as_str(), is_value);
             }
             Statement::ExportAllDeclaration(export) => {
-                let list = if export.export_kind.is_type() { &mut names.types } else { &mut names.values };
-                list.push(export.source.value.as_str().into());
+                add(export.source.value.as_str(), !export.export_kind.is_type());
             }
             _ => {}
         }
     }
     // What the statements above don't show, such as `import a = require('a')`.
-    let mut others: Vec<&str> = parsed.module_record.requested_modules.keys().map(|name| name.as_str()).collect();
+    let mut others: Vec<&str> =
+        requested.keys().map(|name| name.as_str()).filter(|name| !names.contains(name)).collect();
     others.sort_unstable();
-    names.types.extend(others.into_iter().map(Arc::from));
-    // Most files have neither, and every node is visited to find them.
-    if text.contains("import(") || text.contains("templateUrl") || text.contains("import (") {
-        names.visit_program(&parsed.program);
-    }
+    names.extend(others);
+    let (values, types): (Vec<&str>, Vec<&str>) = names.into_iter().partition(|name| values.contains(name));
 
+    let mut nested = Nested::default();
+    // Most files have none of it, and every node is visited to find it.
+    if text.contains("templateUrl") || may_import_in_place(text) {
+        nested.visit_program(&parsed.program);
+    }
     let mut seen = HashSet::new();
-    source.specifiers = names
-        .values
+    source.specifiers = values
         .into_iter()
-        .chain(names.types)
-        .chain(names.dynamic)
-        .filter(|name| seen.insert(name.clone()))
+        .chain(types)
+        .map(Arc::from)
+        .chain(nested.imports)
+        .filter(|name: &Arc<str>| seen.insert(name.clone()))
         .collect();
-    source.templates = names.templates.into_iter().map(Into::into).collect();
+    source.templates = nested.templates.into_iter().map(|url| url.as_deref().unwrap_or(UNKNOWN_TEMPLATE).into()).collect();
     source
+}
+
+/// Whether the text could have an `import()` call or an import type: `import`, then a parenthesis,
+/// or something that could stand before one: a comment, or a phase as in `import.defer()`.
+fn may_import_in_place(text: &str) -> bool {
+    text.match_indices("import").any(|(at, word)| {
+        let rest = text[at + word.len()..].trim_start();
+        rest.starts_with(['(', '/']) || (rest.starts_with('.') && !rest.starts_with(".meta"))
+    })
 }
 
 fn folder(path: &Path) -> &Path {
     path.parent().unwrap_or(Path::new("/"))
 }
 
-/// Whether a class in the file could be decorated with `@NgModule`, under any name: the decorator
-/// counts only as an import, on its own or in a namespace.
+fn normalize(path: &Path) -> PathBuf {
+    normalize_path_structural(path).into_owned()
+}
+
+/// Whether a class in the file could be decorated with `@NgModule`, under any name: to the analyzer
+/// the decorator counts only as an import, on its own or in a namespace.
 fn imports_ng_module(import: &ImportDeclaration) -> bool {
     import.specifiers.iter().flatten().any(|specifier| match specifier {
         ImportDeclarationSpecifier::ImportSpecifier(named) => named.imported.name() == "NgModule",
@@ -574,36 +650,40 @@ fn is_type_only(import: &ImportDeclaration) -> bool {
     specifiers.is_empty() || (named.peek().is_some() && named.all(|is_type| is_type))
 }
 
+/// What a file names below its statements.
 #[derive(Default)]
-struct Names {
-    values: Vec<Arc<str>>,
-    types: Vec<Arc<str>>,
-    dynamic: Vec<Arc<str>>,
-    templates: Vec<String>,
+struct Nested {
+    /// Modules in `import()` calls and import types.
+    imports: Vec<Arc<str>>,
+    /// `templateUrl`s as written, or None for one that isn't a plain string.
+    templates: Vec<Option<Arc<str>>>,
 }
 
-fn literal(expression: &Expression) -> Option<String> {
+fn literal(expression: &Expression) -> Option<Arc<str>> {
     match expression {
-        Expression::StringLiteral(string) => Some(string.value.to_string()),
-        Expression::TemplateLiteral(template) => template.single_quasi().map(|text| text.to_string()),
+        Expression::StringLiteral(string) => Some(string.value.as_str().into()),
+        Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
+            let text = &template.quasis.first()?.value;
+            Some(text.cooked.as_deref().unwrap_or(text.raw.as_str()).into())
+        }
         _ => None,
     }
 }
 
-impl<'a> Visit<'a> for Names {
+impl<'a> Visit<'a> for Nested {
     fn visit_import_expression(&mut self, import: &ImportExpression<'a>) {
-        self.dynamic.extend(literal(&import.source).map(Arc::from));
+        self.imports.extend(literal(&import.source));
         walk::walk_import_expression(self, import);
     }
 
     fn visit_ts_import_type(&mut self, import: &TSImportType<'a>) {
-        self.dynamic.push(import.source.value.as_str().into());
+        self.imports.push(import.source.value.as_str().into());
         walk::walk_ts_import_type(self, import);
     }
 
     fn visit_object_property(&mut self, property: &ObjectProperty<'a>) {
         if property.key.static_name().is_some_and(|name| name == "templateUrl") {
-            self.templates.extend(literal(&property.value));
+            self.templates.push(literal(&property.value));
         }
         walk::walk_object_property(self, property);
     }

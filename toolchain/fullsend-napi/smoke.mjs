@@ -261,7 +261,7 @@ const template = files.map((f) => f.replace(/\.ts$/, '.html')).find((f) => {
     return false;
   }
 });
-if (template) console.log(`getTsFileForTemplate(${path.relative(repo, template)}): ${fullSend.getTsFileForTemplate(template)}`);
+if (template) console.log(`getTsFileForTemplate(${path.relative(repo, template)}): ${await fullSend.getTsFileForTemplate(template)}`);
 console.log(`invalidateFiles: ${fullSend.invalidateFiles(JSON.stringify([{filePath: edited, updateType: 2}]))}`);
 console.log(`emitHmrUpdateModule (HMR off): ${fullSend.emitHmrUpdateModule(edited, 'Rating')}`);
 fullSend.close();

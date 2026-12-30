@@ -147,12 +147,11 @@ test('finds the NgModules the program reaches, from main.ts alone', async (t) =>
   });
   await t.test('a template leads to a component nothing asked for', async () => {
     const other = app({files: ['src/main.ts']});
-    await other.few.getMetadataForFile(path.join(other.root, 'src/main.ts'));
-    const usages = JSON.parse(other.few.getTsFileForTemplate(path.join(other.root, 'src/app.html')));
+    const usages = JSON.parse(await other.few.getTsFileForTemplate(path.join(other.root, 'src/app.html')));
     assert.deepEqual(usages.map((usage) => usage.tsFilePath), [path.join(other.root, 'src/app.ts')]);
     await other.close();
   });
-  assert.equal(few.getTsFileForTemplate(path.join(root, 'src/none.html')), null);
+  assert.equal(await few.getTsFileForTemplate(path.join(root, 'src/none.html')), null);
 });
 
 test("finds every NgModule the tsconfig's globs include, and new ones", async (t) => {
@@ -192,7 +191,7 @@ test('starts from the record of the last run, and sees what changed since', asyn
     for (let i = 0; i < 100 && !fs.existsSync(record); i++) await sleep(20);
     // Its layout is in src/record.rs.
     const bytes = fs.readFileSync(record);
-    const lists = 'ngp-program-3\n'.length + 4;
+    const lists = 'ngp-program-4\n'.length + 4;
     const sources = lists + 4 + bytes.readUInt32LE(lists) * 4;
     const text = (at) => bytes.toString('utf8', at + 4, at + 4 + bytes.readUInt32LE(at));
     const files = Array.from({length: bytes.readUInt32LE(sources)}, (_, nth) => text(bytes.readUInt32LE(sources + 4 + nth * 4)));

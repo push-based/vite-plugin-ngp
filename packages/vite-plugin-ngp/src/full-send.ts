@@ -23,7 +23,7 @@ interface FullSendCompiler {
   compileFile(filePath: string, tcbPath?: string): Promise<{content: string; metadata: string | null; output: FullSendResult | null}>;
   updateFileContent(updatesJson: string): string;
   invalidateFiles(updatesJson: string): string;
-  getTsFileForTemplate(templatePath: string): string | null;
+  getTsFileForTemplate(templatePath: string): Promise<string | null>;
   processFile(filePath: string, code: string, stylesJson?: string, tcbPath?: string): Promise<FullSendResult>;
   /**
    * The type-check block: the one the file's compile generated, with `emitTcb`, else one made on
@@ -152,7 +152,7 @@ export async function createFullSend(
       return JSON.parse(main.invalidateFiles(JSON.stringify(updates))) as string[];
     },
     async getTsFileForTemplate(templatePath) {
-      return tsFilesFor(main.getTsFileForTemplate(templatePath));
+      return tsFilesFor(await main.getTsFileForTemplate(templatePath));
     },
     async *analyzeOptimized() {
       main.analyzeAhead();

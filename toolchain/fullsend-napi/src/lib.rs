@@ -338,14 +338,12 @@ impl Compiler {
         Ok(Vec::new())
     }
 
-    /// The component that uses a template, when nothing has asked for the component yet.
-    fn owner_of_template(&self, template: &Path) -> Option<String> {
-        let (state, _) = self.program.as_ref()?;
+    /// The files whose component may use a template, when nothing has asked for the component yet.
+    fn owners_of_template(&self, template: &Path) -> Vec<String> {
+        let Some((state, _)) = &self.program else { return Vec::new() };
         match &*state.lock().unwrap() {
-            ProgramState::Read(Some(program)) => {
-                program.owner_of_template(template).map(|path| path.to_string_lossy().into_owned())
-            }
-            _ => None,
+            ProgramState::Read(Some(program)) => paths(program.owners_of_template(template).into_iter()),
+            _ => Vec::new(),
         }
     }
 
@@ -681,22 +679,22 @@ impl FullSendCompiler {
     }
 
     /// JSON `TemplateUsage[]` (`{tsFilePath, symbolId}`), or null when no component uses the file.
-    #[napi]
-    pub fn get_ts_file_for_template(&self, template_path: String) -> Result<Option<String>> {
-        let compiler = self.compiler()?;
-        let find = || compiler.project.analyzer().get_ts_file_for_template_core(template_path.clone());
-        let mut usages = find();
-        if usages.is_none() {
-            if let Some(owner) = compiler.owner_of_template(Path::new(&template_path)) {
+    #[napi(ts_return_type = "Promise<string | null>")]
+    pub fn get_ts_file_for_template<'env>(&self, env: &'env Env, template_path: String) -> Result<Object<'env>> {
+        let compiler = self.compiler()?.clone();
+        on_thread(env, move || {
+            compiler.wait_for_program();
+            let find = || compiler.project.analyzer().get_ts_file_for_template_core(template_path.clone());
+            let mut usages = find();
+            if usages.is_none() {
                 // The analyzer knows the templates of the files it has analyzed.
-                compiler.metadata(&owner)?;
+                for owner in compiler.owners_of_template(Path::new(&template_path)) {
+                    compiler.metadata(&owner)?;
+                }
                 usages = find();
             }
-        }
-        usages
-            .as_ref()
-            .map(to_json)
-            .transpose()
+            usages.as_ref().map(to_json).transpose()
+        })
     }
 
     /// Hybrid's `remoteScopedClasses`, which the plugin sets with HMR on: JSON `string[]` of

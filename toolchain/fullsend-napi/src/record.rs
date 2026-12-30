@@ -40,7 +40,7 @@ use ng_analyze::physical_fs::{NativeFs, PhysicalFs};
 use oxc_resolver::FileMetadata;
 
 /// Ends in a number that goes up when the layout, what an entry says, or how it's found changes.
-const MAGIC: &[u8] = b"ngp-program-3\n";
+const MAGIC: &[u8] = b"ngp-program-4\n";
 
 /// In place of a source an import leads to.
 pub const NONE: u32 = u32::MAX;
