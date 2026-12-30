@@ -14,6 +14,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
 import {NgpCompiler} from '../dist/compiler.js';
+import {loadPendingUpdates} from '../dist/component-updates.js';
 import {ngp} from '../dist/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -203,7 +204,9 @@ async function fresh(app, files) {
     const out = {};
     for (const rel of files) {
       const code = await app.read(rel);
-      out[rel] = (await compiler.transform(path.join(app.root, rel), code))?.code ?? code;
+      const result = await compiler.transform(path.join(app.root, rel), code);
+      // The one thing the dev server adds.
+      out[rel] = result ? loadPendingUpdates(result.code) : code;
     }
     return out;
   } finally {
