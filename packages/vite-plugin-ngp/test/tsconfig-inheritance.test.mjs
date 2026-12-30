@@ -15,6 +15,7 @@ import {NgpCompiler} from '../dist/compiler.js';
 import {ngp} from '../dist/index.js';
 import {loadNgp} from '../dist/ngp-api.js';
 import {writeEntryTsconfig, writeFullTsconfig} from '../dist/entry-tsconfig.js';
+import {Tsconfig} from '../dist/tsconfig.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const toolchain = process.env.NGP_TOOLCHAIN ?? path.join(repo, 'toolchain/out');
@@ -161,7 +162,7 @@ export class Child {}
       engine: 'native',
       tsconfig,
       analyzerTsconfig: entryOnlyTsconfig
-        ? await writeEntryTsconfig({tsconfig, entries: [path.join(root, 'src/app.ts')], outDir: path.join(root, '../cache')})
+        ? await writeEntryTsconfig({tsconfig, config: new Tsconfig(tsconfig), entries: [path.join(root, 'src/app.ts')], outDir: path.join(root, '../cache')})
         : await writeFullTsconfig({tsconfig, outDir: path.join(root, '../cache'), engine: 'native'}),
       enableHmr: false,
     });
