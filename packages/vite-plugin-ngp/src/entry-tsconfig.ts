@@ -1,9 +1,11 @@
 import {createHash, randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type {Engine} from './ngp-api.js';
+import type {Tsconfig} from './tsconfig.js';
 import type * as TS from 'typescript';
-import {ts} from './typescript.js';
+import {typescript} from './typescript.js';
 
 /**
  * Writes a tsconfig that extends the user's and lists only the entry points, and returns its path.
@@ -16,16 +18,44 @@ import {ts} from './typescript.js';
  */
 export async function writeEntryTsconfig(options: {
   tsconfig: string;
+  /** The same tsconfig, asked only when a `${configDir}` in it may matter: the answer takes a while. */
+  config: Tsconfig;
   entries: string[];
   outDir: string;
 }): Promise<string> {
   const content = {
     extends: options.tsconfig,
-    compilerOptions: readSelection(options.tsconfig).paths,
+    compilerOptions: mayUseConfigDir(options.tsconfig) ? restatedPaths((await options.config.read()).options) : {},
     files: options.entries,
     include: [],
   };
   return writeTsconfig(options.outDir, 'entry', content);
+}
+
+/** Whether a tsconfig or one it extends has a `${configDir}`. When in doubt, it may. */
+function mayUseConfigDir(file: string): boolean {
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch {
+    return true;
+  }
+  if (text.includes('${configDir}')) {
+    return true;
+  }
+  if (!text.includes('extends')) {
+    return false;
+  }
+  const extended = /"extends"\s*:\s*("[^"]*"|\[[^\]]*\])/.exec(text)?.[1].match(/"[^"]*"/g);
+  return !extended?.every((quoted) => {
+    const name = quoted.slice(1, -1);
+    if (!name.startsWith('.')) {
+      // From a package: finding it is TypeScript's.
+      return false;
+    }
+    const target = path.resolve(path.dirname(file), name);
+    return !mayUseConfigDir(name.endsWith('.json') ? target : `${target}.json`);
+  });
 }
 
 /**
@@ -49,6 +79,7 @@ export interface Selection {
  * `expand` asks for those files in `files` too.
  */
 export function readSelection(tsconfig: string, expand = false): Selection {
+  const ts = typescript();
   let include: string[] = [];
   let exclude: string[] = [];
   const formatHost = {
@@ -69,14 +100,15 @@ export function readSelection(tsconfig: string, expand = false): Selection {
   // TS18002/TS18003 say the selection is empty: always, when `readDirectory` returns nothing, and
   // for an app whose config selects nothing on purpose. Neither is an error here.
   errors.push(...(parsed?.errors ?? []).filter((error) => error.code !== 18002 && error.code !== 18003));
-  return {files: parsed?.fileNames ?? [], include, exclude, paths: restatedPaths(parsed?.options ?? {}), error: errors.length > 0 ? ts.formatDiagnostics(errors, formatHost) : null};
+  return {files: parsed?.fileNames ?? [], include, exclude, paths: restatedPaths((parsed?.options ?? {}) as Record<string, unknown>), error: errors.length > 0 ? ts.formatDiagnostics(errors, formatHost) : null};
 }
 
 /**
  * `paths` and `typeRoots` as absolute paths, when one may come from a `${configDir}`. Inherited, that
- * would be the folder of the generated tsconfig. `options` has it filled in, as an absolute path.
+ * would be the folder of the generated tsconfig. `compilerOptions` has it filled in, as an absolute path.
  */
-function restatedPaths(options: TS.CompilerOptions & {pathsBasePath?: string}): {paths?: Record<string, string[]>; typeRoots?: string[]} {
+function restatedPaths(compilerOptions: Record<string, unknown>): {paths?: Record<string, string[]>; typeRoots?: string[]} {
+  const options = compilerOptions as TS.CompilerOptions & {pathsBasePath?: string};
   const {paths, typeRoots} = options;
   const base = options.baseUrl ?? options.pathsBasePath;
   const isRestated = paths && base && Object.values(paths).some((targets) => targets.some((target) => path.isAbsolute(target)));
