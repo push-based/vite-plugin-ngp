@@ -134,7 +134,7 @@ function staticImports(code) {
  * Runs the modules the dev server serves for `entries`, in that order, as a browser would for a
  * page that imports them in that order, and resolves to each entry's exports. Every module the
  * entries reach is written out with its imports pointed at the other files written, at the real
- * `@angular/*` packages, and at a stand-in for Vite's client.
+ * `@angular/*` packages, and at stand-ins for Vite's client and the plugin's.
  */
 async function run(server, entries) {
   const dir = path.join(root, '.run', String(runs++));
@@ -152,6 +152,8 @@ async function run(server, entries) {
       let target;
       if (specifier === '/@vite/client') {
         target = path.relative(from, path.join(dir, 'vite-client.mjs'));
+      } else if (specifier.endsWith('ngp:pending-updates')) {
+        target = path.relative(from, path.join(dir, 'pending-updates.mjs'));
       } else if (specifier.startsWith('/src/')) {
         // Without the `?t=` Vite adds to a module the watcher has reported.
         const module = specifier.split('?')[0];
@@ -174,6 +176,7 @@ async function run(server, entries) {
     path.join(dir, 'vite-client.mjs'),
     'export const createHotContext = () => ({on() {}, send() {}});\nexport const injectQuery = (url) => url;\n',
   );
+  await fs.writeFile(path.join(dir, 'pending-updates.mjs'), 'export const pending = new Set();\n');
   for (const url of entries) {
     await write(url);
   }

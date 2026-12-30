@@ -163,6 +163,13 @@ And three seconds after a page's last compile, the engine gives back what the co
 The start page of the demo with a warm cache, main process: 487 MB before, 380 MB now, and 423 MB with `fastCompile`
 (local, macOS, Apple M4 Max).
 
+## One question per page
+
+Angular's HMR code has every component import its update module as it loads. The plugin compiles a component again after
+an edit, so on the demo's start page 65 requests got 65 empty modules, on every load and on the reload that shows a class
+edit. The page now asks once which updates it missed (`component-updates.ts`), and only a component on that list imports
+one. The case the call is for still works: a template saved between the fetch of its component and its start.
+
 ## Three compilers, three workloads
 
 `bench/full-build` times the demo on GitHub's runners with the released compiler, full-send and Analog's `fastCompile`:
