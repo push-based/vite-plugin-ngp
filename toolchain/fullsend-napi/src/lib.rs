@@ -34,6 +34,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::styles::Styles;
 
+#[cfg(feature = "mimalloc")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OpenRequest {

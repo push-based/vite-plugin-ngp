@@ -25,5 +25,11 @@ napi-derive = "3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
+# bench/blood only: full-send allocates enough for the allocator to show in its compile time.
+mimalloc = { version = "0.1", default-features = false, optional = true }
+
+[features]
+mimalloc = ["dep:mimalloc"]
+
 [build-dependencies]
 napi-build = "2"
