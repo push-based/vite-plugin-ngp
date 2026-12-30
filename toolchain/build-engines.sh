@@ -74,7 +74,12 @@ for engine in "${engines[@]}"; do
       cp "$here/.cache/angular/Cargo.lock" "$here/fullsend-napi/Cargo.lock"
       # On macOS every copy of mimalloc uses the same thread-local slot, and Rolldown has a copy. This
       # gives ours a slot of its own.
-      [[ "$(uname -s)" == Darwin ]] && export CFLAGS="-DMI_HAS_TLS_SLOT=0"
+      # On Linux, mimalloc asks for huge pages, 2 MB each, and one that holds a little counts whole:
+      # 50 MB in a dev server. MI_NO_THP is its switch for that, for this copy alone.
+      case "$(uname -s)" in
+        Darwin) export CFLAGS="-DMI_HAS_TLS_SLOT=0" ;;
+        Linux) export CFLAGS="-DMI_NO_THP=1" ;;
+      esac
       # bench/blood only: mimalloc. FULLSEND_FEATURES= builds with the system's allocator.
       cargo build --manifest-path "$here/fullsend-napi/Cargo.toml" --release --lib --features "${FULLSEND_FEATURES-mimalloc}"
       cp "$CARGO_TARGET_DIR/release/$(dylib_name ng_fullsend)" "$out/fullsend-native/ng_fullsend.node"

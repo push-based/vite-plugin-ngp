@@ -161,8 +161,10 @@ edit. Every file of four apps also compiles to the same metadata, code, diagnost
 And once the dev server has been idle for three seconds after a compile, the engine gives back what the compiles left
 unused, and forgets the folders it listed and where each import led, as every edit makes it do anyway. mimalloc lets one
 thread at a time return pages to the system, so the last to do it waits for the others. The program is a few flat lists:
-14,000 allocations on the demo instead of 85,000. What's left is about 84 MB, of which 33 MB are the analyzer's parse
-trees and 17 MB four copies of Angular's DOM schema.
+14,000 allocations on the demo instead of 85,000. On Linux, mimalloc also asked for huge pages, and a 2 MB page that
+holds a little counts whole: 50 of the engine's 140 MB on CI (run 52858664384). `build-engines.sh` builds it without
+(`MI_NO_THP`). What's left is about 84 MB, of which 33 MB are the analyzer's parse trees and 17 MB four copies of
+Angular's DOM schema.
 
 The start page of the demo with a warm cache, main process: 487 MB before, 380 MB now, and 423 MB with `fastCompile`
 (local, macOS, Apple M4 Max).
