@@ -17,6 +17,8 @@ const sources = (dir) =>
     return /\.ts$/.test(file) && !/\.(spec|d)\.ts$/.test(file) ? [[file, readFileSync(file, 'utf8')]] : [];
   });
 const withoutIds = (json) => json?.replace(/"(\w*(?:id|Id|ID)s?)":(?:\d+|\[[\d,]*\])/g, '"$1":0');
+// Engines from before builds compiled ahead don't say whether they wrote a type-check block.
+const outputOf = ({wroteTcb, ...output}) => output;
 const files = sources(path.join(app, 'src'));
 let reference;
 for (const [name, engine] of engines.map((one) => one.split('='))) {
@@ -26,7 +28,7 @@ for (const [name, engine] of engines.map((one) => one.split('='))) {
       JSON.stringify({tsconfigPath: path.join(app, 'tsconfig.app.json'), rootDir: app, enableHmr, externalRuntimeStyles: enableHmr, supportJitMode: false, emitTcb: true}),
     );
     const results = await Promise.all(
-      files.map(async ([file, code]) => JSON.stringify([await compiler.processFile(file, code), await compiler.getTcbForFile(file, code), process.env.NO_METADATA ? null : withoutIds(await compiler.getMetadataForFile(file))])),
+      files.map(async ([file, code]) => JSON.stringify([outputOf(await compiler.processFile(file, code)), await compiler.getTcbForFile(file, code), process.env.NO_METADATA ? null : withoutIds(await compiler.getMetadataForFile(file))])),
     );
     compiler.close();
     ((reference ??= {})[enableHmr] ??= results);

@@ -8,6 +8,7 @@
 
 mod cached_fs;
 mod fingerprint;
+mod memory;
 mod metadata;
 mod pool;
 mod styles;
@@ -18,7 +19,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
-use futures::StreamExt;
+use futures::channel::mpsc::UnboundedReceiver;
+use futures::{FutureExt, StreamExt};
 use napi::bindgen_prelude::{Object, ToNapiValue};
 use napi::{Env, Error, Result};
 use napi_derive::napi;
@@ -106,7 +108,26 @@ pub struct ProcessedFile {
     pub map: Option<String>,
     /// JSON `NgDiagnostic[]`.
     pub diagnostics: String,
-    pub tcb_code: Option<String>,
+    /// Whether the file's type-check block is now at `tcbPath`.
+    pub wrote_tcb: bool,
+}
+
+/// Files `analyzeAhead` went through.
+#[napi(object)]
+pub struct ProgramFiles {
+    /// Those a compile can change.
+    pub angular: Vec<String>,
+    pub others: Vec<String>,
+}
+
+/// A module compiled from the text the analyzer has.
+#[napi(object)]
+pub struct CompiledFile {
+    pub content: String,
+    /// As `getMetadataForFile`.
+    pub metadata: Option<String>,
+    /// Null when the plugin has inline styles to compile first: `processFile` does the rest.
+    pub output: Option<ProcessedFile>,
 }
 
 /// Runs `work` on a compile thread, and gives JavaScript a promise of its result.
@@ -150,6 +171,7 @@ struct Compiler {
     /// preserved unless a component says otherwise, as the plugin's `typeCheckHybrid` has them.
     tcb_options: TransformOptions,
     tcb_cache: tcb::TcbCache,
+    tcb_writer: Arc<tcb::Writer>,
 }
 
 impl Compiler {
@@ -222,6 +244,7 @@ impl Compiler {
             compiled_tcbs: Mutex::default(),
             tcb_options,
             tcb_cache: tcb::TcbCache::default(),
+            tcb_writer: Arc::default(),
         })
     }
 
@@ -248,10 +271,10 @@ impl Compiler {
             .map_err(Error::from_reason)
     }
 
-    fn process_file(&self, file_path: &str, code: &str) -> Result<ProcessedFile> {
+    fn process_file(&self, file_path: &str, code: &str, tcb_path: Option<&Path>) -> Result<ProcessedFile> {
         let mut context = if self.prepare_chunk {
             let Some(metadata) = self.metadata(file_path)? else {
-                return Ok(ProcessedFile { code: None, map: None, diagnostics: "[]".into(), tcb_code: None });
+                return Ok(ProcessedFile { code: None, map: None, diagnostics: "[]".into(), wrote_tcb: false });
             };
             self.project.prepare_chunk(&CompilationChunk {
                 files: vec![metadata],
@@ -280,7 +303,14 @@ impl Compiler {
             .unwrap_or_default();
         let diagnostics = if diagnostics.is_empty() { "[]".into() } else { to_json(&diagnostics)? };
         let tcb_code = output.tcb.map(|tcb| tcb.code).filter(|_| self.emit_tcb);
-        if self.emit_tcb {
+        let wrote_tcb = match (tcb_path, &tcb_code) {
+            (Some(path), Some(code)) => {
+                self.tcb_writer.write(path.to_path_buf(), code.clone());
+                true
+            }
+            _ => false,
+        };
+        if self.emit_tcb && tcb_path.is_none() {
             self.compiled_tcbs
                 .lock()
                 .unwrap()
@@ -308,7 +338,7 @@ impl Compiler {
             code,
             map,
             diagnostics,
-            tcb_code: None,
+            wrote_tcb,
         })
     }
 }
@@ -331,6 +361,8 @@ pub struct FullSendCompiler {
     hmr: Option<Compiler>,
     /// The file `hmr` was last pointed at.
     hmr_entry: RefCell<Option<String>>,
+    /// The pass `analyzeAhead` started, until its last file is handed out.
+    ahead: Arc<Mutex<Option<(UnboundedReceiver<std::result::Result<CompilationChunk, String>>, pool::FewAnalyzerThreads)>>>,
 }
 
 impl FullSendCompiler {
@@ -376,6 +408,7 @@ impl FullSendCompiler {
             compiler: Some(Arc::new(compiler)),
             hmr,
             hmr_entry: RefCell::new(None),
+            ahead: Arc::default(),
         })
     }
 
@@ -396,26 +429,49 @@ impl FullSendCompiler {
         })
     }
 
-    /// Analyzes the whole program on the analyzer's threads, ahead of the compiles that read it.
-    /// A promise of the number of files; an update cancels the pass, which then ends early.
+    /// Starts analyzing the whole program on the analyzer's threads, ahead of the compiles that read
+    /// it. `analyzed` hands out its files as they're done. An update cancels the pass, which then
+    /// ends early.
     #[napi]
-    pub fn analyze_ahead<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
-        let mut chunks = self
+    pub fn analyze_ahead(&self) -> Result<()> {
+        let few = pool::use_few_analyzer_threads();
+        let chunks = self
             .project()?
             .analyzer()
             .analyze_optimized_core(get_global_pool().clone())
             .map_err(Error::from_reason)?;
+        *self.ahead.lock().unwrap() = Some((chunks, few));
+        Ok(())
+    }
+
+    /// The files `analyzeAhead` finished since the last call, at least one, or null when there are
+    /// no more.
+    #[napi(ts_return_type = "Promise<ProgramFiles | null>")]
+    pub fn analyzed<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        let ahead = self.ahead.clone();
         let (deferred, promise) = env.create_deferred()?;
         // Not a compile thread: this one only waits.
         std::thread::spawn(move || {
-            let files = futures::executor::block_on(async {
-                let mut files = 0u32;
-                while let Some(Ok(chunk)) = chunks.next().await {
-                    files += chunk.files.len() as u32;
+            let mut ahead = ahead.lock().unwrap();
+            let mut files = ProgramFiles { angular: Vec::new(), others: Vec::new() };
+            let mut add = |chunk: CompilationChunk| {
+                for file in chunk.files {
+                    // What ng-transform's compile returns early without.
+                    let unchanged = file.classes.is_empty() && file.signal_debug_names.is_empty();
+                    if unchanged { &mut files.others } else { &mut files.angular }.push(file.file_path);
                 }
-                files
-            });
-            deferred.resolve(move |_| Ok(files));
+            };
+            let first = ahead.as_mut().and_then(|(chunks, _)| futures::executor::block_on(chunks.next()));
+            let more = matches!(first, Some(Ok(_)));
+            if let Some(Ok(chunk)) = first {
+                add(chunk);
+                while let Some(Some(Ok(chunk))) = ahead.as_mut().map(|(chunks, _)| chunks.next().now_or_never().flatten()) {
+                    add(chunk);
+                }
+            } else {
+                *ahead = None;
+            }
+            deferred.resolve(move |_| Ok(more.then_some(files)));
         });
         Ok(promise)
     }
@@ -519,6 +575,26 @@ impl FullSendCompiler {
         Ok(())
     }
 
+    /// Compiles one module of a build's program, for a build that compiles it ahead: the text, the
+    /// metadata and the output in one call. With `tcbPath`, its type-check block goes there.
+    #[napi(ts_return_type = "Promise<CompiledFile>")]
+    pub fn compile_file<'env>(&self, env: &'env Env, file_path: String, tcb_path: Option<String>) -> Result<Object<'env>> {
+        let compiler = self.compiler()?.clone();
+        on_thread(env, move || {
+            let content = compiler.project.read_file(Path::new(&file_path)).map_err(Error::from_reason)?;
+            let analysis = compiler.metadata(&file_path)?;
+            let has_styles = compiler.host.is_some()
+                && analysis.iter().flat_map(|file| &file.classes).any(|class| {
+                    class.component.as_ref().is_some_and(|component| component.styles.as_ref().is_some_and(|styles| !styles.is_empty()))
+                });
+            let output = (!has_styles)
+                .then(|| compiler.process_file(&file_path, &content, tcb_path.as_deref().map(Path::new)))
+                .transpose()?;
+            let metadata = analysis.map(|file| to_json(&FileMetadata::new(&file, None))).transpose()?;
+            Ok(CompiledFile { content, metadata, output })
+        })
+    }
+
     /// Compiles one module on a compile thread. `stylesJson` is its compiled styles (styles.rs),
     /// needed with `transformStyles`.
     #[napi(ts_return_type = "Promise<ProcessedFile>")]
@@ -528,13 +604,14 @@ impl FullSendCompiler {
         file_path: String,
         code: String,
         styles_json: Option<String>,
+        tcb_path: Option<String>,
     ) -> Result<Object<'env>> {
         let compiler = self.compiler()?.clone();
         on_thread(env, move || {
             if let Some(json) = &styles_json {
                 compiler.styles.set(&file_path, from_json(json, "styles")?);
             }
-            compiler.process_file(&file_path, &code)
+            compiler.process_file(&file_path, &code, tcb_path.as_deref().map(Path::new))
         })
     }
 
@@ -546,6 +623,60 @@ impl FullSendCompiler {
     pub fn get_tcb_for_file<'env>(&self, env: &'env Env, file_path: String, code: Option<String>) -> Result<Object<'env>> {
         let compiler = self.compiler()?.clone();
         on_thread(env, move || compiler.type_check_block(&file_path, code))
+    }
+
+    /// Writes the type-check blocks of files a build doesn't compile, from the compile threads. In:
+    /// JSON `[file, where its block goes][]`. A promise of the paths: a file with nothing to check
+    /// has no block.
+    #[napi(ts_return_type = "Promise<Array<string>>")]
+    pub fn write_tcbs<'env>(&self, env: &'env Env, files_json: String) -> Result<Object<'env>> {
+        let compiler = self.compiler()?.clone();
+        let files: Vec<(String, PathBuf)> = from_json(&files_json, "type-check files")?;
+        let (deferred, promise) = env.create_deferred()?;
+        std::thread::spawn(move || {
+            let (done, finished) = std::sync::mpsc::channel();
+            let files = Arc::new(Mutex::new(files.into_iter()));
+            // The build's modules compile at the same time, and it waits for those.
+            for _ in 0..pool::size().div_ceil(4) {
+                let (compiler, files, done) = (compiler.clone(), files.clone(), done.clone());
+                pool::spawn(move || {
+                    let work = || -> std::result::Result<Vec<String>, String> {
+                        let mut written = Vec::new();
+                        loop {
+                            let Some((file, path)) = files.lock().unwrap().next() else { return Ok(written) };
+                            let block = compiler.type_check_block(&file, None).map_err(|error| error.reason.to_string())?;
+                            if let Some(code) = block {
+                                written.push(path.to_string_lossy().into_owned());
+                                compiler.tcb_writer.write(path, code);
+                            }
+                        }
+                    };
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+                        .unwrap_or_else(|_| Err("full-send panicked while type-checking".into()));
+                    drop(compiler);
+                    let _ = done.send(result);
+                });
+            }
+            drop((compiler, done));
+            match finished.iter().collect::<std::result::Result<Vec<_>, String>>() {
+                Ok(written) => deferred.resolve(move |_| Ok(written.concat())),
+                Err(error) => deferred.reject(Error::from_reason(error)),
+            }
+        });
+        Ok(promise)
+    }
+
+    /// Resolves once every type-check block handed to `compileFile`, `processFile` and `writeTcbs` is
+    /// on disk. The compiler can be closed before it is.
+    #[napi(ts_return_type = "Promise<void>")]
+    pub fn tcbs_written<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        let writer = self.compiler()?.tcb_writer.clone();
+        let (deferred, promise) = env.create_deferred()?;
+        std::thread::spawn(move || match writer.finish() {
+            Ok(()) => deferred.resolve(|_| Ok(())),
+            Err(error) => deferred.reject(Error::from_reason(error)),
+        });
+        Ok(promise)
     }
 
     /// The update module for one component, as TypeScript, or null with HMR off or for a class
@@ -580,18 +711,25 @@ impl FullSendCompiler {
             .map_err(Error::from_reason)
     }
 
-    /// Drops the project. Every later call throws. A thread frees what it held, which takes a tenth
-    /// of a second for 5,000 components, and at the end of a build nothing needs to wait for it.
-    #[napi]
-    pub fn close(&mut self) {
+    /// Drops the project. Every later call throws. A thread frees what it held, which takes a few
+    /// tenths of a second for 20,000 files: the promise resolves once the memory is back with the
+    /// system (`memory`). At the end of a build nothing needs to wait for it.
+    #[napi(ts_return_type = "Promise<void>")]
+    pub fn close<'env>(&mut self, env: &'env Env) -> Result<Object<'env>> {
         let compiler = self.compiler.take();
         let hmr = self.hmr.take();
         for project in compiler.iter().map(|c| &c.project).chain(hmr.iter().map(|c| &c.project)) {
             project.analyzer().cancel_current_analysis();
         }
-        if compiler.is_some() {
-            std::thread::spawn(move || drop((compiler, hmr)));
-        }
+        let (deferred, promise) = env.create_deferred()?;
+        std::thread::spawn(move || {
+            if compiler.is_some() {
+                drop((compiler, hmr));
+                memory::give_back();
+            }
+            deferred.resolve(|_| Ok(()));
+        });
+        Ok(promise)
     }
 }
 

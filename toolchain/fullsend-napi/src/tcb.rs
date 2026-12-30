@@ -10,8 +10,8 @@
 //! is named on it.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
 
 use ng_analyze::analyzer::class_data::{ComponentData, DecoratorData};
 use ng_analyze::query::QueryContext;
@@ -41,6 +41,61 @@ struct CachedTcb {
     content: String,
     code: Option<String>,
     dependencies: HashSet<FileId>,
+}
+
+/// Writes a build's blocks behind the compiles. A big app has thousands, and creating that many files
+/// makes the compile threads wait for the file system, with the whole analysis in memory.
+#[derive(Default)]
+pub struct Writer {
+    state: Mutex<Writes>,
+    idle: Condvar,
+}
+
+#[derive(Default)]
+struct Writes {
+    queue: Vec<(PathBuf, String)>,
+    /// Threads at work. Each ends when the queue is empty.
+    threads: usize,
+    /// The folders that exist by now.
+    folders: HashSet<PathBuf>,
+    error: Option<String>,
+}
+
+/// The file system takes turns, so more don't help.
+const WRITERS: usize = 4;
+
+impl Writer {
+    pub fn write(self: &Arc<Self>, path: PathBuf, code: String) {
+        let mut state = self.state.lock().unwrap();
+        state.queue.push((path, code));
+        if state.threads < WRITERS {
+            state.threads += 1;
+            let writer = self.clone();
+            std::thread::spawn(move || writer.work());
+        }
+    }
+
+    fn work(&self) {
+        let mut state = self.state.lock().unwrap();
+        while let Some((path, code)) = state.queue.pop() {
+            let folder = path.parent().filter(|folder| !state.folders.contains(*folder)).map(Path::to_path_buf);
+            drop(state);
+            let result = folder.as_ref().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, code));
+            state = self.state.lock().unwrap();
+            state.folders.extend(folder);
+            if let Err(error) = result {
+                state.error.get_or_insert_with(|| format!("Cannot write {}: {error}", path.display()));
+            }
+        }
+        state.threads -= 1;
+        self.idle.notify_all();
+    }
+
+    /// Waits for the last block, and reports the first that couldn't be written.
+    pub fn finish(&self) -> Result<(), String> {
+        let state = self.idle.wait_while(self.state.lock().unwrap(), |state| state.threads > 0).unwrap();
+        state.error.clone().map_or(Ok(()), Err)
+    }
 }
 
 /// `<ng-content>` selectors of source-file components, as `DependencySelectorsCache`.

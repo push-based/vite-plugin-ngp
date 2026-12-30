@@ -55,11 +55,20 @@ impl CachedFs {
                 };
                 entries.insert(entry.file_name(), kind);
             }
-            Ok(Folder { real: std::fs::canonicalize(path)?, entries })
+            Ok(Folder { real: self.real_folder(path)?, entries })
         };
         let folder = list().ok().map(Arc::new);
         self.folders.write().unwrap().insert(path.to_path_buf(), folder.clone());
         folder
+    }
+
+    /// A folder's real path: its name in its parent's, unless it's a link. A system call finds the
+    /// real path of every folder above it again.
+    fn real_folder(&self, path: &Path) -> Result<PathBuf> {
+        match (self.entry(path), path.file_name()) {
+            (Some((parent, Kind::Dir)), Some(name)) => Ok(parent.real.join(name)),
+            _ => std::fs::canonicalize(path),
+        }
     }
 
     /// The folder of `path` and what `path` is in it, when that's a plain file or folder.

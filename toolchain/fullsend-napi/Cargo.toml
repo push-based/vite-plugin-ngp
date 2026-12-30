@@ -30,9 +30,11 @@ siphasher = "1"
 
 # bench/blood only: full-send allocates enough for the allocator to show in its compile time.
 mimalloc = { version = "0.1", default-features = false, optional = true }
+# `mi_collect`: memory.rs.
+libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"], optional = true }
 
 [features]
-mimalloc = ["dep:mimalloc"]
+mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
 
 [build-dependencies]
 napi-build = "2"
