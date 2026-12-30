@@ -115,6 +115,11 @@ export interface Analyzer {
    * module specifiers and read the tsconfig's file list again, which `Changed` doesn't.
    */
   invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]): Promise<string[]>;
+  /**
+   * Replaces the tsconfig's files as what the program starts from. Resolves to every file whose
+   * analysis is now stale: none when they're the same files in the same order.
+   */
+  setEntryPoints(files: string[]): Promise<string[]>;
   getTsFileForTemplate(templatePath: string): Promise<{tsFilePath: string}[] | null>;
   /** Each path as the analyzer's results spell it: with symlinks resolved, for one. */
   canonicalPaths?(paths: string[]): Promise<string[]>;
@@ -125,6 +130,11 @@ export interface Analyzer {
    * then ends early without an error.
    */
   analyzeOptimized(): AsyncIterable<{files: unknown[]}>;
+  /**
+   * Not ngp's: `analyzeWhatsAsked` adds it. Analyzes files on the engine's threads, so that
+   * `getMetadataForFile` doesn't have to do it on Node's. Safe beside edits and everything else.
+   */
+  analyzeFiles?(files: string[]): Promise<void>;
   close(): void;
 }
 
