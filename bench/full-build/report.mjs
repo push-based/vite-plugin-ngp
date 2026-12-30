@@ -12,6 +12,7 @@ const LABELS = {
   'full-send': 'full-send, tsgo check',
   'full-send-tsrs': 'full-send, tsrs check',
   'full-send-unchecked': 'full-send, no type check',
+  'full-send-small-pages': 'full-send, tsrs check, no huge pages',
   'analog-browser': "Analog's fastCompile, browser only: no type check",
   'full-send-tsrs-browser': 'full-send, browser only, tsrs check',
 };

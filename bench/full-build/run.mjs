@@ -31,9 +31,9 @@ const {values: args} = parseArgs({
     rounds: {type: 'string', default: '3'},
     offset: {type: 'string', default: '0'},
     out: {type: 'string'},
-    only: {type: 'string', default: 'analog,ngp,full-send-tsrs,full-send-unchecked'},
+    only: {type: 'string', default: 'analog,ngp,full-send-tsrs,full-send-small-pages'},
     edits: {type: 'string', default: '8'},
-    builds: {type: 'string'},
+    builds: {type: 'string', default: '0'},
   },
 });
 if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next));
@@ -44,6 +44,7 @@ const VARIANTS = {
   'full-send': {root: args.next, options: "compiler: 'full-send', "},
   'full-send-tsrs': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", compared: true},
   'full-send-unchecked': {root: args.next, options: "compiler: 'full-send', typeCheck: false, ", check: false, serves: true},
+  'full-send-small-pages': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", env: {MIMALLOC_ALLOW_THP: '0'}, serves: true},
   // The browser bundle alone.
   'analog-browser': {root: args.today, config: 'vite.config.analog.mts', check: false, browserOnly: ['  builder: {},\n', '']},
   'full-send-tsrs-browser': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", browserOnly: ["ssr: { allowedHosts: ['localhost'] }", 'ssr: false']},
@@ -185,11 +186,11 @@ if (Number(args.edits)) {
   const variants = ids
     .filter((id) => VARIANTS[id].compared || VARIANTS[id].serves)
     .map((id) => {
-      const {root, app, options} = VARIANTS[id];
+      const {root, app, options, env} = VARIANTS[id];
       const config = `vite.config.bench-serve-${id}.mts`;
       const source = fs.readFileSync(path.join(import.meta.dirname, `vite.config.serve-${options ? 'ngp' : 'analog'}.mts`), 'utf8');
       fs.writeFileSync(path.join(app, config), options ? replaceOnce(source, 'ngp({ ', `ngp({ ${options}`) : source);
-      return {id, root, app, config};
+      return {id, root, app, config, env};
     });
   await serveAll({
     variants,

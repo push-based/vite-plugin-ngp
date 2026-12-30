@@ -31,9 +31,11 @@ function held(pid) {
   const files = {};
   const regions = [];
   let region;
+  let huge = 0;
   for (const line of fs.readFileSync(`/proc/${pid}/smaps`, 'utf8').split('\n')) {
     const head = /^([0-9a-f]+)-([0-9a-f]+) \S+ \S+ \S+ (\d+)\s*(.*)$/.exec(line);
     if (head) region = {size: (parseInt(head[2], 16) - parseInt(head[1], 16)) / 2 ** 20, name: head[4]};
+    huge += Number(/^AnonHugePages:\s+(\d+) kB/.exec(line)?.[1] ?? 0) / 1024;
     const rss = /^Rss:\s+(\d+) kB/.exec(line);
     if (!rss || rss[1] === '0') continue;
     const mb = Number(rss[1]) / 1024;
@@ -44,6 +46,8 @@ function held(pid) {
   const sum = (list) => round(list.reduce((total, [mb]) => total + mb, 0));
   return {
     files: Object.fromEntries(Object.entries(files).filter(([, mb]) => mb > 1).map(([name, mb]) => [name, round(mb)])),
+    huge: round(huge),
+    hugePages: fs.readFileSync('/sys/kernel/mm/transparent_hugepage/enabled', 'utf8').trim(),
     small: sum(regions.filter(([, size]) => size < 4)),
     medium: sum(regions.filter(([, size]) => size >= 4 && size < 64)),
     large: sum(regions.filter(([, size]) => size >= 64)),
@@ -53,11 +57,11 @@ function held(pid) {
 }
 
 /** One run of the server. `edits` is how often each of the two files is edited. */
-async function session({root, app, config, cache, edits, memory, browser, openApp}) {
+async function session({root, app, config, cache, edits, memory, browser, openApp, env}) {
   const started = Date.now();
   const server = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--config', config, '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
     cwd: app,
-    env: {...process.env, NO_COLOR: '1', CACHE_DIR: cache},
+    env: {...process.env, NO_COLOR: '1', CACHE_DIR: cache, ...env},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -116,12 +120,12 @@ export async function serveAll({variants, rounds, offset, edits, memory, onSampl
   try {
     for (let round = 0; round < rounds; round++) {
       for (let n = 0; n < variants.length; n++) {
-        const {id, root, app, config} = variants[(offset + round + n) % variants.length];
+        const {id, root, app, config, env} = variants[(offset + round + n) % variants.length];
         const cache = path.join(root, `node_modules/.vite/bench-serve-${id}`);
         fs.rmSync(cache, {recursive: true, force: true});
         const run = (edits) => {
           edit(root, {template: 1, code: 2});
-          return session({root, app, config, cache, edits, memory, browser, openApp});
+          return session({root, app, config, cache, edits, memory, browser, openApp, env});
         };
         onSample(id, {round, cold: await run(0), warm: await run(edits)});
         restore();
