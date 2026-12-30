@@ -6,6 +6,7 @@
 // node run.mjs --today <checkout> --next <checkout> --rounds 3 --offset 0 --out result.json
 //   --today  the app as its repository has it, installed with `npm ci`. This puts it on Analog.
 //   --next   the app after pin.mjs, with the packed plugin
+//   --only   the variants to build, with commas between them
 import {execFileSync, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
@@ -21,6 +22,7 @@ const {values: args} = parseArgs({
     rounds: {type: 'string', default: '3'},
     offset: {type: 'string', default: '0'},
     out: {type: 'string'},
+    only: {type: 'string'},
   },
 });
 if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next));
@@ -30,8 +32,12 @@ const VARIANTS = {
   'full-send': {root: args.next, options: "compiler: 'full-send', "},
   'full-send-tsrs': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', "},
   'full-send-unchecked': {root: args.next, options: "compiler: 'full-send', typeCheck: false, ", check: false},
+  // The browser bundle alone.
+  'analog-browser': {root: args.today, config: 'vite.config.analog.mts', check: false, browserOnly: ['  builder: {},\n', '']},
+  'full-send-tsrs-browser': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", browserOnly: ["ssr: { allowedHosts: ['localhost'] }", 'ssr: false']},
 };
-const ids = Object.keys(VARIANTS).filter((id) => VARIANTS[id].root);
+const only = args.only?.split(',');
+const ids = Object.keys(VARIANTS).filter((id) => VARIANTS[id].root && (!only || only.includes(id)));
 
 function replaceOnce(text, from, to) {
   if (text.split(from).length !== 2) throw new Error(`expected one ${JSON.stringify(from)} in the app's Vite config`);
@@ -47,6 +53,7 @@ for (const [id, variant] of Object.entries(VARIANTS)) {
   let config = fs.readFileSync(path.join(variant.app, variant.config ?? 'vite.config.mts'), 'utf8');
   config = replaceOnce(config, "'node_modules/.vite/marketplace'", `'node_modules/.vite/bench-${id}'`);
   config = replaceOnce(config, "'dist/apps/marketplace'", `'dist/bench-${id}'`);
+  if (variant.browserOnly) config = replaceOnce(config, ...variant.browserOnly);
   if (variant.options) config = replaceOnce(config, '    ngp({', `    ngp({ ${variant.options}`);
   fs.writeFileSync(path.join(variant.app, `vite.config.bench-${id}.mts`), config);
 }
@@ -82,7 +89,7 @@ function bundleSeconds(output) {
 }
 
 async function build(id) {
-  const {root, app, dist, cache} = VARIANTS[id];
+  const {root, app, dist, cache, browserOnly} = VARIANTS[id];
   fs.rmSync(dist, {recursive: true, force: true});
   fs.rmSync(cache, {recursive: true, force: true});
   const started = performance.now();
@@ -105,7 +112,7 @@ async function build(id) {
   clearInterval(sampler);
   const [browser, server] = bundleSeconds(output);
   const check = output.match(/type-check: no errors \((\d+) ms\)/)?.[1];
-  if (code !== 0 || server === undefined || (!check && VARIANTS[id].check !== false)) {
+  if (code !== 0 || browser === undefined || (server === undefined) !== Boolean(browserOnly) || (!check && VARIANTS[id].check !== false)) {
     console.log(output.slice(-4000));
     throw new Error(`${id}: exit ${code}, or a bundle or the type check is missing from its output`);
   }
@@ -137,13 +144,13 @@ for (let round = 0; round < Number(args.rounds); round++) {
     (result.builds[id] ??= []).push(sample);
     result.output[id] = outputHash(id);
     console.log(
-      `round ${round + 1} ${id}: ${sample.seconds.toFixed(1)} s (browser ${sample.browser}, server ${sample.server}, check ${sample.checkSeconds?.toFixed(1) ?? 'none'}), ${sample.peakMB} MB`,
+      `round ${round + 1} ${id}: ${sample.seconds.toFixed(1)} s (browser ${sample.browser}, server ${sample.server ?? 'none'}, check ${sample.checkSeconds?.toFixed(1) ?? 'none'}), ${sample.peakMB} MB`,
     );
     if (args.out) fs.writeFileSync(args.out, JSON.stringify(result, null, 2));
   }
 }
-const reference = result.output['ngp'].hash;
-for (const id of ids.filter((id) => id.startsWith('full-send'))) {
+const reference = result.output['ngp']?.hash;
+for (const id of ids.filter((id) => reference && id.startsWith('full-send') && !VARIANTS[id].browserOnly)) {
   const same = result.output[id].hash === reference;
   console.log(`${id}'s output ${same ? 'is identical to' : 'DIFFERS from'} ngp's (${result.output[id].files} files)`);
   if (!same) process.exitCode = 1;
