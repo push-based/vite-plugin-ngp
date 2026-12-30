@@ -5,7 +5,7 @@ This is the first crate, `ng-shadow-css`, which scopes component styles. It live
 
 ## Result
 
-The port gives the same output as Angular's crate and takes 1/14 to 1/54 of its time. **That is the algorithm, not the
+The port gives the same output as Angular's crate and is 14 to 65 times as fast. **That is the algorithm, not the
 language:** the same algorithm in Rust is as fast.
 
 One thread, median time for all stylesheets, 30 Dec 2026, Apple M4 Max, Blood 0.0.28:
@@ -23,7 +23,7 @@ One thread, median time for all stylesheets, 30 Dec 2026, Apple M4 Max, Blood 0.
   4% faster and 21% slower.
 - Blood does beat Rust on the system allocator, by 13–18% with one thread and by up to half with four. mimalloc gives
   Rust most of that.
-- The first twin was 12–15% slower than Blood. It built a new substring searcher on every call; keeping them closed the
+- Blood took 14–15% less time than the first twin, which built a new substring searcher on every call; keeping them closed the
   gap. Compare tuned code with tuned code.
 - Blood's time includes a copy of the output through the C interface, which matters most for small stylesheets.
 - Other programs kept the machine at a load of about 9 of 14 cores. The engines ran in turns, so all had the same load.
