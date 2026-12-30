@@ -1008,11 +1008,6 @@ code {
   margin: 0 0 var(--space-8);
 }
 
-/* The note on which release these docs describe sits close under the hero. */
-.section--tight {
-  padding-block: var(--space-8) 0;
-}
-
 /* A section the page links to stops below the sticky header. */
 .section[id] {
   scroll-margin-top: var(--space-16);
