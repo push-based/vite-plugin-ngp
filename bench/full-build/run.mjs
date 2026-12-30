@@ -33,7 +33,7 @@ const {values: args} = parseArgs({
     out: {type: 'string'},
     only: {type: 'string', default: 'analog,ngp,full-send-tsrs,full-send-unchecked'},
     edits: {type: 'string', default: '8'},
-    builds: {type: 'string', default: '0'},
+    builds: {type: 'string'},
   },
 });
 if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next));
