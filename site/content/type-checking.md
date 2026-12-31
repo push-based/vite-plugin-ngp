@@ -80,7 +80,7 @@ npm install -D tsrs
 ngp({typeChecker: 'tsrs'})
 ```
 
-The plugin lists tsrs only as an optional peer dependency, so your app picks the version; the plugin was written against 0.16.0-ts7.1.0-dev.20260929. Without it, the check reports one error naming the option and the install command, in the terminal and the overlay in dev, and `vite build` fails with it. Each checker keeps its own incremental build info, so switching never reads the other's.
+The plugin lists tsrs only as an optional peer dependency, so your app picks the version; its tests run on 7.1.0, the first stable release. Take that or a newer one: [a preview reported errors that weren't there](type-checking#a-preview-of-tsrs-can-report-false-errors). Without it, the check reports one error naming the option and the install command, in the terminal and the overlay in dev, and `vite build` fails with it. Each checker keeps its own incremental build info, so switching never reads the other's.
 
 **What it buys.** On the repo's bench, from writing a template type error until the dev server's terminal names it, and from removing it until the terminal reports the app clean. Medians of 10 edits per app after 2 warm-ups, on GitHub's 4-core runners on 21 December 2026, one runner per app, with the results in `bench/results/2026-12-21-runner-22.3.x-standalone-*.json` ([Performance](performance#type-errors-in-the-dev-server)):
 
@@ -95,10 +95,13 @@ At 5,000 components tsrs takes about a second off every check, half the time fro
 
 **Where it's weak.**
 
-- **It's pre-1.0.** tsrs is a port in progress, with issues disabled on its repository. It tracks TypeScript 7.1's development branch where `tsgo` is pinned at 7.0.2, so a diagnostic can differ between the two: the same code can pass one and fail the other, or get a different message. The plugin's tests only pin the four planted errors. It has happened on a real app: on [Bitwarden's web vault](benchmarks-bitwarden), tsrs reports TS7022 on a field `tsgo` accepts, and `vite build` fails with it. If tsrs reports an error `tsgo` doesn't, go back to `tsgo`.
-- **No Intel Mac.** tsrs ships its binary in a per-platform package: macOS on Apple silicon, and Linux x64 and arm64, glibc and musl. On an Intel Mac the check reports that the platform isn't supported.
-- **Another binary.** The package is a Node launcher plus a native binary, 24 MB on macOS arm64, next to the 26 MB `tsgo` the plugin already installs.
+- **It's a port, and a TypeScript minor ahead.** tsrs 7.1.0 follows TypeScript 7.1 where `tsgo` is pinned at 7.0.2, and issues are disabled on its repository. So a diagnostic can differ between the two: the same code can pass one and fail the other, or get a different message. The plugin's tests only pin the four planted errors. It has happened on a real app: on [Bitwarden's web vault](benchmarks-bitwarden), the 0.16 preview reported TS7022 on a field `tsgo` accepts, and `vite build` failed with it. If tsrs reports an error `tsgo` doesn't, go back to `tsgo`.
+- **Another binary.** The package is a Node launcher plus a native binary, 25 MB on macOS arm64, next to the 26 MB `tsgo` the plugin already installs.
 - **The check is still whole-program.** tsrs changes the process that runs it, not the shape: every check still loads the whole program, and the 300 ms wait before it starts is the same.
+
+### A preview of tsrs can report false errors
+
+tsrs 0.16.0-ts7.1.0-dev.20260929, the version this plugin was tested with until 31 December 2026, can report a type error in correct code when the machine is busy. It happens rarely, and the next check comes out right. We ran it without the plugin on OpenProject's frontend, on GitHub's four-core runners with every core loaded: 3 of 630 checks had an error the others didn't. 7.1.0 and 7.1.1 gave the same answer in all 480 checks each. That doesn't prove they always do. If a build fails with an error that a second build doesn't have, check which tsrs you have with `npx tsrs --version`.
 
 ## How it works
 
