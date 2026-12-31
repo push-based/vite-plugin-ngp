@@ -2045,6 +2045,20 @@ Making every hash again after each edit cost a large app more than the edit: on 
 
 **Revisit when** ngp's analyzer can restore its own state, or somebody misses the first class edit's half second more than the memory.
 
+## 160. Keep the type-check blocks of the whole program between starts
+
+*31 December 2026. Extends 155 and 159.*
+
+**Decision.** The dev server keeps the type-check block of every file in the program, with the closure hash of decision 148 and a hash of each of the file's templates ([kept-blocks.ts](../packages/vite-plugin-ngp/src/kept-blocks.ts)). The first check of the next server takes the blocks where all of those match. It writes them once the server has been quiet for three seconds, and only when there's one the cache doesn't have.
+
+**Why.** Since decision 159 a restarted server serves its page without an analysis, and then the first type check analyzed the rest of the program to make its blocks. In an app whose start page is a small part of it, that's more work than the page. On GitHub runners with 4 cores, medians of 7, a restarted server on Squidex holds 554 MB instead of 753 once the first check is done, for 4.1 s of processor time instead of 6.5, and 628 MB instead of 762 after ten edits. Kavita, Paperless-ngx, OpenProject, Super Productivity and Bitwarden come out level. The page itself is there no sooner on any of them, and a cold start costs the same ([run 53039684848](https://github.com/push-based/vite-plugin-ngp/actions/runs/53039684848)).
+
+The tests make eleven kinds of edits, each while a server runs and while none does, and compare every block with a fresh server's. Five faults put into the code on purpose were each caught.
+
+**Cost.** The blocks of the page's files are in the cache twice, here and with their modules. One changed file makes the server write its whole entry of 500 again.
+
+**Revisit when** ngp's analyzer can restore its own state, which would make this and 159 unnecessary.
+
 ## 164. Ask again about components that had no NgModule
 
 *1 January 2027.*
