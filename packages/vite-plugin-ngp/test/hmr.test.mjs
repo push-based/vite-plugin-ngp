@@ -32,6 +32,7 @@ export class App {
 }
 `;
 const TEMPLATE = (field, text = 'Count') => `<p>${text}: {{ ${field}() }}</p>\n`;
+const BADGE = "import {Component} from '@angular/core';\n\n@Component({selector: 'app-badge', templateUrl: './badge.html'})\nexport class Badge {}\n";
 
 let root;
 let server;
@@ -65,6 +66,11 @@ before(async () => {
   );
   await fs.writeFile(path.join(root, 'src/app.ts'), COMPONENT('count'));
   await fs.writeFile(path.join(root, 'src/app.html'), TEMPLATE('count'));
+  // A component of its own, and a module that imports it the way a lazy route's component would:
+  // the page loads it only after an edit has updated the component in place.
+  await fs.writeFile(path.join(root, 'src/badge.ts'), BADGE);
+  await fs.writeFile(path.join(root, 'src/badge.html'), '<b>one</b>\n');
+  await fs.writeFile(path.join(root, 'src/lazy.ts'), "import {Badge} from './badge';\n\nexport const lazy = Badge;\n");
 
   server = await createServer({
     root,
@@ -77,7 +83,7 @@ before(async () => {
     server: {middlewareMode: true, ws: false},
   });
   // Edits made before the watcher has seen the files would go unreported.
-  await until(() => server.watcher.getWatched()[path.join(root, 'src')]?.includes('app.html'));
+  await until(() => ['app.html', 'badge.html'].every((f) => server.watcher.getWatched()[path.join(root, 'src')]?.includes(f)));
   const hot = server.environments.client.hot;
   const send = hot.send.bind(hot);
   hot.send = (payload, ...rest) => {
@@ -86,6 +92,7 @@ before(async () => {
   };
   // Puts the component in the client's module graph, as a page load would.
   await server.environments.client.transformRequest('/src/app.ts');
+  await server.environments.client.transformRequest('/src/badge.ts');
 });
 
 after(async () => {
@@ -154,6 +161,21 @@ test('a template-only edit updates the component in place', async () => {
   await settle(() => updates().length > 0);
   assert.deepEqual(updates().map((p) => decodeURIComponent(p.data.id)), ['src/app.ts@App']);
   assert.equal(reloads().length, 0);
+});
+
+test('a module the page imports after an in-place update imports the same copy of the component', async () => {
+  sent = [];
+  await write('badge.html', '<b>two</b>\n');
+  await settle(() => updates().length > 0);
+  assert.deepEqual(updates().map((p) => decodeURIComponent(p.data.id)), ['src/badge.ts@Badge']);
+  // The page patched the module it has. A later import that names it by another URL, as Vite's
+  // ?t= for an HMR update does, makes the browser run the file again: a second Badge class, which
+  // later edits don't reach (issue 281).
+  const lazy = (await server.environments.client.transformRequest('/src/lazy.ts')).code;
+  assert.match(lazy, /from "\/src\/badge\.ts"/);
+  assert.doesNotMatch(lazy, /badge\.ts\?t=/);
+  // A full load still gets the edit.
+  assert.match((await server.environments.client.transformRequest('/src/badge.ts')).code, /two/);
 });
 
 test('a template written just before its class reloads once, with no update', async () => {
