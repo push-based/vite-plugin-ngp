@@ -21,6 +21,7 @@ ng-analyze = { path = "../.cache/angular/packages/compiler-cli/preprocessor/ng-a
 futures = "0.3"
 napi = { version = "3", features = ["napi4"] }
 napi-derive = "3"
+hashbrown = { version = "0.17", default-features = false }
 # What tells two declarations apart: see src/scopes.rs.
 serde_json = "1"
 siphasher = "1"
