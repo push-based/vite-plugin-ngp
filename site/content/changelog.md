@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 31 December 2026
+
+### Fixes
+
+- In the dev server, a lazy route opened after a template edit no longer loads a second copy of the edited component. The page logged NG0912, and later edits showed on one route only, until a reload. [#281](https://github.com/push-based/vite-plugin-ngp/issues/281), [Component HMR](how-it-works#component-hmr)
+
 ## 30 December 2026
 
 ### This site
