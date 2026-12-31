@@ -28,6 +28,30 @@ interface Engine extends DeclarationsEngine {
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
 }
 
+/** The program that `readProgram` started to read. */
+export interface ReadingProgram {
+  binding: Engine & Required<Pick<Engine, 'ProgramFiles'>>;
+  files: ProgramFiles;
+  /** Never rejects: a program that can't be read has no entry points to give. */
+  read: Promise<void>;
+}
+
+/**
+ * Starts to read the program on the engine's threads, for `analyzeWhatsAsked`. It needs nothing but
+ * the engine, so it goes on while Node loads Angular's compiler.
+ *
+ * `record` is a file that keeps what was read, so the next start only looks at what changed since.
+ * Null when the engine has no `ProgramFiles`: one built by an older toolchain.
+ */
+export function readProgram(nativeBinding: string, tsconfig: string, record: string): ReadingProgram | null {
+  const binding = createRequire(import.meta.url)(nativeBinding) as Engine;
+  if (!binding.ProgramFiles) {
+    return null;
+  }
+  const files = new binding.ProgramFiles(tsconfig, record);
+  return {binding: binding as ReadingProgram['binding'], files, read: files.read().catch(() => files.close())};
+}
+
 /** Each is looked up on Node's thread before the engine takes over, so a page's requests come between. */
 const FILES_AT_ONCE = 200;
 
@@ -41,25 +65,18 @@ const FILES_AT_ONCE = 200;
  * analyzing anything, and they become the entry points, in program order: the analyzer then finds
  * the same NgModules in the same order. Nothing is analyzed before that's done.
  *
- * `record` is a file that keeps what was read, so the next start only looks at what changed since.
  * `options` are the tsconfig's compiler options, for `scanImports`.
  *
- * Resolves the analyzer's questions as before, entry points and all, when the program can't be
- * read, or when the engine has no `ProgramFiles`: one built by an older toolchain.
+ * Resolves the analyzer's questions as before, entry points and all, when the program can't be read.
  */
-export function analyzeWhatsAsked(analyzer: Analyzer, nativeBinding: string, tsconfig: string, record: string, options: Record<string, unknown> = {}): Analyzer {
-  const binding = createRequire(import.meta.url)(nativeBinding) as Engine;
-  if (!binding.ProgramFiles) {
-    return analyzer;
-  }
-  const program = new binding.ProgramFiles(tsconfig, record);
+export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, read}: ReadingProgram, options: Record<string, unknown> = {}): Analyzer {
   /** Makes the current entry points the analyzer's, at once. Resolves to the files that makes stale. */
   const setEntryPoints = async (): Promise<string[]> => {
     const files = program.entryPoints();
     return files ? analyzer.setEntryPoints(files) : [];
   };
   // Closed, it has no entry points to give, and the analyzer keeps the tsconfig's.
-  const ready = program.read().then(setEntryPoints).then(() => {}, () => program.close());
+  const ready = read.then(setEntryPoints).then(() => {}, () => program.close());
   /** Both sides take an edit in the same tick, so no question is answered between the two. */
   const follow = async (stale: Promise<string[]>, changed: boolean): Promise<string[]> => {
     const more = changed ? setEntryPoints() : [];
