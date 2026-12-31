@@ -1148,6 +1148,11 @@ export class NgpCompiler {
     return encodeURIComponent(`${file}@${className}`);
   }
 
+  /** For when a page has loaded or an edit is done: gives back the memory that compiling left unused. */
+  trim(): void {
+    void this.analyzer.trim?.();
+  }
+
   close(): void {
     void this.analyzer.close();
   }

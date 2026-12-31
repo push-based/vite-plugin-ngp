@@ -394,6 +394,10 @@ const PENDING_EDIT_MS = 1000;
  */
 const MOST_THREADS = 8;
 
+/** When a dev server that has compiled something is idle, and how long it's waited for. */
+const QUIET_MS = 3000;
+const MAX_WAIT_MS = 60_000;
+
 export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   const replacements: Replacements = {byFile: new Map(), byReplacement: new Map()};
   const compiler = compilerPlugin(options, replacements);
@@ -553,6 +557,17 @@ function compilerPlugin(
   const watchedResources = new Set<string>();
   /** Requests and compiles in flight: the first type-check waits until there are none. */
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
+  /** Compilers that have worked since the server was last idle. */
+  const untrimmed = new Set<NgpCompiler>();
+  const trimWhenIdle = (ngp: NgpCompiler) => {
+    if (!untrimmed.has(ngp)) {
+      untrimmed.add(ngp);
+      void activity.whenIdle(MAX_WAIT_MS, QUIET_MS).then(() => {
+        untrimmed.delete(ngp);
+        ngp.trim();
+      });
+    }
+  };
   let typeCheckOverlay = false;
   let buildCheck: Promise<TypeCheckResult | null> | null = null;
   /**
@@ -1346,6 +1361,9 @@ function compilerPlugin(
           result = await ngp.transform(file, code, at);
         } finally {
           compiling();
+        }
+        if (serve && !testing && ngp instanceof NgpCompiler) {
+          trimWhenIdle(ngp);
         }
         if (debug) {
           const ms = (performance.now() - start).toFixed(1);
