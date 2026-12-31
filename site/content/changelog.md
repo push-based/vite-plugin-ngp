@@ -9,6 +9,11 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 31 December 2026
 
+### Dev server
+
+- **In an app built from NgModules, an edit no longer compiles every component of the module again.** A method added to one component used to invalidate each component that can use it. The plugin now compiles only the files whose output can differ. On OpenProject, whose frontend works that way, a class edit went from 8.6 s to 1.1 s until the whole start page was served again, measured on a Mac. [Editing a component that an NgModule declares](how-it-works#editing-a-component-that-an-ngmodule-declares)
+- The dev server of such an app starts sooner and holds less memory, because its components share one copy of what the module declares. OpenProject's start page took 7.0 s to serve cold instead of 11.6 s, with 4.6 GB instead of 6.6 GB. Apps of standalone components see little of this.
+
 ### Builds
 
 - A cached build no longer reports NG8011 by slots a component used to have. The warning says that content won't land in its `<ng-content>` slot because a control flow block is in the way, and it depends on the other component's template. The output cache didn't look there: after an edit to that component's slots, `vite build` and Vitest kept the old warning, or left out a new one, until the file that uses it changed too. If your tsconfig makes the check an error, a build could pass that should have failed. The first build after the update compiles the app's modules again, since every cache key is new. [Reusing output between builds](how-it-works#reusing-output-between-builds)

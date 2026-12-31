@@ -182,6 +182,15 @@ export class NgpCompiler {
    * the type-check block of each: `processFile` generates one to report the template's errors.
    */
   private readonly compiled = new Set<string>();
+  /**
+   * What each module was last compiled from, and whether that went without diagnostics. Only where
+   * a page is served, by an analyzer that takes `analyzeFiles`. See `affected`.
+   */
+  private readonly compiledFrom = new Map<string, {metadata: FileMetadata; clean: boolean}>();
+  /** Counts the edits, for `affected` to tell when another came in. */
+  private edits = 0;
+  /** The type-check blocks the last edit dropped. */
+  private droppedBlocks = new Map<string, string | null>();
   /** See slotsOf. Emptied by every edit: a template's owner isn't always reported with it. */
   private readonly slots = new Map<string, Promise<string>>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
@@ -373,8 +382,15 @@ export class NgpCompiler {
    * Resolves to null when ngp leaves it unchanged.
    */
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
+    // `metadata` below blocks Node until the file is analyzed, which it has to: an edit that came in
+    // while it waited would answer for other code than this. So the wait is here, before `update`,
+    // on the engine's threads. A dev server's modules are then analyzed side by side.
+    await this.analyzer.analyzeFiles?.([file]).catch(() => {});
     await this.update(file, code, 'transform', readAt);
-    const metadata = await this.metadata(file);
+    // Until it's compiled: an edit in the meantime has nothing to compare with.
+    this.compiledFrom.delete(file);
+    const written = await this.analyzer.getMetadataForFile(file);
+    const metadata = await this.withCompiledStyles(file, written);
     const key = await this.cacheKey(file, code, metadata);
     if (key) {
       const hit = await this.cache!.get<{result: TransformResult | null}>(key);
@@ -397,6 +413,9 @@ export class NgpCompiler {
       : null;
     if (key) {
       await this.cache!.put(key, {result});
+    }
+    if (this.analyzer.analyzeFiles && !this.oneShot) {
+      this.compiledFrom.set(file, {metadata: written, clean: !result?.diagnostics.length});
     }
     return result && this.reported(result, file, metadata);
   }
@@ -532,7 +551,10 @@ export class NgpCompiler {
    * template, so they stay as written.
    */
   async metadata(file: string): Promise<FileMetadata> {
-    const metadata = await this.analyzer.getMetadataForFile(file);
+    return this.withCompiledStyles(file, await this.analyzer.getMetadataForFile(file));
+  }
+
+  private async withCompiledStyles(file: string, metadata: FileMetadata): Promise<FileMetadata> {
     const preprocess = this.preprocessInlineStyle;
     if (!preprocess || !metadata) {
       return metadata;
@@ -811,13 +833,76 @@ export class NgpCompiler {
     this.slots.clear();
     const stale = invalidated.filter((f) => f.endsWith('.ts')).map(vitePath);
     const dropped = [...stale, file];
+    this.edits++;
+    this.droppedBlocks = new Map();
     this.hybrid.applyInvalidations([], dropped);
     this.typeCheckHybrid.applyInvalidations([], dropped);
     for (const f of dropped) {
+      const block = this.tcbs.get(f);
+      if (block !== undefined) {
+        this.droppedBlocks.set(f, block);
+      }
       this.tcbs.delete(f);
       this.compiled.delete(f);
     }
     return stale;
+  }
+
+  /**
+   * The files among `stale` that an edit of `file` can have changed the output of, `file` apart.
+   *
+   * The analyzer reports each file whose analysis differs, and a class that moved a line down is a
+   * difference to everyone who can use it. In an app of NgModules that's every component the
+   * module declares, for a method added to one of them. A module comes out the same when its own
+   * code is the same and its metadata is, without spans: what the output cache's key goes by too
+   * (see cacheKey). Three things aren't in the metadata, so these all count as changed:
+   *
+   * - a file with an NgModule, which sets the scope of components in other files;
+   * - one that was compiled with a diagnostic, which can name a place in `file`;
+   * - with a template that differs, every file: ngp checks what a component is given against the
+   *   `<ng-content>` in its template.
+   */
+  affected(file: string, stale: string[]): Promise<string[]> {
+    const edit = this.edits;
+    return this.enqueue(async () => {
+      const others = stale.filter((f) => f !== file && this.compiledFrom.has(f));
+      if (!others.length || !this.compiledFrom.has(file)) {
+        return stale;
+      }
+      const unchanged = new Set<string>();
+      try {
+        // The first few are asked before the rest: when what the edit changed is what others see of
+        // `file`, it's in the metadata of all of them, and there's nothing to win.
+        const waiting = this.analyzer.analyzeFiles!([file, ...others]);
+        waiting.catch(() => {});
+        for (const files of [[file], others.slice(0, FIRST), others.slice(FIRST)]) {
+          await (files.length > FIRST ? waiting : this.analyzer.analyzeFiles!(files));
+          for (const f of files) {
+            const {metadata: before, clean} = this.compiledFrom.get(f)!;
+            const now = await this.analyzer.getMetadataForFile(f);
+            if (this.edits !== edit || templatesOf(before) !== templatesOf(now)) {
+              return stale;
+            }
+            if (f !== file && clean && !now?.classes.some((cls) => cls.ngModule) && stableJson(before) === stableJson(now)) {
+              unchanged.add(f);
+            }
+          }
+          if (files[0] !== file && !unchanged.size) {
+            return stale;
+          }
+        }
+      } catch {
+        // The file's own compile reports it.
+        return stale;
+      }
+      for (const f of unchanged) {
+        const block = this.droppedBlocks.get(f);
+        if (block !== undefined && !this.tcbs.has(f)) {
+          this.tcbs.set(f, block);
+        }
+      }
+      return stale.filter((f) => !unchanged.has(f));
+    });
   }
 
   /**
@@ -989,6 +1074,14 @@ async function analyzeAhead(analyzer: Analyzer): Promise<number> {
     return 0;
   }
   return files;
+}
+
+/** How many files `affected` looks at before it goes on to the rest. */
+const FIRST = 4;
+
+/** Every template in a file: its text when it's in the file, else where it is. */
+function templatesOf(metadata: FileMetadata): string {
+  return JSON.stringify(metadata?.classes.map(({component}) => component && [component.template, component.templateUrl?.resolvedPath]));
 }
 
 /** An `<ng-content>` tag, whose attributes may have a `>` in quotes. */

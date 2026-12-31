@@ -1798,3 +1798,17 @@ The type-check takes every core it can get. After an edit that reloads the page,
 **Cost.** The plugin rewrites one expression in ngp's output, found by its shape. If Angular changes that shape, the pattern matches nothing and each component goes back to its own request: slower, and still right. A test in `component-updates.test.mjs` fails then. The module's lines stay where they were, so the source map holds.
 
 **Revisit when** ngp has an option to leave the call at load out, or emits a different one.
+
+## 142. Hand each declaration over once, and compile again only what an edit can change
+
+*31 December 2026. 136 to 141 are taken by open pull requests.*
+
+**Decision.** Two things for apps built from NgModules, both in the dev server and on the native engine. The engine numbers the declarations in a component's scope by a hash of everything in them and sends each one to JavaScript once (`Declarations`, [scopes.rs](../toolchain/engine/src/scopes.rs)). And after an edit to a `.ts` file, the plugin compares the metadata of each file the analyzer calls stale with what that file was last compiled from, and leaves it in Vite's module graph when nothing its output is made from has changed (`affected`, [compiler.ts](../packages/vite-plugin-ngp/src/compiler.ts)).
+
+**Why.** ngp gives a component everything its NgModule can see. In OpenProject that's 90,000 declarations over the app's files, of which 2,800 differ, and turning them into JavaScript objects cost more time than the analysis and most of the memory. The same scope is why an edit was slow there: the analyzer reports a file whose result differs in any way, the position of a class is part of the result, and so a method added to one component made 303 modules stale. Their output came out the same. On a Mac, two runs each, serving all 1,465 modules of OpenProject's start page went from 11.6 s to 7.0 s cold and from 8.0 s to 6.3 s warm, with 4.6 GB after a cold start instead of 6.6. A class edit took 8.6 s until every module was served again and takes 1.1 s.
+
+What counts as unchanged is what the output cache already goes by: the metadata without ids and spans. Two lists would have drifted apart. The slots of the components a template uses are the one input that isn't in it ([design.md](design.md)), so a changed template in the edited file invalidates everything, as before. One thing came out of both: the names of a class's public methods, of which Angular's compiler asks for the three that make a form control.
+
+**Cost.** The metadata of every module served is kept, to compare with. It's mostly the shared declarations. A mistake here is a module that stays as it was after an edit, until the next restart, so the test compares every file the plugin keeps with what a new compiler makes of it: code, map, diagnostics and type-check block. Another reads Angular's compiler for public methods it asks for. ngp compares metadata as JSON after an edit, so a shared scope has a `toJSON` that gives its numbers instead of a megabyte, and code that wants the declarations as JSON has to copy the array.
+
+**Revisit when** the analyzer leaves positions out of what it compares, or hands out scopes by reference, which would delete one half or the other; or when Angular's compiler reads something else a declaration has.
