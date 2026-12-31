@@ -253,10 +253,10 @@ export class NgpCompiler {
     private readonly analyzer: Analyzer,
     private readonly hybrid: HybridCompiler,
     /**
-     * Generates the type-check blocks `hybrid` doesn't hold already: every one in the dev server
-     * and under Vitest, and in a one-shot build those of a module read from the output cache and
-     * of a file no module imports. It shares the analyzer, without the compiled inline styles: a
-     * block has no styles in it. See typeCheckBlocks.
+     * Generates the type-check blocks `hybrid` hasn't: those of a file nothing has asked for, of one
+     * an edit made stale, and in a one-shot build of a module read from the output cache. It shares
+     * the analyzer, without the compiled inline styles: a block has no styles in it. See
+     * typeCheckBlocks.
      */
     private readonly typeCheckHybrid: HybridCompiler,
     private readonly rootDir: string,
@@ -491,20 +491,28 @@ export class NgpCompiler {
     await this.analyzer.prepareMetadata?.(file).catch(() => {});
     // Until it's compiled: an edit in the meantime has nothing to compare with.
     this.compiledFrom.delete(file);
+    const edit = this.edits;
     const written = await this.analyzer.getMetadataForFile(file);
     const metadata = await this.withCompiledStyles(file, written);
     // A file edited since the server started will most likely be edited again. The next start finds
     // it changed and keeps what it is then, so a day's work leaves one entry and not one per save.
     const reuses = !(this.keeper && this.edited.has(file));
     const key = reuses && this.looksUp ? await this.cacheKey(file, code, metadata) : null;
-    const hit = key && (await this.cache!.get<{result: TransformResult | null}>(key));
+    const hit = key ? await this.cache!.get<{result: TransformResult | null; block?: string | null}>(key) : null;
     // Before the compile: ngp reads which components are remote-scoped while it compiles. They follow
     // from other files too, so an entry doesn't have them.
     const scopes = await this.remoteScopes(metadata);
     const result = hit ? hit.result : await this.compile(file, code, metadata);
+    // The compile made the file's type-check block to report the template's errors. The check would
+    // have `typeCheckHybrid` parse the template and make the same one again.
+    const block = hit || this.oneShot ? hit?.block : await this.hybrid.getTcbForFile(file);
+    const isCurrent = edit === this.edits && this.known.get(file) === code;
+    if (block !== undefined && isCurrent) {
+      this.tcbs.set(file, block);
+    }
     if (!hit && reuses) {
       if (this.keeper) {
-        this.keeper.add(file, {inputs: {file, code, metadata}, at: started, result});
+        this.keeper.add(file, {inputs: {file, code, metadata}, at: started, output: {result, block: isCurrent ? block : undefined}});
       } else if (key) {
         await this.cache!.put(key, {result});
       }
@@ -1118,10 +1126,10 @@ export class NgpCompiler {
    * though ngp's call is async, so this yields to the event loop between files to keep transforms
    * flowing.
    *
-   * In a one-shot build, a module `hybrid` compiled gets the block `hybrid` generated during that
-   * compile, instead of a second analysis, template parse and block from `typeCheckHybrid`. The
-   * two write the same block: ngp builds it from a parse of its own that keeps whitespace and
-   * line endings (`diagNodes`), whatever the compiler's options say.
+   * A module `hybrid` compiled gets the block `hybrid` generated during that compile, instead of a
+   * second analysis, template parse and block from `typeCheckHybrid`. In the dev server `transform`
+   * puts it in `tcbs`. The two write the same block: ngp builds it from a parse of its own that
+   * keeps whitespace and line endings (`diagNodes`), whatever the compiler's options say.
    */
   async typeCheckBlocks(files: Iterable<string>): Promise<Map<string, string>> {
     await this.updates;

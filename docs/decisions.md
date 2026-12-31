@@ -1978,3 +1978,15 @@ The dev server doesn't do this. It rewrites one module at a time, and reading an
 **Cost.** An edit during that pass waits for one batch: at most 26 ms on squidex, on an Apple M4 Max, where 200 files at a time took 320. The pass got no slower, 255 ms instead of 370.
 
 **Revisit when** the analyzer waits for those leftovers itself.
+
+## 155. Check a page with the blocks its compile made
+
+*31 December 2026. Extends 114 to the dev server.*
+
+**Decision.** After a compile, `transform` takes the module's type-check block from the compiler that made it, and the output cache keeps the block in the module's entry. `typeCheckHybrid` makes the blocks nothing has compiled, and those of files an edit made stale without the page asking for them. A block whose compile an edit overtook isn't kept.
+
+**Why.** ngp's `processFile` always generates the block, because the template's diagnostics come out of it. The dev server's check then parsed the same templates in a second compiler and generated the same block, on the thread that serves the page. The two are equal: all 6,056 blocks of five open-source apps came out the same, byte for byte. On GitHub runners with 4 cores, medians of 7, from a restart until the first check is done, the server's process uses 12.8 s of processor time instead of 17.6 on OpenProject, 28.7 instead of 34.6 on Bitwarden, 8.0 instead of 11.3 on Kavita, 3.5 instead of 4.7 on Paperless, and 7% less on Squidex and Super Productivity. It then holds 2,103 MB instead of 2,463, 762 instead of 909, 634 instead of 708, and 1 to 8% less on the other three. The page isn't there any sooner, because the check waits for it ([run 53015101270](https://github.com/push-based/vite-plugin-ngp/actions/runs/53015101270)).
+
+**Cost.** The entries of the dev server's output cache grow by the block. An entry written before this has none, and its module's block is made once more.
+
+**Revisit when** ngp can report a template's diagnostics without making the block.
