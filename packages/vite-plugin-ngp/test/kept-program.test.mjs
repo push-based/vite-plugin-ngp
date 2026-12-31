@@ -1,0 +1,246 @@
+// A build that runs again analyzes and compiles only what changed (src/kept-program.ts). A module
+// wrongly taken for unchanged would leave old code in the build without an error, so after each kind
+// of edit the output is compared with a build that has no cache. Run `pnpm build` first.
+
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {availableParallelism} from 'node:os';
+import * as path from 'node:path';
+import {test} from 'node:test';
+import {CompilePool} from '../dist/compile-pool.js';
+import {NgpCompiler} from '../dist/compiler.js';
+import {nativeBindingPath} from '../dist/ngp-api.js';
+import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
+
+const skip = (availableParallelism() < 4 && 'needs four cores') || (process.platform === 'win32' && 'not on Windows yet');
+
+const component = (name, {imports = [], from = '', body = '', selector = `app-${name.toLowerCase()}`, template = `'<p>${name}</p>'`, more = ''} = {}) =>
+  `import {Component, Input} from '@angular/core';\n${from}\n@Component({selector: '${selector}', imports: [${imports}], ${template.startsWith("'./") ? 'templateUrl' : 'template'}: ${template}, ${more}})\nexport class ${name} {${body}}\n`;
+
+const APP = {
+  'src/main.ts': `import {bootstrapApplication} from '@angular/platform-browser';\nimport {App} from './app';\nbootstrapApplication(App);\n`,
+  'src/app.ts': component('App', {
+    selector: 'app-root',
+    from: `import {Card} from './cards';\nimport {Plain} from './plain';\nimport {Old} from './old.module';`,
+    imports: ['Card', 'Plain', 'Old'],
+    template: `'<app-card size="1">@if (true) {<h2>a</h2><b>b</b>}</app-card><app-plain /><app-old />'`,
+  }),
+  'src/cards.ts': `export * from './card';\n`,
+  'src/card.ts': component('Card', {template: `'./card.html'`, body: '@Input() size!: string;', more: `styleUrl: './card.css'`}),
+  'src/card.html': '<ng-content /><i>{{ size }}</i>',
+  'src/card.css': 'i { color: red }',
+  'src/plain.ts': component('Plain', {from: `import {LABEL} from './label';`, template: "`<p>${LABEL}</p>`", more: `styles: '@use "./colors"; p { color: colors.$text; }'`}),
+  'src/label.ts': `export const LABEL = 'label';\n`,
+  'src/_colors.scss': '$text: blue;\n',
+  'src/old.ts': `import {Component} from '@angular/core';\n@Component({selector: 'app-old', standalone: false, template: '<p>{{ 1 | shout }}</p>'})\nexport class OldComponent {}\n`,
+  'src/shout.ts': `import {Pipe} from '@angular/core';\n@Pipe({name: 'shout'})\nexport class Shout { transform(value: unknown) { return value + '!'; } }\n@Pipe({name: 'whisper'})\nexport class Whisper { transform(value: unknown) { return value + '?'; } }\n`,
+  'src/old.module.ts': `import {NgModule} from '@angular/core';\nimport {OldComponent} from './old';\nimport {Shout} from './shout';\n@NgModule({declarations: [OldComponent], imports: [Shout], exports: [OldComponent]})\nexport class Old {}\n`,
+  'src/other.ts': component('Other', {body: 'readonly n: number = 1;', template: `'{{ n }}'`}),
+};
+
+const options = {inlineStyleLanguage: 'scss'};
+
+async function app(t, label) {
+  const root = await copyFixture('ng-build-app', `kept-${label}`);
+  await fs.rm(path.join(root, 'src'), {recursive: true});
+  const write = async (file, text) => {
+    await fs.mkdir(path.dirname(path.join(root, file)), {recursive: true});
+    await fs.writeFile(path.join(root, file), text);
+  };
+  for (const [file, text] of Object.entries(APP)) await write(file, text);
+  await write('tsconfig.json', JSON.stringify({...JSON.parse(await fs.readFile(path.join(root, 'tsconfig.json'), 'utf8')), include: ['src'], files: undefined}));
+  await write('index.html', '<app-root></app-root><script type="module" src="/src/main.ts"></script>');
+  /** The modules each way of compiling was asked for, since the last call. */
+  const compiled = [];
+  const original = NgpCompiler.prototype.compileFromDisk;
+  t.mock.method(NgpCompiler.prototype, 'compileFromDisk', function (file, ...rest) {
+    compiled.push(path.basename(file));
+    return original.call(this, file, ...rest);
+  });
+  const opened = t.mock.method(CompilePool, 'open');
+  const run = async (more = {}, config = {}) => {
+    compiled.length = 0;
+    const before = opened.mock.callCount();
+    const {logger, messages} = recordingLogger();
+    await build(root, {...options, ...more}, {logger, config});
+    return {whole: opened.mock.callCount() > before, compiled: [...compiled].sort(), output: await output(root), messages: [...messages.warnings, ...messages.errors].join('\n')};
+  };
+  return {root, write, run};
+}
+
+const output = async (root) => (await readOutput(path.join(root, 'dist'))).sort((a, b) => a.name.localeCompare(b.name));
+
+test('a build with nothing changed compiles nothing', {skip}, async (t) => {
+  const {run} = await app(t, 'same');
+  const first = await run();
+  assert.ok(first.whole);
+  const second = await run();
+  assert.deepEqual([second.whole, second.compiled], [false, []]);
+  assert.deepEqual(second.output, first.output);
+  const third = await run();
+  assert.deepEqual([third.whole, third.compiled], [false, []], 'and so does the next');
+});
+
+test('an edit compiles what follows from it, and gives what a build without the cache gives', {skip}, async (t) => {
+  const {run, write} = await app(t, 'edits');
+  await run();
+  const change = (file, from, to) => [file, APP[file].replace(from, to)];
+  const edits = [
+    // The app's scope has the card's inputs, and it comes through a file that only exports it.
+    ['an input', [change('src/card.ts', '@Input() size', '@Input() size!: string; @Input() more')], ['app.ts', 'card.ts', 'cards.ts', 'main.ts']],
+    ['a value a template reads', [change('src/label.ts', `'label'`, `'other'`)], ['app.ts', 'label.ts', 'main.ts', 'plain.ts']],
+    ['a template of its own', [change('src/card.html', '<i>', '<i class="a">')], ['card.ts']],
+    ['its slots, which tell the app what misses them', [change('src/card.html', '<ng-content />', '<ng-content select="h2" /><ng-content />')], ['app.ts', 'card.ts', 'cards.ts', 'main.ts']],
+    ['a stylesheet', [change('src/card.css', 'red', 'green')], ['card.ts']],
+    ['a Sass partial an inline style reads', [change('src/_colors.scss', 'blue', 'green')], ['plain.ts']],
+    ['what an NgModule lets its component use', [change('src/old.module.ts', 'imports: [Shout]', 'imports: [Whisper]'), change('src/old.ts', 'shout', 'whisper'), ['src/old.module.ts', APP['src/old.module.ts'].replaceAll('Shout', 'Whisper').replace('./shout', './shout')]], ['app.ts', 'main.ts', 'old.module.ts', 'old.ts']],
+    ['a new file, and the import of it', [['src/new.ts', component('New')], change('src/cards.ts', './card\';', './card\';\nexport * from \'./new\';')], ['app.ts', 'cards.ts', 'main.ts', 'new.ts']],
+  ];
+  for (const [what, files, expected] of edits) {
+    for (const [file, text] of files) await write(file, text);
+    const kept = await run();
+    assert.equal(kept.whole, false, what);
+    assert.deepEqual(kept.compiled, expected, what);
+    const clean = await run({cache: false});
+    assert.ok(clean.whole);
+    assert.deepEqual(kept.output, clean.output, what);
+    assert.equal(/NG8011/.test(kept.messages), /NG8011/.test(clean.messages), what);
+    for (const [file] of files) if (APP[file]) await write(file, APP[file]);
+    const back = await run();
+    assert.equal(back.whole, false, `${what}, undone`);
+  }
+});
+
+test('what a module can use follows from the NgModule that declares it', {skip}, async (t) => {
+  const {run, write} = await app(t, 'module');
+  await run();
+  // Only the module changed. Its component is the same file and has lost its pipe.
+  await write('src/old.module.ts', APP['src/old.module.ts'].replace('imports: [Shout]', 'imports: []'));
+  await assert.rejects(run(), /shout/);
+});
+
+test('the type-check covers modules that were not compiled', {skip}, async (t) => {
+  const {run, write, root} = await app(t, 'check');
+  await run();
+  await write('src/card.ts', APP['src/card.ts'].replace('size!: string', 'size!: number'));
+  await assert.rejects(run(), /Type 'string' is not assignable to type 'number'/);
+  await write('src/card.ts', APP['src/card.ts']);
+  // A file that nothing imports is only checked.
+  await write('src/other.ts', APP['src/other.ts'].replace('{{ n }}', '{{ missing }}'));
+  await assert.rejects(run(), /Property 'missing' does not exist/);
+  await write('src/other.ts', APP['src/other.ts']);
+  await run();
+  // A block someone deleted is made again.
+  const blocks = path.join(root, '.vite/vite-plugin-ngp/type-check/blocks');
+  await fs.rm(blocks, {recursive: true});
+  const again = await run();
+  assert.equal(again.whole, false);
+  assert.ok((await fs.readdir(blocks, {recursive: true})).some((file) => /card.*\.ts$/.test(file)));
+});
+
+test('another option, replacement or tsconfig starts over', {skip}, async (t) => {
+  const {run, write, root} = await app(t, 'options');
+  await run();
+  assert.ok((await run({typeCheck: false})).whole, 'an option');
+  await write('src/label.prod.ts', `export const LABEL = 'prod';\n`);
+  const fileReplacements = [{replace: 'src/label.ts', with: 'src/label.prod.ts'}];
+  assert.ok((await run({fileReplacements})).whole);
+  const same = await run({fileReplacements});
+  assert.deepEqual([same.whole, same.compiled], [false, []]);
+  assert.match(JSON.stringify(same.output), /prod/);
+  await write('src/label.prod.ts', `export const LABEL = 'staging';\n`);
+  const kept = await run({fileReplacements});
+  assert.equal(kept.whole, false);
+  assert.match(JSON.stringify(kept.output), /staging/, 'the content of a replacement is followed');
+  assert.deepEqual(kept.output, (await run({fileReplacements, cache: false})).output);
+  const tsconfig = path.join(root, 'tsconfig.json');
+  const config = JSON.parse(await fs.readFile(tsconfig, 'utf8'));
+  await run();
+  await fs.writeFile(tsconfig, JSON.stringify({...config, angularCompilerOptions: {...config.angularCompilerOptions, preserveWhitespaces: true}}));
+  assert.ok((await run()).whole, 'a compiler option');
+});
+
+test('an inline style is compared by its CSS, whatever changed it', {skip}, async (t) => {
+  const {run} = await app(t, 'styles');
+  let color = 'red';
+  const css = {preprocessorOptions: {scss: {additionalData: (source) => `${source}\np { background: ${color}; }`}}};
+  assert.match(JSON.stringify((await run({}, {css})).output), /red/);
+  assert.match(JSON.stringify((await run({}, {css})).output), /red/);
+  // The function reads as it did, and does something else.
+  color = 'lime';
+  assert.match(JSON.stringify((await run({}, {css})).output), /lime|#0f0/);
+  assert.match(JSON.stringify((await run({}, {css})).output), /lime|#0f0/);
+});
+
+test('a build keeps nothing when a file changed while it ran', {skip}, async (t) => {
+  const {run, write} = await app(t, 'changed');
+  const open = CompilePool.open;
+  t.mock.method(CompilePool, 'open', async (...args) => {
+    const pool = await open(...args);
+    await write('src/label.ts', APP['src/label.ts'].replace(`'label'`, `'late'`));
+    return pool;
+  }, {times: 1});
+  await run();
+  const next = await run();
+  assert.ok(next.whole);
+  assert.match(JSON.stringify(next.output), /late/);
+});
+
+test('closures: imports are followed, and import() is not', {skip}, async (t) => {
+  const {root, write} = await app(t, 'closures');
+  const {ProgramFiles, hashFiles} = createRequire(import.meta.url)(nativeBindingPath(toolchain));
+  const tsconfig = path.join(root, 'tsconfig.lazy.json');
+  await write('tsconfig.lazy.json', JSON.stringify({extends: './tsconfig.json', files: ['src/start.ts'], include: []}));
+  await write('src/start.ts', `import type {A} from './a';\nexport const load = () => import('./lazy');\nexport type B = import('./b').B;\nexport type {A};\n`);
+  await write('src/a.ts', `export interface A {}\n`);
+  await write('src/b.ts', `import './cycle';\nexport interface B {}\n`);
+  await write('src/cycle.ts', `import './b';\n`);
+  await write('src/lazy.ts', `export {};\n`);
+  await write('src/url.ts', `import {Component} from '@angular/core';\nconst url = './a.html';\n@Component({templateUrl: url})\nexport class Url {}\n`);
+  const closures = async (extra = []) => {
+    const program = new ProgramFiles(tsconfig, path.join(root, 'lazy.program'));
+    await program.read();
+    const {files, hashes, reached} = await program.closures(extra, []);
+    program.close();
+    return Object.fromEntries(files.map((file, i) => [path.basename(file, '.ts'), {hash: hashes.toString('hex', i * 16, i * 16 + 16), reached: reached[i]}]));
+  };
+  /** The modules with another closure once `file` has another text. */
+  const changed = async (file, text) => {
+    const before = await closures();
+    await write(file, text ?? `${await fs.readFile(path.join(root, file), 'utf8')}export const more = 1;\n`);
+    const after = await closures();
+    return Object.keys(after).filter((name) => after[name].hash !== before[name].hash).sort();
+  };
+  assert.deepEqual(await changed('src/lazy.ts'), ['lazy']);
+  assert.deepEqual(await changed('src/a.ts'), ['a', 'start']);
+  assert.deepEqual(await changed('src/b.ts'), ['b', 'cycle', 'start']);
+  assert.deepEqual(await changed('src/start.ts'), ['start']);
+  // What only the module itself can see.
+  const b = (body, more = '') => `import './cycle';\nexport interface B {}\n@Component({template: '${more}'})\nexport class Base {\n  label = 'a b';\n  constructor() { this.sum = signal(1); }\n  method(a: string) { ${body} }\n}\n`;
+  const SAME = ['b'];
+  const ALL = ['b', 'cycle', 'start'];
+  assert.deepEqual(await changed('src/b.ts', b('let c = 1; return c;')), ALL);
+  assert.deepEqual(await changed('src/b.ts', b(`let c = "{ '"; /* } */ return c + 1;`)), SAME, 'a body');
+  assert.deepEqual(await changed('src/b.ts', b('a();')), SAME, 'a statement that is no return');
+  assert.deepEqual(await changed('src/b.ts', b('a();').replaceAll('  ', '\t').replace('export class', '// it\'s a "comment"\nexport   class')), SAME, 'comments and layout');
+  assert.deepEqual(await changed('src/b.ts', b('a();', '<p>text</p>')), SAME, 'a template');
+  // What others can.
+  assert.deepEqual(await changed('src/b.ts', b('a();', '<p>text</p><ng-content select="a" />')), ALL, 'a slot');
+  assert.deepEqual(await changed('src/b.ts', b('return a;')), ALL, 'a return the compiler can evaluate');
+  assert.deepEqual(await changed('src/b.ts', b('return a + a;')), ALL);
+  assert.deepEqual(await changed('src/b.ts', b('a();')), ALL);
+  assert.deepEqual(await changed('src/b.ts', b('a();').replace('signal(1)', '1')), ALL, 'a constructor');
+  assert.deepEqual(await changed('src/b.ts', b('a();').replace('signal(1)', '1').replace(`'a b'`, `'a  b'`)), ALL, 'white space in a string');
+
+  const {url, start} = await closures([path.join(root, 'src/url.ts')]);
+  assert.match(url.hash, /^0+$/, 'a template it can not name');
+  assert.deepEqual([url.reached, start.reached], [0, 1]);
+
+  const file = path.join(root, 'src/a.ts');
+  const [one] = [await hashFiles([file, `${file}x`], null)];
+  assert.notEqual(one.toString('hex', 0, 16), '0'.repeat(32));
+  assert.equal(one.toString('hex', 16), '0'.repeat(32), 'one that is not there');
+  assert.equal(await hashFiles([file], Date.now() - 60_000), null, 'changed since');
+  assert.ok(await hashFiles([file], Date.now() + 60_000));
+});

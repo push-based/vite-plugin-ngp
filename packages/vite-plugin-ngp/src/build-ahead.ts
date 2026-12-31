@@ -15,6 +15,7 @@
 // plugin changed before it got here, or one the program doesn't have, is compiled by a compiler of
 // the environment's own, from the code Vite hands over, exactly as without any of this.
 
+import {contentHash, type KeptProgram} from './kept-program.js';
 import type {CompiledModule, ComponentStyle, NgpCompiler, TransformResult} from './compiler.js';
 import type {ProgramFile} from './ngp-api.js';
 import type {TypeCheckResult} from './type-check.js';
@@ -38,12 +39,16 @@ export interface ProgramCompiler {
   /** Writes the block of each file that has one to the path beside it. Resolves to the paths written. */
   writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<string[]>;
   /** Resolves once it has given its memory back. */
-  close(): Promise<void>;
+  close(): void | Promise<void>;
 }
 
 export interface AheadProgramOptions {
   /** Opens a compiler over the entries' tsconfig. */
   open(): Promise<ProgramCompiler>;
+  /** What the last build kept of the program. None with the cache off. */
+  kept?(): Promise<KeptProgram>;
+  /** Opens a compiler for a few modules of a program that `kept` has read. */
+  openFew?(program: KeptProgram): Promise<Pick<ProgramCompiler, 'compileFromDisk' | 'writeTypeCheckBlocks' | 'close'>>;
   /** A file's text as the program has it: its replacement's, or what's on disk. */
   read(file: string): Promise<string>;
   /** What a build does to a compiled module before anything else sees it. */
@@ -53,6 +58,12 @@ export interface AheadProgramOptions {
   /** Where the time went, for `DEBUG=vite-plugin-ngp`. */
   log?: (step: string) => void;
 }
+
+/**
+ * With more modules than this to compile, and more than a tenth of the program, a build analyzes and
+ * compiles all of it, as one that has nothing kept does: that has every core, and this one thread.
+ */
+const FEW = 20;
 
 /** The most files a program has for its modules to be handed out as they're done. */
 const SMALL = 1000;
@@ -83,7 +94,9 @@ export class AheadProgram {
   private readonly modules = new Map<string, Promise<CompiledModule | null>>();
   /** The files a compile leaves as they are, once the analyzer has listed them. */
   private readonly unchanged = new Set<string>();
-  private readonly compiler: Promise<ProgramCompiler>;
+  private compiler: Promise<Pick<ProgramCompiler, 'compileFromDisk'>> | null = null;
+  /** With the modules that come out as they did in the last build. */
+  private kept: KeptProgram | null = null;
   /** Resolves when modules can be handed out: see `module`. */
   private readonly open: Promise<void>;
   private handOut!: () => void;
@@ -97,6 +110,8 @@ export class AheadProgram {
   /** The program's type-check, or null with `typeCheck` off. */
   readonly checked: Promise<TypeCheckResult> | null;
   private readonly made = new Map<string, unknown>();
+  /** Resolves when the program is kept for the next build. Never rejects. */
+  keeping: Promise<void> = Promise.resolve();
 
   constructor(
     readonly options: AheadProgramOptions,
@@ -105,7 +120,6 @@ export class AheadProgram {
   ) {
     this.environments = users;
     this.open = new Promise((resolve) => (this.handOut = resolve));
-    this.compiler = options.open();
     const blocks = this.run();
     this.done = blocks.then(
       () => this.closing,
@@ -147,7 +161,7 @@ export class AheadProgram {
     const users = (this.takenBy.get(file) ?? 0) + 1;
     this.takenBy.set(file, users);
     if (users >= this.environments) {
-      this.modules.set(file, Promise.resolve({...module, content: null, result: null}));
+      this.modules.set(file, Promise.resolve({...module, content: null, contentHash: undefined, result: null}));
     }
   }
 
@@ -160,7 +174,13 @@ export class AheadProgram {
         this.modules.set(file, module);
         return module;
       }
-      if (this.closed) {
+      const kept = this.kept?.has(file);
+      if (kept) {
+        module = (kept === 'compiled' ? this.kept!.read(file) : this.options.read(file).then(unchangedModule)).then((read) => read && this.options.finish(read)).catch(() => null);
+        this.modules.set(file, module);
+        return module;
+      }
+      if (this.closed || !this.compiler) {
         return Promise.resolve(null);
       }
       module = this.compiler.then((compiler) => compiler.compileFromDisk(file, this.options.check?.blockPath(file))).then(this.options.finish).catch(() => null);
@@ -175,14 +195,25 @@ export class AheadProgram {
    */
   private async run(): Promise<string[]> {
     const {check, log} = this.options;
-    const compiler = await this.compiler;
+    const kept = (await this.options.kept?.().catch(() => null)) ?? null;
+    if (await kept?.restore(async () => (await check?.files()) ?? []).catch(() => false)) {
+      log?.(`read what the last build kept: ${kept!.size} modules, without ${kept!.missing.length}`);
+      if (kept!.missing.length <= Math.max(FEW, kept!.size / 10)) {
+        return this.compileMissing(kept!);
+      }
+      kept!.drop();
+    }
+    const opening = this.options.open();
+    this.compiler = opening;
+    const compiler = await opening;
     const blocks: string[] = [];
     log?.('opened');
+    const program = new Set<string>();
+    let checked: string[] = [];
     try {
-      const program = new Set<string>();
       // Expanding the tsconfig's globs takes this thread, which has little to do until the analyzer
       // is through.
-      const checked = check ? [...(await check.files())] : [];
+      checked = check ? [...(await check.files())] : [];
       for await (const files of compiler.analyzeProgram()) {
         for (const {filePath, unchanged} of files) {
           program.add(filePath);
@@ -196,6 +227,8 @@ export class AheadProgram {
       if (program.size <= SMALL) {
         this.handOut();
       }
+      // Beside the compile, which leaves a core idle.
+      kept?.prepare(checked);
       log?.(`analyzed ${program.size} files, compiled ${this.modules.size} modules`);
       // Each module's block is written as it's compiled. The app's other files are only checked.
       if (check) {
@@ -210,8 +243,53 @@ export class AheadProgram {
       return blocks;
     } finally {
       this.closed = true;
-      this.closing = compiler.close().then(() => log?.('closed the compiler'));
+      this.closing = Promise.resolve(compiler.close()).then(() => log?.('closed the compiler'));
+      if (kept) {
+        this.keeping = this.keep(kept, checked, blocks);
+      }
     }
+  }
+
+  /**
+   * Compiles the modules that changed, on this thread, while Vite has the others already. Their
+   * output is on disk, and so is the memory they'd take.
+   */
+  private async compileMissing(kept: KeptProgram): Promise<string[]> {
+    const {check, log} = this.options;
+    const {missing, unchecked} = kept;
+    const blocks = kept.blocks();
+    const compiler = missing.length + unchecked.length > 0 ? this.options.openFew!(kept) : null;
+    this.compiler = compiler;
+    this.kept = kept;
+    const compiled = missing.map((file) => this.compile(file));
+    this.handOut();
+    try {
+      if (check && unchecked.length > 0) {
+        blocks.push(...(await (await compiler!).writeTypeCheckBlocks(unchecked.map((file) => [file, check.blockPath(file)]))));
+      }
+      for (const [i, module] of (await Promise.all(compiled)).entries()) {
+        if (module?.wroteBlock) {
+          blocks.push(check!.blockPath(missing[i]!));
+        }
+      }
+      log?.(`compiled ${missing.length} modules`);
+      return blocks;
+    } finally {
+      this.closed = true;
+      // In this order: what it reads belongs to the compiler too.
+      this.keeping = this.keep(kept, unchecked, blocks);
+      this.closing = this.keeping.then(async () => (await compiler)?.close()).catch(() => {});
+    }
+  }
+
+  /** Keeps the program for the next build. What goes wrong there isn't this one's concern. */
+  private async keep(kept: KeptProgram, checked: string[], blocks: string[]): Promise<void> {
+    // Without what Vite has begun to ask for: modules that come out the same, or that stay as they are.
+    const modules = [...this.modules].filter(([file]) => !kept.has(file) && !this.unchanged.has(file));
+    const compiled = await Promise.all(modules.map(async ([file, module]) => [file, await module] as [string, CompiledModule | null]));
+    await kept.save({checked, compiled, unchanged: this.unchanged, blocks}).catch((error) => this.options.log?.(`could not keep the program: ${error}`));
+    kept.close();
+    this.options.log?.('kept the program');
   }
 
   /** `make()`, or what it returned for `key` before. */
@@ -240,6 +318,10 @@ function unchangedModule(content: string): CompiledModule {
   return {content, result: null, wroteBlock: false, encapsulations: new Map(), componentStyles: []};
 }
 
+function isCompiledFrom({content, contentHash: hash}: CompiledModule, code: string): boolean {
+  return content === null && hash !== undefined ? contentHash(code) === hash : content === code;
+}
+
 /** One environment's compiler in a build: the shared program, and what that one doesn't cover. */
 export class BuildCompiler {
   private own: Promise<NgpCompiler> | null = null;
@@ -254,7 +336,7 @@ export class BuildCompiler {
 
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
     const module = await this.program.module(file);
-    if (module?.content === code) {
+    if (module && isCompiledFrom(module, code)) {
       this.program.taken(file, module);
       return module.result;
     }
@@ -295,5 +377,6 @@ export class BuildCompiler {
   async close(): Promise<void> {
     this.program.release();
     (await this.own?.catch(() => null))?.close();
+    await this.program.keeping;
   }
 }
