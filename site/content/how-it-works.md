@@ -312,8 +312,9 @@ The analyzer runs on every build either way, because the hash needs its metadata
 
 The dev server compiles only what the page asks for, and after a restart it reads that from the cache. @@DEV@@
 
-Two things differ from a build:
+Three things differ from a build:
 
+- **Entries are written once the server is quiet.** Working out what an output depends on takes longer than writing it, so the plugin leaves it until nothing has been asked of the server for three seconds. Stop the server before that, and the next start compiles again what wasn't kept. A first start doesn't look anything up either, since nothing is there.
 - **A file you edit is served, but not kept, until the next start.** Otherwise every save would leave an entry. The next start finds the file changed, compiles it once and keeps that.
 - **What an NgModule gives its components is never kept.** With HMR, the module's file carries it, and it follows from other files too. The plugin works it out on every start and adds it to what the cache has.
 
