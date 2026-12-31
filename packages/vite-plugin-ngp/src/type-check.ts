@@ -42,6 +42,13 @@ export interface TypeCheckResult {
   durationMs: number;
 }
 
+/** The type-check blocks on disk for one check. */
+interface WrittenBlocks {
+  paths: string[];
+  /** A block's text, or undefined for a file that isn't one. */
+  read(path: string): Promise<string | undefined>;
+}
+
 /**
  * Type-checks the app the way ngc would: TypeScript 7 (`tsgo`, or `tsrs` when asked) checks the
  * app's own sources together with ngp's type-check blocks, in a child process.
@@ -81,7 +88,23 @@ export class TypeChecker {
   }
 
   /** Runs one check over `blocks`, the type-check block of each component file. */
-  async check(blocks: Map<string, string>): Promise<TypeCheckResult> {
+  check(blocks: Map<string, string>): Promise<TypeCheckResult> {
+    return this.checkBlocks(async () => {
+      const snapshot = await this.writeBlocks(blocks);
+      return {paths: [...snapshot.keys()], read: async (block) => snapshot.get(block)};
+    });
+  }
+
+  /** Runs one check over blocks already written, each to `blockPath` of its component file. */
+  checkWritten(blocks: string[]): Promise<TypeCheckResult> {
+    const paths = new Set(blocks);
+    return this.checkBlocks(async () => ({
+      paths: blocks,
+      read: async (block) => (paths.has(block) ? fs.readFile(block, 'utf8') : undefined),
+    }));
+  }
+
+  private async checkBlocks(write: () => Promise<WrittenBlocks>): Promise<TypeCheckResult> {
     const started = performance.now();
     // A checker the app hasn't installed is one error, reported like any other, until it is.
     try {
@@ -89,11 +112,11 @@ export class TypeChecker {
     } catch (error) {
       return {diagnostics: [{code: 'TS0', message: error instanceof Error ? error.message : String(error)}], durationMs: performance.now() - started};
     }
-    const snapshot = await this.writeBlocks(blocks);
-    await this.writeConfig([...snapshot.keys()]);
+    const blocks = await write();
+    await this.writeConfig(blocks.paths);
     const output = await this.run(this.command);
     const raw = parseTscOutput(output.text, this.options.cwd);
-    const diagnostics = await this.map(raw, snapshot);
+    const diagnostics = await this.map(raw, blocks);
     // The checker failed without printing a single error: a crash, or a missing binary.
     if (raw.length === 0 && output.code !== 0) {
       diagnostics.push({code: 'TS0', message: `${this.checker} exited with code ${output.code}:\n${output.text.trim()}` + seeTroubleshooting('checker-exited')});
@@ -122,7 +145,8 @@ export class TypeChecker {
     });
   }
 
-  private blockPath(file: string): string {
+  /** Where a component file's block goes. */
+  blockPath(file: string): string {
     const relative = path.relative(path.parse(file).root, file);
     return path.join(this.tcbDir, relative.replace(/\.[cm]?ts$/, '.ngtypecheck.ts'));
   }
@@ -182,7 +206,7 @@ export class TypeChecker {
     await fs.writeFile(this.configFile, JSON.stringify(config, null, 2) + '\n');
   }
 
-  private async map(raw: Diagnostic[], blocks: Map<string, string>): Promise<CheckedDiagnostic[]> {
+  private async map(raw: Diagnostic[], blocks: WrittenBlocks): Promise<CheckedDiagnostic[]> {
     const texts = new Map<string, Promise<string | null>>();
     const read = (file: string) => {
       let text = texts.get(file);
@@ -195,7 +219,7 @@ export class TypeChecker {
     const out = new Map<string, CheckedDiagnostic>();
     for (const d of raw) {
       let mapped: CheckedDiagnostic = d;
-      const tcb = d.file ? blocks.get(path.resolve(d.file)) : undefined;
+      const tcb = d.file ? await blocks.read(path.resolve(d.file)) : undefined;
       if (tcb !== undefined && d.line && d.column) {
         if (isIgnoredInTcb(d.code)) {
           continue;

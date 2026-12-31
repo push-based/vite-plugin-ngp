@@ -81,14 +81,12 @@ export function serverTemplatePlugin(enabled: () => boolean, folders: () => stri
   let config: ResolvedConfig;
   return {
     name: 'vite-plugin-ngp:server-template',
+    apply: 'build',
+    applyToEnvironment: (environment) => enabled() && (environment.name === 'client' || environment.name === 'ssr'),
     configResolved(resolved) {
       config = resolved;
     },
     async writeBundle() {
-      const name = this.environment.name;
-      if (!enabled() || config.command !== 'build' || (name !== 'client' && name !== 'ssr')) {
-        return;
-      }
       const environments = this.environment.getTopLevelConfig().environments;
       const outDir = (environment: string) => path.resolve(config.root, environments[environment]?.build.outDir ?? config.build.outDir);
       const clientDir = outDir('client');

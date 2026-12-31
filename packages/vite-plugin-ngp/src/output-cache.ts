@@ -21,6 +21,8 @@ export class OutputCache {
   hits = 0;
   misses = 0;
   private counter = 0;
+  /** Those known to exist. */
+  private readonly folders = new Set<string>();
   /**
    * Part of every temporary name, with the process id and the counter. Two caches in one process
    * count from zero each, and two machines on one network directory can share a process id, so
@@ -87,24 +89,39 @@ export class OutputCache {
    * or write is a miss.
    */
   reuseSync<T>(parts: readonly unknown[], compute: () => T): T {
-    const file = this.file(this.key(parts));
-    try {
-      const hit = JSON.parse(readFileSync(file, 'utf8')) as {result: T};
-      this.hits++;
+    const key = this.key(parts);
+    const hit = this.getSync<{result: T}>(key);
+    if (hit) {
       return hit.result;
-    } catch {
-      this.misses++;
     }
     const result = compute();
-    const tmp = `${file}.${process.pid}.${this.writer}.${++this.counter}.tmp`;
-    try {
-      mkdirSync(path.dirname(file), {recursive: true});
-      writeFileSync(tmp, JSON.stringify({result}));
-      renameSync(tmp, file);
-    } catch {
-      rmSync(tmp, {force: true});
-    }
+    this.putSync(key, {result});
     return result;
+  }
+
+  getSync<T>(key: string): T | undefined {
+    try {
+      const value = JSON.parse(readFileSync(this.file(key), 'utf8')) as T;
+      this.hits++;
+      return value;
+    } catch {
+      this.misses++;
+      return undefined;
+    }
+  }
+
+  putSync(key: string, value: unknown): void {
+    const file = this.file(key);
+    try {
+      const dir = path.dirname(file);
+      if (!this.folders.has(dir)) {
+        mkdirSync(dir, {recursive: true});
+        this.folders.add(dir);
+      }
+      writeFileSync(file, JSON.stringify(value));
+    } catch {
+      rmSync(file, {force: true});
+    }
   }
 
   private file(key: string): string {
