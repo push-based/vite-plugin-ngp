@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 31 December 2026
+
+### Performance
+
+- An i18n build reads its translation files once, and on a thread of their own while your app compiles. Before, an XLIFF 1.2 file, the format `ng extract-i18n` writes by default, was parsed twice, a JSON one went through the XML parsers first, and all of it held up the end of the build. On top of the source maps below, paperless-ngx, in 38 languages, builds in 4.5 seconds instead of 8.0 on an Apple M4 Max, as the median of three runs each, and every file comes out the same. With less than a megabyte of translation files there's no thread, because starting one takes longer than reading them. [Internationalization](i18n#the-build)
+
 ## 30 December 2026
 
 ### Performance
