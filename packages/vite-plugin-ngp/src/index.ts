@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {EventEmitter, once} from 'node:events';
 import * as fs from 'node:fs';
 import {createRequire, isBuiltin} from 'node:module';
 import {availableParallelism} from 'node:os';
@@ -71,6 +72,7 @@ import {
   devStylesheetUrl,
   inlineStylePreprocessor,
   inlineStylesheets,
+  isComponentStylesheet,
   INLINE_STYLE_LANGUAGES,
   rewriteToUrls,
   stylesheetImportsPlugin,
@@ -370,16 +372,23 @@ class Spans {
  */
 const EDIT_BATCH_MS = 50;
 
+/** How long the stylesheets made from a template wait for the page to fetch it. There may be no page. */
+const FETCH_MS = 100;
+
+/** The members the templates in ngp's output read, `''` standing for one whose name isn't in the code. */
+function membersRead(code: string): string[] {
+  return Array.from(code.matchAll(/\bctx(?:_r\d+)?(?:\.([\w$\u0080-\uffff]+)|\[)/g), ([, name]) => name ?? '');
+}
+
 /**
- * Whether the updates' templates read only members that `source`, the class on the page, names. One
- * that reads another is half of a save that changes the class too. A name a template declares, such
- * as a structural directive's, isn't told apart from a member: that costs a wait, not an answer.
+ * Whether the updates' templates read only members that the page has: those its templates read
+ * already, and those `source`, the class on the page, names. The first are what the class inherits,
+ * and what a structural directive gives its view. A template that reads another is half of a save
+ * that changes the class too.
  */
-function readsOnly(updates: HmrUpdate[], source: string): boolean {
+function readsOnly(updates: HmrUpdate[], onPage: ReadonlySet<string>, source: string): boolean {
   const named = new Set(source.match(/[\w$\u0080-\uffff]+/g));
-  return updates.every(({code}) =>
-    Array.from(code.matchAll(/\bctx(?:_r\d+)?(?:\.([\w$\u0080-\uffff]+)|\[)/g)).every(([, name]) => name && (named.has(name) || CONTEXT_NAMES.has(name))),
-  );
+  return updates.every(({code}) => membersRead(code).every((name) => name && (onPage.has(name) || named.has(name) || CONTEXT_NAMES.has(name))));
 }
 
 /** What an `@for` or an `ng-template` view's own context holds. */
@@ -407,7 +416,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   // Specs load no page, so there is nothing to serve the files to.
   const assets = options.assets?.length && !isVitest() ? assetsPlugin(options.assets) : null;
   const i18n = options.i18n
-    ? i18nPlugin(options.i18n, () => compiler.api.entries(), !!options.ssr && !isVitest(), (fileName) => assets?.api.copied(fileName) ?? false)
+    ? i18nPlugin(options.i18n, () => compiler.api.entries(), !!options.ssr && !isVitest(), (fileName) => assets?.api.copied(fileName) ?? false, () => compiler.api.cache())
     : null;
   const plugins: Plugin[] = [
     compiler,
@@ -423,7 +432,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     linkerPlugin(compiler.api, jitCompat),
     ...optimizerPlugin(compiler.api),
     ...(polyfills.length > 0 ? [polyfillsPlugin(polyfills, () => compiler.api.entries())] : []),
-    ...(usesZone(polyfills) ? [zoneAsyncPlugin()] : []),
+    ...(usesZone(polyfills) ? [zoneAsyncPlugin(() => compiler.api.cache())] : []),
     // Specs have no entry module to put the polyfills in front of, and no `$localize` from the
     // i18n option's dev server: a setup file loads them.
     ...(isVitest() ? [vitestSetupPlugin(options.test?.polyfills === false ? [] : options.i18n ? [...polyfills, '@angular/localize/init'] : polyfills)] : []),
@@ -525,6 +534,8 @@ function compilerPlugin(
    * id (`src/app/home.ts@Home`), which is what the `c` query parameter decodes to.
    */
   const componentUpdates = new Map<string, string>();
+  /** Emits a component's decoded id when a page has fetched its update. */
+  const fetches = new EventEmitter();
   const typeCheck = options.typeCheck ?? !testing;
   const typeChecker = options.typeChecker ?? 'tsgo';
   if (typeChecker !== 'tsgo' && typeChecker !== 'tsrs') {
@@ -586,6 +597,8 @@ function compilerPlugin(
   const tsEdits = new Map<string, TsEdit>();
   /** When Vite read each module, by environment and id, from load until its transform. */
   const readAt = new Map<string, number>();
+  /** What the templates of each `.ts` file read on the page, since the browser loaded it at `at`. */
+  const readOnPage = new Map<string, {at: number; names: Set<string>}>();
   /** Template updates waiting for the watcher to report a `.ts` change. */
   const editWaiters = new Map<string, Set<() => void>>();
   /**
@@ -618,6 +631,21 @@ function compilerPlugin(
     const edit = tsEdits.get(tsFile);
     const load = loads.get(tsFile);
     return edit && (!load || edit.at > load.at) ? edit.content : load?.content;
+  }
+
+  /**
+   * The members the templates of `tsFile` read on the page: in the module the browser loaded, and in
+   * the updates sent since, after which Vite no longer has the module's code.
+   */
+  function membersOnPage(environment: DevEnvironment, tsFile: string): Set<string> {
+    const at = loads.get(tsFile)?.at ?? 0;
+    let read = readOnPage.get(tsFile);
+    if (read?.at !== at) {
+      const served = [...(environment.moduleGraph.getModulesByFile(tsFile) ?? [])];
+      read = {at, names: new Set(served.flatMap((mod) => membersRead(mod.transformResult?.code ?? '')))};
+      readOnPage.set(tsFile, read);
+    }
+    return read.names;
   }
 
   /** Resolves when the watcher reports a change to `tsFile`, or after `ms`. */
@@ -766,7 +794,7 @@ function compilerPlugin(
   const programRecord = (analyzerTsconfig: string) => path.join(config.cacheDir, 'vite-plugin-ngp', `${path.basename(analyzerTsconfig, '.json')}.program`);
 
   async function openProgram(): Promise<ProgramCompiler> {
-    return CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cacheScope(config.root)}, Math.min(MOST_THREADS, Math.floor(availableParallelism() / 2)));
+    return CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cache.scope}, Math.min(MOST_THREADS, Math.floor(availableParallelism() / 2)));
   }
 
   async function compilerOptions(consumer: Consumer, {analyzeAhead = false, cache}: {analyzeAhead?: boolean; cache?: OutputCache}): Promise<CompilerOptions> {
@@ -922,6 +950,12 @@ function compilerPlugin(
     }
   }
 
+  /** Resolves once a page has fetched the updates, or has had the time to. */
+  async function fetched(updates: HmrUpdate[]): Promise<void> {
+    const signal = AbortSignal.timeout(FETCH_MS);
+    await Promise.all(updates.map(({id}) => once(fetches, decodeURIComponent(id), {signal}))).catch(() => {});
+  }
+
   /**
    * Sends an edited template to the running component, or reloads the page when it can't. An
    * update module runs against the class already on the page. If the class changed too, the new
@@ -950,6 +984,7 @@ function compilerPlugin(
         }
       }
     };
+    const onPage = membersOnPage(environment, owner);
     // Counted from the write, not the watcher's report: on macOS the report alone often takes
     // longer than the window.
     const written = (await fs.promises.stat(file).catch(() => null))?.mtimeMs ?? Date.now();
@@ -979,14 +1014,18 @@ function compilerPlugin(
         updates = await ngp.hmrUpdates(owner, file);
         madeAfter = edit;
         spans?.lap('emit');
-        const wait = readsOnly(updates, lastSeen(owner) ?? '') ? 0 : saved - Date.now();
+        const wait = readsOnly(updates, onPage, lastSeen(owner) ?? '') ? 0 : saved - Date.now();
         if (wait > 0) {
           await new Promise((resolve) => setTimeout(resolve, wait));
         }
         spans?.lap('wait');
       }
       if (updates.length > 0) {
+        for (const name of updates.flatMap(({code}) => membersRead(code))) {
+          onPage.add(name);
+        }
         await sendUpdates(environment, owner, updates, timestamp, spans);
+        await fetched(updates);
         return;
       }
     } catch (error) {
@@ -998,7 +1037,8 @@ function compilerPlugin(
 
   /**
    * Applies a `.ts` edit in place if it only changed components' inline `template` or `styles`.
-   * Resolves to false when the edit needs a page reload.
+   * Resolves to false when the edit needs a page reload, and otherwise once `stylesheets`, which
+   * scan the file, may be made again.
    */
   async function updateInline(
     environment: DevEnvironment,
@@ -1007,6 +1047,7 @@ function compilerPlugin(
     previous: string,
     content: string,
     timestamp: number,
+    stylesheets: EnvironmentModuleNode[],
   ): Promise<boolean> {
     try {
       const updates = await ngp.inlineHmrUpdates(file, previous, content);
@@ -1015,6 +1056,9 @@ function compilerPlugin(
       }
       // No updates: the edit changed only trivia that no component depends on.
       await sendUpdates(environment, file, updates, timestamp);
+      if (stylesheets.length > 0) {
+        await fetched(updates);
+      }
       return true;
     } catch (error) {
       // Vite drops errors thrown from hotUpdate silently. Say so, and reload instead.
@@ -1299,7 +1343,7 @@ function compilerPlugin(
         const id = new URL(req.url, 'http://localhost').searchParams.get('c');
         res.setHeader('Content-Type', 'text/javascript');
         res.setHeader('Cache-Control', 'no-cache');
-        res.end((id && componentUpdates.get(id)) ?? '');
+        res.end((id && componentUpdates.get(id)) ?? '', () => id && fetches.emit(id));
       });
       // A page that loads may have missed an update to a component it had fetched already.
       server.environments.client.hot.on(PENDING_EVENT, (_data, client) => {
@@ -1577,14 +1621,21 @@ function compilerPlugin(
       if (owner && hmr && this.environment.name === 'client' && !failed.has(owner)) {
         // Decided in the background: Vite runs the other environments' hotUpdate only after this
         // one returns, and the server has to see the new template before the page reloads.
+        const stylesheets = scanningStylesheets(graph, file);
         if (!repeat) {
-          void updateTemplate(this.environment, ngp, file, owner, stale, timestamp, spans);
+          // The page gets the template first: Tailwind makes a stylesheet on the thread that has to
+          // serve the template, and that can take ten times as long.
+          void updateTemplate(this.environment, ngp, file, owner, stale, timestamp, spans).then(async () => {
+            for (const mod of stylesheets.filter((sheet) => !isComponentStylesheet(sheet))) {
+              await this.environment.reloadModule(mod);
+            }
+          }).catch((error) => config.logger.error(`[vite-plugin-ngp] Updating the stylesheets that scan ${file} failed: ${String(error)}`));
         }
         // Returning [] would make Vite reload: it treats every changed .html file with no modules
         // as a page. A node for the template that Vite has never transformed stops update
         // propagation without a reload, which is what "handled" means here.
         const url = '/' + path.relative(config.root, file).split(path.sep).join('/');
-        return [await graph.ensureEntryFromUrl(url, false), ...scanningStylesheets(graph, file)];
+        return [await graph.ensureEntryFromUrl(url, false), ...stylesheets.filter(isComponentStylesheet)];
       }
 
       if (TS_MODULE.test(file) && hmr && this.environment.name === 'client') {
@@ -1592,17 +1643,18 @@ function compilerPlugin(
           // For a .ts file, no modules means handled.
           return [];
         }
+        const stylesheets = scanningStylesheets(graph, file);
         const inPlace =
           previous !== undefined &&
           !failed.has(file) &&
-          (await updateInline(this.environment, ngp, file, previous, content, timestamp));
+          (await updateInline(this.environment, ngp, file, previous, content, timestamp, stylesheets));
         const edit = tsEdits.get(file);
         if (edit?.content === content) {
           edit.settle(inPlace);
         }
         if (inPlace) {
           // For a .ts file, no modules means handled.
-          return scanningStylesheets(graph, file);
+          return stylesheets;
         }
       }
 

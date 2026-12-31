@@ -529,40 +529,8 @@ async function abSeries(app, tool) {
 }
 
 /** THROWAWAY: where the processor time of a build goes, over every thread. */
-async function perfSeries(app, tool) {
-  const sh = (line) => { try { return execFileSync('bash', ['-c', line], {encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe']}); } catch (error) { return `FAILED ${line}\n${error.stdout}${error.stderr}`.slice(0, 3000); } };
-  console.log(sh('sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0; which perf || (sudo apt-get update -qq; sudo apt-get install -y -qq linux-tools-common linux-tools-$(uname -r) linux-tools-azure) 2>&1 | tail -3; perf --version; lscpu | grep -E "Thread|Core|Model name"'));
-  rmCaches(tool, app);
-  const command = tool.build(app);
-  const plain = async (name) => {
-    fs.rmSync(tool.outDir(app), {recursive: true, force: true});
-    const before = process.resourceUsage();
-    const r = await run(command, app.dir, () => {});
-    console.log(`PERF ${app.id} ${name}: ${fmt(r.ms)} exit ${r.code}`);
-  };
-  await plain('full');
-  await plain('again');
-  for (const name of ['again', 'edited']) {
-    const template = path.join(app.dir, app.template);
-    const original = fs.readFileSync(template, 'utf8');
-    if (name === 'edited') fs.writeFileSync(template, `${original}\n<p>bench-mark</p>\n`);
-    const {spawn} = await import('node:child_process');
-    fs.rmSync(tool.outDir(app), {recursive: true, force: true});
-    const data = `/tmp/perf-${name}.data`;
-    const perf = spawn('perf', ['record', '-a', '-g', '-F', '499', '-o', data], {stdio: 'ignore'});
-    await sleep(500);
-    const r = await run({...command, env: {...command.env, NODE_OPTIONS: '--perf-basic-prof'}}, app.dir, () => {});
-    perf.kill('SIGINT');
-    await new Promise((resolve) => perf.on('exit', resolve));
-    fs.writeFileSync(template, original);
-    console.log(`PERF ${app.id} ${name} under perf: ${fmt(r.ms)} exit ${r.code}`);
-    const report = (title, args, lines) => console.log(`PERF == ${app.id} ${name}: ${title}\n` + sh(`perf report -i ${data} --stdio --no-children -g none ${args} 2>/dev/null | grep -v "^#" | grep -v "^$" | head -${lines}`).split('\n').map((l) => `PERF ${l}`).join('\n'));
-    report('by command', '--sort comm', 20);
-    report('by binary', '--sort dso', 25);
-    report('by thread and binary', '--sort comm,dso', 40);
-    report('by symbol', '--sort dso,symbol', 110);
-    report('kernel by caller', '--sort symbol --dso "[kernel.kallsyms]"', 40);
-  }
+async function perfSeries() {
+  execFileSync(process.execPath, [path.join(import.meta.dirname, 'perfdemo.mjs')], {stdio: 'inherit'});
 }
 
 async function buildSeries(app, active) {

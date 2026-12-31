@@ -33,6 +33,17 @@ export class App {
 `;
 const TEMPLATE = (field, text = 'Count') => `<p>${text}: {{ ${field}() }}</p>\n`;
 const BADGE = "import {Component} from '@angular/core';\n\n@Component({selector: 'app-badge', templateUrl: './badge.html'})\nexport class Badge {}\n";
+const HEIR = `import {Component} from '@angular/core';
+import {NgTemplateOutlet} from '@angular/common';
+import {Base} from './base';
+
+@Component({selector: 'app-heir', imports: [NgTemplateOutlet], templateUrl: './heir.html'})
+export class Heir extends Base {}
+`;
+const HEIR_TEMPLATE = (label) => `<ng-template #row let-size="size">{{ size }}</ng-template>
+<ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{size: 2}" />
+<p>${label}: {{ total }}</p>
+`;
 const CARD = "import {Component} from '@angular/core';\n\n@Component({selector: 'app-card', templateUrl: './card.html'})\nexport class Card {}\n";
 const INLINE = (cls) => `import {Component} from '@angular/core';\n\n@Component({selector: 'app-inline', template: '<p class="${cls}">inline</p>'})\nexport class Inline {}\n`;
 const STYLED = "import {Component} from '@angular/core';\n\n@Component({selector: 'app-styled', templateUrl: './styled.html', styleUrl: './styled.css'})\nexport class Styled {}\n";
@@ -83,6 +94,10 @@ before(async () => {
   await fs.writeFile(path.join(root, 'src/lazy.ts'), "import {Badge} from './badge';\n\nexport const lazy = Badge;\n");
   await fs.writeFile(path.join(root, 'src/card.ts'), CARD);
   await fs.writeFile(path.join(root, 'src/card.html'), '<p>card</p>\n');
+  // What its template reads is in another file: a member of its base class, and a directive's context.
+  await fs.writeFile(path.join(root, 'src/base.ts'), 'export class Base {\n  total = 1;\n}\n');
+  await fs.writeFile(path.join(root, 'src/heir.ts'), HEIR);
+  await fs.writeFile(path.join(root, 'src/heir.html'), HEIR_TEMPLATE('one'));
   await fs.writeFile(path.join(root, 'src/inline.ts'), INLINE('a'));
   await fs.writeFile(path.join(root, 'src/scanned.css'), 'p {}\n');
   await fs.writeFile(path.join(root, 'src/styled.ts'), STYLED);
@@ -100,7 +115,7 @@ before(async () => {
     server: {middlewareMode: true, ws: false},
   });
   // Edits made before the watcher has seen the files would go unreported.
-  await until(() => ['app.html', 'badge.html', 'card.html', 'styled.html'].every((f) => server.watcher.getWatched()[path.join(root, 'src')]?.includes(f)));
+  await until(() => ['app.html', 'badge.html', 'card.html', 'heir.html', 'styled.html'].every((f) => server.watcher.getWatched()[path.join(root, 'src')]?.includes(f)));
   const hot = server.environments.client.hot;
   const send = hot.send.bind(hot);
   hot.send = (payload, ...rest) => {
@@ -110,7 +125,7 @@ before(async () => {
   // Puts the component in the client's module graph, as a page load would.
   await server.environments.client.transformRequest('/src/app.ts');
   await server.environments.client.transformRequest('/src/badge.ts');
-  for (const url of ['/src/card.ts', '/src/inline.ts', '/src/scanned.css']) {
+  for (const url of ['/src/card.ts', '/src/heir.ts', '/src/inline.ts', '/src/scanned.css']) {
     await server.environments.client.transformRequest(url);
   }
   // The component's stylesheet, as its <link> asks for it: under its flat name, with the
@@ -189,9 +204,10 @@ function served(id) {
       getHeader: (name) => headers[name],
       setHeader: (name, value) => (headers[name] = value),
       once: (_event, listener) => (onClose = listener),
-      end: (body) => {
+      end: (body, sent) => {
         resolve(body);
         onClose?.();
+        sent?.();
       },
     };
     const req = {url: `/src/@ng/component?c=${id}`, method: 'GET', headers: {}};
@@ -226,9 +242,22 @@ test('a module the page imports after an in-place update imports the same copy o
   assert.match((await server.environments.client.transformRequest('/src/badge.ts')).code, /two/);
 });
 
-test('a template edit updates in place, and a stylesheet that scans the template too', async () => {
+/**
+ * Fetches each update as a page does, a little late. Resolves to the stylesheets Vite had updated by
+ * then: none, since making one would keep the page waiting for the template.
+ */
+async function fetchLate() {
+  await until(() => updates().length > 0);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const early = viteUpdates();
+  for (const {data} of updates()) await served(data.id);
+  return early;
+}
+
+test('a template edit updates in place, and then a stylesheet that scans the template', async () => {
   sent = [];
   await write('card.html', '<p class="p-8">card</p>\n');
+  assert.deepEqual(await fetchLate(), []);
   await settle(() => updates().length > 0 && viteUpdates().length > 0);
   assert.deepEqual(updates().map((p) => decodeURIComponent(p.data.id)), ['src/card.ts@Card']);
   // Tailwind builds its CSS from the class names in the files it scans: without this the new
@@ -237,13 +266,21 @@ test('a template edit updates in place, and a stylesheet that scans the template
   assert.equal(reloads().length, 0);
 });
 
-test('an inline template edit updates in place, and a stylesheet that scans the file too', async () => {
+test('an inline template edit updates in place, and then a stylesheet that scans the file', async () => {
   sent = [];
   await write('inline.ts', INLINE('p-8'));
+  assert.deepEqual(await fetchLate(), []);
   await settle(() => updates().length > 0 && viteUpdates().length > 0);
   assert.deepEqual(updates().map((p) => decodeURIComponent(p.data.id)), ['src/inline.ts@Inline']);
   assert.deepEqual(viteUpdates(), ['/src/scanned.css']);
   assert.equal(reloads().length, 0);
+});
+
+test('a stylesheet that scans a template is updated without a page to fetch the template', async () => {
+  sent = [];
+  await write('card.html', '<p class="p-9">card</p>\n');
+  await settle(() => viteUpdates().length > 0);
+  assert.deepEqual(viteUpdates(), ['/src/scanned.css']);
 });
 
 test('a template edit reloads the <link>s of a component stylesheet that scans it', async () => {
@@ -408,6 +445,20 @@ test('a template that reads only what the class has sends its update without wai
   await settle(() => updates().length > 0);
   assert.equal(updates().length, 1);
   assert.ok(lastWait() < 5, `waited ${lastWait()} ms for a class change the template doesn't need`);
+});
+
+test('a template that reads what it read before sends its update without waiting, wherever that is declared', async () => {
+  // As a page has it: a late report of a file written before the server started can have dropped it.
+  await server.environments.client.transformRequest('/src/heir.ts');
+  for (const label of ['two', 'three']) {
+    sent = [];
+    await write('heir.html', HEIR_TEMPLATE(label));
+    // At once: on macOS the watcher's own report can take the whole window.
+    reportAgain('heir.html');
+    await settle(() => updates().length > 0);
+    assert.equal(updates().length, 1);
+    assert.ok(lastWait() < 5, `waited ${lastWait()} ms for '${label}'`);
+  }
 });
 
 test('a template that reads a member the class lacks waits for the class of its save', async () => {
