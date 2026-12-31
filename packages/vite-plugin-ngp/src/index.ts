@@ -381,16 +381,20 @@ class Spans {
  */
 const EDIT_BATCH_MS = 50;
 
+/** The members the templates in ngp's output read, `''` standing for one whose name isn't in the code. */
+function membersRead(code: string): string[] {
+  return Array.from(code.matchAll(/\bctx(?:_r\d+)?(?:\.([\w$\u0080-\uffff]+)|\[)/g), ([, name]) => name ?? '');
+}
+
 /**
- * Whether the updates' templates read only members that `source`, the class on the page, names. One
- * that reads another is half of a save that changes the class too. A name a template declares, such
- * as a structural directive's, isn't told apart from a member: that costs a wait, not an answer.
+ * Whether the updates' templates read only members that the page has: those its templates read
+ * already, and those `source`, the class on the page, names. The first are what the class inherits,
+ * and what a structural directive gives its view. A template that reads another is half of a save
+ * that changes the class too.
  */
-function readsOnly(updates: HmrUpdate[], source: string): boolean {
+function readsOnly(updates: HmrUpdate[], onPage: ReadonlySet<string>, source: string): boolean {
   const named = new Set(source.match(/[\w$\u0080-\uffff]+/g));
-  return updates.every(({code}) =>
-    Array.from(code.matchAll(/\bctx(?:_r\d+)?(?:\.([\w$\u0080-\uffff]+)|\[)/g)).every(([, name]) => name && (named.has(name) || CONTEXT_NAMES.has(name))),
-  );
+  return updates.every(({code}) => membersRead(code).every((name) => name && (onPage.has(name) || named.has(name) || CONTEXT_NAMES.has(name))));
 }
 
 /** What an `@for` or an `ng-template` view's own context holds. */
@@ -603,6 +607,8 @@ function compilerPlugin(
   const unserved = new Map<string, {text?: string; isStale: boolean}>();
   /** When Vite read each module, by environment and id, from load until its transform. */
   const readAt = new Map<string, number>();
+  /** What the templates of each `.ts` file read on the page, since the browser loaded it at `at`. */
+  const readOnPage = new Map<string, {at: number; names: Set<string>}>();
   /** Template updates waiting for the watcher to report a `.ts` change. */
   const editWaiters = new Map<string, Set<() => void>>();
   /**
@@ -635,6 +641,21 @@ function compilerPlugin(
     const edit = tsEdits.get(tsFile);
     const load = loads.get(tsFile);
     return edit && (!load || edit.at > load.at) ? edit.content : load?.content;
+  }
+
+  /**
+   * The members the templates of `tsFile` read on the page: in the module the browser loaded, and in
+   * the updates sent since, after which Vite no longer has the module's code.
+   */
+  function membersOnPage(environment: DevEnvironment, tsFile: string): Set<string> {
+    const at = loads.get(tsFile)?.at ?? 0;
+    let read = readOnPage.get(tsFile);
+    if (read?.at !== at) {
+      const served = [...(environment.moduleGraph.getModulesByFile(tsFile) ?? [])];
+      read = {at, names: new Set(served.flatMap((mod) => membersRead(mod.transformResult?.code ?? '')))};
+      readOnPage.set(tsFile, read);
+    }
+    return read.names;
   }
 
   /** Resolves when the watcher reports a change to `tsFile`, or after `ms`. */
@@ -1009,6 +1030,7 @@ function compilerPlugin(
         }
       }
     };
+    const onPage = membersOnPage(environment, owner);
     // Counted from the write, not the watcher's report: on macOS the report alone often takes
     // longer than the window.
     const written = (await fs.promises.stat(file).catch(() => null))?.mtimeMs ?? Date.now();
@@ -1040,13 +1062,16 @@ function compilerPlugin(
         updates = await ngp.hmrUpdates(owner, file);
         madeAfter = edit;
         spans?.lap('emit');
-        const wait = readsOnly(updates, lastSeen(owner) ?? '') ? 0 : saved - Date.now();
+        const wait = readsOnly(updates, onPage, lastSeen(owner) ?? '') ? 0 : saved - Date.now();
         if (wait > 0) {
           await new Promise((resolve) => setTimeout(resolve, wait));
         }
         spans?.lap('wait');
       }
       if (updates.length > 0) {
+        for (const name of updates.flatMap(({code}) => membersRead(code))) {
+          onPage.add(name);
+        }
         await sendUpdates(environment, owner, updates, made, timestamp, spans);
         return;
       }
