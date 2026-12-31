@@ -504,15 +504,18 @@ export class NgpCompiler {
       const content = await (this.analyzer as SharedAnalyzer).getFileContent(file);
       const metadata = await this.metadata(file);
       const key = await this.cacheKey(file, content, metadata);
-      const hit = key && this.cache!.getSync<{result: TransformResult | null}>(key);
-      const {result} = hit || (await this.compile(file, content, metadata));
-      if (key && !hit) {
-        this.cache!.putSync(key, {result});
+      const hit = (key && this.cache!.getSync<{result: TransformResult | null; block?: string | null}>(key)) || null;
+      const {result} = hit ?? (await this.compile(file, content, metadata));
+      // The block follows from what the key has, as the output does. An entry has none when the
+      // build that wrote it didn't check types.
+      const block = blockPath === undefined || hit?.block !== undefined ? hit?.block : await this.takeTypeCheckBlock(file);
+      if (key && (!hit || block !== hit.block)) {
+        this.cache!.putSync(key, {result, block});
       }
       return {
         content,
         result: result && this.reported(hit ? {...result, cached: true} : result, file, metadata),
-        wroteBlock: blockPath !== undefined && (await this.writeTypeCheckBlock(file, blockPath)),
+        wroteBlock: blockPath !== undefined && writeBlock(block, blockPath),
         encapsulations: encapsulationsOf(metadata),
         componentStyles: this.componentStylesOf(file, metadata),
       };
@@ -1082,25 +1085,20 @@ export class NgpCompiler {
     }
     const written: string[] = [];
     for (const [file, blockPath] of files) {
-      if (await this.writeTypeCheckBlock(file, blockPath)) {
+      if (writeBlock(await this.takeTypeCheckBlock(file), blockPath)) {
         written.push(blockPath);
       }
     }
     return written;
   }
 
-  /** Writes one module's block, if it has one, and drops what ngp keeps of the module. */
-  private async writeTypeCheckBlock(file: string, blockPath: string): Promise<boolean> {
+  /** One module's block, if it has one. Drops what ngp keeps of the module. */
+  private async takeTypeCheckBlock(file: string): Promise<string | null> {
     const block = await this.typeCheckBlock(file);
     this.hybrid.applyInvalidations([], [file]);
     this.typeCheckHybrid.applyInvalidations([], [file]);
     this.compiled.delete(file);
-    if (!block) {
-      return false;
-    }
-    mkdirSync(path.dirname(blockPath), {recursive: true});
-    writeFileSync(blockPath, block);
-    return true;
+    return block;
   }
 
   /** Resolves once the blocks asked for so far are on disk. The compiler can be closed before. */
@@ -1274,6 +1272,16 @@ async function analyzeAhead(analyzer: Analyzer): Promise<number> {
     return 0;
   }
   return files;
+}
+
+/** Writes a type-check block to its path, if there is one. */
+function writeBlock(block: string | null | undefined, blockPath: string): boolean {
+  if (!block) {
+    return false;
+  }
+  mkdirSync(path.dirname(blockPath), {recursive: true});
+  writeFileSync(blockPath, block);
+  return true;
 }
 
 /** How many files `affected` looks at before it goes on to the rest. */
