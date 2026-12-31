@@ -7,6 +7,7 @@ import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import * as path from 'node:path';
 import {test} from 'node:test';
+import {NgpCompiler} from '../dist/compiler.js';
 import {Declarations} from '../dist/declarations.js';
 import {stableJson} from '../dist/output-cache.js';
 import {openSharedAnalyzer} from '../dist/shared-analyzer.js';
@@ -150,4 +151,34 @@ test('declarations are let go of past the most to keep, and no two scopes then s
   assert.notEqual(JSON.stringify(page), JSON.stringify(metadata('page.ts')));
   assert.equal(written(card), written(plain('card.ts')));
   assert.equal(written(metadata('page.ts')), written(plain('page.ts')));
+});
+
+test('ngp forgets no module that another one is being compiled with', async (t) => {
+  const root = await copyFixture('ng-build-app', 'shared-analyzer-side-by-side');
+  const card = MODULE_APP['src/card.ts'].replace(' standalone: false,', '');
+  await fs.writeFile(path.join(root, 'src/card.ts'), card.replace(/, styles: '.*?'/, ''));
+  await fs.writeFile(path.join(root, 'src/note.ts'), card.replace('app-card', 'app-note').replace('class Card', 'class Note'));
+  const page = MODULE_APP['src/page.ts'].replace('standalone: false,', 'imports: [Card, Note],').replace('</app-card>', '</app-card><app-note />');
+  await fs.writeFile(path.join(root, 'src/page.ts'), `import {Card} from './card';\nimport {Note} from './note';\n${page}`);
+  const tsconfig = path.join(root, 'tsconfig.json');
+  const analyzer = openSharedAnalyzer(nativeBindingPath(toolchain), {tsconfigPath: tsconfig, optimize: true, enableHmr: false});
+  t.after(() => analyzer.close());
+  for await (const _ of analyzer.analyzeProgram());
+  // In a build this asks the main thread.
+  const preprocessInlineStyle = async ({css}) => {
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    return {css, dependencies: []};
+  };
+  const compiler = await NgpCompiler.create({toolchainDir: toolchain, engine: 'native', tsconfig, analyzerTsconfig: tsconfig, enableHmr: false, oneShot: true, sharedAnalyzer: analyzer.id, preprocessInlineStyle});
+  const compile = (name) => compiler.compileFromDisk(path.join(root, 'src', name), path.join(root, 'blocks', name));
+  // The page finds that ngp knows the card's slots, and waits for the note's style before it takes
+  // them. By then the card is done. How far that has to be ahead is up to ngp.
+  for (let ahead = 0; ahead < 20; ahead++) {
+    await compile('note.ts');
+    const done = compile('card.ts');
+    for (let i = 0; i < ahead; i++) await null;
+    const {result} = await compile('page.ts');
+    assert.deepEqual(result.diagnostics.map(({code}) => code), [8011], `the card started ${ahead} steps ahead`);
+    await done;
+  }
 });

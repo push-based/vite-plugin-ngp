@@ -222,6 +222,12 @@ export class NgpCompiler {
    */
   private readonly scopeSources = new Map<string, string>();
 
+  /** What ngp holds of each module that `compileFromDisk` compiled. */
+  private readonly held = new HeldModules((files) => {
+    this.hybrid.applyInvalidations([], files);
+    this.typeCheckHybrid.applyInvalidations([], files);
+  });
+
   private constructor(
     private readonly analyzer: Analyzer,
     private readonly hybrid: HybridCompiler,
@@ -465,7 +471,7 @@ export class NgpCompiler {
   private async compile(file: string, code: string, metadata: FileMetadata): Promise<TransformResult | null> {
     // Before the compile: ngp reads which components are remote-scoped while it compiles.
     const scopes = await this.remoteScopes(metadata);
-    const processed = await this.hybrid.processFile(file, code, metadata ?? undefined);
+    const processed = await this.held.use(() => this.hybrid.processFile(file, code, metadata ?? undefined));
     if (this.oneShot) {
       this.compiled.add(file);
     }
@@ -1027,10 +1033,9 @@ export class NgpCompiler {
 
   /** One module's block, if it has one. Drops what ngp keeps of the module. */
   private async takeTypeCheckBlock(file: string): Promise<string | null> {
-    const block = await this.typeCheckBlock(file);
-    this.hybrid.applyInvalidations([], [file]);
-    this.typeCheckHybrid.applyInvalidations([], [file]);
+    const block = await this.held.use(() => this.typeCheckBlock(file));
     this.compiled.delete(file);
+    this.held.drop(file);
     return block;
   }
 
@@ -1177,6 +1182,49 @@ async function analyzeAhead(analyzer: Analyzer): Promise<number> {
     return 0;
   }
   return files;
+}
+
+/** How many modules ngp holds on to before it forgets them. */
+const MOST_HELD = 32;
+
+/**
+ * Makes ngp forget modules, but never while it compiles one. It reads the templates of the
+ * components a module uses first and looks them up later, and one that's gone by then has no slots:
+ * the module loses its warning about content that misses one (NG8011).
+ */
+class HeldModules {
+  private readonly dropped: string[] = [];
+  private readonly waiting: (() => void)[] = [];
+  private users = 0;
+
+  constructor(private readonly forget: (files: string[]) => void) {}
+
+  /** Runs `work`, which reads them. */
+  async use<T>(work: () => Promise<T>): Promise<T> {
+    while (this.dropped.length >= MOST_HELD) {
+      await new Promise<void>((resolve) => this.waiting.push(resolve));
+    }
+    this.users++;
+    try {
+      return await work();
+    } finally {
+      this.users--;
+      this.forgetDropped();
+    }
+  }
+
+  /** Nothing compiles this one again. */
+  drop(file: string): void {
+    this.dropped.push(file);
+    this.forgetDropped();
+  }
+
+  private forgetDropped(): void {
+    if (this.users === 0 && this.dropped.length >= MOST_HELD) {
+      this.forget(this.dropped.splice(0));
+      this.waiting.splice(0).forEach((resume) => resume());
+    }
+  }
 }
 
 /** Writes a type-check block to its path, if there is one. */
