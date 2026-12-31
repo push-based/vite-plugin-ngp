@@ -139,7 +139,8 @@ ngp needs `@angular/compiler`, but not `@angular/compiler-cli`, which brings Typ
 
 - **What your tsconfig says.** A separate process reads it and exits. The plugin asks again when that file, or one it extends, changes, and when a file is added or deleted.
 - **Whether an edit to a `.ts` file can be applied in place.** Vite's parser reads both versions.
-- **Linking a library, and placing a type error in a template.** These do load them, the first time one comes up. So a start with no cache, which links every Angular library, ends up with both.
+- **Linking a library.** Angular's linker is part of compiler-cli, but has an entry of its own that needs no TypeScript.
+- **Placing a type error in a template.** This one does load both, the first time there's an error to place.
 
 On an app of 26,000 modules, on a Mac, that's about 70 MB of the 2 GB a dev server takes.
 
@@ -283,7 +284,7 @@ The plugin's pass is a port of the CLI's, and makes the same changes:
 - TypeScript enums move into a pure function too, and `forwardRef(...)` calls count as pure.
 - `ɵsetClassMetadata` calls and JIT-only decorator metadata are removed. With `ngDevMode` set to `false` the minifier drops those anyway, so this changes nothing you'd notice.
 
-Your own modules mostly don't need the pass. ngp marks each definition it writes, `ɵɵdefineComponent` and the rest, `/*@__PURE__*/` itself, so Rolldown can drop an unused component as it stands. The pass never wrapped those classes either: ngp keeps a class's `ɵsetClassMetadata` call in a static block, and the pass leaves a class with such a block alone. That call sits behind `ngDevMode`, which is `false` in a build, so it's dead before the pass sees it. So since 21 December 2026 the pass runs on one of your modules only when the module has something ngp doesn't mark: a `new InjectionToken(...)`, or the metadata a downleveled decorator leaves behind. A module that holds nothing but compiled components, directives, pipes, services or NgModules goes to Rolldown as ngp wrote it. Libraries go through the pass as before.
+Your own modules mostly don't need the pass. ngp marks each definition it writes, `ɵɵdefineComponent` and the rest, `/*@__PURE__*/` itself, so Rolldown can drop an unused component as it stands. The pass never wrapped those classes either: ngp keeps a class's `ɵsetClassMetadata` call in a static block, and the pass leaves a class with such a block alone. That call sits behind `ngDevMode`, which is `false` in a build, so it's dead before the pass sees it. So since 21 December 2026 the pass runs on one of your modules only when the module has something ngp doesn't mark: a `new InjectionToken(...)`, or the metadata a downleveled decorator leaves behind. A module that holds nothing but compiled components, directives, pipes, services or NgModules goes to Rolldown as ngp wrote it. Libraries go through the pass as before. Rolldown makes that choice itself, by the module's path and text, so a module the pass has no business with is never copied into JavaScript.
 
 That skips the pass's parse for most of an app, and the bundle doesn't change. The playground and this site build to the same bytes with and without it. Eight of the nine apps on the [Benchmarks](benchmarks) page build to the same number of bytes of JavaScript; the ninth, super-productivity, differs by 4 bytes in 8.7 MB, which is also what two builds of the same code differ by.
 
