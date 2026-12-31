@@ -135,7 +135,29 @@ export class OutputCache {
  * follows from the module's own code, already in the key.
  */
 export function stableJson(value: unknown): string {
-  return JSON.stringify(value, (key, v: unknown) => (key === 'fileId' || key === 'symbolId' || /span/i.test(key) ? undefined : v)) ?? 'undefined';
+  return (
+    JSON.stringify(value, function (this: Record<string, unknown>, key, v: unknown) {
+      if (key === 'fileId' || key === 'symbolId' || /span/i.test(key)) {
+        return undefined;
+      }
+      // Not `v`, which is what the scope's `toJSON` made of it: numbers that mean nothing to
+      // another run (declarations.ts).
+      const scope = key === 'resolvedDeclarations' ? this[key] : null;
+      return Array.isArray(scope) ? (scope as object[]).map(declarationKey) : v;
+    }) ?? 'undefined'
+  );
+}
+
+const declarationKeys = new WeakMap<object, string>();
+
+/** A hash of a declaration's `stableJson`. The files that can use it share the object. */
+function declarationKey(declaration: object): string {
+  let key = declarationKeys.get(declaration);
+  if (key === undefined) {
+    key = createHash('sha256').update(stableJson(declaration)).digest('base64');
+    declarationKeys.set(declaration, key);
+  }
+  return key;
 }
 
 /**

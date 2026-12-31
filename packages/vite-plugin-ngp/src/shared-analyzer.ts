@@ -1,4 +1,5 @@
 import {createRequire} from 'node:module';
+import {Declarations, type DeclarationsEngine} from './declarations.js';
 import type {AnalysisResult, Analyzer, FileUpdateType, ProgramFile} from './ngp-api.js';
 
 /** The native engine's analyzer for several threads (toolchain/engine/src/shared.rs). */
@@ -6,7 +7,6 @@ interface SharedEngineAnalyzer {
   readonly id: number;
   analyzeProgram(): void;
   analyzed(): Promise<{angular: string[]; others: string[]} | null>;
-  getMetadataForFile(file: string): AnalysisResult | null;
   getMetadataWithoutScopes(file: string): AnalysisResult | null;
   getFileContent(file: string): string;
   readResource(containingFile: string, url: string): unknown;
@@ -17,7 +17,7 @@ interface SharedEngineAnalyzer {
   close(): Promise<void>;
 }
 
-interface Engine {
+interface Engine extends DeclarationsEngine {
   SharedAnalyzer?: {
     new (options: {tsconfigPath: string; optimize: boolean; enableHmr: boolean}): SharedEngineAnalyzer;
     attach(id: number): SharedEngineAnalyzer;
@@ -45,14 +45,16 @@ export interface SharedAnalyzer extends Analyzer {
  * thread made. Null for an engine without it, built by an older toolchain.
  */
 export function openSharedAnalyzer(nativeBinding: string, from: {tsconfigPath: string; optimize: boolean; enableHmr: boolean} | number): SharedAnalyzer | null {
-  const {SharedAnalyzer: Shared} = createRequire(import.meta.url)(nativeBinding) as Engine;
+  const binding = createRequire(import.meta.url)(nativeBinding) as Engine;
+  const {SharedAnalyzer: Shared} = binding;
   if (!Shared) {
     return null;
   }
+  const declarations = new Declarations(binding as Required<Engine>);
   const engine = typeof from === 'number' ? Shared.attach(from) : new Shared(from);
   const analyzer = {
     id: engine.id,
-    getMetadataForFile: async (file: string) => engine.getMetadataForFile(file) ?? null,
+    getMetadataForFile: async (file: string) => declarations.metadata(engine, file),
     getFileContent: async (file: string) => engine.getFileContent(file),
     getMetadataWithoutScopes: async (file: string) => engine.getMetadataWithoutScopes(file) ?? null,
     readScopesLate(file: string, metadata: AnalysisResult) {
@@ -62,7 +64,7 @@ export function openSharedAnalyzer(nativeBinding: string, from: {tsconfigPath: s
           Object.defineProperty(component, 'resolvedDeclarations', {
             enumerable: true,
             configurable: true,
-            get: () => (whole ??= engine.getMetadataForFile(file))?.classes[index]?.component?.resolvedDeclarations,
+            get: () => (whole ??= declarations.metadata(engine, file))?.classes[index]?.component?.resolvedDeclarations,
           });
         }
       });

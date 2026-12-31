@@ -53,6 +53,11 @@ const APP = {
 };
 const REACHED = Object.keys(APP).filter((file) => file.endsWith('.ts') && !['src/alone.ts', 'src/unreached.module.ts'].includes(file));
 
+/** A `JSON.stringify` replacer: no ids that differ between runs, and a scope as its declarations, not as its `toJSON` (src/declarations.ts). */
+function everything(key, value) {
+  return key === 'fileId' ? undefined : key === 'resolvedDeclarations' && this[key] ? [...this[key]] : value;
+}
+
 /** `files` in a folder of their own, and a compiler that analyzes what it's asked about, `few`. */
 async function app(t, config, files = APP) {
   const root = fs.mkdtempSync(path.join(tmp, 'entry-points-'));
@@ -83,7 +88,7 @@ async function app(t, config, files = APP) {
       const metadata = await compiler.metadata(full);
       found[file] = {
         // Ids are handed out in the order the engine meets files.
-        metadata: JSON.parse(JSON.stringify(metadata, (key, value) => (key === 'fileId' ? undefined : value))),
+        metadata: JSON.parse(JSON.stringify(metadata, everything)),
         owners: metadata.classes.map((cls) => (cls.component ?? cls.directive ?? cls.pipe)?.declaringNgModule?.filePath ?? null),
         output: await compiler.transform(full, fs.readFileSync(full, 'utf8')),
         block: (await compiler.typeCheckBlocks([full])).get(full),

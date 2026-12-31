@@ -454,6 +454,10 @@ export class NgpCompiler {
    * Resolves to null when ngp leaves it unchanged.
    */
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
+    // `metadata` below blocks Node until the file is analyzed, which it has to: an edit that came in
+    // while it waited would answer for other code than this. So the wait is here, before `update`,
+    // on the engine's threads. A dev server's modules are then analyzed side by side.
+    await this.analyzer.analyzeFiles?.([file]).catch(() => {});
     await this.update(file, code, 'transform', readAt);
     const metadata = await this.metadata(file);
     const key = await this.cacheKey(file, code, metadata);

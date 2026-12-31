@@ -1,4 +1,5 @@
 import {createRequire} from 'node:module';
+import {Declarations, type DeclarationsEngine} from './declarations.js';
 import type {Analyzer, FileUpdateType} from './ngp-api.js';
 
 /**
@@ -19,8 +20,7 @@ interface ProgramFiles {
 }
 
 /** What our engine exports next to ngp's own `Analyzer`. */
-interface Engine {
-  Analyzer: new () => object;
+interface Engine extends DeclarationsEngine {
   ProgramFiles?: new (tsconfig: string, record: string) => ProgramFiles;
   /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
@@ -64,6 +64,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, nativeBinding: string, tsc
   };
   // ngp's class around the engine's `Analyzer`, which it keeps in a field that's private to its types.
   const engine = (analyzer as {analyzer?: object}).analyzer;
+  const declarations = binding.Declarations && engine instanceof binding.Analyzer ? new Declarations(binding as Required<Engine>) : null;
   let closed = false;
   const asked: Partial<Analyzer> = {
     async analyzeFiles(files) {
@@ -77,7 +78,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, nativeBinding: string, tsc
     },
     async getMetadataForFile(file) {
       await ready;
-      return analyzer.getMetadataForFile(file);
+      return declarations ? declarations.metadata(engine!, file) : analyzer.getMetadataForFile(file);
     },
     updateFileContent: (updates) => follow(analyzer.updateFileContent(updates), program.updateFileContent(updates)),
     invalidateFiles: (updates) => follow(analyzer.invalidateFiles(updates), program.invalidateFiles(updates)),
