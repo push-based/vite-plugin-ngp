@@ -42,7 +42,7 @@ use oxc_parser::Parser;
 use oxc_resolver::FileSystem as _;
 
 use crate::cached_fs::{Asked, CachedFs, Folders};
-use crate::closures::{closures, hash, in_parallel, Node};
+use crate::closures::{closure, contexts, has_other_slots, hash, in_parallel, read_slots, seen, slots_of, Graph, Node, Slots};
 use crate::loads::Loads;
 use crate::outline::outline;
 use crate::record::{self, Linked, Load, Name, Record, Source, Stamp, NONE};
@@ -169,6 +169,24 @@ pub struct Program {
     names: Texts,
     roots: Vec<u32>,
     entry_points: Vec<u32>,
+    contexts: Contexts,
+}
+
+/// What `closures` found, and what edits have made of it since.
+#[derive(Clone, Default)]
+struct Contexts {
+    /// Of each file's path.
+    paths: Vec<u128>,
+    /// What others see of each file.
+    seen: Vec<u128>,
+    /// Of each file. Empty when all has to be made again.
+    all: Vec<u128>,
+    /// The files that others see another way since these were made.
+    reshaped: Vec<u32>,
+    /// Each file's context, and the hash of its text, as they were in the last `closures`.
+    before: Vec<(u128, u128)>,
+    /// Of every template.
+    slots: Slots,
 }
 
 /// What the walk read, for the record.
@@ -256,6 +274,11 @@ const UNKNOWN_TEMPLATE: &str = "";
 
 /// More changed sources than this, and the record is made anew: each start would read them again.
 const MOST_CHANGES: usize = 200;
+
+/// A module of the app's, and not a declaration.
+fn is_ours(path: &str) -> bool {
+    (is_module(Path::new(path)) || path.ends_with(".cts")) && !path.contains("/node_modules/") && !path.ends_with(".d.cts")
+}
 
 impl Program {
     /// Reads the whole program from the disk, with the help of the record an earlier run left.
@@ -396,32 +419,67 @@ impl Program {
 
     /// Each module that isn't a package's, with its closure (closures.rs), and whether the tsconfig's
     /// files lead to it.
-    pub fn closures(&self) -> Vec<(&str, u128, bool)> {
-        let nodes: Vec<_> = self
-            .files
-            .iter()
-            .zip(self.paths.iter())
-            .map(|(file, path)| {
-                let is_declaration = !is_module(Path::new(path));
-                let links = self.links_of(file).iter().filter(|link| !link.name.is_lazy());
-                let template = |url: &Box<str>| (**url != *UNKNOWN_TEMPLATE).then(|| normalize(&folder(Path::new(path)).join(&**url)));
-                Node {
-                    path,
-                    hash: file.hash,
-                    outline: file.outline,
-                    links: links.map(|link| (self.names.get(link.name.place()), Some(link.target).filter(|&id| id != NONE))).collect(),
-                    templates: file.templates.iter().map(template).collect(),
-                    // A package's has declared its own classes already.
-                    may_declare: file.names_ng_module && !is_declaration,
-                    may_be_declared: file.may_be_declared && !is_declaration,
-                }
-            })
-            .collect();
+    pub fn closures(&mut self) -> Vec<(&str, u128, bool)> {
+        let mut slots = std::mem::take(&mut self.contexts.slots);
+        let paths: Vec<_> = self.paths.iter().collect();
+        let paths = in_parallel(&paths, |path| hash(path.as_bytes()));
+        let nodes: Vec<_> = (0..self.files.len() as u32).map(|id| self.node(id)).collect();
+        let found = slots_of(nodes.iter().flat_map(|node| node.templates.iter().flatten()).map(PathBuf::as_path).collect(), &mut slots);
+        let seen = in_parallel(&nodes, |node| seen(node, &paths, |template| *found.get(template)?));
+        let all = contexts(&seen, &self.graph());
+        let before = all.iter().zip(&self.files).map(|(&context, file)| (context, file.hash)).collect();
+        self.contexts = Contexts { paths, seen, all, reshaped: Vec::new(), before, slots };
         let mut is_reached = vec![false; self.files.len()];
         self.reach().into_iter().for_each(|id| is_reached[id as usize] = true);
-        let is_ours = |path: &str| (is_module(Path::new(path)) || path.ends_with(".cts")) && !path.contains("/node_modules/");
-        let all = self.paths.iter().zip(closures(&nodes)).zip(is_reached).map(|((path, closure), reached)| (path, closure, reached));
-        all.filter(|(path, ..)| is_ours(path) && !path.ends_with(".d.cts")).collect()
+        let all = (0..).zip(self.paths.iter()).zip(is_reached);
+        all.filter(|((_, path), _)| is_ours(path)).map(|((id, path), reached)| (path, self.closure(id), reached)).collect()
+    }
+
+    /// Those that are another than in the last `closures`. It takes the edits' word for what changed.
+    /// None when it takes another look at every file: one came or went, or a template has other slots.
+    pub fn changed_closures(&mut self) -> Option<Vec<(&str, u128)>> {
+        if self.contexts.all.is_empty() || self.contexts.all.len() != self.files.len() {
+            return None;
+        }
+        let reshaped = std::mem::take(&mut self.contexts.reshaped);
+        if !reshaped.is_empty() {
+            for id in reshaped {
+                self.contexts.seen[id as usize] = seen(&self.node(id), &self.contexts.paths, read_slots);
+            }
+            self.contexts.all = contexts(&self.contexts.seen, &self.graph());
+        }
+        let Contexts { all, before, .. } = &self.contexts;
+        let now = all.iter().zip(&self.files).map(|(&context, file)| (context, file.hash));
+        let changed = (0..).zip(now.zip(before)).filter(|(_, (now, before))| now != *before).map(|(id, _)| id);
+        let changed = changed.map(|id| (self.paths.get(id), self.closure(id)));
+        Some(changed.filter(|(path, _)| is_ours(path)).collect())
+    }
+
+    fn closure(&self, id: u32) -> u128 {
+        closure(self.contexts.all[id as usize], self.files[id as usize].hash)
+    }
+
+    fn node(&self, id: u32) -> Node<'_> {
+        let (file, path) = (&self.files[id as usize], self.paths.get(id));
+        let template = |url: &Box<str>| (**url != *UNKNOWN_TEMPLATE).then(|| normalize(&folder(Path::new(path)).join(&**url)));
+        let links = self.links_of(file).iter().filter(|link| !link.name.is_lazy());
+        Node {
+            path,
+            outline: file.outline,
+            links: links.map(|link| (self.names.get(link.name.place()), Some(link.target).filter(|&id| id != NONE))).collect(),
+            templates: file.templates.iter().map(template).collect(),
+        }
+    }
+
+    fn graph(&self) -> Graph {
+        let mut graph = Graph::default();
+        for (file, path) in self.files.iter().zip(self.paths.iter()) {
+            let links = self.links_of(file).iter().filter(|link| !link.name.is_lazy() && link.target != NONE);
+            // A package's has declared its own classes already.
+            let is_declaration = !is_module(Path::new(path));
+            graph.add(links.map(|link| link.target), file.names_ng_module && !is_declaration, file.may_be_declared && !is_declaration);
+        }
+        graph
     }
 
     /// Whether no file of it has changed since `time`.
@@ -457,6 +515,10 @@ impl Program {
                 Change::Existence(path) => (path, true),
             };
             if !is_source(path) {
+                let is_stylesheet = path.extension().is_some_and(|ending| ["css", "scss", "sass", "less"].iter().any(|&css| ending == css));
+                if !is_stylesheet && has_other_slots(path, &self.contexts.slots) {
+                    self.contexts.all.clear();
+                }
                 continue;
             }
             let path = canonical(path);
@@ -476,6 +538,17 @@ impl Program {
         // Those, and a new root, or a file that an import now leads to.
         let unread = (0..self.files.len() as u32).filter(|&id| !self.files[id as usize].read).collect();
         self.walk(host.as_ref(), unread, From::Host, &Closed::new(false));
+        if appeared.is_empty() {
+            let shape = |file: &File| (file.outline, file.templates.clone(), file.names_ng_module, file.may_be_declared);
+            let is_reshaped = |(id, before): &&(u32, File)| {
+                let now = &self.files[*id as usize];
+                self.links_of(now) != self.links_of(before) || shape(now) != shape(before)
+            };
+            let reshaped: Vec<_> = before.iter().filter(is_reshaped).map(|(id, _)| *id).collect();
+            self.contexts.reshaped.extend(reshaped);
+        } else {
+            self.contexts.all.clear();
+        }
         let is_same = |(id, before): &(u32, File)| {
             let now = &self.files[*id as usize];
             self.links_of(now) == self.links_of(before) && now.names_ng_module == before.names_ng_module
