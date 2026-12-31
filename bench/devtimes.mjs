@@ -7,7 +7,7 @@ patch('compiler.js', [
   ['const { api, binding } = await loadNgp(options.toolchainDir, options.engine);', `${M('create')} program?.read.then(()=>{${M('read')}}); const { api, binding } = await loadNgp(options.toolchainDir, options.engine);${M('loadNgp')}`],
   [': api.createAnalyzer(options.analyzerTsconfig, {', `: ((x)=>{${M('analyzerCall')} x.then(()=>{${M('analyzer')}}); return x;})(api.createAnalyzer(options.analyzerTsconfig, {`],
   ['backend: options.engine,\n                    ...binding,\n                }),', 'backend: options.engine,\n                    ...binding,\n                })),'],
-  ['toolchain: await toolchainId(options.toolchainDir),', `toolchain: await (async()=>{${M('identity')} const x=await toolchainId(options.toolchainDir);${M('toolchainId')} return x;})(),`],
+  ...(fs.readFileSync(`${dist}/compiler.js`,'utf8').includes('toolchain: toolchainId(options.toolchainDir),') ? [['toolchain: toolchainId(options.toolchainDir),', `toolchain: await (async()=>{${M('identity')} const x=toolchainId(options.toolchainDir);${M('toolchainId')} return x;})(),`]] : [['toolchain: await toolchainId(options.toolchainDir),', `toolchain: await (async()=>{${M('identity')} const x=await toolchainId(options.toolchainDir);${M('toolchainId')} return x;})(),`]]),
   ['        return compiler;\n', `${M('open')}return compiler;\n`],
 ]);
 patch('kept-session.js', [['this.restored = this.restore();', `this.restored = this.restore(); this.atStart.then(()=>{${M('closures')}}); this.restored.then(()=>{${M('restored')}});`]]);
