@@ -42,7 +42,9 @@ use oxc_parser::Parser;
 use oxc_resolver::FileSystem as _;
 
 use crate::cached_fs::{Asked, CachedFs, Folders};
+use crate::closures::{closures, hash, in_parallel, Node};
 use crate::loads::Loads;
+use crate::outline::outline;
 use crate::record::{self, Linked, Load, Name, Record, Source, Stamp, NONE};
 
 /// The walk's file table is behind one lock: more threads than this only wait for each other.
@@ -57,7 +59,12 @@ struct File {
     links: (u32, u32),
     /// Its `templateUrl`s, as written.
     templates: Box<[Box<str>]>,
+    /// See `Source`.
+    hash: u128,
+    outline: u128,
     names_ng_module: bool,
+    /// See `Source::may_be_declared`.
+    may_be_declared: bool,
     /// See `Source::is_for_vite`.
     is_for_vite: bool,
     read: bool,
@@ -180,8 +187,9 @@ impl Found {
         stamps.iter().for_each(|&(id, stamp)| stamp_of[id as usize] = stamp);
         let sources = program.files.iter().zip(program.paths.iter()).zip(stamp_of).map(|((file, path), stamp)| {
             let links = program.links_of(file).iter().map(|link| (link.name, link.target)).collect();
-            let File { names_ng_module, is_for_vite, .. } = *file;
-            (path, stamp, Linked { names_ng_module, is_for_vite, links, templates: file.templates.to_vec() })
+            let File { hash, outline, names_ng_module, may_be_declared, is_for_vite, .. } = *file;
+            let templates = file.templates.to_vec();
+            (path, stamp, Linked { hash, outline, names_ng_module, may_be_declared, is_for_vite, links, templates })
         });
         let known = folders.iter().filter_map(|(path, folder)| {
             let (stamp, asked, entries) = folder.as_ref()?.recorded();
@@ -305,8 +313,9 @@ impl Program {
                 };
                 for (_, source) in sources {
                     let links = program.add_links(source.links.into_iter().map(|(name, target)| Link { name, target }));
-                    let Linked { names_ng_module, is_for_vite, templates, .. } = source;
-                    program.files.push(File { links, templates: templates.into(), names_ng_module, is_for_vite, read: true });
+                    let Linked { hash, outline, names_ng_module, may_be_declared, is_for_vite, templates, .. } = source;
+                    let templates = templates.into();
+                    program.files.push(File { links, templates, hash, outline, names_ng_module, may_be_declared, is_for_vite, read: true });
                 }
                 // A text that's there twice would move all that follow.
                 let is_whole = program.paths.len() == program.files.len();
@@ -376,6 +385,49 @@ impl Program {
             }
         }
         Some(found)
+    }
+
+    /// Reads `files` too, and what they lead to. For files that are checked but that nothing in the
+    /// program imports: they don't become entry points.
+    pub fn include(&mut self, analyzer: &Analyzer, files: &[String]) {
+        let ids = files.iter().map(|file| self.id(Path::new(file))).collect();
+        self.walk(analyzer.engine().host().as_ref(), ids, From::Disk { recorded: &Record::default() }, &Closed::new(false));
+    }
+
+    /// Each module that isn't a package's, with its closure (closures.rs), and whether the tsconfig's
+    /// files lead to it.
+    pub fn closures(&self) -> Vec<(&str, u128, bool)> {
+        let nodes: Vec<_> = self
+            .files
+            .iter()
+            .zip(self.paths.iter())
+            .map(|(file, path)| {
+                let is_declaration = !is_module(Path::new(path));
+                let links = self.links_of(file).iter().filter(|link| !link.name.is_lazy());
+                let template = |url: &Box<str>| (**url != *UNKNOWN_TEMPLATE).then(|| normalize(&folder(Path::new(path)).join(&**url)));
+                Node {
+                    path,
+                    hash: file.hash,
+                    outline: file.outline,
+                    links: links.map(|link| (self.names.get(link.name.place()), Some(link.target).filter(|&id| id != NONE))).collect(),
+                    templates: file.templates.iter().map(template).collect(),
+                    // A package's has declared its own classes already.
+                    may_declare: file.names_ng_module && !is_declaration,
+                    may_be_declared: file.may_be_declared && !is_declaration,
+                }
+            })
+            .collect();
+        let mut is_reached = vec![false; self.files.len()];
+        self.reach().into_iter().for_each(|id| is_reached[id as usize] = true);
+        let is_ours = |path: &str| (is_module(Path::new(path)) || path.ends_with(".cts")) && !path.contains("/node_modules/");
+        let all = self.paths.iter().zip(closures(&nodes)).zip(is_reached).map(|((path, closure), reached)| (path, closure, reached));
+        all.filter(|(path, ..)| is_ours(path) && !path.ends_with(".d.cts")).collect()
+    }
+
+    /// Whether no file of it has changed since `time`.
+    pub fn is_older_than(&self, time: SystemTime) -> bool {
+        let paths: Vec<_> = self.paths.iter().collect();
+        in_parallel(&paths, |path| Stamp::of(Path::new(path)).is_some_and(|stamp| stamp.is_older_than(time))).into_iter().all(|is_older| is_older)
     }
 
     fn path(&self, id: u32) -> &Path {
@@ -548,7 +600,7 @@ impl Program {
                 };
                 let read = || {
                     let (source, stamp) = read_source(host, &path, from, &mut allocator);
-                    let targets: Vec<_> = source.specifiers.iter().map(|(name, _)| resolve(host, &path, name)).collect();
+                    let targets: Vec<_> = source.specifiers.iter().map(|(name, ..)| resolve(host, &path, name)).collect();
                     (source, stamp, targets)
                 };
                 let Ok((source, stamp, targets)) = catch_unwind(AssertUnwindSafe(read)) else {
@@ -563,8 +615,8 @@ impl Program {
                 let mut state = state.lock().unwrap();
                 state.stamps.push((id, stamp));
                 let mut links = Vec::with_capacity(targets.len());
-                for ((name, load), target) in source.specifiers.iter().zip(targets) {
-                    let name = Name::new(state.program.names.place(name).0, *load);
+                for ((name, load, is_lazy), target) in source.specifiers.iter().zip(targets) {
+                    let name = Name::new(state.program.names.place(name).0, *load, *is_lazy);
                     let target = target.map_or(NONE, |path| state.program.id(&path));
                     links.push(Link { name, target });
                     if target != NONE && !std::mem::replace(&mut state.program.files[target as usize].read, true) {
@@ -573,8 +625,10 @@ impl Program {
                     }
                 }
                 let links = state.program.add_links(links.into_iter());
-                let Source { names_ng_module, is_for_vite, templates, .. } = source;
-                state.program.files[id as usize] = File { links, templates: templates.into(), names_ng_module, is_for_vite, read: true };
+                let Source { hash, outline, names_ng_module, may_be_declared, is_for_vite, templates, .. } = source;
+                let templates = templates.into();
+                state.program.files[id as usize] =
+                    File { links, templates, hash, outline, names_ng_module, may_be_declared, is_for_vite, read: true };
                 state.reading -= 1;
                 drop(state);
                 ready.notify_all();
@@ -601,8 +655,14 @@ impl Program {
         *self = self.clone();
     }
 
-    /// Breadth first from the roots, as the analyzer lists its program.
     fn find_entry_points(&self) -> Vec<u32> {
+        let mut order = self.reach();
+        order.retain(|&id| self.files[id as usize].names_ng_module);
+        order
+    }
+
+    /// The files the roots lead to, breadth first from there, as the analyzer lists its program.
+    fn reach(&self) -> Vec<u32> {
         let mut seen = vec![false; self.files.len()];
         let mut order: Vec<u32> = Vec::new();
         let mut add = |order: &mut Vec<u32>, id: u32| {
@@ -620,7 +680,6 @@ impl Program {
             }
             next += 1;
         }
-        order.retain(|&id| self.files[id as usize].names_ng_module);
         order
     }
 }
@@ -751,19 +810,24 @@ fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
 
     let mut nested = Nested::default();
     // Most files have none of it, and every node is visited to find it.
-    if text.contains("templateUrl") || may_import_in_place(text) {
+    if text.contains("templateUrl") || text.contains("standalone") || may_import_in_place(text) {
         nested.visit_program(&parsed.program);
     }
     let loads = Loads::of(&parsed.program, text);
     source.is_for_vite = loads.is_for_vite || !is_module(path);
     let mut seen = HashSet::new();
+    source.hash = hash(text.as_bytes());
+    // A package's declarations have nothing to leave out.
+    source.outline = if is_module(path) && !parsed.panicked { outline(&parsed.program, text) } else { source.hash };
+    source.may_be_declared = nested.may_be_declared;
+    let is_lazy = |name: &Arc<str>| !nested.types.contains(name);
     source.specifiers = values
         .into_iter()
         .chain(types)
-        .map(Arc::from)
-        .chain(nested.imports)
-        .filter(|name: &Arc<str>| seen.insert(name.clone()))
-        .map(|name| (name.clone(), loads.of_module(&name)))
+        .map(|name| (Arc::from(name), false))
+        .chain(nested.imports.iter().map(|name| (name.clone(), is_lazy(name))))
+        .filter(|(name, _): &(Arc<str>, bool)| seen.insert(name.clone()))
+        .map(|(name, is_lazy)| (name.clone(), loads.of_module(&name), is_lazy))
         .collect();
     source.templates = nested.templates.into_iter().map(|url| url.as_deref().unwrap_or(UNKNOWN_TEMPLATE).into()).collect();
     source
@@ -817,6 +881,10 @@ fn is_type_only(import: &ImportDeclaration) -> bool {
 struct Nested {
     /// Modules in `import()` calls and import types.
     imports: Vec<Arc<str>>,
+    /// Those in import types.
+    types: HashSet<Arc<str>>,
+    /// See `Source::may_be_declared`.
+    may_be_declared: bool,
     /// `templateUrl`s as written, or None for one that isn't a plain string.
     templates: Vec<Option<Arc<str>>>,
 }
@@ -839,13 +907,18 @@ impl<'a> Visit<'a> for Nested {
     }
 
     fn visit_ts_import_type(&mut self, import: &TSImportType<'a>) {
-        self.imports.push(import.source.value.as_str().into());
+        let name: Arc<str> = import.source.value.as_str().into();
+        self.types.insert(name.clone());
+        self.imports.push(name);
         walk::walk_ts_import_type(self, import);
     }
 
     fn visit_object_property(&mut self, property: &ObjectProperty<'a>) {
         if property.key.static_name().is_some_and(|name| name == "templateUrl") {
             self.templates.push(literal(&property.value));
+        }
+        if property.key.static_name().is_some_and(|name| name == "standalone") {
+            self.may_be_declared |= !matches!(&property.value, Expression::BooleanLiteral(value) if value.value);
         }
         walk::walk_object_property(self, property);
     }
