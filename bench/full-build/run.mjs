@@ -32,7 +32,7 @@ const {values: args} = parseArgs({
     offset: {type: 'string', default: '0'},
     out: {type: 'string'},
     only: {type: 'string', default: 'analog,ngp,full-send-tsrs,full-send-unchecked'},
-    edits: {type: 'string', default: '0'},
+    edits: {type: 'string', default: '8'},
     builds: {type: 'string'},
   },
 });
