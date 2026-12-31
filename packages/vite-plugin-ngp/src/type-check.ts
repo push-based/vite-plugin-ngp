@@ -368,6 +368,8 @@ export class CheckScheduler {
  * when it has done neither for a while, which on a big app is when the first page has loaded.
  */
 export class ServerActivity {
+  /** How many requests and compiles have started. */
+  begun = 0;
   private inFlight = 0;
   private readonly waiters = new Set<{quietMs: number; timer: NodeJS.Timeout | null; done(): void}>();
 
@@ -376,6 +378,7 @@ export class ServerActivity {
 
   /** Marks the start of a request or a compile. Returns what marks its end; calling it twice is fine. */
   begin(): () => void {
+    this.begun++;
     this.inFlight++;
     for (const waiter of this.waiters) {
       if (waiter.timer) {
