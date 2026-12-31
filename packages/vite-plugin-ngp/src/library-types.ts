@@ -13,7 +13,7 @@ import {pathToFileURL} from 'node:url';
 import type * as TS from 'typescript';
 import type {Rolldown} from 'vite';
 import {seeTroubleshooting} from './troubleshooting.js';
-import {ts} from './typescript.js';
+import {typescript} from './typescript.js';
 
 export interface DeclarationOptions {
   tsconfig: string;
@@ -42,6 +42,7 @@ const UNSET_OPTIONS = ['outDir', 'outFile', 'declarationDir', 'rootDir', 'tsBuil
  * is type-checked: the type-check is its own step, over the type-check blocks.
  */
 export async function emitDeclarations(options: DeclarationOptions): Promise<Map<string, string>> {
+  const ts = typescript();
   const formatHost: TS.FormatDiagnosticsHost = {
     getCanonicalFileName: (file) => file,
     getCurrentDirectory: ts.sys.getCurrentDirectory,

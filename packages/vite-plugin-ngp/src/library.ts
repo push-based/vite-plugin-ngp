@@ -130,7 +130,7 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       checker: options.typeChecker ?? 'tsgo',
     });
     const ngp = await getCompiler();
-    const files = new Set([...checker.programFiles(), ...ngp.knownFiles().filter((file) => TS_MODULE.test(file))]);
+    const files = new Set([...(await checker.programFiles()), ...ngp.knownFiles().filter((file) => TS_MODULE.test(file))]);
     return checker.check(await ngp.typeCheckBlocks(files));
   }
 
