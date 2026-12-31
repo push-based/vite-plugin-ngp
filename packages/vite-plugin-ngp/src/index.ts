@@ -45,7 +45,8 @@ import type {LibraryOptions} from './library.js';
 import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
 import {LINKER_MARKER, linkerKey, withoutSourceMapComment} from './linker-filter.js';
 import type {LinkHookOptions} from './link-hook.js';
-import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
+import {onLibraryThread} from './library-threads.js';
+import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
 import {canShareAnalyzer} from './shared-analyzer.js';
 import {cacheScope, OutputCache} from './output-cache.js';
@@ -1570,15 +1571,10 @@ const LINKER_FILTER = {
   code: LINKER_MARKER,
 };
 
-/**
- * Links with linker.ts, loaded by the first library that needs it: it brings in compiler-cli and
- * TypeScript, 90 MB that a dev server with its dependencies pre-bundled has no use for.
- */
-function link(code: string, id: string, jit: boolean) {
-  linker ??= createRequire(import.meta.url)('./linker.js') as typeof import('./linker.js');
-  return linker.link(code, id, jit);
+/** Links with linker.ts, which brings in Angular's compiler, on a thread that starts with the first library. */
+function link(code: string, id: string, jit: boolean, sourceMaps = true) {
+  return onLibraryThread({type: 'link', args: [code, id, jit, sourceMaps]});
 }
-let linker: typeof import('./linker.js') | undefined;
 
 /** The linker as a Rolldown plugin, for Vite's dependency pre-bundling. */
 function linkerRolldownPlugin(jit = false): RolldownPlugin {
@@ -1592,6 +1588,7 @@ function linkerRolldownPlugin(jit = false): RolldownPlugin {
 function linkerPlugin(api: CompilerApi, jit: boolean): Plugin {
   /** Where Vite writes its pre-bundles: `<cacheDir>/deps`, `deps_ssr`, and so on, one per environment. */
   let preBundles: string | undefined;
+  let sourceMaps = true;
   return {
     name: 'vite-plugin-ngp:linker',
     config() {
@@ -1608,6 +1605,7 @@ function linkerPlugin(api: CompilerApi, jit: boolean): Plugin {
     },
     configResolved(config) {
       preBundles = `${config.cacheDir}/deps`;
+      sourceMaps = readsSourceMaps(config);
     },
     // Production builds, and dependencies Vite serves without pre-bundling.
     transform: {
@@ -1624,7 +1622,9 @@ function linkerPlugin(api: CompilerApi, jit: boolean): Plugin {
         // and JIT mode. The text and the key are the ones the hook that links libraries as Node
         // loads them uses (link-hook.ts), so a library linked one way is found the other.
         const input = withoutSourceMapComment(code);
-        return (cache ? cache.reuse(linkerKey(cleanId(id), input, jit), () => link(input, id, jit)) : link(input, id, jit)) as never;
+        const run = () => link(input, id, jit, sourceMaps);
+        const key = linkerKey(cleanId(id), input, jit);
+        return (cache ? cache.reuse(sourceMaps ? key : [...key, 'no source map'], run) : run()) as never;
       },
     },
   };
@@ -1763,7 +1763,7 @@ function optimizerPlugin(api: CompilerApi): Plugin {
           return null;
         }
         const sideEffectFree = isSideEffectFree(file);
-        const run = () => optimize(code, id, {sideEffectFree, sourceMaps});
+        const run = () => onLibraryThread({type: 'optimize', args: [code, id, {sideEffectFree, sourceMaps}]});
         const cache = api.cache();
         // The pass reads the code, and the file's path for whether it's Angular's own package. An
         // entry holds the map, so one written without gets a key of its own.
