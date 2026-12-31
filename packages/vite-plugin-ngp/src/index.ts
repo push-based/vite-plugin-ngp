@@ -1778,8 +1778,15 @@ function angularSsrServer(root: string, option: string | undefined): string | nu
  * With `ssr`, the browser bundle goes to `<build.outDir>/client` and the server entry to
  * `<build.outDir>/server`. An environment's own `build.outDir` wins over the top-level one, so
  * these follow the app's `build.outDir`, and an outDir the app set on an environment is kept.
+ *
+ * Vite builds the environments in the order the config names them, and the server's build reads the
+ * browser's. An app that sets something on `ssr` alone names that one first.
  */
 function ssrEnvironments(userConfig: UserConfig, ssrEntry: string | Record<string, string>): UserConfig['environments'] {
+  if (userConfig.environments) {
+    const {client = {}, ...others} = userConfig.environments;
+    userConfig.environments = {client, ...others};
+  }
   const outDir = userConfig.build?.outDir ?? 'dist';
   const outDirOf = (name: 'client' | 'ssr', folder: string) =>
     userConfig.environments?.[name]?.build?.outDir ? {} : {outDir: path.join(outDir, folder)};
