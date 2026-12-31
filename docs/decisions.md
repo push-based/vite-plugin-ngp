@@ -1917,6 +1917,18 @@ The first version hashed the whole text of imported files. In OpenProject, whose
 
 **Revisit when** the analyzer changes what it takes from an imported file (`evaluator/foreign.rs`, `analyzer/signal_facts.rs`), or when Angular's own incremental build has an answer to the same question.
 
+## 149. Write type-check blocks to one folder
+
+*31 December 2026. Changes where decision 29 puts the blocks.*
+
+**Decision.** All type-check blocks go to one folder, named by their component's file name and a hash of its path. Their relative imports become absolute ones ([type-check-blocks.ts](../packages/vite-plugin-ngp/src/type-check-blocks.ts)), and the check's tsconfig no longer sets `rootDirs`.
+
+**Why.** ngp writes a block as if it stood next to its component, importing it from `'./app'`. To make that work, the plugin laid the blocks out like the app and named their folder in `rootDirs`. In a demo of 9,300 components that was 22,900 folders to make, and the checker looked for each relative import among the blocks before it looked in the app. On a laptop, tsrs checks that app in 2.7 s instead of 3.3 s, and `vite build` takes 21.9 s instead of 23.2 s. @@FLATWHY@@
+
+**Cost.** The plugin now changes ngp's text. ngp's own imports are on lines of a fixed form. A block for a component that can't be imported, because its class isn't exported, repeats the component's source, with imports of any form. For those Oxc's parser finds the module specifiers, so text in a template that looks like an import stays as it is. If ngp ever writes a relative import that this misses, the check fails with TS2307 and names the block.
+
+**Revisit when** ngp can be told where a block will be.
+
 ## 150. Let the whole-program pass finish before the analyzer hears about changed code
 
 *31 December 2026. 136 to 149 are taken by open pull requests.*
