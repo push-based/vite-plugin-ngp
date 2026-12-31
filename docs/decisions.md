@@ -1867,3 +1867,15 @@ Linking and optimizing on worker threads was tried first. On a 4-core runner it 
 **Cost.** The key is still the whole risk, now with a page in front of it instead of a bundle. The scope code is the one input it lacked, and a test changes a scope between two starts. A key made seconds after the compile could also describe a template that was saved in between, so an entry is left out when a file its key reads has changed since the compile, by `ctime`. A developer's cache now holds dev entries next to the build's, because HMR code is another output. It grows by one entry for each file that changed between two starts, and still nothing prunes it.
 
 **Revisit when** the cache needs pruning, or ngp can start without loading Angular's compiler, which a start that finds everything in the cache has no use for.
+
+## 146. Answer Vite's scan for packages from the program the engine has read
+
+*31 December 2026*
+
+**Decision.** In the dev server a Rolldown plugin sits among the ones Vite's dependency scan runs ([dependency-scan.ts](../packages/vite-plugin-ngp/src/dependency-scan.ts)). For a TypeScript file of the program it returns the imports the engine couldn't follow, as `import` lines, and no code. The engine reads them in the pass that finds NgModules (decision 138), and decides for each import whether it's still there once the types are gone ([loads.rs](../toolchain/engine/src/loads.rs)). Everything else is Vite's: it resolves each import from the file it's in, and picks what to bundle. The plugin also adds the entry points of its own that a library's main file re-exports.
+
+**Why.** @@SCANWHY@@ Listing the packages ourselves in `optimizeDeps.include` would skip the crawl too, but it would replace Vite's choice of what's a package with our copy of it. On OpenProject, Squidex and Paperless the scan names the same packages and the same files as Vite's own, 147, 40 and 66 of them, apart from the re-exported entry points it adds.
+
+**Cost.** Whether an import survives is worked out twice, by Oxc's transformer in Vite and by our copy of its rule. A wrong "no" means a package found late, which costs a reload and nothing else; a wrong "yes" bundles a package nobody loads. The plugin recognises the scan by the names of Vite's own plugins, which start with `vite:dep-scan`. If Vite renames them, the scan goes back to crawling. The record of the program is larger, and reading it takes about 25 ms more on 26,000 files.
+
+**Revisit when** Vite's scan resolves imports natively, or has an API for a list of them.
