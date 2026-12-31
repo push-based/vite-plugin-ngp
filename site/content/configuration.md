@@ -434,9 +434,9 @@ With a preprocessor's [`inlineStyleLanguage`](configuration#inlinestylelanguage)
 - Type: `boolean | {dir?: string}`
 - Default: `true`
 
-Keep compiled output between runs. `vite build` and Vitest then skip ngp's code generation, the linker and the build optimizer for every module whose inputs are unchanged. `true` keeps it in `vite-plugin-ngp/cache` under Vite's `cacheDir`, and [`{dir}`](configuration#cache-dir) in a directory you name. The dev server never uses it. See [Reusing output between builds](how-it-works#reusing-output-between-builds).
+Keep compiled output between runs. `vite build` and Vitest then skip ngp's code generation, the linker and the build optimizer for every module whose inputs are unchanged, and a restarted dev server skips ngp's code generation for the pages it has served before. `true` keeps it in `vite-plugin-ngp/cache` under Vite's `cacheDir`, and [`{dir}`](configuration#cache-dir) in a directory you name. See [Reusing output between builds](how-it-works#reusing-output-between-builds).
 
-**`cache: false`** compiles every module on every build and test run, as the plugin did before 9 November 2026. Use it to rule the cache out when a build's output looks stale, and open an issue if that fixes it: a stale hit means the key is missing an input, which is a bug. Deleting `node_modules/.vite/vite-plugin-ngp/cache` has the same effect once. In CI, the cache only helps if its directory is restored between runs, with the project at the same path: every key holds its module's absolute path.
+**`cache: false`** compiles every module on every build, test run and dev-server start, as the plugin did before 9 November 2026. Use it to rule the cache out when an output looks stale, and open an issue if that fixes it: a stale hit means the key is missing an input, which is a bug. Deleting `node_modules/.vite/vite-plugin-ngp/cache` has the same effect once. In CI, the cache only helps if its directory is restored between runs, with the project at the same path: every key holds its module's absolute path.
 
 #### `cache.dir`
 
