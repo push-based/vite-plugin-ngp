@@ -79,10 +79,17 @@ export class CompilePool implements ProgramCompiler {
     return (await Promise.all(parts)).flat();
   }
 
+  /** Resolves once every block and cache entry is on disk. */
+  written(): Promise<void> {
+    return this.analyzer.written();
+  }
+
   /** Resolves once the threads are gone, and the analysis with them. */
   async close(): Promise<void> {
     this.fail(new Error('the compiler is closed'));
     await Promise.all(this.threads.map(({worker}) => worker.terminate()));
+    // After a failure nobody else waits for what's still being written.
+    await this.analyzer.written().catch(() => {});
     await this.analyzer.close();
   }
 

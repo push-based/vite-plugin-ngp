@@ -17,6 +17,8 @@ use napi_derive::napi;
 use ng_analyze::compiler::analyzer::get_global_pool;
 use ng_analyze::{AnalysisResult, Analyzer, AnalyzerOptions, CompilationChunk, FileInvalidation, FileUpdate, ResolvedResource, TemplateUsage};
 
+use crate::writer::Writer;
+
 type Chunks = UnboundedReceiver<std::result::Result<CompilationChunk, String>>;
 
 struct Shared {
@@ -25,6 +27,7 @@ struct Shared {
     ahead: Mutex<Option<Chunks>>,
     /// See `without_slots`, by file.
     without_slots: Mutex<HashMap<String, Arc<HashSet<u32>>>>,
+    writer: Arc<Writer>,
 }
 
 impl Shared {
@@ -79,7 +82,7 @@ impl SharedAnalyzer {
     #[napi(constructor)]
     pub fn new(options: AnalyzerOptions) -> Result<Self> {
         let analyzer = Analyzer::new_core(options).map_err(Error::from_reason)?;
-        let shared = Arc::new(Shared { analyzer, ahead: Mutex::new(None), without_slots: Mutex::default() });
+        let shared = Arc::new(Shared { analyzer, ahead: Mutex::new(None), without_slots: Mutex::default(), writer: Arc::default() });
         let mut open = open();
         open.0 += 1;
         let id = open.0;
@@ -235,6 +238,26 @@ impl SharedAnalyzer {
     pub fn invalidate_files(&self, updates: Vec<FileInvalidation>) -> Result<Vec<String>> {
         self.shared()?.without_slots.lock().unwrap().clear();
         self.shared()?.analyzer.invalidate_files_core(updates).map_err(Error::from_reason)
+    }
+
+    /// Writes a file on a thread of its own, and its folder if that's not there yet. Without
+    /// `isRequired`, one that can't be written is left out.
+    #[napi]
+    pub fn write_later(&self, path: String, text: String, is_required: bool) -> Result<()> {
+        self.shared()?.writer.write(path.into(), text, is_required);
+        Ok(())
+    }
+
+    /// Resolves once every `writeLater` so far is on disk. Rejects when a required one isn't.
+    #[napi(ts_return_type = "Promise<void>")]
+    pub fn written<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        let writer = self.shared()?.writer.clone();
+        let (deferred, promise) = env.create_deferred()?;
+        std::thread::spawn(move || match writer.finish() {
+            Ok(()) => deferred.resolve(|_| Ok(())),
+            Err(error) => deferred.reject(Error::from_reason(error)),
+        });
+        Ok(promise)
     }
 
     /// Lets go of the analyzer. Its thread's own `close` keeps others from attaching, and resolves

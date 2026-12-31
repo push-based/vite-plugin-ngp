@@ -13,6 +13,8 @@ interface SharedEngineAnalyzer {
   readResource(containingFile: string, url: string): unknown;
   canonicalPaths(paths: string[]): string[];
   getTsFileForTemplate(template: string): {tsFilePath: string}[] | null;
+  writeLater(path: string, text: string, isRequired: boolean): void;
+  written(): Promise<void>;
   updateFileContent(updates: {filePath: string; content: string}[]): string[];
   invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]): string[];
   close(): Promise<void>;
@@ -22,6 +24,7 @@ interface Engine extends DeclarationsEngine {
   SharedAnalyzer?: {
     new (options: {tsconfigPath: string; optimize: boolean; enableHmr: boolean}): SharedEngineAnalyzer;
     attach(id: number): SharedEngineAnalyzer;
+    prototype: Partial<SharedEngineAnalyzer>;
   };
 }
 
@@ -42,13 +45,20 @@ export interface SharedAnalyzer extends Omit<Analyzer, 'setEntryPoints'> {
    * has an `<ng-content>`.
    */
   getTemplatesWithSlots(file: string): Promise<string[]>;
+  /**
+   * Writes a file on a thread of the engine's, and its folder if that's not there yet. A required one
+   * that can't be written fails `written`; any other is left out.
+   */
+  writeLater(path: string, text: string, isRequired: boolean): void;
+  /** Resolves once everything any thread gave to `writeLater` is on disk. */
+  written(): Promise<void>;
   /** Analyzes the whole program on the engine's threads, and hands out its files as they're done. */
   analyzeProgram(): AsyncIterable<ProgramFile[]>;
 }
 
 /** Whether the engine has an analyzer that threads can share. One built by an older toolchain doesn't. */
 export function canShareAnalyzer(nativeBinding: string): boolean {
-  return Boolean((createRequire(import.meta.url)(nativeBinding) as Engine).SharedAnalyzer);
+  return Boolean((createRequire(import.meta.url)(nativeBinding) as Engine).SharedAnalyzer?.prototype.writeLater);
 }
 
 /**
@@ -84,6 +94,8 @@ export function openSharedAnalyzer(nativeBinding: string, from: {tsconfigPath: s
     getTsFileForTemplate: async (template: string) => engine.getTsFileForTemplate(template),
     updateFileContent: async (updates: Parameters<Analyzer['updateFileContent']>[0]) => engine.updateFileContent(updates),
     invalidateFiles: async (updates: Parameters<Analyzer['invalidateFiles']>[0]) => engine.invalidateFiles(updates),
+    writeLater: (path: string, text: string, isRequired: boolean) => engine.writeLater(path, text, isRequired),
+    written: () => engine.written(),
     async *analyzeProgram() {
       engine.analyzeProgram();
       for (let files = await engine.analyzed(); files; files = await engine.analyzed()) {

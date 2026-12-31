@@ -24,7 +24,7 @@ import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {analyzeWhatsAsked, readProgram, type ReadingProgram} from './program-files.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
 import {blankHmrInitializers} from './static-defer.js';
-import {withAbsoluteImports, writeBlock} from './type-check-blocks.js';
+import {withAbsoluteImports, writeBlock, type Write} from './type-check-blocks.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {Tsconfig} from './tsconfig.js';
 import type {ServerActivity} from './type-check.js';
@@ -538,13 +538,13 @@ export class NgpCompiler {
       const module = {content: contentHash(content), encapsulations: [...encapsulations], componentStyles, styles: inlineStylesOf(written, metadata), templates: result?.templates, styleDependencies: result?.styleDependencies};
       // The key says nothing about a style's source, only what it became.
       if (!hit || block !== hit.block || JSON.stringify(module) !== JSON.stringify(hit.module)) {
-        this.cache!.putSync(key, {result: compiled, block, module} satisfies KeptOutput);
+        this.cache!.putSync(key, {result: compiled, block, module} satisfies KeptOutput, shared.writeLater && ((path, text) => shared.writeLater!(path, text, false)));
       }
     }
     return {
       content,
       result,
-      wroteBlock: blockPath !== undefined && placeBlock(file, block, blockPath),
+      wroteBlock: blockPath !== undefined && placeBlock(file, block, blockPath, this.writeBlock),
       encapsulations,
       componentStyles,
       ...(key ? {key, resources: [...(result?.templates ?? []), ...componentStyles.flatMap((style) => ('file' in style ? [style.file] : [])), ...(result?.styleDependencies ?? [])]} : {}),
@@ -1149,7 +1149,7 @@ export class NgpCompiler {
   async writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<string[]> {
     const written: string[] = [];
     for (const [file, blockPath] of files) {
-      if (placeBlock(file, await this.takeTypeCheckBlock(file), blockPath)) {
+      if (placeBlock(file, await this.takeTypeCheckBlock(file), blockPath, this.writeBlock)) {
         written.push(blockPath);
       }
     }
@@ -1163,6 +1163,12 @@ export class NgpCompiler {
     this.held.drop(file);
     return block;
   }
+
+  /** Behind the compile where the analyzer can do that. `SharedAnalyzer.written` tells when it's done. */
+  private readonly writeBlock: Write = (blockPath, block) => {
+    const shared = this.analyzer as Partial<SharedAnalyzer>;
+    return shared.writeLater ? shared.writeLater(blockPath, block, true) : writeBlock(blockPath, block);
+  };
 
   private typeCheckBlock(file: string): Promise<string | null> {
     return (this.compiled.has(file) ? this.hybrid : this.typeCheckHybrid).getTcbForFile(file);
@@ -1364,11 +1370,11 @@ class HeldModules {
 }
 
 /** Writes a type-check block to its path, if there is one. */
-function placeBlock(file: string, block: string | null | undefined, blockPath: string): boolean {
+function placeBlock(file: string, block: string | null | undefined, blockPath: string, write: Write): boolean {
   if (!block) {
     return false;
   }
-  writeBlock(blockPath, withAbsoluteImports(block, file));
+  write(blockPath, withAbsoluteImports(block, file));
   return true;
 }
 

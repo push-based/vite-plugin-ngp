@@ -13,6 +13,7 @@ mod program;
 mod record;
 mod scopes;
 mod shared;
+mod writer;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
