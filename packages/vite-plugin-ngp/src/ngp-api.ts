@@ -106,6 +106,12 @@ export interface AnalysisResult {
   staticDependencies?: string[];
 }
 
+/** An import, and the file it's in. */
+export interface ScannedImport {
+  specifier: string;
+  importer: string;
+}
+
 export interface Analyzer {
   getMetadataForFile(filePath: string): Promise<AnalysisResult | null>;
   /** Tells the analyzer a file changed. Resolves to every file whose analysis is now stale. */
@@ -135,6 +141,13 @@ export interface Analyzer {
    * `getMetadataForFile` doesn't have to do it on Node's. Safe beside edits and everything else.
    */
   analyzeFiles?(files: string[]): Promise<void>;
+  /**
+   * Not ngp's either. Starts a scan for the packages the program loads: a function that says which
+   * imports the scan goes on with from a file, or null for a file it has to read. `followsPaths` is
+   * whether Vite resolves the tsconfig's `paths` as well. Resolves to null when the program can't be
+   * read.
+   */
+  scanImports?(followsPaths: boolean): Promise<((file: string) => ScannedImport[] | null) | null>;
   /** The one threads share (shared-analyzer.ts) resolves a promise once it has given its memory back. */
   close(): void | Promise<void>;
 }

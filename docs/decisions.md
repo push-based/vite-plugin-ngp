@@ -1855,3 +1855,26 @@ Linking and optimizing on worker threads was tried first. On a 4-core runner it 
 **Cost.** The linker gets `undefined` for its file system. If Angular starts reading files with `sourceMapping` off, linking throws, and the linker's tests catch it. Entries without a map have a cache key of their own, so a build with maps and one without link a library once each.
 
 **Revisit when** `@angular/compiler-cli/linker` exports a logger, or the linker takes neither.
+
+## 145. Answer Vite's scan for packages from the program the engine has read
+
+*31 December 2026*
+
+**Decision.** In the dev server a Rolldown plugin sits among the ones Vite's dependency scan runs ([dependency-scan.ts](../packages/vite-plugin-ngp/src/dependency-scan.ts)). For a TypeScript file of the program it returns the imports the engine couldn't follow, as `import` lines, and no code. The engine reads them in the pass that finds NgModules (decision 138), and decides for each import whether it's still there once the types are gone ([loads.rs](../toolchain/engine/src/loads.rs)). Everything else is Vite's: it resolves each import from the file it's in, and picks what to bundle. The plugin also adds the entry points of its own that a library's main file re-exports, and the app's `polyfills`, which it imports itself when it serves an entry module, so no source names them.
+
+**Why.** Before it can bundle a page's packages, Vite reads and resolves every file the app imports, on the thread that also serves the page, and the engine has just done the same on all cores. Raced on GitHub runners with 4 cores, one per app ([run 52924521189](https://github.com/push-based/vite-plugin-ngp/actions/runs/52924521189), medians of 5 first paints from an empty cache), with the output cache of the next decision in the last two columns:
+
+| App | Before | Without the scan | With it |
+|---|---|---|---|
+| kavita | 5.05 s | 5.07 s | 3.91 s |
+| paperless-ngx | 5.64 s | 9.80 s | 5.05 s |
+| bitwarden | 9.07 s | 11.96 s | 7.17 s |
+| squidex | 3.03 s | 3.14 s | 2.97 s |
+| openproject | 13.00 s | 13.18 s | 12.88 s |
+| super-productivity | 18.36 s | 20.68 s | 19.64 s |
+
+The last three spread by more than they differ. The slow middle column is Vite bundling every package a second time, because it learns of one late: whether the page waits for that is a matter of timing, and polyfills were always late, since the plugin imports them itself. That's why this comes before the output cache. On a demo app of 26,000 files a cold start went from 10.9 to 4.0 s, in two runs. Listing the packages ourselves in `optimizeDeps.include` would skip the crawl too, but it would replace Vite's choice of what's a package with our copy of it. On OpenProject, Squidex and Paperless the scan names the same packages and the same files as Vite's own, 147, 40 and 66 of them, apart from the re-exported entry points it adds.
+
+**Cost.** Whether an import survives is worked out twice, by Oxc's transformer in Vite and by our copy of its rule. A wrong "no" means a package found late, which costs a reload and nothing else; a wrong "yes" bundles a package nobody loads. The plugin recognises the scan by the names of Vite's own plugins, which start with `vite:dep-scan`. If Vite renames them, the scan goes back to crawling. The record of the program is larger, and reading it takes about 25 ms more on 26,000 files.
+
+**Revisit when** Vite's scan resolves imports natively, or has an API for a list of them.
