@@ -11,7 +11,8 @@ import {fileURLToPath} from 'node:url';
 import {ɵmakeParsedTranslation as makeParsedTranslation} from '@angular/localize';
 import {build, createBuilder} from 'vite';
 import {extractMessages} from '../dist/extract.js';
-import {i18nPlugin, localizeHtml, negotiateLocale, parseTranslationFile, translateChunk} from '../dist/i18n.js';
+import {i18nPlugin, localizeHtml, negotiateLocale, parseTranslationFile, readTranslationFile, translateChunk} from '../dist/i18n.js';
+import {OutputCache} from '../dist/output-cache.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const playground = path.join(repo, 'playground');
@@ -216,6 +217,33 @@ test('translation files over a megabyte are parsed on a thread, with the same ou
   // What goes wrong on the thread fails the build as it does without one.
   await fs.writeFile(path.join(root, 'messages.de.xlf'), `not a translation file ${' '.repeat(1_000_000)}`);
   await assert.rejects(localized({de: 'messages.de.xlf'}), /messages\.de\.xlf is not a translation file/);
+  await fs.rm(root, {recursive: true});
+});
+
+test('a translation file is parsed again only once it has changed', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-i18n-'));
+  const file = path.join(root, 'messages.de.xlf');
+  const xliff = (target) =>
+    `<xliff version="1.2"><file source-language="en-US" target-language="de" original="x"><body><trans-unit id="who" datatype="html"><source>x</source><target>${target}</target></trans-unit><trans-unit id="bad" datatype="html"><source>x</source><target>a ${'${b}'}</target></trans-unit></body></file></xliff>`;
+  await fs.writeFile(file, xliff('Hallo <x id="name"/>!'));
+  const cache = new OutputCache(path.join(root, 'cache'), 'scope');
+  const parsed = await readTranslationFile(file, null);
+  assert.ok(parsed.messages.length > 0, 'the unit it cannot read is reported');
+  const read = async () => {
+    const {hits} = cache;
+    // As it is after the trip from the thread that parses it, which leaves `raw` behind too.
+    assert.deepEqual(structuredClone(await readTranslationFile(file, cache)), structuredClone(parsed));
+    return cache.hits - hits;
+  };
+  assert.equal(await read(), 0);
+  assert.equal(await read(), 1);
+  await fs.writeFile(file, xliff('Tag <x id="name"/>!'));
+  assert.deepEqual((await readTranslationFile(file, cache)).translations.who.messageParts, ['Tag ', '!']);
+  // What isn't a translation file fails every time.
+  await fs.writeFile(file, 'something else');
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(readTranslationFile(file, cache), /is not a translation file/);
+  }
   await fs.rm(root, {recursive: true});
 });
 

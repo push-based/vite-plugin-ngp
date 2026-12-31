@@ -428,7 +428,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   // Specs load no page, so there is nothing to serve the files to.
   const assets = options.assets?.length && !isVitest() ? assetsPlugin(options.assets) : null;
   const i18n = options.i18n
-    ? i18nPlugin(options.i18n, () => compiler.api.entries(), !!options.ssr && !isVitest(), (fileName) => assets?.api.copied(fileName) ?? false)
+    ? i18nPlugin(options.i18n, () => compiler.api.entries(), !!options.ssr && !isVitest(), (fileName) => assets?.api.copied(fileName) ?? false, () => compiler.api.cache())
     : null;
   const plugins: Plugin[] = [
     compiler,
@@ -805,7 +805,7 @@ function compilerPlugin(
   const programRecord = (analyzerTsconfig: string) => path.join(config.cacheDir, 'vite-plugin-ngp', `${path.basename(analyzerTsconfig, '.json')}.program`);
 
   async function openProgram(): Promise<ProgramCompiler> {
-    return CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cacheScope(config.root)}, Math.min(MOST_THREADS, Math.floor(availableParallelism() / 2)));
+    return CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cache.scope}, Math.min(MOST_THREADS, Math.floor(availableParallelism() / 2)));
   }
 
   async function compilerOptions(consumer: Consumer, {analyzeAhead = false, cache}: {analyzeAhead?: boolean; cache?: OutputCache}): Promise<CompilerOptions> {
