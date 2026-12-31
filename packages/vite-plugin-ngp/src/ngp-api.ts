@@ -56,6 +56,9 @@ export interface DeclaringNgModule {
 export interface ScopeDeclaration {
   /** `component`, `directive`, `pipe` or `ngmodule`. */
   declarationType: string;
+  /** The declaration's own file. */
+  filePath?: string;
+  selector?: string;
   /** A pipe's name in templates. */
   pipeName?: string;
   /** The declaration as the file of the component's NgModule names it. */

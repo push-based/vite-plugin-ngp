@@ -11,7 +11,7 @@ import fsPromises from 'node:fs/promises';
 import {createRequire, SourceMap, syncBuiltinESMExports} from 'node:module';
 import {cacheScope, OutputCache, stableJson} from '../dist/output-cache.js';
 import {ngp} from '../dist/index.js';
-import {build, copyFixture, readOutput, toolchain} from './fixture.mjs';
+import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
 
 /**
  * A build with full-send doesn't cache compiled modules: reading an entry and hashing what it depends
@@ -94,6 +94,36 @@ test('builds read the cache, and miss when a template, a used input or the code 
   await fs.writeFile(banner, bannerSource.replace("import {Component} from '@angular/core';", "import {Component, Input} from '@angular/core';").replace('export class Banner {}', 'export class Banner {\n  @Input() tone = \'\';\n}'));
   await build(root, {});
   assert.doesNotMatch(await bundle(), /__ngpCacheMarker/, 'App was compiled again');
+});
+
+test('a build warns about content that misses its slot by the slots the component has now', async () => {
+  const root = await copyFixture('ng-build-app', 'cache-slots');
+  // It reads members of the App this replaces.
+  await fs.rm(path.join(root, 'src/main.server.ts'));
+  const write = (file, text) => fs.writeFile(path.join(root, 'src', file), text);
+  const card = (template) => `import {Component} from '@angular/core';\n@Component({selector: 'app-card', ${template}})\nexport class Card {}\n`;
+  // Two nodes at the root of a control flow block: Angular can't put the h2 in its slot.
+  await write('app.ts', `import {Component} from '@angular/core';
+import {Card} from './card';
+@Component({selector: 'app-root', imports: [Card], template: '<app-card>@if (true) {<h2>Title</h2><p>Text</p>}</app-card>'})
+export class App {}
+`);
+  const warns = async () => {
+    const {logger, messages} = recordingLogger();
+    await build(root, {}, {logger});
+    return /NG8011/.test([...messages.warnings, ...messages.errors].join('\n'));
+  };
+  const slot = '<ng-content select="h2" />';
+  await write('card.ts', card(`template: '<ng-content />'`));
+  assert.equal(await warns(), false);
+  await write('card.ts', card(`template: '${slot}<ng-content />'`));
+  assert.equal(await warns(), true, 'a new slot');
+  assert.equal(await warns(), true, 'from the cache');
+  await write('card.ts', card(`templateUrl: './card.html'`));
+  await write('card.html', '<ng-content />');
+  assert.equal(await warns(), false, 'no slot any more, in a template of its own');
+  await write('card.html', `<section>${slot}</section><ng-content />`);
+  assert.equal(await warns(), true, 'a new slot there');
 });
 
 test('a build that emits no source maps generates none, and one that emits them still maps to the source, from the same cache', {skip}, async () => {
