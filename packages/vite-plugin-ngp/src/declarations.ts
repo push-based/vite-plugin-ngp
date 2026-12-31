@@ -9,6 +9,7 @@ interface NumberedMetadata {
 
 interface EngineDeclarations {
   metadata(analyzer: object, file: string): NumberedMetadata | null;
+  sharedMetadata(analyzer: object, file: string): NumberedMetadata | null;
 }
 
 /** What our engine exports for it. Missing from one an older toolchain built. */
@@ -42,14 +43,14 @@ export class Declarations {
     this.numbered = new engine.Declarations();
   }
 
-  /** `analyzer.getMetadataForFile(file)`, for the engine's own `Analyzer`. */
+  /** `analyzer.getMetadataForFile(file)`, for the engine's own `Analyzer` or its `SharedAnalyzer`. */
   metadata(analyzer: object, file: string): AnalysisResult | null {
     if (this.known.length > this.most) {
       this.numbered = new this.engine.Declarations();
       this.known = [];
       this.round++;
     }
-    const answer = this.numbered.metadata(analyzer, file);
+    const answer = analyzer instanceof this.engine.Analyzer ? this.numbered.metadata(analyzer, file) : this.numbered.sharedMetadata(analyzer, file);
     if (!answer) {
       return null;
     }

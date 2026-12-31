@@ -25,7 +25,49 @@ Files without Angular decorators come back unchanged. One compiler lives as long
 
 A build that runs once is the exception. For the next rebuild, ngp fingerprints every file's inputs and keeps every file's output, so it can reuse what an edit didn't touch. `vite build` compiles each module once and exits, so the plugin turns that off there, with ngp's `incremental: false`. The dev server, `vite build --watch` and Vitest keep it. On a GitHub runner, the 5,000-component generated app built in 46.9 s and peaked at 5.78 GB with it off, against 52.0 s and 6.11 GB for 0.4.7, and in 39.3 s and 4.09 GB against 40.3 s and 4.30 GB with `typeCheck: false` (medians of 3 builds each in [one run](https://github.com/push-based/vite-plugin-ngp/actions/runs/48828547694); [decision 104](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#104-turn-ngps-incremental-compilation-off-in-a-build-that-runs-once)).
 
-Since 21 December 2026 such a build also analyzes its program ahead of its transforms. A transform asks the analyzer for its file's metadata with a synchronous call, so a build used to analyze its program one file at a time on Node's main thread, between the transforms that waited for it. Now the plugin starts the analyzer's whole-program pass when it creates the compiler, on the analyzer's own threads, and nothing waits for it. A transform whose file the pass hasn't reached analyzes the file itself, as before, and one that has to send the analyzer other code than the disk holds cancels the pass.
+### A production build compiles on several threads
+
+ngp's analyzer is Rust and uses every core. Its code generation is Angular's template compiler, in JavaScript, and Vite asks for modules one at a time. So a large build used to spend most of its time on one core.
+
+Since 31 December 2026, `vite build` compiles the whole program before Vite asks for any of it:
+
+1. The analyzer goes through the program your `entries` import, and hands out files as it finishes them.
+2. Compile threads take those files and write each one's type-check block. They share the one analysis. A build starts with one thread and adds another for every 500 modules that wait, up to half the machine's cores and never more than eight.
+3. TypeScript checks your templates and code.
+4. Vite bundles. The transform hook hands out what's compiled, and the browser and the server bundle take the same modules.
+
+In a program of more than 1,000 files those steps run one after the other. Each uses the whole machine, and the memory of one is free before the next starts. A type error also stops the build before Vite bundles anything. In a smaller program Vite gets each module as soon as it's compiled.
+
+More threads don't help. Each loads Angular's compiler and runs it cold, and the analyzer, TypeScript and Rolldown want the other cores. On a GitHub runner with 4 cores, a second thread took a build of 5,100 TypeScript files from 25.4 s to 23.8 s, and four threads took it back to 24.7 s. An app of 550 files built fastest on one (medians of 5 builds each, [run 52904048864](https://github.com/push-based/vite-plugin-ngp/actions/runs/52904048864)).
+
+What it saves, against the same version without it, on one runner per app (4 cores, medians of 5 builds, [run 52911752321](https://github.com/push-based/vite-plugin-ngp/actions/runs/52911752321)):
+
+| App (TypeScript files) | Full build | Repeated build |
+|---|---|---|
+| paperless-ngx (250) | 12.2 → 11.5 s | 9.0 → 8.0 s |
+| squidex (546) | 10.0 → 8.4 s | 6.7 → 5.3 s |
+| kavita (914) | 8.2 → 6.5 s | 4.9 → 3.1 s |
+| super-productivity (1,597) | 15.2 → 13.5 s | 11.9 → 9.6 s |
+| bitwarden (5,128) | 29.0 → 24.0 s | 21.0 → 17.8 s |
+
+- **A repeated build gains the most.** Its modules come out of the [output cache](how-it-works#reusing-output-between-builds), type-check blocks included, and the threads read them.
+- **A small app gains the least.** Starting a thread and loading Angular's compiler in it takes a larger share of its build.
+- **The memory comes back too.** On Linux the plugin asks the system to take back what the analysis held. Without that, OpenProject's build peaked at 4.9 GB and now peaks at 3.4 GB, bitwarden's at 4.8 GB and now at 4.0 GB. Both build as fast as before, within 2% ([run 52912389024](https://github.com/push-based/vite-plugin-ngp/actions/runs/52912389024)).
+
+Your output is the same. A module that another plugin changed before this one sees it is compiled again from the changed code, and type-checked as changed.
+
+<details>
+<summary>When a build compiles on one thread, as before</summary>
+
+- **On Windows, and with [`engine: 'wasm'`](configuration#engine).**
+- **On a machine with fewer than four cores.** Nobody has measured it there.
+- **With [`entryOnlyTsconfig: false`](configuration#entryonlytsconfig), `vite build --watch`, and in a library build.**
+
+</details>
+
+### Analyzing ahead of the transforms
+
+Since 21 December 2026 a build on the native engine also analyzes its program ahead of its transforms. Where a build compiles on several threads that's the first step above, and what follows is about the builds that don't. A transform asks the analyzer for its file's metadata with a synchronous call, so a build used to analyze its program one file at a time on Node's main thread, between the transforms that waited for it. Now the plugin starts the analyzer's whole-program pass when it creates the compiler, on the analyzer's own threads, and nothing waits for it. A transform whose file the pass hasn't reached analyzes the file itself, as before, and one that has to send the analyzer other code than the disk holds cancels the pass.
 
 Measured on a GitHub runner with 4 cores, with the pass behind a switch on a throwaway branch so that both ran in one job, medians of 7 builds:
 
@@ -263,7 +305,7 @@ Since 9 November 2026, `vite build` and Vitest keep what they compiled, under Vi
 - **The linker's output** for a library module in `node_modules`, by the file and its content.
 - **The build optimizer's output**, by the module's code and its package's `sideEffects` setting.
 
-The analyzer runs on every build either way, because the hash needs its metadata. That's the Rust part, and the cheap one. What a hit skips is the TypeScript code generation, the build optimizer and, for libraries, the linker. Diagnostics are kept with the output, so a warning repeats on a hit as it would on a compile. A missing template file is never cached, since that compile has to report NG2008.
+The analyzer runs on every build either way, because the hash needs its metadata. That's the Rust part, and the cheap one. What a hit skips is the TypeScript code generation, the build optimizer and, for libraries, the linker. Where a build [compiles on several threads](how-it-works#a-production-build-compiles-on-several-threads), the entry holds the module's type-check block too, so a hit skips making that. Diagnostics are kept with the output, so a warning repeats on a hit as it would on a compile. A missing template file is never cached, since that compile has to report NG2008.
 
 The dev server doesn't use the cache. It compiles only what the page asks for, and a restart on the 5,000-component app already paints in 0.57 seconds, most of it Vite's own dependency pre-bundling, which Vite caches itself.
 
@@ -294,7 +336,7 @@ Only the directory changes. Every entry keeps the key it had:
 - **Your compiled modules are not, by default.** ngp writes paths into a compiled module from the folder that holds the project's tsconfig: the file in a class's debug info, and in a component's HMR id. So that folder is in the key, and a library file two projects import is compiled once for each. A test in the repo runs two projects with different roots on one directory, as builds and as Vitest runs: the second reads the first one's libraries, and none of its compiled modules.
 - **With `workspaceRoot`, they are.** Since 26 November 2026 the `workspaceRoot` option makes ngp write those paths from the workspace root, the same in every project. The key then holds that folder, and the compiler options without the ones that only say where a tsconfig is and where `tsc` would write (`configFilePath`, `basePath`, `genDir`, `outDir`, `declarationDir`, `tsBuildInfoFile`, `rootDir`). Two projects with the same options otherwise read each other's compiled modules. Every other option stays in the key, the template checks among them, because an entry holds the module's diagnostics too: a project with `strictTemplates` and one without never share. The analyzer's metadata stays in the key as well, so two projects that resolve one of the module's imports differently miss. Another test runs two projects that import one library file: with `workspaceRoot` the second runs the module the first compiled, and without it, or with different template checks, it compiles its own.
 
-Many projects can write at once. Each entry is written to a temporary file and renamed into place, and the temporary name is unique to the process and to the cache, so two plugins in one Vitest process can't pick the same one.
+Many projects can write at once. Most entries are written to a temporary file and renamed into place, and the temporary name is unique to the process and to the cache, so two plugins in one Vitest process can't pick the same one. The ones a build's compile threads and the hook that links libraries in Node write go straight to their place, which is quicker. An entry that's read half-written isn't valid JSON, so it's a miss.
 
 What it saves, on an M4 Max on 26 November 2026: three specs of the plugin's own Vitest fixture, which link 16 library modules into 346 kB of code, five runs of each case, with Vitest's module cache empty for the project.
 
