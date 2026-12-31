@@ -26,6 +26,10 @@ test('stableJson drops the analyzer ids and spans', () => {
   // The same analysis from another run, with other ids and the class moved down a line.
   const again = {...value, fileId: 7, classes: [{...value.classes[0], symbolId: 2, span: {start: 20, end: 21}}]};
   assert.equal(stableJson(again), stableJson(value));
+  // Only a form control's methods mean something to who uses the class.
+  const methods = (...publicMethods) => stableJson({className: 'App', publicMethods});
+  assert.equal(methods('open', 'writeValue'), methods('writeValue', 'close'));
+  assert.notEqual(methods('open'), methods('writeValue'));
 });
 
 test('a key changes with its scope and with any part', () => {
