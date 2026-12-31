@@ -123,6 +123,25 @@ Under Vitest it matters only with [`entryOnlyTsconfig: false`](configuration#ent
 
 </details>
 
+### Finding the packages to bundle ahead {#finding-the-packages-to-bundle-ahead}
+
+Before the first page of a cold start can load, Vite has to know which packages your app uses, because it bundles them ahead of time. It finds out by crawling your app from `index.html`, and for each import of each file it asks JavaScript where that import leads. In a large app the crawl is most of a cold start.
+
+The plugin has just followed the same imports, on the engine's threads, to find your NgModules. So it answers Vite's crawl from that: in place of a TypeScript file's code, Vite gets the list of its imports that lead out of the program, to a package, an alias or a file that isn't TypeScript. Vite resolves those itself, and decides what to bundle as it always does. On GitHub runners with 4 cores, the first page of a cold start came 23% sooner on kavita, 21% on bitwarden and 10% on paperless-ngx, with no clear difference on three other open-source apps.
+
+It also names what Vite's crawl can't see. A library's main entry point is often only a list of others: `@ng-bootstrap/ng-bootstrap` re-exports `@ng-bootstrap/ng-bootstrap/nav` and the rest. Angular's compiler imports what a template uses from where it's declared, so the page asks for entry points your code never mentions, and Vite would bundle everything a second time, and may reload the page. The plugin adds the entry points a library's main one re-exports from the start. It adds your [`polyfills`](configuration#polyfills) too: the plugin imports those itself when it serves your entry file, so your code doesn't name them either.
+
+<details>
+<summary>When Vite crawls the app itself after all</summary>
+
+- **On Windows, and with [`engine: 'wasm'`](configuration#engine),** where the plugin doesn't follow your imports.
+- **For a file with `import.meta.glob` or a `require()` call,** which only Vite can answer. It reads that file, and goes on from there.
+- **For everything that isn't TypeScript.**
+
+A restart with Vite's cache in place doesn't look for packages at all, with or without the plugin.
+
+</details>
+
 ### Editing a component that an NgModule declares
 
 A component in an NgModule can use everything the module declares and imports, so the analyzer answers an edit to one of them with all the others: each has the edited class on its list, and the class has moved. In an app built from NgModules that can be hundreds of files, for a method you added to one component.

@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module';
 import {Declarations, type DeclarationsEngine} from './declarations.js';
-import type {Analyzer, FileUpdateType} from './ngp-api.js';
+import type {Analyzer, FileUpdateType, ScannedImport} from './ngp-api.js';
 
 /**
  * Which files of the program can declare an NgModule, as the native engine reads them
@@ -22,6 +22,8 @@ interface ProgramFiles {
 /** What our engine exports next to ngp's own `Analyzer`. */
 interface Engine extends DeclarationsEngine {
   ProgramFiles?: new (tsconfig: string, record: string) => ProgramFiles;
+  /** `imports` gives each import once, and null for a file that has to be read. */
+  ProgramScan?: new (program: ProgramFiles, isVerbatim: boolean, paths: string[]) => {imports(file: string): ScannedImport[] | null};
   /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
 }
@@ -40,11 +42,12 @@ const FILES_AT_ONCE = 200;
  * the same NgModules in the same order. Nothing is analyzed before that's done.
  *
  * `record` is a file that keeps what was read, so the next start only looks at what changed since.
+ * `options` are the tsconfig's compiler options, for `scanImports`.
  *
  * Resolves the analyzer's questions as before, entry points and all, when the program can't be
  * read, or when the engine has no `ProgramFiles`: one built by an older toolchain.
  */
-export function analyzeWhatsAsked(analyzer: Analyzer, nativeBinding: string, tsconfig: string, record: string): Analyzer {
+export function analyzeWhatsAsked(analyzer: Analyzer, nativeBinding: string, tsconfig: string, record: string, options: Record<string, unknown> = {}): Analyzer {
   const binding = createRequire(import.meta.url)(nativeBinding) as Engine;
   if (!binding.ProgramFiles) {
     return analyzer;
@@ -75,6 +78,14 @@ export function analyzeWhatsAsked(analyzer: Analyzer, nativeBinding: string, tsc
       for (let i = 0; i < files.length && !closed; i += FILES_AT_ONCE) {
         await binding.analyzeFiles(engine, files.slice(i, i + FILES_AT_ONCE));
       }
+    },
+    async scanImports(followsPaths) {
+      await ready;
+      if (!binding.ProgramScan || !program.entryPoints()) {
+        return null;
+      }
+      const scan = new binding.ProgramScan(program, options['verbatimModuleSyntax'] === true, followsPaths ? Object.keys(options['paths'] ?? {}) : []);
+      return (file) => scan.imports(file);
     },
     async getMetadataForFile(file) {
       await ready;
