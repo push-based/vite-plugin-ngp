@@ -1786,3 +1786,15 @@ The type-check takes every core it can get. After an edit that reloads the page,
 **Cost.** A name can stay while its meaning changes: a save that turns `count` from a signal into a number, template first, can show the wrong value or an error for the moment until the class's reload. The check of the class on disk right before sending leaves only the milliseconds between the two writes for that. A word in the class file that isn't a member counts as one, with the same effect. A template that reads a structural directive's own context (`ctx.ngIf`) waits without needing to. A type error after an edit that reloads the page is reported as much later as the reload runs past 200 ms, and up to 2 s later in an app that always has a request open, such as an event stream.
 
 **Revisit when** `.ts` edits can be applied in place. Then one update can carry both files, and nothing has to wait.
+
+## 141. Ask once per page for the updates it missed
+
+*30 December 2026. 136 to 140 are taken by open pull requests.*
+
+**Decision.** Angular's HMR code ends each component with `X_HmrLoad(Date.now())`, which imports the component's update module as the component loads. The plugin puts a condition in front of that call: the component's id is on the page's list of pending updates. The list is a client module, `/@ng/pending-updates`, that every compiled component imports. It runs before them, and sends one websocket message. The server answers with an `angular:component-update` event for each update it holds, the same event an edit sends ([component-updates.ts](../packages/vite-plugin-ngp/src/component-updates.ts)).
+
+**Why.** The CLI's dev server needs the call at load, because it doesn't compile a component again after a template edit. This plugin does, and drops the update it held when it does, so the module was empty on nearly every request. The start page of [large-angular-vite-demo](https://github.com/push-based/large-angular-vite-demo) sent 65 of them, a tenth of its requests, on every load and on the reload that shows a class edit. The call can't go altogether: a template saved after the browser fetched the component, and before the component listens for updates, would be lost. On a first load that gap can be seconds. The answer to the question arrives as an ordinary update event, so there's no race between the list and the listeners. A component that's running by then hears the event, and one that isn't finds its id on the list.
+
+**Cost.** The plugin rewrites one expression in ngp's output, found by its shape. If Angular changes that shape, the pattern matches nothing and each component goes back to its own request: slower, and still right. A test in `component-updates.test.mjs` fails then. The module's lines stay where they were, so the source map holds.
+
+**Revisit when** ngp has an option to leave the call at load out, or emits a different one.
