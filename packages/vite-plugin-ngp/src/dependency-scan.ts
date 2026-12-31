@@ -1,6 +1,8 @@
 import {readFile} from 'node:fs/promises';
+import * as path from 'node:path';
 import type {Rolldown} from 'vite';
 import type {ScannedImport} from './ngp-api.js';
+import {vitePath} from './windows-paths.js';
 
 const PREFIX = 'ngp-scan:';
 
@@ -12,6 +14,8 @@ export interface DependencyScan {
   open(): Promise<((file: string) => ScannedImport[] | null) | null>;
   /** The file an import leads to, when it names an Angular library other than Angular's own. */
   mainFile(library: ScannedImport): string | null;
+  /** What the plugin imports at the top of `file` when it's served (polyfills.ts). */
+  polyfills(file: string): string[];
 }
 
 /**
@@ -24,14 +28,15 @@ export interface DependencyScan {
  * engine can't follow: packages, aliases, and whatever isn't TypeScript. Vite's own scan then
  * resolves those from the file they're in, and decides what to bundle, as always.
  */
-export function dependencyScanPlugin({open, mainFile}: DependencyScan): Rolldown.Plugin {
+export function dependencyScanPlugin({open, mainFile, polyfills}: DependencyScan): Rolldown.Plugin {
+  let isScan = false;
   let scan: ReturnType<typeof open> | null = null;
   let imports: ScannedImport[] = [];
   return {
     name: 'vite-plugin-ngp:dependency-scan',
     buildStart({plugins}) {
       // The same plugins run when Vite bundles what it found.
-      const isScan = plugins.some((plugin) => 'name' in plugin && plugin.name.startsWith('vite:dep-scan'));
+      isScan = plugins.some((plugin) => 'name' in plugin && plugin.name.startsWith('vite:dep-scan'));
       scan = isScan ? open().catch(() => null) : null;
       imports = [];
     },
@@ -55,6 +60,17 @@ export function dependencyScanPlugin({open, mainFile}: DependencyScan): Rolldown
         const all = [...found, ...parts.flat()];
         imports.push(...all);
         return {code: all.map((_, i) => `import '${PREFIX}${first + i}';\n`).join(''), moduleType: 'js'};
+      },
+    },
+    // Whoever read the file: no source names these, and Vite would find them once the page asks, and
+    // bundle everything again.
+    transform: {
+      filter: {id: /\.[cm]?[jt]s$/},
+      handler(code, id) {
+        const imports = isScan ? polyfills(vitePath(id)) : [];
+        // The scan takes a path that's absolute already for one it can't follow.
+        const named = imports.map((name) => (path.isAbsolute(name) ? `./${path.relative(path.dirname(id), name).split(path.sep).join('/')}` : name));
+        return named.length > 0 ? {code: named.map((name) => `import ${JSON.stringify(name)};\n`).join('') + code} : null;
       },
     },
   };

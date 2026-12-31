@@ -79,6 +79,31 @@ Under Vitest it matters only with [`entryOnlyTsconfig: false`](configuration#ent
 
 </details>
 
+### Finding the packages to bundle ahead {#finding-the-packages-to-bundle-ahead}
+
+Before the first page of a cold start can load, Vite has to know which packages your app uses, because it bundles them ahead of time. It finds out by crawling your app from `index.html`, and for each import of each file it asks JavaScript where that import leads. In a large app the crawl is most of a cold start.
+The plugin has just followed the same imports, on the engine's threads, to find your NgModules. So it answers Vite's crawl from that: in place of a TypeScript file's code, Vite gets the list of its imports that lead out of the program, to a package, an alias or a file that isn't TypeScript. Vite resolves those itself, and decides what to bundle as it always does. @@SCAN@@
+It also names what Vite's crawl can't see. A library's main entry point is often only a list of others: `@ng-bootstrap/ng-bootstrap` re-exports `@ng-bootstrap/ng-bootstrap/nav` and the rest. Angular's compiler imports what a template uses from where it's declared, so the page asks for entry points your code never mentions, and Vite would bundle everything a second time, and may reload the page. The plugin adds the entry points a library's main one re-exports from the start. It adds your [`polyfills`](configuration#polyfills) too: the plugin imports those itself when it serves your entry file, so your code doesn't name them either.
+<details>
+<summary>When Vite crawls the app itself after all</summary>
+- **On Windows, and with [`engine: 'wasm'`](configuration#engine),** where the plugin doesn't follow your imports.
+- **For a file with `import.meta.glob` or a `require()` call,** which only Vite can answer. It reads that file, and goes on from there.
+- **For everything that isn't TypeScript.**
+A restart with Vite's cache in place doesn't look for packages at all, with or without the plugin.
+</details>
+### Editing a component that an NgModule declares
+A component in an NgModule can use everything the module declares and imports, so the analyzer answers an edit to one of them with all the others: each has the edited class on its list, and the class has moved. In an app built from NgModules that can be hundreds of files, for a method you added to one component.
+Most of those files compile to what they were. So before the plugin invalidates them, it compares what the analyzer knows about each one with what it was compiled from last time. Only the files with a difference that can reach their output are compiled again. A new input, another selector or a renamed output does that. A line that moved, a method's body or a new method doesn't.
+Everything is still compiled again when you change the edited component's template, because Angular checks what other templates put into its `<ng-content>` slots. The NgModule's own file always is, and so is any file that last compiled with a warning or an error. This runs with the native engine, and not on Windows yet.
+Those components also share their lists in memory. The same few thousand declarations used to come back from the analyzer with file after file.
+On [OpenProject](https://github.com/opf/openproject), whose frontend is built from NgModules, a class edit took 8.6 s until every module of the start page was served again, and now takes 1.1 s. A cold start of the dev server went from 11.6 s to 7.0 s, and from 6.6 GB of memory to 4.6 GB. Those are from one Mac, two runs each.
+### What a dev server doesn't load
+ngp needs `@angular/compiler`, but not `@angular/compiler-cli`, which brings TypeScript. The plugin has a few questions of its own that the two answer, and a dev server doesn't hold them for that:
+- **What your tsconfig says.** A separate process reads it and exits. The plugin asks again when that file, or one it extends, changes, and when a file is added or deleted.
+- **Whether an edit to a `.ts` file can be applied in place.** Vite's parser reads both versions.
+- **Linking a library.** Angular's linker is part of compiler-cli, but has an entry of its own that needs no TypeScript.
+- **Placing a type error in a template.** This one does load both, the first time there's an error to place.
+On an app of 26,000 modules, on a Mac, that's about 70 MB of the 2 GB a dev server takes.
 ## Component HMR
 
 In the dev server, ngp compiles each component with the same HMR code the Angular CLI's compiler adds. When you edit a component's external template, or only the inline `template` or `styles` in its `.ts` file:

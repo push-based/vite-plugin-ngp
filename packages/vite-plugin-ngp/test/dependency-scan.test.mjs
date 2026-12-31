@@ -185,6 +185,15 @@ test("a library's main entry point brings those it is made of, which compiled co
   assert.deepEqual((await scan(ngp({toolchain, tsconfig: 'tsconfig.json'}))).found, ['ui', 'ui/nav', 'ui/tabs', 'value']);
 });
 
+test('polyfills are found, which no source names', async (t) => {
+  const files = {'index.html': APP['index.html'], 'src/main.ts': `import 'value';\n`, 'src/main.server.ts': `import './main';\nexport default async () => '';`, 'src/polyfills.ts': `import 'side-effect';\n`};
+  const {scan} = app(t, {files, tsconfig: {files: ['src/main.ts', 'src/main.server.ts']}});
+  const plugins = () => ngp({toolchain, tsconfig: 'tsconfig.json', polyfills: ['zone.js', 'src/polyfills.ts'], ssr: {entry: 'src/main.server.ts'}});
+  assert.deepEqual((await scan(plugins())).found, ['side-effect', 'value', 'zone.js']);
+  const server = (await scan(plugins(), {}, 'ssr')).found;
+  assert.deepEqual(server.filter((name) => !name.startsWith('@angular/')), ['value', 'zone.js/node']);
+});
+
 test('the ssr environment gets its packages the same way', {skip}, async (t) => {
   const files = {...APP, 'src/main.server.ts': `import {thing} from '@angular/common';\nimport './main';\nexport default async () => String(thing);`};
   const {scan} = app(t, {files, tsconfig: {files: ['src/main.ts', 'src/main.server.ts']}});
