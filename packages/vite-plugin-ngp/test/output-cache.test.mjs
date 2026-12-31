@@ -236,42 +236,85 @@ test('an edited preprocessor misses, even with the same Angular commit in BUILD.
   assert.doesNotMatch(await bundle(), /__ngpCacheMarker/, 'App was compiled again');
 });
 
+/** Runs `use` with a dev server of its own for `root`, and what that serves for a file. */
+async function withServer(root, use, {watch} = {}) {
+  const server = await createServer({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', plugins: [ngp({toolchain, typeCheck: false})], server: {middlewareMode: true, ws: false, watch}});
+  try {
+    return await use(async (url) => (await server.environments.client.transformRequest(url)).code.replace(/\?v=\w+/g, ''));
+  } finally {
+    await server.close();
+  }
+}
+
+/** The cache's entries, none when nothing has written one. */
+const written = (dir) => entries(dir).catch(() => []);
+
+async function until(what, check) {
+  const deadline = Date.now() + 15_000;
+  while (!(await check())) {
+    assert.ok(Date.now() < deadline, what);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 test('a dev server reads what the last one compiled, and keeps nothing of a file while you edit it', {skip}, async () => {
   const root = await copyFixture('ng-build-app', 'cache-dev');
   const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
   const app = path.join(root, 'src/app.ts');
-  /** What a server of its own serves for App, or what `use` makes of asking it. */
-  const withServer = async (use = (served) => served()) => {
-    const server = await createServer({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', plugins: [ngp({toolchain, typeCheck: false})], server: {middlewareMode: true, ws: false}});
-    try {
-      return await use(async () => (await server.environments.client.transformRequest('/src/app.ts')).code.replace(/\?v=\w+/g, ''));
-    } finally {
-      await server.close();
-    }
-  };
-  const appEntries = async () => (await entries(cacheDir)).filter((entry) => entry.value.result?.code.includes('app-root'));
+  const entriesWith = async (text) => (await written(cacheDir)).filter((entry) => entry.value.result?.code.includes(text)).length;
+  const kept = async (count) => until(`${count} entries for App`, async () => (await entriesWith('app-root')) === count);
 
-  const first = await withServer();
-  assert.equal((await appEntries()).length, 1, 'closing waited for the entry');
-  assert.equal(await withServer(), first);
+  const first = await withServer(root, async (served) => {
+    const code = await served('/src/app.ts');
+    assert.equal(await entriesWith('app-root'), 0, 'nothing is written while someone may be waiting');
+    await kept(1);
+    return code;
+  });
   await markEntry(cacheDir, 'app-root');
-  await withServer(async (served) => {
-    assert.match(await served(), /__ngpCacheMarker/);
+  await withServer(root, async (served) => {
+    const code = await served('/src/app.ts');
+    assert.match(code, /__ngpCacheMarker/);
+    assert.ok(code.length > first.length);
     // Two saves. Each is served, and neither leaves an entry.
     const original = await fs.readFile(app, 'utf8');
     for (const name of ['one', 'two']) {
       await fs.writeFile(app, original.replace("status = 'loading'", `status = 'saved ${name}'`));
-      const deadline = Date.now() + 10_000;
-      while (!(await served()).includes(`saved ${name}`)) {
-        assert.ok(Date.now() < deadline, `the server still serves the file without '${name}'`);
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
+      await until(`the server still serves the file without '${name}'`, async () => (await served('/src/app.ts')).includes(`saved ${name}`));
     }
+    // What's compiled after them is kept, so by then they would have been.
+    await fs.writeFile(path.join(root, 'src/other.ts'), `import {Component} from '@angular/core';\n@Component({selector: 'app-other', template: ''})\nexport class Other {}\n`);
+    await served('/src/other.ts');
+    await until('an entry for Other', async () => (await entriesWith('app-other')) === 1);
+    assert.equal(await entriesWith('app-root'), 1);
   });
-  assert.equal((await appEntries()).length, 1);
   // The next start finds the file as it was left, and keeps that.
-  await withServer();
-  assert.equal((await appEntries()).length, 2);
+  await withServer(root, async (served) => {
+    assert.match(await served('/src/app.ts'), /saved two/);
+    await kept(2);
+  });
+});
+
+test('a dev server keeps no output made from a template that has changed since', {skip}, async () => {
+  const root = await copyFixture('ng-build-app', 'cache-dev-changed');
+  const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
+  const file = (name) => path.join(root, 'src', name);
+  const kept = async (text) => (await written(cacheDir)).some((entry) => entry.value.result?.code.includes(text));
+  const component = (name, more) => `import {Component} from '@angular/core';\n@Component({selector: 'app-${name}', ${more}})\nexport class ${name[0].toUpperCase()}${name.slice(1)} {}\n`;
+  await fs.writeFile(file('changed.ts'), component('changed', "templateUrl: './changed.html'"));
+  await fs.writeFile(file('changed.html'), '<p>before</p>');
+  await fs.writeFile(file('same.ts'), component('same', "templateUrl: './same.html'"));
+  await fs.writeFile(file('same.html'), '<p>same</p>');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+
+  await withServer(root, async (served) => {
+    assert.match(await served('/src/changed.ts'), /before/);
+    // Nobody tells the server, as when it stores the entry before its watcher has seen the edit.
+    await fs.writeFile(file('changed.html'), '<p>after</p>');
+    await served('/src/same.ts');
+    await until('an entry for Same', () => kept('app-same'));
+    assert.equal(await kept('app-changed'), false);
+  }, {watch: null});
+  await withServer(root, async (served) => assert.match(await served('/src/changed.ts'), /after/));
 });
 
 test('cache: false writes nothing', async () => {

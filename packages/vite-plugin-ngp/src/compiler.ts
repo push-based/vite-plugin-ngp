@@ -19,6 +19,7 @@ import {
   type StylesheetContext,
 } from './ngp-api.js';
 import {createFullSend, fullSendId} from './full-send.js';
+import {KeepWhenQuiet} from './keep-when-quiet.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {analyzeWhatsAsked} from './program-files.js';
@@ -26,6 +27,7 @@ import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
 import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {Tsconfig} from './tsconfig.js';
+import type {ServerActivity} from './type-check.js';
 import {vitePath, withWindowsPaths} from './windows-paths.js';
 
 /**
@@ -93,8 +95,10 @@ export interface CompilerOptions {
   fileReplacements?: Map<string, string>;
   /** The id of an analyzer another thread opened, for this compiler to use: see compile-pool.ts. */
   sharedAnalyzer?: number;
-  /** Compiled output kept between runs. Builds and Vitest set it; the dev server doesn't. */
+  /** Compiled output kept between runs. */
   cache?: OutputCache;
+  /** A dev server's requests and compiles. New output is then stored when there are none: see `KeepWhenQuiet`. */
+  activity?: ServerActivity;
   /**
    * Drop the scope errors TestBed resolves at runtime (`test.runtimeScopes`): see
    * `dropRuntimeScoped`. Changes what's reported, not the output.
@@ -231,7 +235,7 @@ export class NgpCompiler {
   /** The type-check blocks the last edit dropped. */
   private droppedBlocks = new Map<string, string | null>();
   /** See slotsOf. Emptied by every edit: a template's owner isn't always reported with it. */
-  private readonly slots = new Map<string, Promise<string>>();
+  private readonly slots = new Map<string, Promise<{tags: string; templates: string[]}>>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
   /**
@@ -273,7 +277,15 @@ export class NgpCompiler {
     private readonly remoteScoped: Set<string> | null,
     /** How many type-check blocks to ask for at a time. See generateAtOnce. */
     private readonly blocksAtOnce: number,
-  ) {}
+    /** In a dev server. */
+    activity: ServerActivity | null,
+    /** Whether the cache may hold output of this compiler's. */
+    private readonly looksUp: boolean,
+  ) {
+    this.keeper = cache && activity && new KeepWhenQuiet(cache, activity, ({file, code, metadata}, read) => this.cacheKey(file, code, metadata, read), cache.key([cacheIdentity, 'kept']));
+  }
+
+  private readonly keeper: KeepWhenQuiet<{file: string; code: string; metadata: FileMetadata}> | null;
 
   /**
    * The pass `analyzeAhead` started: resolves to the number of files it analyzed, 0 when none was
@@ -445,6 +457,10 @@ export class NgpCompiler {
       remoteScoped,
       // A dev server's check runs beside the page's own compiles, and leaves them most threads.
       fullSend ? Math.max(1, Math.floor(availableParallelism() / (options.oneShot ? 1 : 4))) : 1,
+      options.activity ?? null,
+      // A dev server's first start, or its first with this version, finds nothing. Making the key of
+      // every module to learn that takes longer than some of the compiles.
+      !options.cache || !options.activity || (await options.cache.has(options.cache.key([cacheIdentity, 'kept']))),
     );
     // The analyzer follows imports on disk, so it would read the replaced file. Giving it the
     // replacement's content under the replaced file's path makes every file that imports it, and
@@ -463,6 +479,7 @@ export class NgpCompiler {
    * Resolves to null when ngp leaves it unchanged.
    */
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
+    const started = Date.now();
     // `metadata` below blocks Node until the file is analyzed, which it has to: an edit that came in
     // while it waited would answer for other code than this. So the wait is here, before `update`,
     // on the engine's threads. A dev server's modules are then analyzed side by side.
@@ -472,19 +489,19 @@ export class NgpCompiler {
     this.compiledFrom.delete(file);
     const written = await this.analyzer.getMetadataForFile(file);
     const metadata = await this.withCompiledStyles(file, written);
-    const key = await this.cacheKey(file, code, metadata);
+    // A file edited since the server started will most likely be edited again. The next start finds
+    // it changed and keeps what it is then, so a day's work leaves one entry and not one per save.
+    const reuses = !(this.keeper && this.edited.has(file));
+    const key = reuses && this.looksUp ? await this.cacheKey(file, code, metadata) : null;
     const hit = key && (await this.cache!.get<{result: TransformResult | null}>(key));
     // Before the compile: ngp reads which components are remote-scoped while it compiles. They follow
     // from other files too, so an entry doesn't have them.
     const scopes = await this.remoteScopes(metadata);
     const {result} = hit || (await this.compile(file, code, metadata));
-    // A file edited since the server started will most likely be edited again. The next start finds
-    // it changed and keeps what it is then, so a day's work leaves one entry and not one per save.
-    if (key && !hit && !(this.remoteScoped && this.edited.has(file))) {
-      if (this.remoteScoped) {
-        // The page doesn't wait for it.
-        this.cache!.putLater(key, {result});
-      } else {
+    if (!hit && reuses) {
+      if (this.keeper) {
+        this.keeper.add(file, {inputs: {file, code, metadata}, at: started, result});
+      } else if (key) {
         await this.cache!.put(key, {result});
       }
     }
@@ -743,8 +760,11 @@ export class NgpCompiler {
    * templates to tell content that misses its slot (NG8011): see slotsUsedBy.
    * The analyzer runs either way: only ngp's code generation is skipped. A missing input here
    * would serve a wrong module with no error, which is why there's a test for each kind.
+   *
+   * `read` collects the files it reads, for a key made after the compile. It's null then if one of
+   * them is replaced (`fileReplacements`): the file on disk says nothing about its content.
    */
-  private async cacheKey(file: string, code: string, metadata: FileMetadata): Promise<string | null> {
+  private async cacheKey(file: string, code: string, metadata: FileMetadata, read?: Set<string>): Promise<string | null> {
     if (!this.cache) {
       return null;
     }
@@ -762,19 +782,24 @@ export class NgpCompiler {
           return null;
         }
         resources.push(url.resolvedPath, content);
+        read?.add(url.resolvedPath);
         if (url === cls.component?.templateUrl) {
           templates.set(url.resolvedPath, content);
         }
       }
     }
-    return this.cache.key([this.cacheIdentity, file, code, resources, await this.slotsUsedBy(metadata, templates), stableJson(metadata)]);
+    const slots = await this.slotsUsedBy(metadata, templates, read);
+    if (read && [...read].some((path) => this.replaced.has(path))) {
+      return null;
+    }
+    return this.cache.key([this.cacheIdentity, file, code, resources, slots, stableJson(metadata)]);
   }
 
   /**
    * The `<ng-content>` tags of the app's components that a template in `metadata` may use.
    * `templates` has the text of those in a file of their own, by path.
    */
-  private async slotsUsedBy(metadata: FileMetadata, templates: ReadonlyMap<string, string>): Promise<string[]> {
+  private async slotsUsedBy(metadata: FileMetadata, templates: ReadonlyMap<string, string>, read?: Set<string>): Promise<string[]> {
     const used = new Set<string>();
     for (const {component} of metadata?.classes ?? []) {
       // Only a control flow block can keep content from its slot.
@@ -793,20 +818,32 @@ export class NgpCompiler {
         }
       }
     }
-    return Promise.all([...used].sort().map(async (file) => `${file}\0${await this.slotsOf(file)}`));
+    return Promise.all(
+      [...used].sort().map(async (file) => {
+        const slots = await this.slotsOf(file);
+        for (const path of read ? [file, ...slots.templates] : []) {
+          read!.add(path);
+        }
+        return `${file}\0${slots.tags}`;
+      }),
+    );
   }
 
-  /** The `<ng-content>` tags in the templates of `file`'s components. Each file is read once. */
-  private slotsOf(file: string): Promise<string> {
+  /** The `<ng-content>` tags in the templates of `file`'s components, and those templates' files. Each file is read once. */
+  private slotsOf(file: string): Promise<{tags: string; templates: string[]}> {
     let slots = this.slots.get(file);
     if (!slots) {
       slots = (async () => {
         const {analyzer} = this;
-        const templates =
-          'getTemplatesWithSlots' in analyzer
-            ? await (analyzer as SharedAnalyzer).getTemplatesWithSlots(file)
-            : await Promise.all(((await analyzer.getMetadataForFile(file))?.classes ?? []).map(({component}) => (component ? this.templateOf(component) : '')));
-        return JSON.stringify(templates.map((template) => template.match(NG_CONTENT) ?? []));
+        const shared = 'getTemplatesWithSlots' in analyzer;
+        const components = shared ? [] : ((await analyzer.getMetadataForFile(file))?.classes ?? []).flatMap(({component}) => component ?? []);
+        const templates = shared
+          ? await (analyzer as SharedAnalyzer).getTemplatesWithSlots(file)
+          : await Promise.all(components.map((component) => this.templateOf(component)));
+        return {
+          tags: JSON.stringify(templates.map((template) => template.match(NG_CONTENT) ?? [])),
+          templates: components.flatMap(({templateUrl}) => templateUrl?.resolvedPath ?? []),
+        };
       })();
       this.slots.set(file, slots);
     }
@@ -991,6 +1028,7 @@ export class NgpCompiler {
       }
       this.tcbs.delete(f);
       this.compiled.delete(f);
+      this.keeper?.drop(f);
     }
     return stale;
   }
@@ -1021,6 +1059,8 @@ export class NgpCompiler {
         // The first few are asked before the rest: when what the edit changed is what others see of
         // `file`, it's in the metadata of all of them, and there's nothing to win.
         const waiting = this.analyzer.analyzeFiles!([file, ...others]);
+        // It may fail after this has returned.
+        waiting.catch(() => {});
         for (const files of [[file], others.slice(0, FIRST), others.slice(FIRST)]) {
           await (files.length > FIRST ? waiting : this.analyzer.analyzeFiles!(files));
           for (const f of files) {
@@ -1253,6 +1293,7 @@ export class NgpCompiler {
 
   /** Resolves once the engine's memory is free, which nothing has to wait for. */
   async close(): Promise<void> {
+    this.keeper?.close();
     await this.analyzer.close();
   }
 }
