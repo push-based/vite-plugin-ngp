@@ -77,6 +77,8 @@ export interface ClassMetadata {
      * the modules it imports export.
      */
     resolvedDeclarations?: ScopeDeclaration[];
+    /** The inline `template`, as evaluated. */
+    template?: string;
     /** The inline `template` string, as a span of the file. */
     templateSpan?: {start: number; end: number};
     templateUrl?: {url: string; resolvedPath: string; stringLiteralSpan?: {start: number; end: number}};

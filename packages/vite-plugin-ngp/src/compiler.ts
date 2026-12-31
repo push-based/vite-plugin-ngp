@@ -223,6 +223,13 @@ export class NgpCompiler {
    * the type-check block of each: `processFile` generates one to report the template's errors.
    */
   private readonly compiled = new Set<string>();
+  /**
+   * What each module was last compiled from, and whether that went without diagnostics. Only where
+   * a page is served, by an analyzer that takes `analyzeFiles`. See `affected`.
+   */
+  private readonly compiledFrom = new Map<string, {metadata: FileMetadata; clean: boolean}>();
+  /** The type-check blocks the last edit dropped. */
+  private droppedBlocks = new Map<string, string | null>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
   /**
@@ -459,7 +466,10 @@ export class NgpCompiler {
     // on the engine's threads. A dev server's modules are then analyzed side by side.
     await this.analyzer.analyzeFiles?.([file]).catch(() => {});
     await this.update(file, code, 'transform', readAt);
-    const metadata = await this.metadata(file);
+    // Until it's compiled: an edit in the meantime has nothing to compare with.
+    this.compiledFrom.delete(file);
+    const written = await this.analyzer.getMetadataForFile(file);
+    const metadata = await this.withCompiledStyles(file, written);
     const key = await this.cacheKey(file, code, metadata);
     const hit = key && (await this.cache!.get<{result: TransformResult | null}>(key));
     if (hit) {
@@ -468,6 +478,9 @@ export class NgpCompiler {
     const {result} = await this.compile(file, code, metadata);
     if (key) {
       await this.cache!.put(key, {result});
+    }
+    if (this.analyzer.analyzeFiles && !this.oneShot) {
+      this.compiledFrom.set(file, {metadata: written, clean: !result?.diagnostics.length});
     }
     return result && this.reported(result, file, metadata);
   }
@@ -902,13 +915,74 @@ export class NgpCompiler {
     const stale = invalidated.filter((f) => f.endsWith('.ts')).map(vitePath);
     const dropped = [...stale, file];
     this.edits++;
+    this.droppedBlocks = new Map();
     this.hybrid.applyInvalidations([], dropped);
     this.typeCheckHybrid.applyInvalidations([], dropped);
     for (const f of dropped) {
+      const block = this.tcbs.get(f);
+      if (block !== undefined) {
+        this.droppedBlocks.set(f, block);
+      }
       this.tcbs.delete(f);
       this.compiled.delete(f);
     }
     return stale;
+  }
+
+  /**
+   * The files among `stale` that an edit of `file` can have changed the output of, `file` apart.
+   *
+   * The analyzer reports each file whose analysis differs, and a class that moved a line down is a
+   * difference to everyone who can use it. In an app of NgModules that's every component the
+   * module declares, for a method added to one of them. A module comes out the same when its own
+   * code is the same and its metadata is, without spans: what the output cache's key goes by too
+   * (see cacheKey). Three things aren't in the metadata, so these all count as changed:
+   *
+   * - a file with an NgModule, which sets the scope of components in other files;
+   * - one that was compiled with a diagnostic, which can name a place in `file`;
+   * - with a template that differs, every file: ngp checks what a component is given against the
+   *   `<ng-content>` in its template.
+   */
+  affected(file: string, stale: string[]): Promise<string[]> {
+    const edit = this.edits;
+    return this.enqueue(async () => {
+      const others = stale.filter((f) => f !== file && this.compiledFrom.has(f));
+      if (!others.length || !this.compiledFrom.has(file)) {
+        return stale;
+      }
+      const unchanged = new Set<string>();
+      try {
+        // The first few are asked before the rest: when what the edit changed is what others see of
+        // `file`, it's in the metadata of all of them, and there's nothing to win.
+        const waiting = this.analyzer.analyzeFiles!([file, ...others]);
+        for (const files of [[file], others.slice(0, FIRST), others.slice(FIRST)]) {
+          await (files.length > FIRST ? waiting : this.analyzer.analyzeFiles!(files));
+          for (const f of files) {
+            const {metadata: before, clean} = this.compiledFrom.get(f)!;
+            const now = await this.analyzer.getMetadataForFile(f);
+            if (this.edits !== edit || templatesOf(before) !== templatesOf(now)) {
+              return stale;
+            }
+            if (f !== file && clean && !now?.classes.some((cls) => cls.ngModule) && stableJson(before) === stableJson(now)) {
+              unchanged.add(f);
+            }
+          }
+          if (files[0] !== file && !unchanged.size) {
+            return stale;
+          }
+        }
+      } catch {
+        // The file's own compile reports it.
+        return stale;
+      }
+      for (const f of unchanged) {
+        const block = this.droppedBlocks.get(f);
+        if (block !== undefined && !this.tcbs.has(f)) {
+          this.tcbs.set(f, block);
+        }
+      }
+      return stale.filter((f) => !unchanged.has(f));
+    });
   }
 
   /**
@@ -1152,6 +1226,14 @@ async function analyzeAhead(analyzer: Analyzer): Promise<number> {
     return 0;
   }
   return files;
+}
+
+/** How many files `affected` looks at before it goes on to the rest. */
+const FIRST = 4;
+
+/** Every template in a file: its text when it's in the file, else where it is. */
+function templatesOf(metadata: FileMetadata): string {
+  return JSON.stringify(metadata?.classes.map(({component}) => component && [component.template, component.templateUrl?.resolvedPath]));
 }
 
 /** NG8001 to NG8004: unknown element, property, reference target and pipe. */
