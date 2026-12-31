@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import {createRequire, isBuiltin} from 'node:module';
 import {availableParallelism} from 'node:os';
@@ -31,7 +32,7 @@ import {dependencyScanPlugin} from './dependency-scan.js';
 import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
 import {AheadProgram, ANGULAR_CODE, BuildCompiler, type ProgramCompiler, type SharedProgram} from './build-ahead.js';
 import {CompilePool} from './compile-pool.js';
-import {NgpCompiler, type CompilerOptions, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
+import {NgpCompiler, withoutLocation, type CompilerOptions, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
 import {
   loadPendingUpdates,
   PENDING_EVENT,
@@ -50,7 +51,8 @@ import type {LinkHookOptions} from './link-hook.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
 import {canShareAnalyzer} from './shared-analyzer.js';
-import {cacheScope, OutputCache} from './output-cache.js';
+import {KeptProgram} from './kept-program.js';
+import {cacheScope, OutputCache, stableJson, toolchainId} from './output-cache.js';
 import {polyfillImports, polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
 import {vitestSetupPlugin} from './vitest-setup.js';
 import {Tsconfig} from './tsconfig.js';
@@ -738,6 +740,8 @@ function compilerPlugin(
   function startProgram(users: number): AheadProgram {
     return new AheadProgram({
       open: openProgram,
+      ...(cache && entries.length > 0 ? {kept: () => openKept(cache!)} : {}),
+      openFew: async (kept) => NgpCompiler.create({...(await compilerOptions('server', {cache: cache ?? undefined})), program: kept.program ?? undefined}),
       read: (file) => fs.promises.readFile(replacements.byFile.get(file) ?? file, 'utf8'),
       // The styles plugin does this for every other build. Here both bundles get it done once, and
       // Rolldown never has to hand the module over again.
@@ -756,6 +760,31 @@ function compilerPlugin(
       ...(debug ? {log: (step: string) => void process.stderr.write(`vite-plugin-ngp ahead: ${step} at ${(performance.now() / 1000).toFixed(2)} s\n`)} : {}),
     }, users);
   }
+
+  /** What the last build kept of this one's program: see kept-program.ts. */
+  async function openKept(output: OutputCache): Promise<KeptProgram> {
+    const {cache: _, activity: _a, config: _c, preprocessInlineStyle: preprocess, fileReplacements = new Map<string, string>(), ...rest} = await compilerOptions('server', {});
+    const binding = nativeBindingPath(rest.toolchainDir);
+    return new KeptProgram({
+      binding,
+      tsconfig: rest.analyzerTsconfig,
+      record: programRecord(rest.analyzerTsconfig),
+      cache: output,
+      async identity() {
+        const {options: ngOptions} = await getTsconfig().read();
+        const engine = createHash('sha256').update(await fs.promises.readFile(binding)).digest('hex');
+        // What a function here does can still change: `KeptProgram.read` compares the CSS as well.
+        const css = JSON.stringify(config.css?.preprocessorOptions, (_key, value: unknown) => (typeof value === 'function' ? String(value) : value));
+        return output.key([await toolchainId(rest.toolchainDir), engine, rest, [...fileReplacements], stableJson(withoutLocation(ngOptions)), typeCheck, Boolean(preprocess), inlineStyleLanguage, css]);
+      },
+      replaced: () => Promise.all([...fileReplacements].map(async ([filePath, replacement]) => ({filePath, content: await fs.promises.readFile(replacement, 'utf8')}))),
+      blockPath: (file) => getChecker().blockPath(file),
+      preprocessInlineStyle: preprocess ?? null,
+    });
+  }
+
+  /** The file where the engine keeps what it read of a program. */
+  const programRecord = (analyzerTsconfig: string) => path.join(config.cacheDir, 'vite-plugin-ngp', `${path.basename(analyzerTsconfig, '.json')}.program`);
 
   async function openProgram(): Promise<ProgramCompiler> {
     return CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cacheScope(config.root)}, Math.min(MOST_THREADS, Math.floor(availableParallelism() / 2)));
@@ -779,7 +808,7 @@ function compilerPlugin(
       // entries there's no program: each file the analyzer is asked about is on its own.
       programRecord:
         (config.command === 'serve' || testing) && (entries.length > 0 || options.entryOnlyTsconfig === false)
-          ? path.join(config.cacheDir, 'vite-plugin-ngp', `${path.basename(analyzerTsconfig, '.json')}.program`)
+          ? programRecord(analyzerTsconfig)
           : undefined,
       enableHmr: hmr && consumer === 'client',
       oneShot: isOneShot(),
