@@ -210,7 +210,10 @@ test('a server bundle that is watched by itself takes the index.html that is the
 
 test('with zone.js, both server entries load zone.js/node before anything else', async () => {
   const root = await copyFixture('angular-ssr-app', 'angular-ssr-zone');
-  await build(root, {ssr: true, polyfills: ['zone.js'], typeCheck: false});
+  // An app that configures the server alone still has its browser bundle built first.
+  const config = {environments: {ssr: {build: {sourcemap: true}}}};
+  await build(root, {ssr: true, polyfills: ['zone.js'], typeCheck: false}, {config});
+  await fs.access(path.join(root, 'dist/server/server.js.map'));
   for (const entry of ['main.server.js', 'server.js']) {
     const code = await fs.readFile(path.join(root, 'dist/server', entry), 'utf8');
     const first = /^import[^;]*;/m.exec(code)?.[0];
