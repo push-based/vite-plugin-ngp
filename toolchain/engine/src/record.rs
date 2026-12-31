@@ -19,8 +19,9 @@
 //! - Five lists: a count, and the position of each.
 //!   - Folders, sorted by path: the path, the stamp, the names it was asked for in one text, and the
 //!     entries: a count, the position of each, sorted by name, and at each the name and its `Kind`.
-//!   - Sources, sorted by path: the path, the stamp, 1 if it names NgModule, 1 if only Vite can scan
-//!     it, its imports and its templates, both preceded by their count. An import is a `Name`, and
+//!   - Sources, sorted by path: the path, the stamp, a hash of its text and one of its outline, 1 if it
+//!     names NgModule, 1 if an NgModule may declare a class in it, 1 if only Vite can scan it, its imports and its
+//!     templates, both preceded by their count. An import is a `Name`, and
 //!     the place of the source it leads to in this list, or `NONE`. A template is its URL.
 //!   - Names: every specifier once.
 //!   - Folders that weren't there: the path.
@@ -40,7 +41,7 @@ use ng_analyze::physical_fs::{NativeFs, PhysicalFs};
 use oxc_resolver::FileMetadata;
 
 /// Ends in a number that goes up when the layout, what an entry says, or how it's found changes.
-const MAGIC: &[u8] = b"ngp-program-3\n";
+const MAGIC: &[u8] = b"ngp-program-4\n";
 
 /// In place of a source an import leads to.
 pub const NONE: u32 = u32::MAX;
@@ -72,8 +73,12 @@ impl Stamp {
 
     /// Whether a change after `now` is sure to give another stamp.
     pub fn is_settled(&self, now: SystemTime) -> bool {
-        let before = now.checked_sub(Duration::from_secs(2)).and_then(|time| time.duration_since(UNIX_EPOCH).ok());
-        before.is_some_and(|before| self.0[2].max(self.0[3]) < before.as_nanos() as u64)
+        now.checked_sub(Duration::from_secs(2)).is_some_and(|before| self.is_older_than(before))
+    }
+
+    /// Whether the last change was before `time`.
+    pub fn is_older_than(&self, time: SystemTime) -> bool {
+        time.duration_since(UNIX_EPOCH).is_ok_and(|time| self.0[2].max(self.0[3]) < time.as_nanos() as u64)
     }
 }
 
@@ -94,20 +99,26 @@ pub enum Load {
     Always,
 }
 
-/// The place of a specifier in the names, and in the top two bits how a source loads it.
+/// The place of a specifier in the names, in the top two bits how a source loads it, and in the one
+/// below whether it's only in `import()` calls.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Name(u32);
 
 impl Name {
     const LOAD: u32 = 30;
+    const LAZY: u32 = 1 << 29;
 
-    pub fn new(place: u32, load: Load) -> Self {
-        debug_assert!(place < 1 << Self::LOAD);
-        Self(place | (load as u32) << Self::LOAD)
+    pub fn new(place: u32, load: Load, is_lazy: bool) -> Self {
+        debug_assert!(place < Self::LAZY);
+        Self(place | (load as u32) << Self::LOAD | if is_lazy { Self::LAZY } else { 0 })
     }
 
     pub fn place(self) -> u32 {
-        self.0 & ((1 << Self::LOAD) - 1)
+        self.0 & (Self::LAZY - 1)
+    }
+
+    pub fn is_lazy(self) -> bool {
+        self.0 & Self::LAZY != 0
     }
 
     pub fn load(self) -> Load {
@@ -123,9 +134,16 @@ impl Name {
 #[derive(Default)]
 pub struct Source {
     /// Every module it names, once, in the order the analyzer follows them: value imports and
-    /// re-exports, then type-only ones, then `import()` calls and import types.
-    pub specifiers: Vec<(Arc<str>, Load)>,
+    /// re-exports, then type-only ones, then `import()` calls and import types. The flag is whether
+    /// it's only in `import()` calls.
+    pub specifiers: Vec<(Arc<str>, Load, bool)>,
+    /// Of its text.
+    pub hash: u128,
+    /// Of what other files can see of it (outline.rs).
+    pub outline: u128,
     pub names_ng_module: bool,
+    /// An NgModule may declare a class in it: it says `standalone`, and not only `true`.
+    pub may_be_declared: bool,
     /// It loads modules in a way that `specifiers` doesn't show, but Vite's own scan does.
     pub is_for_vite: bool,
     /// Its `templateUrl`s, as written.
@@ -190,11 +208,14 @@ impl<'a> Reader<'a> {
 
     /// What follows a source's stamp.
     fn linked(&mut self) -> Option<Linked> {
+        let hash = u128::from_le_bytes(self.take(16)?.try_into().ok()?);
+        let outline = u128::from_le_bytes(self.take(16)?.try_into().ok()?);
         let names_ng_module = self.take(1)? == [1];
+        let may_be_declared = self.take(1)? == [1];
         let is_for_vite = self.take(1)? == [1];
         let links = (0..self.number()?).map(|_| Some((Name(self.number()? as u32), self.number()? as u32))).collect::<Option<_>>()?;
         let templates = (0..self.number()?).map(|_| Some(self.str()?.into())).collect::<Option<_>>()?;
-        Some(Linked { names_ng_module, is_for_vite, links, templates })
+        Some(Linked { hash, outline, names_ng_module, may_be_declared, is_for_vite, links, templates })
     }
 
     fn stamp(&mut self) -> Option<Stamp> {
@@ -276,10 +297,11 @@ impl Record {
     pub fn source(&self, path: &Path) -> Option<(Stamp, Source)> {
         let mut found = self.find(self.sources, path.as_os_str())?;
         let stamp = found.stamp()?;
-        let Linked { names_ng_module, is_for_vite, links, templates } = found.linked()?;
+        let Linked { hash, outline, names_ng_module, may_be_declared, is_for_vite, links, templates } = found.linked()?;
         let specifiers =
-            links.iter().map(|&(name, _)| Some((self.nth(self.names, name.place() as usize)?.str()?.into(), name.load())));
-        Some((stamp, Source { names_ng_module, is_for_vite, specifiers: specifiers.collect::<Option<_>>()?, templates }))
+            links.iter().map(|&(name, _)| Some((self.nth(self.names, name.place() as usize)?.str()?.into(), name.load(), name.is_lazy())));
+        let specifiers = specifiers.collect::<Option<_>>()?;
+        Some((stamp, Source { specifiers, hash, outline, names_ng_module, may_be_declared, is_for_vite, templates }))
     }
 
     /// The program as it was, if the record is good for `key`: the roots, the names, and each source
@@ -388,7 +410,10 @@ impl Record {
 
 /// A source as the record has it.
 pub struct Linked {
+    pub hash: u128,
+    pub outline: u128,
     pub names_ng_module: bool,
+    pub may_be_declared: bool,
     pub is_for_vite: bool,
     /// Each specifier, and the place in the sources of what it leads to.
     pub links: Vec<(Name, u32)>,
@@ -526,11 +551,14 @@ pub fn save(path: &Path, mut contents: Contents) -> std::io::Result<()> {
         }
     }
     for (nth, &source) in order.iter().enumerate() {
-        let (path, stamp, Linked { names_ng_module, is_for_vite, links, templates }) = &sources[source as usize];
+        let (path, stamp, Linked { hash, outline, names_ng_module, may_be_declared, is_for_vite, links, templates }) = &sources[source as usize];
         written.place(source_list, nth);
         written.text(path.as_bytes());
         written.stamp(*stamp);
+        written.bytes.extend(hash.to_le_bytes());
+        written.bytes.extend(outline.to_le_bytes());
         written.bytes.push((*names_ng_module).into());
+        written.bytes.push((*may_be_declared).into());
         written.bytes.push((*is_for_vite).into());
         written.number(links.len());
         for &(name, target) in links {
