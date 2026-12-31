@@ -45,7 +45,7 @@ export class CompilePool implements ProgramCompiler {
     private readonly data: WorkerData,
     private readonly options: CompilerOptions,
     private readonly size: number,
-    private readonly tsconfig: Promise<TsconfigContents>,
+    private readonly ngOptions: Promise<TsconfigContents['options']>,
   ) {}
 
   static async open(options: CompilerOptions, cache: WorkerData['cache'], size: number): Promise<CompilePool> {
@@ -55,8 +55,8 @@ export class CompilePool implements ProgramCompiler {
       await analyzer.updateFileContent([{filePath: file, content: await fs.readFile(replacement, 'utf8')}]);
     }
     const data: WorkerData = {analyzer: analyzer.id, options: rest, cache, styles: Boolean(preprocessInlineStyle)};
-    const pool = new CompilePool(analyzer, data, options, size, config!.read());
-    pool.tsconfig.catch((error) => pool.fail(error));
+    const pool = new CompilePool(analyzer, data, options, size, config!.options());
+    pool.ngOptions.catch((error) => pool.fail(error));
     pool.start();
     return pool;
   }
@@ -113,8 +113,8 @@ export class CompilePool implements ProgramCompiler {
   private start(): void {
     const thread: Thread = {worker: new Worker(new URL('./compile-worker.js', import.meta.url), {workerData: this.data}), waiting: 0};
     this.threads.push(thread);
-    this.tsconfig.then(
-      (contents) => thread.worker.postMessage({type: 'tsconfig', contents} satisfies ToWorker),
+    this.ngOptions.then(
+      (options) => thread.worker.postMessage({type: 'options', options} satisfies ToWorker),
       () => {},
     );
     thread.worker.on('message', async (message: FromWorker) => {

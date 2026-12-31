@@ -8,6 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
 import {pathToFileURL} from 'node:url';
+import {OutputCache} from '../dist/output-cache.js';
 import {Tsconfig} from '../dist/tsconfig.js';
 
 function app(t) {
@@ -48,6 +49,50 @@ test('reads once, and again after an edit to a config it extends or a new file',
   assert.equal(await config.read(), second);
   config.filesChanged();
   assert.deepEqual((await config.read()).rootNames, ['a', 'b'].map((name) => path.join(root, `src/${name}.ts`)));
+});
+
+test('the next server has the options without a process, until something they came from changes', async (t) => {
+  const {root, write, tsconfig} = app(t);
+  write('node_modules/@config/strict/package.json', {name: '@config/strict', version: '1.0.0'});
+  write('node_modules/@config/strict/tsconfig.json', {angularCompilerOptions: {strictTemplates: true}});
+  write('tsconfig.json', {extends: ['./tsconfig.base.json', '@config/strict/tsconfig.json'], include: ['src']});
+  const cache = new OutputCache(path.join(root, 'cache'), 'test');
+  /** What a new server gets, and whether it took a process. `read` is what starts one. */
+  const start = async () => {
+    const config = new Tsconfig(tsconfig, true, cache);
+    let reads = 0;
+    const read = config.read.bind(config);
+    config.read = () => (reads++, read());
+    const options = await config.options();
+    await cache.settled();
+    // As one that never saw the cache has them.
+    assert.deepEqual(options, JSON.parse(JSON.stringify(await new Tsconfig(tsconfig).options())));
+    return {options, reads};
+  };
+  const changes = {
+    'the config itself': () => write('tsconfig.json', {extends: ['./tsconfig.base.json', '@config/strict/tsconfig.json'], include: ['src'], compilerOptions: {target: 'es2023'}}),
+    'one it extends': () => write('tsconfig.base.json', {angularCompilerOptions: {supportJitMode: true}}),
+    'one from a package': () => write('node_modules/@config/strict/tsconfig.json', {angularCompilerOptions: {strictTemplates: false}}),
+    'where that package has it': () => {
+      write('node_modules/@config/strict/package.json', {name: '@config/strict', version: '1.0.0', exports: {'./tsconfig.json': './other.json'}});
+      write('node_modules/@config/strict/other.json', {angularCompilerOptions: {strictInjectionParameters: true}});
+    },
+    'a config that is gone': () => fs.rmSync(path.join(root, 'node_modules/@config'), {recursive: true}),
+    'one that is back': () => {
+      write('node_modules/@config/strict/package.json', {name: '@config/strict', version: '1.0.0'});
+      write('node_modules/@config/strict/tsconfig.json', {angularCompilerOptions: {strictTemplates: true}});
+    },
+  };
+  assert.equal((await start()).reads, 1);
+  assert.equal((await start()).reads, 0);
+  for (const [what, change] of Object.entries(changes)) {
+    change();
+    assert.equal((await start()).reads, 1, what);
+    assert.equal((await start()).reads, 0, `${what}, once more`);
+  }
+  // Which files it includes isn't one of its options.
+  write('src/b.ts', 'export {};');
+  assert.equal((await start()).reads, 0);
 });
 
 test('loading the plugin loads neither TypeScript nor compiler-cli', () => {
