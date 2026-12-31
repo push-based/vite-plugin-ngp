@@ -315,7 +315,14 @@ export function nativeBindingPath(toolchainDir: string, platform = `${process.pl
   );
 }
 
+let musl: boolean | undefined;
+
+/** Asked for more than once while a server starts, and Node writes a whole report about itself to tell. */
 function isMusl() {
+  return (musl ??= readsMusl());
+}
+
+function readsMusl() {
   if (process.platform !== 'linux') return false;
   const report = process.report?.getReport() as {header?: {glibcVersionRuntime?: string}} | undefined;
   return !report?.header?.glibcVersionRuntime;

@@ -6,6 +6,7 @@ import {hmrCandidates} from './hmr-candidates.js';
 import {
   FileUpdateType,
   loadNgp,
+  nativeBindingPath,
   type AnalysisResult,
   type Analyzer,
   type ClassMetadata,
@@ -23,7 +24,7 @@ import {createFullSend, fullSendId} from './full-send.js';
 import {KeepWhenQuiet} from './keep-when-quiet.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
-import {analyzeWhatsAsked} from './program-files.js';
+import {analyzeWhatsAsked, readProgram, type ReadingProgram} from './program-files.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
 import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
@@ -295,6 +296,20 @@ export class NgpCompiler {
   analyzedAhead: Promise<number> = Promise.resolve(0);
 
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
+    // Before anything else (full-send does this itself): the engine reads it while Node loads Angular's compiler.
+    const program =
+      options.programRecord && !compilesWithFullSend(options.compiler) && options.engine === 'native' && process.platform !== 'win32'
+        ? readProgram(nativeBindingPath(options.toolchainDir), options.analyzerTsconfig, options.programRecord)
+        : null;
+    try {
+      return await NgpCompiler.open(options, program);
+    } catch (error) {
+      program?.files.close();
+      throw error;
+    }
+  }
+
+  private static async open(options: CompilerOptions, program: ReadingProgram | null): Promise<NgpCompiler> {
     const fullSend = compilesWithFullSend(options.compiler);
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
@@ -365,13 +380,13 @@ export class NgpCompiler {
         throw new Error(hybrid.optionDiagnostics.map((d) => `NG${d.code}: ${d.messageText}`).join('\n\n') + seeTroubleshooting('angular-compiler-options'));
       }
     } else {
-      const {api, binding} = ngp;
+      const {api} = ngp;
       // On Windows the engine and Vite spell a file's path differently: see windows-paths.ts.
       analyzer =
         process.platform === 'win32'
           ? withWindowsPaths(engineAnalyzer)
-          : options.programRecord && binding.nativeBinding
-            ? analyzeWhatsAsked(engineAnalyzer, binding.nativeBinding, options.analyzerTsconfig, options.programRecord, ngOptions ?? {})
+          : program
+            ? analyzeWhatsAsked(engineAnalyzer, program, ngOptions ?? {})
             : engineAnalyzer;
       // ngp asks the analyzer for a file's metadata and compiles the `styles` it finds there, in a
       // module and in an HMR update alike. So the analyzer it's given answers with each inline style
