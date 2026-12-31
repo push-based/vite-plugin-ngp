@@ -47,8 +47,7 @@ import type {LibraryOptions} from './library.js';
 import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
 import {LINKER_MARKER, linkerKey, withoutSourceMapComment} from './linker-filter.js';
 import type {LinkHookOptions} from './link-hook.js';
-import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, OPTIMIZER_CANDIDATE} from './optimizer.js';
-import {onLibraryThread} from './library-threads.js';
+import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {resolveToolchain, type Engine} from './ngp-api.js';
 import {cacheScope, OutputCache} from './output-cache.js';
 import {polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
@@ -1632,10 +1631,15 @@ const LINKER_FILTER = {
   code: LINKER_MARKER,
 };
 
-/** Links with linker.ts, which brings in Angular's compiler, on a thread that starts with the first library. */
+/**
+ * Links with linker.ts, loaded by the first library that needs it: it brings in Angular's linker,
+ * which a dev server with its dependencies pre-bundled has no use for.
+ */
 function link(code: string, id: string, jit: boolean, sourceMaps = true) {
-  return onLibraryThread({type: 'link', args: [code, id, jit, sourceMaps]});
+  linker ??= createRequire(import.meta.url)('./linker.js') as typeof import('./linker.js');
+  return linker.link(code, id, jit, sourceMaps);
 }
+let linker: typeof import('./linker.js') | undefined;
 
 /** The linker as a Rolldown plugin, for Vite's dependency pre-bundling. */
 function linkerRolldownPlugin(jit = false): RolldownPlugin {
@@ -1807,7 +1811,7 @@ function optimizerPlugin(api: CompilerApi): Plugin[] {
   const optimizeModule = (code: string, id: string) => {
     const file = cleanId(id);
     const sideEffectFree = isSideEffectFree(file);
-    const run = () => onLibraryThread({type: 'optimize', args: [code, id, {sideEffectFree, sourceMaps}]});
+    const run = () => optimize(code, id, {sideEffectFree, sourceMaps});
     const cache = api.cache();
     // The pass reads the code, and the file's path for whether it's Angular's own package. An
     // entry holds the map, so one written without gets a key of its own.

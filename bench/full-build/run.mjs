@@ -33,8 +33,8 @@ const {values: args} = parseArgs({
     rounds: {type: 'string', default: '3'},
     offset: {type: 'string', default: '0'},
     out: {type: 'string'},
-    only: {type: 'string', default: 'analog,ngp,ngp-unthreaded,full-send-tsrs,full-send-no-library-threads'},
-    edits: {type: 'string', default: '0'},
+    only: {type: 'string', default: 'analog,ngp,full-send-tsrs'},
+    edits: {type: 'string', default: '10'},
     builds: {type: 'string'},
     tune: {type: 'boolean', default: false},
   },
@@ -47,11 +47,10 @@ const VARIANTS = {
   'full-send': {root: args.next, options: "compiler: 'full-send', "},
   'full-send-tsrs': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", compared: true},
   'full-send-unchecked': {root: args.next, options: "compiler: 'full-send', typeCheck: false, ", check: false, serves: true},
-  'ngp-unthreaded': {root: args.next, options: "typeChecker: 'tsrs', ", compared: true, env: {NGP_THREADS: '0', NGP_LIBRARY_THREADS: '0'}},
-  'full-send-no-library-threads': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", compared: true, env: {NGP_LIBRARY_THREADS: '0'}},
+  'ngp-unthreaded': {root: args.next, options: "typeChecker: 'tsrs', ", compared: true, env: {NGP_THREADS: '0'}},
   // With other numbers of threads (--tune).
   ...Object.fromEntries(
-    [['1-thread', {NGP_THREADS: '1'}], ['2-threads', {NGP_THREADS: '2'}], ['3-threads', {NGP_THREADS: '3'}], ['4-threads', {}], ['no-library-threads', {NGP_LIBRARY_THREADS: '0'}]].map(
+    [['1-thread', {NGP_THREADS: '1'}], ['2-threads', {NGP_THREADS: '2'}], ['3-threads', {NGP_THREADS: '3'}], ['4-threads', {}]].map(
       ([name, env]) => [`ngp-${name}`, {root: args.next, options: "typeChecker: 'tsrs', ", compared: true, env}],
     ),
   ),
@@ -59,7 +58,7 @@ const VARIANTS = {
   'analog-browser': {root: args.today, config: 'vite.config.analog.mts', check: false, browserOnly: ['  builder: {},\n', '']},
   'full-send-tsrs-browser': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", browserOnly: ["ssr: { allowedHosts: ['localhost'] }", 'ssr: false']},
 };
-const only = args.tune && args.offset !== '0' ? ['ngp-1-thread', 'ngp-2-threads', 'ngp-3-threads', 'ngp-4-threads', 'ngp-no-library-threads'] : args.only.split(',');
+const only = args.tune && args.offset !== '0' ? ['ngp-1-thread', 'ngp-2-threads', 'ngp-3-threads', 'ngp-4-threads'] : args.only.split(',');
 const ids = Object.keys(VARIANTS).filter((id) => VARIANTS[id].root && only.includes(id));
 
 function replaceOnce(text, from, to) {

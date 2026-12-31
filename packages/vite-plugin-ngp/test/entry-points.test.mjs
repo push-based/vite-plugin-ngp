@@ -21,7 +21,9 @@ import {build, copyFixture, toolchain} from './fixture.mjs';
 const tmp = path.join(import.meta.dirname, '.tmp');
 fs.mkdirSync(tmp, {recursive: true});
 // On Windows the compiler analyzes the whole program: nothing here applies.
-const skip = process.platform === 'win32' && 'the native engine reads the whole program on Windows';
+const skip =
+  (process.platform === 'win32' && 'the native engine reads the whole program on Windows') ||
+  (process.env.NGP_COMPILER === 'full-send' && 'full-send has its own: toolchain/fullsend-napi/few-files.test.mjs');
 
 const ngModule = (name, declarations) => {
   const classes = declarations.map(([cls]) => cls).join(', ');
