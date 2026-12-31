@@ -14,8 +14,9 @@
 //!   MAGIC, then the folders' positions and the sources' positions, each preceded by their count
 //!   and sorted by path. A folder is its path, stamp, and its entries' positions, preceded by their
 //!   count and sorted by name; an entry is a name and a kind. A source is its path, stamp, whether
-//!   it names NgModule, its specifiers and its templates, both preceded by their count. A template
-//!   is 1 and its URL, or 0 for one that isn't a plain string.
+//!   it names NgModule, whether only Vite can scan it, its specifiers and its templates, both
+//!   preceded by their count. A specifier is how it loads and its text. A template is 1 and its URL,
+//!   or 0 for one that isn't a plain string.
 
 use std::cmp::Ordering;
 use std::ffi::OsStr;
@@ -25,7 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Ends in a number that goes up when the layout, what an entry says, or how it's found changes.
-const MAGIC: &[u8] = b"ngp-program-1\n";
+const MAGIC: &[u8] = b"ngp-program-2\n";
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Stamp([u64; 4]);
@@ -59,13 +60,30 @@ pub enum Kind {
     Other,
 }
 
+/// Whether the browser loads a module that a source names.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub enum Load {
+    /// Only types come from it.
+    Never,
+    /// With `verbatimModuleSyntax`: what's imported is only ever a type, but not the import itself.
+    IfVerbatim,
+    Always,
+}
+
+pub struct Specifier {
+    pub name: Arc<str>,
+    pub load: Load,
+}
+
 /// What a source names (program.rs).
 #[derive(Default)]
 pub struct Source {
     /// Every module it names, once, in the order the analyzer follows them: value imports and
     /// re-exports, then type-only ones, then `import()` calls and import types.
-    pub specifiers: Vec<Arc<str>>,
+    pub specifiers: Vec<Specifier>,
     pub names_ng_module: bool,
+    /// It loads modules in a way that `specifiers` doesn't show, but Vite's own scan does.
+    pub is_for_vite: bool,
     /// Its `templateUrl`s as written, or None for one that isn't a plain string.
     pub templates: Vec<Option<Arc<str>>>,
 }
@@ -185,12 +203,13 @@ impl Record {
         let mut found = self.find(self.sources, path.as_os_str())?;
         let stamp = found.stamp()?;
         let names_ng_module = found.take(1)? == [1];
-        let specifiers = found.list(Reader::string)?;
+        let is_for_vite = found.take(1)? == [1];
+        let specifiers = found.list(|found| Some(Specifier { load: load(found.take(1)?)?, name: found.string()? }))?;
         let templates = found.list(|found| match found.take(1)? {
             [0] => Some(None),
             _ => found.string().map(Some),
         })?;
-        let source = Source { specifiers, names_ng_module, templates };
+        let source = Source { specifiers, names_ng_module, is_for_vite, templates };
         Some((stamp, source))
     }
 
@@ -201,6 +220,10 @@ impl Record {
 
 fn kind(byte: &[u8]) -> Option<Kind> {
     [Kind::File, Kind::Dir, Kind::Other].into_iter().find(|kind| byte == [*kind as u8])
+}
+
+fn load(byte: &[u8]) -> Option<Load> {
+    [Load::Never, Load::IfVerbatim, Load::Always].into_iter().find(|load| byte == [*load as u8])
 }
 
 /// A folder's entries, to be written.
@@ -244,8 +267,12 @@ pub fn save(
         written.text(path.as_os_str().as_encoded_bytes());
         written.stamp(stamp);
         written.bytes.push(source.names_ng_module.into());
+        written.bytes.push(source.is_for_vite.into());
         written.number(source.specifiers.len());
-        source.specifiers.iter().for_each(|specifier| written.text(specifier.as_bytes()));
+        for specifier in &source.specifiers {
+            written.bytes.push(specifier.load as u8);
+            written.text(specifier.name.as_bytes());
+        }
         written.number(source.templates.len());
         for template in &source.templates {
             written.bytes.push(template.is_some().into());

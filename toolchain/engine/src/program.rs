@@ -40,7 +40,8 @@ use oxc_parser::Parser;
 use oxc_resolver::FileSystem as _;
 
 use crate::cached_fs::{CachedFs, Folders};
-use crate::record::{self, Record, Source, Stamp};
+use crate::loads::Loads;
+use crate::record::{self, Load, Record, Source, Specifier, Stamp};
 
 /// The walk's file table is behind one lock: more threads than this only wait for each other.
 const THREADS: usize = 8;
@@ -88,6 +89,43 @@ impl Found {
         });
         let sources = self.sources.iter().map(|(path, stamp, source)| (&**path, *stamp, &**source));
         record::save(path, folders.collect(), sources.collect())
+    }
+}
+
+/// How far a scan for the modules an app loads has come.
+#[derive(Default)]
+pub struct Scan {
+    is_verbatim: bool,
+    paths: HashSet<String>,
+    /// What stands before and after the star.
+    patterns: Vec<(String, String)>,
+    files: HashSet<u32>,
+    imports: HashSet<(Arc<str>, Option<u32>, PathBuf)>,
+}
+
+impl Scan {
+    /// `paths` are the names the tsconfig maps, for a bundler that follows them too.
+    pub fn new(is_verbatim: bool, paths: Vec<String>) -> Self {
+        let (patterns, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| path.contains('*'));
+        let split = |path: String| path.split_once('*').map(|(before, after)| (before.into(), after.into()));
+        Self {
+            is_verbatim,
+            paths: paths.into_iter().collect(),
+            patterns: patterns.into_iter().filter_map(split).collect(),
+            ..Default::default()
+        }
+    }
+
+    /// Whether an import of `name` that leads to `target` leads there for the bundler too.
+    fn follows(&self, name: &str, target: &Path) -> bool {
+        let is_mapped = || {
+            let fits = |(before, after): &(String, String)| {
+                name.len() >= before.len() + after.len() && name.starts_with(&**before) && name.ends_with(&**after)
+            };
+            self.paths.contains(name) || self.patterns.iter().any(fits)
+        };
+        let is_package = || target.components().any(|part| part.as_os_str() == "node_modules");
+        name.starts_with('.') || (is_mapped() && !is_package())
     }
 }
 
@@ -163,6 +201,44 @@ impl Program {
             })
             .map(|(path, _)| path)
             .collect()
+    }
+
+    /// The imports by which a scan that has come to `file` goes on, each with the file it's in:
+    /// those in `file`, and in every file it leads to, that `Scan::follows` can't tell the end of. None for a file that isn't in the program, or that only Vite can scan.
+    pub fn scan(&self, file: &Path, scan: &mut Scan) -> Option<Vec<(&str, &Path)>> {
+        let &start = self.ids.get(file)?;
+        if self.files[start as usize].source.is_for_vite {
+            return None;
+        }
+        let mut found = Vec::new();
+        let mut next = vec![start];
+        while let Some(id) = next.pop() {
+            if !scan.files.insert(id) {
+                continue;
+            }
+            let (path, file) = (&*self.paths[id as usize], &self.files[id as usize]);
+            for (Specifier { name, load }, &import) in file.source.specifiers.iter().zip(&file.imports) {
+                if *load == Load::Never || (*load == Load::IfVerbatim && !scan.is_verbatim) {
+                    continue;
+                }
+                match import {
+                    Some(import)
+                        if !self.files[import as usize].source.is_for_vite
+                            && scan.follows(name, &self.paths[import as usize]) =>
+                    {
+                        next.push(import)
+                    }
+                    // The same name leads elsewhere from another folder, or by another package.json.
+                    _ => {
+                        let from = if name.starts_with('.') { folder(path) } else { Path::new("") };
+                        if scan.imports.insert((name.clone(), import, from.into())) {
+                            found.push((&**name, path));
+                        }
+                    }
+                }
+            }
+        }
+        Some(found)
     }
 
     /// Follows edits `analyzer` has been told about. Whether the entry points changed.
@@ -248,11 +324,11 @@ impl Program {
             for (at, (specifier, import)) in file.source.specifiers.iter().zip(&file.imports).enumerate() {
                 let keeps = import.is_some_and(|import| {
                     !gone.contains(&import)
-                        && !names.contains(last_part(specifier))
-                        && names_directly(&self.paths[id], specifier, &self.paths[import as usize])
+                        && !names.contains(last_part(&specifier.name))
+                        && names_directly(&self.paths[id], &specifier.name, &self.paths[import as usize])
                 });
                 if !keeps {
-                    affected.entry((folder(&self.paths[id]), specifier)).or_default().push((id, at));
+                    affected.entry((folder(&self.paths[id]), &specifier.name)).or_default().push((id, at));
                 }
             }
         }
@@ -329,7 +405,7 @@ impl Program {
                 let read = || {
                     let (source, stamp) = read_source(host, &path, from, &mut allocator);
                     let targets: Vec<_> =
-                        source.specifiers.iter().map(|specifier| resolve(host, &path, specifier)).collect();
+                        source.specifiers.iter().map(|specifier| resolve(host, &path, &specifier.name)).collect();
                     (source, stamp, targets)
                 };
                 let Ok((source, stamp, targets)) = catch_unwind(AssertUnwindSafe(read)) else {
@@ -385,17 +461,18 @@ impl Program {
             .into_iter()
             .map(|File { source, imports, read }| {
                 let specifiers = source.specifiers.iter().map(|specifier| {
-                    if let Some(name) = names.get(&**specifier) {
-                        return name.clone();
-                    }
-                    let name: Arc<str> = Arc::from(&**specifier);
-                    names.insert(name.clone());
-                    name
+                    let name = names.get(&specifier.name).cloned().unwrap_or_else(|| {
+                        let name: Arc<str> = Arc::from(&*specifier.name);
+                        names.insert(name.clone());
+                        name
+                    });
+                    Specifier { name, load: specifier.load }
                 });
                 let source = Source {
                     specifiers: specifiers.collect(),
-                    templates: source.templates.clone(),
                     names_ng_module: source.names_ng_module,
+                    is_for_vite: source.is_for_vite,
+                    templates: source.templates.clone(),
                 };
                 File { source: Arc::new(source), imports: imports.as_slice().to_vec(), read }
             })
@@ -429,6 +506,12 @@ impl Program {
 /// What an import has to lead to for the analyzer to follow it.
 fn is_source(path: &Path) -> bool {
     ModuleFormat::from_path(path).is_some_and(ModuleFormat::is_ts_source)
+}
+
+/// Whether it's TypeScript that runs as it is: no declarations, CommonJS or JSX.
+fn is_module(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    (name.ends_with(".ts") && !name.ends_with(".d.ts")) || (name.ends_with(".mts") && !name.ends_with(".d.mts"))
 }
 
 fn folder(path: &Path) -> &Path {
@@ -551,6 +634,8 @@ fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
     if text.contains("templateUrl") || may_import_in_place(text) {
         nested.visit_program(&parsed.program);
     }
+    let loads = Loads::of(&parsed.program, text);
+    source.is_for_vite = loads.is_for_vite || !is_module(path);
     let mut seen = HashSet::new();
     source.specifiers = values
         .into_iter()
@@ -558,6 +643,7 @@ fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
         .map(Arc::from)
         .chain(nested.imports)
         .filter(|name: &Arc<str>| seen.insert(name.clone()))
+        .map(|name| Specifier { load: loads.of_module(&name), name })
         .collect();
     source.templates = nested.templates;
     source
@@ -565,7 +651,7 @@ fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
 
 /// Whether the text could have an `import()` call or an import type: `import`, then a parenthesis,
 /// or something that could stand before one: a comment, or a phase as in `import.defer()`.
-fn may_import_in_place(text: &str) -> bool {
+pub fn may_import_in_place(text: &str) -> bool {
     text.match_indices("import").any(|(at, word)| {
         let rest = text[at + word.len()..].trim_start();
         rest.starts_with(['(', '/']) || (rest.starts_with('.') && !rest.starts_with(".meta"))

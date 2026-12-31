@@ -68,7 +68,7 @@ This starts Vite on the playground at http://localhost:5173. For a production bu
 |---|---|
 | The plugin's source | nothing: `pnpm dev` and `pnpm test` rebuild it |
 | `toolchain/versions.env`, to move to a newer Angular commit | update every `@angular/*` pin to the matching `ANGULAR_NPM_VERSION`, then `pnpm install` and `pnpm toolchain`. `@angular/ssr` is the exception: the Angular CLI releases it, so pin its newest release of that minor ([decision 81](decisions.md#81-pin-the-latest-stable-angular-patch-and-give-angularssr-its-own-version)). Compare `parse` in [toolchain/engine/src/program.rs](../toolchain/engine/src/program.rs) with ngp's `ng-analyze/src/analyzer/imports.rs`, which it mirrors |
-| `toolchain/engine` | `bash toolchain/build-engines.sh native`, then the tests: [entry-points.test.mjs](../packages/vite-plugin-ngp/test/entry-points.test.mjs) and [affected-modules.test.mjs](../packages/vite-plugin-ngp/test/affected-modules.test.mjs) cover it |
+| `toolchain/engine` | `bash toolchain/build-engines.sh native`, then the tests: [entry-points.test.mjs](../packages/vite-plugin-ngp/test/entry-points.test.mjs), [affected-modules.test.mjs](../packages/vite-plugin-ngp/test/affected-modules.test.mjs) and [dependency-scan.test.mjs](../packages/vite-plugin-ngp/test/dependency-scan.test.mjs) cover it |
 | Only one engine | `bash toolchain/build-engines.sh native` (or `wasm`) |
 
 To start over, delete `toolchain/.cache` and `toolchain/out`.
