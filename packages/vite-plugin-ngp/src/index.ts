@@ -689,10 +689,13 @@ function compilerPlugin(
       componentUpdates.set(decodeURIComponent(update.id), js.code);
     }
     spans?.lap('transform');
-    // Invalidate without reloading, so the next full load compiles the new code.
+    // Invalidate without reloading, so the next full load compiles the new code. Not as an HMR
+    // update: that gives the module a timestamp Vite writes into every later import of it, as
+    // `?t=`, and the page, which patched the copy it has, would run the file again under that URL
+    // when a lazy route first imports it. Two classes, and later edits reach only one.
     const graph = environment.moduleGraph;
     for (const mod of graph.getModulesByFile(tsFile) ?? []) {
-      graph.invalidateModule(mod, new Set(), timestamp, true);
+      graph.invalidateModule(mod);
     }
     for (const update of updates) {
       environment.hot.send({type: 'custom', event: 'angular:component-update', data: {id: update.id, timestamp}});
