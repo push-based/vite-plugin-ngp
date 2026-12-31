@@ -1163,8 +1163,11 @@ export class NgpCompiler {
       let tcb = this.tcbs.get(file);
       if (tcb === undefined) {
         await new Promise((resolve) => setImmediate(resolve));
+        const edit = this.edits;
         tcb = await this.typeCheckBlock(file);
-        this.tcbs.set(file, tcb);
+        if (edit === this.edits) {
+          this.tcbs.set(file, tcb);
+        }
       }
       if (tcb) {
         blocks.set(file, tcb);
