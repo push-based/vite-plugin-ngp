@@ -5,6 +5,7 @@ import {hmrCandidates} from './hmr-candidates.js';
 import {
   FileUpdateType,
   loadNgp,
+  nativeBindingPath,
   type AnalysisResult,
   type Analyzer,
   type ClassMetadata,
@@ -19,7 +20,7 @@ import {
 import {KeepWhenQuiet} from './keep-when-quiet.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
-import {analyzeWhatsAsked} from './program-files.js';
+import {analyzeWhatsAsked, readProgram, type ReadingProgram} from './program-files.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
 import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
@@ -287,6 +288,20 @@ export class NgpCompiler {
   analyzedAhead: Promise<number> = Promise.resolve(0);
 
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
+    // Before anything else: the engine reads it while Node loads Angular's compiler.
+    const program =
+      options.programRecord && options.engine === 'native' && process.platform !== 'win32'
+        ? readProgram(nativeBindingPath(options.toolchainDir), options.analyzerTsconfig, options.programRecord)
+        : null;
+    try {
+      return await NgpCompiler.open(options, program);
+    } catch (error) {
+      program?.files.close();
+      throw error;
+    }
+  }
+
+  private static async open(options: CompilerOptions, program: ReadingProgram | null): Promise<NgpCompiler> {
     const {api, binding} = await loadNgp(options.toolchainDir, options.engine);
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
@@ -305,8 +320,8 @@ export class NgpCompiler {
     const analyzer =
       process.platform === 'win32'
         ? withWindowsPaths(engineAnalyzer)
-        : options.programRecord && binding.nativeBinding
-          ? analyzeWhatsAsked(engineAnalyzer, binding.nativeBinding, options.analyzerTsconfig, options.programRecord, ngOptions)
+        : program
+          ? analyzeWhatsAsked(engineAnalyzer, program, ngOptions)
           : engineAnalyzer;
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
