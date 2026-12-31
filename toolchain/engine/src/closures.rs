@@ -16,9 +16,12 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::SystemTime;
 
 use siphasher::sip128::{Hasher128, SipHasher13};
 use std::hash::Hasher;
+
+use crate::record::Stamp;
 
 /// There's something the closure can't tell, such as a `templateUrl` that isn't a plain string.
 pub const UNKNOWN: u128 = 0;
@@ -43,54 +46,86 @@ impl Hashes {
     }
 }
 
-/// One file, for `closures`. Files are named by their place in a list.
+/// One file, for `seen`. Files are named by their place in a list.
 pub struct Node<'a> {
     pub path: &'a str,
-    /// Of its text.
-    pub hash: u128,
-    /// Of what others see of it.
+    /// Of what others see of its text.
     pub outline: u128,
     /// Each module it names other than in `import()`, and the source that leads to.
     pub links: Vec<(&'a str, Option<u32>)>,
     /// Its `templateUrl`s. None when one can't be told.
     pub templates: Option<Vec<PathBuf>>,
-    /// It may have an NgModule that declares classes in other files.
-    pub may_declare: bool,
-    pub may_be_declared: bool,
 }
 
-/// Each file's closure, or `UNKNOWN`.
-pub fn closures(nodes: &[Node]) -> Vec<u128> {
-    let slots = slots_of(nodes.iter().flat_map(|node| node.templates.iter().flatten()).map(PathBuf::as_path).collect());
-    // What the others see of each.
-    let outlines: Vec<u128> = nodes
-        .iter()
-        .map(|node| {
-            let mut own = Hashes::default();
-            own.add(hash(node.path.as_bytes()));
-            own.add(node.outline);
-            for (name, target) in &node.links {
-                own.add(hash(name.as_bytes()));
-                own.add(target.map_or(UNKNOWN, |target| hash(nodes[target as usize].path.as_bytes())));
-            }
-            for template in node.templates.as_ref()? {
-                own.add((*slots.get(template.as_path())?)?);
-            }
-            Some(own.finish())
-        })
-        .map(|own: Option<u128>| own.unwrap_or(UNKNOWN))
-        .collect();
+/// What `contexts` has to know of the files besides what's seen of each.
+#[derive(Default)]
+pub struct Graph {
+    /// Of every file's `targets`, where they end.
+    ends: Vec<usize>,
+    /// The sources that each leads to.
+    targets: Vec<u32>,
+    /// It may have an NgModule that declares classes in other files.
+    may_declare: Vec<bool>,
+    may_be_declared: Vec<bool>,
+}
 
-    let (group_of, groups) = groups(nodes);
-    let targets = |file: u32| nodes[file as usize].links.iter().filter_map(|(_, target)| *target);
+impl Graph {
+    pub fn add(&mut self, targets: impl Iterator<Item = u32>, may_declare: bool, may_be_declared: bool) {
+        self.targets.extend(targets);
+        self.ends.push(self.targets.len());
+        self.may_declare.push(may_declare);
+        self.may_be_declared.push(may_be_declared);
+    }
+
+    fn len(&self) -> usize {
+        self.ends.len()
+    }
+
+    fn targets(&self, file: u32) -> &[u32] {
+        let file = file as usize;
+        let start = if file == 0 { 0 } else { self.ends[file - 1] };
+        &self.targets[start..self.ends[file]]
+    }
+}
+
+/// The closure of a file with that context, and with a text of that hash.
+pub fn closure(context: u128, hash: u128) -> u128 {
+    if context == UNKNOWN {
+        return UNKNOWN;
+    }
+    let mut closure = Hashes::default();
+    closure.add(context);
+    closure.add(hash);
+    closure.finish()
+}
+
+/// A hash of what others see of a file, or `UNKNOWN`. `paths` has the hash of each file's path.
+pub fn seen(node: &Node, paths: &[u128], slots: impl Fn(&Path) -> Option<u128>) -> u128 {
+    let Some(templates) = &node.templates else { return UNKNOWN };
+    let mut seen = Hashes::default();
+    seen.add(hash(node.path.as_bytes()));
+    seen.add(node.outline);
+    for (name, target) in &node.links {
+        seen.add(hash(name.as_bytes()));
+        seen.add(target.map_or(UNKNOWN, |file| paths[file as usize]));
+    }
+    for template in templates {
+        let Some(slots) = slots(template) else { return UNKNOWN };
+        seen.add(slots);
+    }
+    seen.finish()
+}
+
+/// Each file's closure without its own text, or `UNKNOWN`, from what's `seen` of each.
+pub fn contexts(seen: &[u128], graph: &Graph) -> Vec<u128> {
+    let (group_of, groups) = groups(graph);
     // A group comes after those it leads to.
     let mut below: Vec<u128> = Vec::with_capacity(groups.len());
     for (nth, files) in groups.iter().enumerate() {
-        let mut parts: Vec<u128> = files.iter().map(|&file| outlines[file as usize]).collect();
+        let mut parts: Vec<u128> = files.iter().map(|&file| seen[file as usize]).collect();
         parts.sort_unstable();
-        let mut others: Vec<u32> = files.iter().flat_map(|&file| targets(file)).map(|target| group_of[target as usize]).collect();
-        others.retain(|&group| group as usize != nth);
-        let mut others: Vec<u128> = others.into_iter().map(|group| below[group as usize]).collect();
+        let others = files.iter().flat_map(|&file| graph.targets(file)).map(|&target| group_of[target as usize] as usize);
+        let mut others: Vec<u128> = others.filter(|&group| group != nth).map(|group| below[group]).collect();
         others.sort_unstable();
         others.dedup();
         let is_known = !parts.contains(&UNKNOWN) && !others.contains(&UNKNOWN);
@@ -104,10 +139,10 @@ pub fn closures(nodes: &[Node]) -> Vec<u128> {
     // What declares a file is known to those that lead to it, so this goes the other way. One that's
     // unknown makes every file it may declare unknown.
     let mut above: Vec<Vec<Option<u128>>> = vec![Vec::new(); groups.len()];
-    let mut closures = vec![UNKNOWN; nodes.len()];
+    let mut contexts = vec![UNKNOWN; graph.len()];
     for (nth, files) in groups.iter().enumerate().rev() {
         let mut modules = std::mem::take(&mut above[nth]);
-        if files.iter().any(|&file| nodes[file as usize].may_declare) {
+        if files.iter().any(|&file| graph.may_declare[file as usize]) {
             modules.push(Some(below[nth]).filter(|&hash| hash != UNKNOWN));
         }
         modules.sort_unstable();
@@ -117,17 +152,15 @@ pub fn closures(nodes: &[Node]) -> Vec<u128> {
         modules.iter().flatten().for_each(|&module| all.add(module));
         let modules = (!modules.is_empty()).then(|| is_known.then(|| all.finish()));
         for &file in files {
-            let node = &nodes[file as usize];
-            let mut closure = Hashes::default();
-            closure.add(outlines[file as usize]);
-            closure.add(node.hash);
-            closure.add(below[nth]);
-            let declared = modules.filter(|_| node.may_be_declared);
-            closure.add(declared.flatten().unwrap_or(UNKNOWN));
+            let mut context = Hashes::default();
+            context.add(seen[file as usize]);
+            context.add(below[nth]);
+            let declared = modules.filter(|_| graph.may_be_declared[file as usize]);
+            context.add(declared.flatten().unwrap_or(UNKNOWN));
             let is_known = below[nth] != UNKNOWN && declared != Some(None);
-            closures[file as usize] = if is_known { closure.finish() } else { UNKNOWN };
+            contexts[file as usize] = if is_known { context.finish() } else { UNKNOWN };
             if let Some(modules) = modules {
-                for target in targets(file) {
+                for &target in graph.targets(file) {
                     let group = group_of[target as usize] as usize;
                     if group != nth {
                         above[group].push(modules);
@@ -136,20 +169,20 @@ pub fn closures(nodes: &[Node]) -> Vec<u128> {
             }
         }
     }
-    closures
+    contexts
 }
 
 /// The files that lead to each other, as one group each, and every group after those it leads to.
 /// Tarjan's algorithm, without recursion: a chain of imports can be thousands long.
-fn groups(nodes: &[Node]) -> (Vec<u32>, Vec<Vec<u32>>) {
+fn groups(graph: &Graph) -> (Vec<u32>, Vec<Vec<u32>>) {
     const NONE: u32 = u32::MAX;
-    let mut group_of = vec![NONE; nodes.len()];
+    let mut group_of = vec![NONE; graph.len()];
     let mut groups: Vec<Vec<u32>> = Vec::new();
-    let mut order = vec![NONE; nodes.len()];
-    let mut lowest = vec![0; nodes.len()];
+    let mut order = vec![NONE; graph.len()];
+    let mut lowest = vec![0; graph.len()];
     let mut count = 0;
     let mut open: Vec<u32> = Vec::new();
-    for start in 0..nodes.len() as u32 {
+    for start in 0..graph.len() as u32 {
         if order[start as usize] != NONE {
             continue;
         }
@@ -163,9 +196,8 @@ fn groups(nodes: &[Node]) -> (Vec<u32>, Vec<Vec<u32>>) {
                 count += 1;
                 open.push(*file);
             }
-            if let Some((_, target)) = nodes[at].links.get(link) {
+            if let Some(&target) = graph.targets(*file).get(link) {
                 *next += 1;
-                let Some(target) = *target else { continue };
                 if order[target as usize] == NONE {
                     path.push((target, 0));
                 } else if group_of[target as usize] == NONE {
@@ -188,11 +220,41 @@ fn groups(nodes: &[Node]) -> (Vec<u32>, Vec<Vec<u32>>) {
     (group_of, groups)
 }
 
+/// The hash of a template's `<ng-content>` tags, with the stamp the file had. The dev server asks for
+/// the closures after every edit, and to read each template of an app again takes most of that.
+pub type Slots = HashMap<PathBuf, (Stamp, u128)>;
+
 /// A hash of the `<ng-content>` tags in each template. None for one that can't be read.
-fn slots_of(templates: Vec<&Path>) -> HashMap<&Path, Option<u128>> {
-    let read = |path: &&Path| std::fs::read_to_string(path).ok().map(|text| hash(slots(&text).join("\0").as_bytes()));
+pub fn slots_of<'a>(templates: Vec<&'a Path>, known: &mut Slots) -> HashMap<&'a Path, Option<u128>> {
+    let now = SystemTime::now();
+    let read = |path: &&Path| {
+        // Looked at first, so a change while it's read gives another stamp than this one.
+        let stamp = Stamp::of(path);
+        if let Some((_, slots)) = known.get(*path).filter(|(known, _)| Some(*known) == stamp) {
+            return (stamp, Some(*slots));
+        }
+        (stamp, read_slots(path))
+    };
     let hashes = in_parallel(&templates, read);
-    templates.into_iter().zip(hashes).collect()
+    *known = templates
+        .iter()
+        .zip(&hashes)
+        .filter_map(|(path, (stamp, slots))| Some((path.to_path_buf(), (stamp.filter(|stamp| stamp.is_settled(now))?, (*slots)?))))
+        .collect();
+    templates.into_iter().zip(hashes.into_iter().map(|(_, slots)| slots)).collect()
+}
+
+/// Whether `template` has other `<ng-content>` tags than `known` says, or may have.
+pub fn has_other_slots(template: &Path, known: &Slots) -> bool {
+    known.get(template).is_none_or(|(_, slots)| read_slots(template) != Some(*slots))
+}
+
+pub fn read_slots(template: &Path) -> Option<u128> {
+    std::fs::read_to_string(template).ok().map(|text| hash_of_slots(&text))
+}
+
+fn hash_of_slots(template: &str) -> u128 {
+    hash(slots(template).join("\0").as_bytes())
 }
 
 /// From each `<ng-content` to the `>` that ends the tag, which one in quotes doesn't.
