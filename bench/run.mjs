@@ -162,7 +162,7 @@ async function devStart(app, tool) {
 }
 
 // THROWAWAY: the plugin's dev server three ways, in turns on one machine.
-const DEV = {plain: {AB_NO_CACHE: '1', AB_NO_TRIM: '1'}, cached: {AB_NO_TRIM: '1'}, trimmed: {}};
+const DEV = {plain: {AB_NO_CACHE: '1', AB_NO_TRIM: '1', AB_NO_SCAN: '1'}, cached: {AB_NO_TRIM: '1', AB_NO_SCAN: '1'}, scanned: {AB_NO_TRIM: '1'}, trimmed: {}};
 async function devSeries(app, active, metric) {
   const ngp = active.find((tool) => tool.id === 'ngp');
   active = Object.entries(DEV).map(([id, env]) => ({

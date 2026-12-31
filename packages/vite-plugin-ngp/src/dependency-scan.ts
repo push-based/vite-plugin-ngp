@@ -32,7 +32,7 @@ export function dependencyScanPlugin({open, mainFile}: DependencyScan): Rolldown
     buildStart({plugins}) {
       // The same plugins run when Vite bundles what it found.
       const isScan = plugins.some((plugin) => 'name' in plugin && plugin.name.startsWith('vite:dep-scan'));
-      scan = isScan ? open().catch(() => null) : null;
+      scan = isScan && !process.env['AB_NO_SCAN'] ? open().catch(() => null) : null;
       imports = [];
     },
     resolveId: {
