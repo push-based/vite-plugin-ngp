@@ -2027,6 +2027,18 @@ The dev server doesn't do this. It rewrites one module at a time, and reading an
 
 **Revisit when** Tailwind makes its CSS on a thread of its own.
 
+## 158. Share one answer per file until the next edit
+
+*31 December 2026. Adds to 153 and 154.*
+
+**Decision.** `prepareMetadata` starts one request per file on the engine's threads and gives it to everyone who asks meanwhile, and `getMetadataForFile` keeps the answer until the next edit instead of handing it out once ([program-files.ts](../packages/vite-plugin-ngp/src/program-files.ts)). Who asks while an edit waits for the threads waits for the edit first.
+
+**Why.** ngp asks for the file of each component a template can use, so a shared button's was asked for by every module that shows one, often at the same time, and each request made its own copy. OpenProject's start page made about 1,900 requests for 1,170 modules. On GitHub runners with 4 cores, medians of 7, its server uses 11.6 s of processor time instead of 12.2 until the first check after a restart is done, and 25.3 s instead of 27.0 with no cache. Super Productivity's cold start takes 37.4 s of it instead of 39.6. The other four changed by 2% or less ([run 53031732076](https://github.com/push-based/vite-plugin-ngp/actions/runs/53031732076)).
+
+**Cost.** The answers stay in memory between edits. ngp and the check for what an edit changed hold the same objects, so it adds nothing we could measure: 685 MB of heap on OpenProject with and without it, after a collection, on an Apple M4 Max.
+
+**Revisit when** ngp's own cache of metadata covers the components a template uses.
+
 ## 164. Ask again about components that had no NgModule
 
 *1 January 2027.*
