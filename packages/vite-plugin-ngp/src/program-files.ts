@@ -1,5 +1,5 @@
 import {createRequire} from 'node:module';
-import {Declarations, type DeclarationsEngine} from './declarations.js';
+import {Declarations, type DeclarationsEngine, type HashedMetadata} from './declarations.js';
 import type {Analyzer, FileUpdateType, ScannedImport} from './ngp-api.js';
 
 /**
@@ -85,8 +85,16 @@ const FILES_AT_ONCE = 200;
  * Resolves the analyzer's questions as before, entry points and all, when the program can't be read.
  */
 export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, read}: ReadingProgram, options: Record<string, unknown> = {}): Analyzer {
+  /** What `prepareMetadata` got, until the next edit: that can change any file's metadata. */
+  const prepared = new Map<string, HashedMetadata>();
+  let edits = 0;
+  const forget = () => {
+    prepared.clear();
+    edits++;
+  };
   /** Makes the current entry points the analyzer's, at once. Resolves to the files that makes stale. */
   const setEntryPoints = async (): Promise<string[]> => {
+    forget();
     const files = program.entryPoints();
     return files ? analyzer.setEntryPoints(files) : [];
   };
@@ -94,6 +102,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
   const ready = read.then(setEntryPoints).then(() => {}, () => program.close());
   /** Both sides take an edit in the same tick, so no question is answered between the two. */
   const follow = async (stale: Promise<string[]>, changed: boolean): Promise<string[]> => {
+    forget();
     const more = changed ? setEntryPoints() : [];
     return [...(await stale), ...(await more)];
   };
@@ -119,8 +128,28 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       const scan = new binding.ProgramScan(program, options['verbatimModuleSyntax'] === true, followsPaths ? Object.keys(options['paths'] ?? {}) : []);
       return (file) => scan.imports(file);
     },
+    async prepareMetadata(file) {
+      await ready;
+      if (prepared.has(file)) {
+        return;
+      }
+      const before = edits;
+      const metadata = closed || !declarations ? null : await declarations.hash(engine!, file);
+      if (!metadata) {
+        return asked.analyzeFiles!([file]);
+      }
+      if (edits === before) {
+        prepared.set(file, metadata);
+      }
+    },
     async getMetadataForFile(file) {
       await ready;
+      const metadata = prepared.get(file);
+      prepared.delete(file);
+      const answer = metadata && declarations!.hashed(metadata);
+      if (answer) {
+        return answer;
+      }
       return declarations ? declarations.metadata(engine!, file) : analyzer.getMetadataForFile(file);
     },
     updateFileContent: (updates) => follow(analyzer.updateFileContent(updates), program.updateFileContent(updates)),
