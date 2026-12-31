@@ -68,7 +68,7 @@ export class KeptSession {
   private readonly served = new Set<string>();
   private readonly restored: Promise<void>;
   /** As the program was when the server started, which only an edit that comes first can change. */
-  private readonly atStart: Promise<Closures | null>;
+  readonly atStart: Promise<Closures | null>;
   /** As it is now. Null after an edit, until someone asks. */
   private now: Promise<Closures | null> | null = null;
   private checked: Promise<Closures | null> | null = null;
@@ -89,13 +89,24 @@ export class KeptSession {
     }
   }
 
-  private closures(): Promise<Closures | null> {
+  /** Of each of the app's modules, as it is now. */
+  closures(): Promise<Closures | null> {
     return (this.now ??= this.options.analyzer.closures().catch(() => null));
   }
 
   /** As `closures`, for what's written: no edit tells of a template that changed without a report. */
-  private checkedClosures(): Promise<Closures | null> {
+  checkedClosures(): Promise<Closures | null> {
     return (this.checked ??= this.wasEdited ? this.options.analyzer.closures(true).catch(() => null) : this.closures());
+  }
+
+  /** Whether nothing was edited since `closures` or `checkedClosures` returned this. */
+  isCurrent(closures: Promise<Closures | null>): boolean {
+    return this.now === closures || this.checked === closures;
+  }
+
+  /** False when a file changed without an edit: the analyzer may have read it before or after. */
+  async isTrusted(): Promise<boolean> {
+    return this.wasEdited || this.options.analyzer.isOlderThan(this.options.started);
   }
 
   private async read(): Promise<KeptModule[]> {
@@ -121,7 +132,7 @@ export class KeptSession {
       return null;
     }
     const [output, styleDependencies] = await Promise.all([cache.get<SessionOutput>(module.key), this.compileStyles(module)]);
-    return output && styleDependencies && this.now === now ? {module, output, styleDependencies} : null;
+    return output && styleDependencies && this.isCurrent(now) ? {module, output, styleDependencies} : null;
   }
 
   /** Vite's CSS options can hold functions and plugins, so only the CSS tells whether a style is the same. */
@@ -187,7 +198,7 @@ export class KeptSession {
     const now = this.closures();
     const [atStart, closures, hashes] = await Promise.all([this.atStart, now, this.options.analyzer.hashFiles(resources, at), this.restored]);
     const closure = atStart?.get(module.file);
-    if (hashes && closure && closure === closures?.get(module.file) && this.now === now) {
+    if (hashes && closure && closure === closures?.get(module.file) && this.isCurrent(now)) {
       this.modules.set(module.file, {...module, closure, resources: resources.map((path, i) => [path, hashes[i]!])});
       this.noted.add(module.file);
     }
@@ -195,8 +206,7 @@ export class KeptSession {
 
   /** Writes what the next server can use. */
   async save(): Promise<void> {
-    // A file that changed without an edit: the analyzer may have read it before or after.
-    if (this.noted.size === 0 || (!this.wasEdited && !(await this.options.analyzer.isOlderThan(this.options.started)))) {
+    if (this.noted.size === 0 || !(await this.isTrusted())) {
       return;
     }
     const {noted} = this;
