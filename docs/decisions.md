@@ -1929,6 +1929,18 @@ The first version hashed the whole text of imported files. In OpenProject, whose
 
 **Revisit when** ngp's coordinator drains its channel after a cancellation.
 
+## 151. Keep the results of a build's other slow steps in the output cache
+
+*31 December 2026. Adds to 66, whose entries are all modules.*
+
+**Decision.** A step of `vite build` that takes long and follows only from its input goes through `OutputCache.reuse`: its result is an entry, named by the input and the version of the package that does the work. The first is reading a translation file, on whichever thread reads it.
+
+**Why.** Once a repeated build compiled only what changed ([decision 148](#148-keep-what-each-module-of-a-build-followed-from)), a profile of a GitHub runner showed what was left, and some of it was the same work on the same input every time. Parsing paperless-ngx's 37 XLIFF files, 44 MB, took a fifth of the processor time of its repeated build. Reading the stored messages takes 0.07 seconds on a laptop where parsing took 2.1. On the runner that build went from 5.7 to 4.5 seconds, and from 2.0 to 1.6 GB ([run 53007688464](https://github.com/push-based/vite-plugin-ngp/actions/runs/53007688464)).
+
+**Cost.** An entry per version of each file, which nothing prunes, as for modules. The key has to name everything the step reads, so a step that reads other files, such as Sass, doesn't belong here: only Sass knows which partials it looked for and didn't find.
+
+**Revisit when** the cache needs pruning.
+
 ## 164. Ask again about components that had no NgModule
 
 *1 January 2027.*
