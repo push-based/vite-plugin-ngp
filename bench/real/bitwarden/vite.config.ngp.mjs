@@ -227,7 +227,7 @@ export default defineConfig(({command, mode}) => {
         entries: ['apps/web/src/main.ts'],
         polyfills: ['apps/web/src/polyfills.ts'],
         // Works around a plugin bug; see the header.
-        hmr: false,
+        hmr: true,
       }),
     ],
   };
