@@ -95,13 +95,6 @@ for (let round = 0; round <= again; round++) {
   edit(DEMO, {template: round, code: round});
   for (const version of round % 2 ? [...versions].reverse() : versions) await build(version, 'again', round > 0);
 }
-edit(DEMO, {template: 90, code: 90});
-await build(versions[0], 'profiled', true, ['--cpu-prof', '--cpu-prof-interval=500', '--cpu-prof-dir=/tmp/bprof']);
-const marks = samples[`profiled ${versions[0]}`][0].marks;
-for (const {step, at, cpu} of marks) log(`${at.toFixed(1)} ${cpu.toFixed(1)} ${step}`);
-const file = fs.readdirSync('/tmp/bprof').map((name) => `/tmp/bprof/${name}`).sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0];
-for (let i = 1; i < marks.length; i++) if (marks[i].at - marks[i - 1].at > 0.5) { log(`== ${marks[i - 1].step} -> ${marks[i].step}`); log(sh(`node ${ROOT}/bench/range.mjs ${file} ${marks[i - 1].at * 1000} ${marks[i].at * 1000} 14`)); }
-for (let t = 0; t < marks.at(-1).at; t++) log(`${t} s: ${sh(`node ${ROOT}/bench/range.mjs ${file} ${t * 1000} ${t * 1000 + 1000} 5`).split('\n').slice(1).map((l) => l.slice(0, 60).trim()).join(' | ')}`);
 restore();
 const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 for (const [name, list] of Object.entries(samples)) {

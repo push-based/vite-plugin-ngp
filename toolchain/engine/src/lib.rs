@@ -22,7 +22,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::stream::FuturesUnordered;
 use futures::{FutureExt, StreamExt};
-use napi::bindgen_prelude::{Buffer, Object, ToNapiValue};
+use napi::bindgen_prelude::{Buffer, Object, ToNapiValue, Uint32Array};
 use napi::{Env, Error, Result};
 use napi_derive::napi;
 use ng_analyze::compiler::analyzer::get_global_pool;
@@ -304,6 +304,27 @@ pub fn hash_files<'env>(env: &'env Env, files: Vec<String>, unless_since: Option
             (!(unless_since.is_some() && changed())).then_some(hash)
         });
         hashes.into_iter().collect::<Option<Vec<_>>>().map(to_buffer)
+    })
+}
+
+#[napi(object)]
+pub struct Contents {
+    /// One after the other.
+    pub bytes: Buffer,
+    /// Where each ends.
+    pub ends: Uint32Array,
+}
+
+/// The content of each file: nothing for one that can't be read.
+#[napi(ts_return_type = "Promise<Contents>")]
+pub fn read_files<'env>(env: &'env Env, files: Vec<String>) -> Result<Object<'env>> {
+    in_background(env, move || {
+        let contents = closures::in_parallel(&files, |file| std::fs::read(file).unwrap_or_default());
+        let ends = contents.iter().scan(0, |end, content| {
+            *end += content.len() as u32;
+            Some(*end)
+        });
+        Contents { ends: ends.collect::<Vec<_>>().into(), bytes: contents.concat().into() }
     })
 }
 
