@@ -1890,3 +1890,15 @@ The last three spread by more than they differ. The slow middle column is Vite b
 **Cost.** The key is still the whole risk, now with a page in front of it instead of a bundle. The scope code is the one input it lacked, and a test changes a scope between two starts. A key made seconds after the compile could also describe a template that was saved in between, so an entry is left out when a file its key reads has changed since the compile, by `ctime`. A developer's cache now holds dev entries next to the build's, because HMR code is another output. It grows by one entry for each file that changed between two starts, and still nothing prunes it.
 
 **Revisit when** the cache needs pruning, or ngp can start without loading Angular's compiler, which a start that finds everything in the cache has no use for.
+
+## 147. Record where each import led, and read the program as the dev server starts
+
+*31 December 2026. Changes 138, whose record held only what each file imports.*
+
+**Decision.** The record of the program ([record.rs](../toolchain/engine/src/record.rs)) also says which file each import led to, and everything that decided it: the names each folder was asked for, folders that weren't there, links, and the tsconfigs and package.jsons that were read. A start looks at whether all of that is still the same. If it is, it takes the whole program from the record and reads again only the sources that changed, up to 200 of them. If anything else changed, it follows the imports as before. The dev server opens its compiler in `configureServer`, not at the first module. And the plugin leaves its generated tsconfig alone when it already says the same.
+
+**Why.** Every start resolved every import again, on eight threads, with the folder listings from the record. On large-angular-vite-demo, 26,000 files, that took 204 ms on a laptop, and looking at the times takes 34 ms. The page's first module waited for it. The tsconfig matters because the plugin wrote it anew on each start, and a record that depends on it was stale every time. @@OPENWHY@@
+
+**Cost.** One more way to be stale: a file or folder that decides where an import leads and isn't in the list. The list is made by the file system the resolver reads through, which notes every question it's asked, so there's no second copy of the resolver's rules. Files that come and go in a folder without a name any import asked for don't count, or a log file would cost the whole gain. Tests change a package's `exports`, a link, an extended tsconfig, and folders that appear and disappear between two starts. A dev server that's never asked for a page now reads the program too.
+
+**Revisit when** a component loses its scope after a restart and gets it back once the cache is deleted.
