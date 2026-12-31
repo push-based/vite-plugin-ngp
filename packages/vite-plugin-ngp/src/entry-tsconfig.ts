@@ -25,7 +25,7 @@ export async function writeEntryTsconfig(options: {
 }): Promise<string> {
   const content = {
     extends: options.tsconfig,
-    compilerOptions: mayUseConfigDir(options.tsconfig) ? restatedPaths((await options.config.read()).options) : {},
+    compilerOptions: mayUseConfigDir(options.tsconfig) ? restatedPaths(await options.config.options()) : {},
     files: options.entries,
     include: [],
   };
@@ -38,7 +38,8 @@ function mayUseConfigDir(file: string): boolean {
   try {
     text = readFileSync(file, 'utf8');
   } catch {
-    return true;
+    // TypeScript can't read it either.
+    return false;
   }
   if (text.includes('${configDir}')) {
     return true;
