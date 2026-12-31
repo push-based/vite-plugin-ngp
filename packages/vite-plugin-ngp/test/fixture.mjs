@@ -35,10 +35,11 @@ export function recordingLogger() {
 
 /**
  * Runs `vite build` on `root` with the plugin and `options`. `without` names plugins to leave out,
- * to show what goes wrong without them. `config` is more Vite config, such as `build`.
+ * to show what goes wrong without them, and `extra` is the app's own plugins. `config` is more Vite
+ * config, such as `build`.
  */
-export async function build(root, options, {without = [], logger, config = {}} = {}) {
-  const plugins = ngp({toolchain, ...options}).filter((p) => !without.includes(p.name));
+export async function build(root, options, {without = [], extra = [], logger, config = {}} = {}) {
+  const plugins = [...extra, ...ngp({toolchain, ...options}).filter((p) => !without.includes(p.name))];
   // Its own cache: without it Vite falls back to the repo root's node_modules/.vite, which
   // every parallel test file would then share, including the type-check tsconfig written there.
   const cacheDir = path.join(root, '.vite');
