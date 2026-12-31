@@ -5,6 +5,7 @@
 import * as path from 'node:path';
 import type {Plugin, Rolldown} from 'vite';
 import {EXTRACT_ENV} from './i18n.js';
+import {packageVersion, type OutputCache} from './output-cache.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 
 type OutputBundle = Rolldown.OutputBundle;
@@ -202,6 +203,8 @@ export function bundleStats(bundle: OutputBundle, entries: string[], componentSt
 /** What the budgets plugin needs from the compiler plugin. */
 export interface BudgetsPluginContext {
   entries(): string[];
+  /** Where a stylesheet's size is kept for the next build. */
+  cache(): OutputCache | null;
   componentStyles(file: string): Promise<({label: string; file: string} | {label: string; size: number})[]>;
 }
 
@@ -232,9 +235,14 @@ export function budgetsPlugin(budgets: Budget[], api: BudgetsPluginContext): Plu
       filter: {id: INLINE_STYLESHEET},
       async handler(css, id) {
         if (measureStyles) {
-          const esbuild = await import('esbuild');
-          const minified = await esbuild.transform(css, {loader: 'css', minify: true});
-          stylesheets.set(id.replace(/[?#].*$/, ''), Buffer.byteLength(minified.code));
+          const measure = async () => {
+            const esbuild = await import('esbuild');
+            const minified = await esbuild.transform(css, {loader: 'css', minify: true});
+            return Buffer.byteLength(minified.code);
+          };
+          const cache = api.cache();
+          const size = await (cache ? cache.reuse(['stylesheet size', packageVersion('esbuild'), css], measure) : measure());
+          stylesheets.set(id.replace(/[?#].*$/, ''), size);
         }
         return null;
       },
