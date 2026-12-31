@@ -1813,6 +1813,35 @@ What counts as unchanged is what the output cache already goes by: the metadata 
 
 **Revisit when** the analyzer leaves positions out of what it compares, or hands out scopes by reference, which would delete one half or the other; or when Angular's compiler reads something else a declaration has.
 
+## 143. Compile a build's program on threads, before Vite asks for it
+
+*31 December 2026. 136 to 142 are taken by open pull requests.*
+
+**Decision.** `vite build` on the native engine, with four cores or more, compiles the program its entries import as soon as it starts, on worker threads that share one analyzer, and the transform hook hands out what's ready ([build-ahead.ts](../packages/vite-plugin-ngp/src/build-ahead.ts)). In a program of over 1,000 files the compile, the type-check and the bundling run one after the other. This supersedes [decision 117](#117-analyze-a-builds-program-on-the-analyzers-threads-ahead-of-the-transforms) where it applies.
+
+**Why.** ngp generates code in JavaScript, and Vite's hooks run on Node's main thread, so most of a large build was one core's work. The modules don't need each other's output, only the analysis. Vite also learns of a module only once it has parsed the one that imports it, while the tsconfig names the program from the start.
+
+- **One analysis, not one per thread.** An analyzer per thread would analyze the program once per thread and hold it as often. ngp's `Analyzer` can't cross threads because Node ties the object to the thread that made it, not because of the analyzer, whose methods the engine's own threads call all the time. So the crate from [decision 138](#138-find-the-files-with-ngmodules-first-so-the-dev-server-analyzes-only-what-the-page-asks-for) wraps it. Angular's source stays as it is.
+- **One after the other, not side by side.** Rolldown reads the whole program within half a second of being let at it and holds it to the end. Bundling beside the compiler and the check was tried and takes the sum of their memory. The compiler and the check keep the cores busy by themselves, so in a big program little is lost. A small one has neither problem and isn't held back.
+- **Half the cores, and a thread per 500 modules.** The first version started a thread per core. Raced on one 4-core runner per app ([run 52904048864](https://github.com/push-based/vite-plugin-ngp/actions/runs/52904048864), medians of 5 builds), that was slower than two threads in every one, and slower than none in two. A thread loads Angular's compiler and runs it cold, which only a long queue pays back. All four columns also had libraries linked on two threads of their own, tried in the same run and dropped: it gained nothing. On a demo app of 10,600 modules four threads were 3% faster than two (45.5 s against 46.8 s), too little to give up the rest for.
+
+  | App (TypeScript files) | No threads | 1 | 2 | 4 |
+  |---|---|---|---|---|
+  | paperless-ngx (250) | 8.29 s | 7.85 s | 7.84 s | 8.42 s |
+  | squidex (546) | 7.93 s | 7.00 s | 7.21 s | 7.95 s |
+  | kavita (914) | 8.84 s | 8.00 s | 7.83 s | 8.44 s |
+  | super-productivity (1,597) | 12.56 s | 11.18 s | 10.64 s | 11.12 s |
+  | bitwarden (5,128) | 28.72 s | 25.41 s | 23.82 s | 24.74 s |
+
+- **Give the memory back, not only free it.** The analysis is freed before bundling, but glibc keeps each thread's freed memory for that thread, and the engine's threads never ask again. `malloc_trim` after closing took OpenProject's peak from 4.9 to 3.4 GB, bitwarden's from 4.8 to 4.0, super-productivity's from 2.7 to 2.5 and squidex's from 1.8 to 1.7, with build times within 2% either way ([run 52912389024](https://github.com/push-based/vite-plugin-ngp/actions/runs/52912389024), medians of 5 builds). Another allocator, such as mimalloc, was the alternative, and is a dependency for what one call does.
+- **Both bundles from one compile.** A build has no HMR code, so the browser's and the server's modules come out the same.
+
+Bundling the browser and the server at once was tried too: 2 s faster on a 16-core laptop, with 2 GB more. That's left alone.
+
+**Cost.** Worker threads load Angular's compiler each. A plugin that changes a module before this one makes it compile twice, and a changed component has the types checked twice. The program is what the tsconfig and the entries say, so a module only Vite knows of, such as a virtual one, is compiled by a compiler of its own, as before. `SharedAnalyzer` calls ng-analyze below its N-API surface, so a new Angular commit can break its build, which is where it would show. The threads write an entry of the output cache in place, without the rename: on a Mac, 10,000 entries of 12 kB took 1.0 s instead of 2.5 s. A torn one doesn't parse, and is a miss.
+
+**Revisit when** ngp generates code in Rust, or compiles on threads itself; when someone can measure it with two cores; or when Windows paths ([windows-paths.ts](../packages/vite-plugin-ngp/src/windows-paths.ts)) are translated for the shared analyzer.
+
 ## 150. Let the whole-program pass finish before the analyzer hears about changed code
 
 *31 December 2026. 136 to 149 are taken by open pull requests.*
