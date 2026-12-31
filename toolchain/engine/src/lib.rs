@@ -5,6 +5,7 @@
 //! same tsconfig and edits, which is never asked for an analysis and so holds next to nothing.
 
 mod cached_fs;
+mod loads;
 mod memory;
 mod program;
 mod record;
@@ -25,7 +26,7 @@ use ng_analyze::compiler::analyzer::get_global_pool;
 use ng_analyze::{Analyzer, AnalyzerOptions, FileInvalidation, FileUpdate, FileUpdateType, ModuleRef};
 
 use crate::cached_fs::CachedFs;
-use crate::program::{Change, Closed, Found, Program};
+use crate::program::{Change, Closed, Found, Program, Scan};
 
 /// Something the plugin told its analyzer.
 enum Edit {
@@ -218,6 +219,42 @@ impl ProgramFiles {
         self.shared.closed.store(true, Ordering::Relaxed);
         *self.shared.record.lock().unwrap() = None;
         *self.shared.state.lock().unwrap() = State::Unknown;
+    }
+}
+
+/// An import, and the file it's in.
+#[napi(object)]
+pub struct ScannedImport {
+    pub specifier: String,
+    pub importer: String,
+}
+
+/// Finds which modules an app loads, for the packages among them. It follows the relative imports
+/// of the program's files, and those the tsconfig's `paths` map if the bundler does. Every other
+/// import is for whoever asks: what a package or an alias leads to is the bundler's to say.
+#[napi]
+pub struct ProgramScan {
+    shared: Arc<Shared>,
+    scan: Mutex<Scan>,
+}
+
+#[napi]
+impl ProgramScan {
+    /// `is_verbatim` is the tsconfig's `verbatimModuleSyntax`. `paths` are the names its `paths` map,
+    /// or none when the bundler doesn't follow them.
+    #[napi(constructor)]
+    pub fn new(program: &ProgramFiles, is_verbatim: bool, paths: Vec<String>) -> Self {
+        Self { shared: program.shared.clone(), scan: Mutex::new(Scan::new(is_verbatim, paths)) }
+    }
+
+    /// The imports the scan goes on with once it has come to `file`, without those it has given
+    /// before. Null when the program doesn't say: the file has to be read.
+    #[napi]
+    pub fn imports(&self, file: String) -> Option<Vec<ScannedImport>> {
+        let State::Read(followed) = &*self.shared.state.lock().unwrap() else { return None };
+        let found = followed.program.scan(Path::new(&file), &mut self.scan.lock().unwrap())?;
+        let imports = found.into_iter();
+        Some(imports.map(|(name, path)| ScannedImport { specifier: name.into(), importer: to_string(path) }).collect())
     }
 }
 
