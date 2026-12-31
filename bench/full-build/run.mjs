@@ -33,10 +33,10 @@ const {values: args} = parseArgs({
     rounds: {type: 'string', default: '3'},
     offset: {type: 'string', default: '0'},
     out: {type: 'string'},
-    only: {type: 'string', default: 'analog,ngp,full-send-tsrs,full-send-unchecked'},
-    edits: {type: 'string', default: '8'},
+    only: {type: 'string', default: 'analog,ngp,ngp-unthreaded,full-send-tsrs,full-send-no-library-threads'},
+    edits: {type: 'string', default: '0'},
     builds: {type: 'string'},
-    tune: {type: 'boolean', default: true},
+    tune: {type: 'boolean', default: false},
   },
 });
 if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next));
@@ -47,6 +47,8 @@ const VARIANTS = {
   'full-send': {root: args.next, options: "compiler: 'full-send', "},
   'full-send-tsrs': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", compared: true},
   'full-send-unchecked': {root: args.next, options: "compiler: 'full-send', typeCheck: false, ", check: false, serves: true},
+  'ngp-unthreaded': {root: args.next, options: "typeChecker: 'tsrs', ", compared: true, env: {NGP_THREADS: '0', NGP_LIBRARY_THREADS: '0'}},
+  'full-send-no-library-threads': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", compared: true, env: {NGP_LIBRARY_THREADS: '0'}},
   // With other numbers of threads (--tune).
   ...Object.fromEntries(
     [['1-thread', {NGP_THREADS: '1'}], ['2-threads', {NGP_THREADS: '2'}], ['3-threads', {NGP_THREADS: '3'}], ['4-threads', {}], ['no-library-threads', {NGP_LIBRARY_THREADS: '0'}]].map(
@@ -203,7 +205,7 @@ for (let round = 0; round < Number(args.builds ?? args.rounds); round++) {
   }
 }
 const same = (outputs, id) => outputs[id].hash === outputs['ngp']?.hash;
-for (const id of ids.filter((id) => result.output['ngp'] && id.startsWith('full-send') && !VARIANTS[id].browserOnly)) {
+for (const id of ids.filter((id) => result.output['ngp'] && !['analog', 'ngp'].includes(id) && !VARIANTS[id].browserOnly)) {
   const isSame = same(result.output, id) && (!VARIANTS[id].compared || same(result.incrementalOutput, id));
   console.log(`${id}'s output ${isSame ? 'is identical to' : 'DIFFERS from'} ngp's (${result.output[id].files} files)`);
   if (!isSame) process.exitCode = 1;

@@ -717,7 +717,7 @@ function compilerPlugin(
    * Whether a build compiles its program ahead (build-ahead.ts). Only full-send does: ngp generates
    * its code on this thread, so there's nothing to run ahead of it.
    */
-  const compilesAhead = () => !options.library && analyzesAhead();
+  const compilesAhead = () => !options.library && analyzesAhead() && process.env.NGP_THREADS !== '0';
 
   /** It doesn't use the output cache, which reads and hashes for longer than full-send compiles. */
   function startProgram(users: number): AheadProgram {
@@ -748,7 +748,7 @@ function compilerPlugin(
     if (compilesWithFullSend(options.compiler)) {
       return openCompiler('server', {});
     }
-    const pool = await CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cacheScope(config.root)}, Number(process.env.NGP_THREADS ?? Math.min(8, availableParallelism())));
+    const pool = await CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cacheScope(config.root)}, Number(process.env.NGP_THREADS ?? Math.min(8, Math.floor(availableParallelism() / 2))));
     if (!pool) {
       throw new Error("the engine can't compile on several threads");
     }
