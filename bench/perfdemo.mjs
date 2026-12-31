@@ -16,4 +16,9 @@ log(sh('pnpm build | tail -1; mkdir -p packed && node toolchain/bundle.mjs --hos
 log(sh(`mkdir -p ${DEMO} && cd ${DEMO} && git init -q && node ${ROOT}/bench/full-build/pin.mjs ${DEMO} ${ROOT}/packed/plugin.tgz && npm install --force --no-audit --no-fund 2>&1 | tail -1`));
 const app = `${DEMO}/apps/marketplace`;
 fs.writeFileSync(`${app}/vite.config.serve.mts`, fs.readFileSync(path.join(import.meta.dirname, 'full-build/vite.config.serve-ngp.mts'), 'utf8').replace('ngp({ ', "ngp({ typeChecker: 'tsrs', "));
-log(sh(`node ${ROOT}/bench/devtimes.mjs ${DEMO} vite.config.serve.mts 3 8 2>&1`));
+log(sh(`mkdir -p /tmp/pup && npm install --no-audit --no-fund --prefix /tmp/pup puppeteer-core@25.14.0 2>&1 | tail -1; node ${ROOT}/bench/devtimes.mjs ${DEMO} vite.config.serve.mts 1 4 2>&1`));
+const profile = (what) => sh(`CHROME_PATH=/usr/bin/google-chrome node ${ROOT}/bench/editprof.mjs ${DEMO} /tmp/eprof 12 2>&1; node ${ROOT}/bench/busy.mjs /tmp/eprof/*`);
+const text = profile(); log(text);
+const blocks = text.split('\n').at(-1).trim().split('  ').map((block) => block.split('-').map(Number)).slice(-4);
+for (const [from, to] of blocks) { log(`== ${from} to ${to}`); log(sh(`node ${ROOT}/bench/range.mjs /tmp/eprof/* ${from} ${to} 45`)); }
+log(fs.readFileSync('/tmp/edit-res.json', 'utf8').replaceAll('],', '],\n').split('\n').filter((_, i) => i % 12 === 0).join('\n'));

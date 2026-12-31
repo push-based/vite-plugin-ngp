@@ -17,7 +17,7 @@ export interface WorkerData {
 
 export type ToWorker =
   /** The first one: a thread starts before the tsconfig is read, and loads Angular's compiler. */
-  | {type: 'tsconfig'; contents: TsconfigContents}
+  | {type: 'options'; options: TsconfigContents['options']}
   | {type: 'compile'; id: number; file: string; blockPath?: string}
   | {type: 'blocks'; id: number; files: [file: string, path: string][]}
   | {type: 'style'; id: number; result: {css: string; dependencies: string[]} | null; error?: unknown};
@@ -30,13 +30,13 @@ const {analyzer, options, cache, styles} = workerData as WorkerData;
 const port = parentPort!;
 const asked = new Map<number, {resolve(result: {css: string; dependencies: string[]}): void; reject(error: unknown): void}>();
 let count = 0;
-let configure: (contents: TsconfigContents) => void;
-const tsconfig = new Promise<TsconfigContents>((resolve) => (configure = resolve));
+let configure: (options: TsconfigContents['options']) => void;
+const ngOptions = new Promise<TsconfigContents['options']>((resolve) => (configure = resolve));
 
 const compiler = NgpCompiler.create({
   ...options,
   sharedAnalyzer: analyzer,
-  config: {read: () => tsconfig},
+  config: {options: () => ngOptions},
   ...(cache ? {cache: new OutputCache(cache.dir, cache.scope)} : {}),
   ...(styles
     ? {
@@ -53,8 +53,8 @@ const compiler = NgpCompiler.create({
 compiler.catch(() => {});
 
 port.on('message', async (message: ToWorker) => {
-  if (message.type === 'tsconfig') {
-    return configure(message.contents);
+  if (message.type === 'options') {
+    return configure(message.options);
   }
   if (message.type === 'style') {
     const {resolve, reject} = asked.get(message.id)!;

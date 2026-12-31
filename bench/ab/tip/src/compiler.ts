@@ -55,7 +55,7 @@ export interface CompilerOptions {
   /** The user's tsconfig: compiler options come from here, and rootDir when none is given. */
   tsconfig: string;
   /** What reads it, when something else reads it too. */
-  config?: Pick<Tsconfig, 'read'>;
+  config?: Pick<Tsconfig, 'options'>;
   /**
    * The folder ngp writes paths in compiled code relative to (`workspaceRoot`). Default: the
    * tsconfig's folder.
@@ -320,7 +320,8 @@ export class NgpCompiler {
     const program =
       options.program ??
       (options.programRecord && options.engine === 'native' && process.platform !== 'win32'
-        ? readProgram(nativeBindingPath(options.toolchainDir), options.analyzerTsconfig, options.programRecord)
+        ? // Only what `KeptSession` is made for asks for the closures.
+          readProgram(nativeBindingPath(options.toolchainDir), options.analyzerTsconfig, options.programRecord, Boolean(options.cache && options.activity && !options.library))
         : null);
     try {
       return await NgpCompiler.open(options, program, started);
@@ -334,7 +335,7 @@ export class NgpCompiler {
     const {api, binding} = await loadNgp(options.toolchainDir, options.engine);
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
-    const [engineAnalyzer, {options: ngOptions}] = await Promise.all([
+    const [engineAnalyzer, ngOptions] = await Promise.all([
       options.sharedAnalyzer !== undefined
         ? (openSharedAnalyzer(binding.nativeBinding!, options.sharedAnalyzer) as SharedAnalyzer & Analyzer)
         : api.createAnalyzer(options.analyzerTsconfig, {
@@ -343,7 +344,7 @@ export class NgpCompiler {
             backend: options.engine,
             ...binding,
           }),
-      (options.config ?? new Tsconfig(options.tsconfig)).read(),
+      (options.config ?? new Tsconfig(options.tsconfig)).options(),
     ]);
     // On Windows the engine and Vite spell a file's path differently: see windows-paths.ts.
     const analyzer =
@@ -456,7 +457,7 @@ export class NgpCompiler {
     // paths relative to it into the code.
     const cacheIdentity = options.cache
       ? JSON.stringify({
-          toolchain: await toolchainId(options.toolchainDir),
+          toolchain: toolchainId(options.toolchainDir),
           engine: options.engine,
           staticDefer: options.staticDefer === true,
           // An entry holds the module's map, so one written without can't serve a build with.

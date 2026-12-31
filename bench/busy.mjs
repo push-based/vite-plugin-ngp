@@ -1,0 +1,2 @@
+import fs from 'node:fs'; const p=JSON.parse(fs.readFileSync(process.argv[2])); const by=new Map(p.nodes.map((x)=>[x.id,x])); let at=0,start=null,last=0,busy=0; const blocks=[];
+p.samples.forEach((s,i)=>{const d=(p.timeDeltas[i]??0)/1000; at+=d; if(by.get(s).callFrame.functionName!=='(idle)'){ if(start===null||at-last>200){ if(start!==null)blocks.push([start,last,busy]); start=at-d; busy=0;} busy+=d; last=at;}}); blocks.push([start,last,busy]); console.log(blocks.filter((b)=>b[2]>25).map((b)=>b.map(Math.round).join('-')).join('  '));

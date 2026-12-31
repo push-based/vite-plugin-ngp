@@ -703,7 +703,7 @@ function compilerPlugin(
 
   /** The compilers and the type-check read one. */
   function getTsconfig(): Tsconfig {
-    return (tsconfigReader ??= new Tsconfig(resolveTsconfig(config.root, options.tsconfig, testing), config.command === 'serve' && !testing));
+    return (tsconfigReader ??= new Tsconfig(resolveTsconfig(config.root, options.tsconfig, testing), config.command === 'serve' && !testing, config.command === 'serve' && !testing ? cache : null));
   }
 
   function getChecker(): TypeChecker {
@@ -782,7 +782,7 @@ function compilerPlugin(
         const engine = createHash('sha256').update(await fs.promises.readFile(binding)).digest('hex');
         // What a function here does can still change: `KeptProgram.read` compares the CSS as well.
         const css = JSON.stringify(config.css?.preprocessorOptions, (_key, value: unknown) => (typeof value === 'function' ? String(value) : value));
-        return output.key([await toolchainId(rest.toolchainDir), engine, rest, [...fileReplacements], stableJson(withoutLocation(ngOptions)), typeCheck, Boolean(preprocess), inlineStyleLanguage, css]);
+        return output.key([toolchainId(rest.toolchainDir), engine, rest, [...fileReplacements], stableJson(withoutLocation(ngOptions)), typeCheck, Boolean(preprocess), inlineStyleLanguage, css]);
       },
       replaced: () => Promise.all([...fileReplacements].map(async ([filePath, replacement]) => ({filePath, content: await fs.promises.readFile(replacement, 'utf8')}))),
       blockPath: (file) => getChecker().blockPath(file),
