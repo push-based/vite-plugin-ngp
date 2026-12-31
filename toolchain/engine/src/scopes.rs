@@ -14,6 +14,8 @@ use ng_analyze::types::api::DeclarationMetadata;
 use ng_analyze::{AnalysisResult, Analyzer};
 use siphasher::sip128::SipHasher13;
 
+use crate::shared::SharedAnalyzer;
+
 /// A file's metadata, with every `resolvedDeclarations` emptied.
 #[napi(object)]
 pub struct NumberedMetadata {
@@ -24,7 +26,7 @@ pub struct NumberedMetadata {
     pub added: Vec<DeclarationMetadata>,
 }
 
-/// The declarations JavaScript has been given.
+/// The declarations one JavaScript thread has been given.
 #[napi]
 #[derive(Default)]
 pub struct Declarations {
@@ -46,6 +48,12 @@ impl Declarations {
     pub fn metadata(&mut self, analyzer: &Analyzer, file_path: String) -> Result<Option<NumberedMetadata>> {
         let metadata = analyzer.get_metadata_for_file_checked(file_path).map_err(Error::from_reason)?;
         self.number(metadata)
+    }
+
+    /// The same from an analyzer that several threads share.
+    #[napi]
+    pub fn shared_metadata(&mut self, analyzer: &SharedAnalyzer, file_path: String) -> Result<Option<NumberedMetadata>> {
+        self.number(analyzer.metadata(file_path)?)
     }
 
     fn number(&mut self, metadata: Option<AnalysisResult>) -> Result<Option<NumberedMetadata>> {
