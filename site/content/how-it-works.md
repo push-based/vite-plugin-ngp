@@ -73,11 +73,23 @@ What the plugin read is kept in Vite's cache directory, so the next start only c
 - **In `vite build`**, which compiles every file anyway, and in a library build.
 - **On Windows, and with [`engine: 'wasm'`](configuration#engine).** Both work as they did before.
 - **By the dev server's type-check, when your tsconfig's `include` selects the whole app.** The check needs a type-check block for every file the tsconfig selects, so after the first one the analyzer holds them all, as it did before. The page doesn't wait for it: the check starts once the server is quiet, and the files are analyzed on the engine's own threads. A tsconfig that lists only `src/main.ts` in `files` keeps the memory low, and so does [`typeCheck: false`](configuration#typecheck).
-- **When most of your app hangs off NgModules.** The analyzer reads what an NgModule's file imports, and in an app built from NgModules that's nearly everything.
+- **When most of your app hangs off NgModules.** The analyzer reads what an NgModule's file imports, and in an app built from NgModules that's nearly everything. [The next section](how-it-works#editing-a-component-that-an-ngmodule-declares) says what the plugin does for those apps.
 
 Under Vitest it matters only with [`entryOnlyTsconfig: false`](configuration#entryonlytsconfig) or `entries`. Without either there's no program to go through, and each spec's imports are analyzed as they come.
 
 </details>
+
+### Editing a component that an NgModule declares
+
+A component in an NgModule can use everything the module declares and imports, so the analyzer answers an edit to one of them with all the others: each has the edited class on its list, and the class has moved. In an app built from NgModules that can be hundreds of files, for a method you added to one component.
+
+Most of those files compile to what they were. So before the plugin invalidates them, it compares what the analyzer knows about each one with what it was compiled from last time. Only the files with a difference that can reach their output are compiled again. A new input, another selector or a renamed output does that. A line that moved, a method's body or a new method doesn't.
+
+Everything is still compiled again when you change the edited component's template, because Angular checks what other templates put into its `<ng-content>` slots. The NgModule's own file always is, and so is any file that last compiled with a warning or an error. This runs with the native engine, and not on Windows yet.
+
+Those components also share their lists in memory. The same few thousand declarations used to come back from the analyzer with file after file.
+
+On [OpenProject](https://github.com/opf/openproject), whose frontend is built from NgModules, a class edit took 8.6 s until every module of the start page was served again, and now takes 1.1 s. A cold start of the dev server went from 11.6 s to 7.0 s, and from 6.6 GB of memory to 4.6 GB. Those are from one Mac, two runs each.
 
 ### What a dev server doesn't load
 

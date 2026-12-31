@@ -116,9 +116,41 @@ export class OutputCache {
  * `value` as JSON, without what differs between runs of the same code: the ids ngp's analyzer
  * hands out in the order it meets files and symbols (`fileId`, `symbolId`), and every span, which
  * follows from the module's own code, already in the key.
+ *
+ * Nor most of `publicMethods`, the names of a class's public methods. Angular asks for three of
+ * them, to tell a form control (`CONTROL_METHODS`), and with the rest in here a method added to a
+ * component changed everyone who can use it. A test reads Angular's code for others.
  */
 export function stableJson(value: unknown): string {
-  return JSON.stringify(value, (key, v: unknown) => (key === 'fileId' || key === 'symbolId' || /span/i.test(key) ? undefined : v)) ?? 'undefined';
+  return (
+    JSON.stringify(value, function (this: Record<string, unknown>, key, v: unknown) {
+      if (key === 'fileId' || key === 'symbolId' || /span/i.test(key)) {
+        return undefined;
+      }
+      if (key === 'publicMethods' && Array.isArray(v)) {
+        return CONTROL_METHODS.filter((name) => v.includes(name));
+      }
+      // Not `v`, which is what the scope's `toJSON` made of it: numbers that mean nothing to
+      // another run (declarations.ts).
+      const scope = key === 'resolvedDeclarations' ? this[key] : null;
+      return Array.isArray(scope) ? (scope as object[]).map(declarationKey) : v;
+    }) ?? 'undefined'
+  );
+}
+
+/** `ControlValueAccessor`'s, which the compiler looks for in a directive's `publicMethods`. */
+export const CONTROL_METHODS = ['writeValue', 'registerOnChange', 'registerOnTouched'];
+
+const declarationKeys = new WeakMap<object, string>();
+
+/** A hash of a declaration's `stableJson`. The files that can use it share the object. */
+function declarationKey(declaration: object): string {
+  let key = declarationKeys.get(declaration);
+  if (key === undefined) {
+    key = createHash('sha256').update(stableJson(declaration)).digest('base64');
+    declarationKeys.set(declaration, key);
+  }
+  return key;
 }
 
 /**
