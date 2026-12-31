@@ -22,7 +22,7 @@ interface Thread {
 const AHEAD = 2;
 /** A thread takes about 80 ms to start, so another starts only when this many requests wait. */
 const WAITING_PER_THREAD = 4;
-const MAX_THREADS = Math.min(2, availableParallelism() - 1);
+const MAX_THREADS = Math.min(Number(process.env.NGP_LIBRARY_THREADS ?? 2), availableParallelism() - 1);
 /** How long the threads stay with nothing to do. A build links and optimizes in one go. */
 const IDLE_MS = 500;
 

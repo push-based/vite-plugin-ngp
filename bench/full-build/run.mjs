@@ -13,6 +13,8 @@
 //   --next   the app after pin.mjs, with the packed plugin
 //   --only   the variants to run, with commas between them
 //   --builds how often each variant builds, if not as often as it serves (--rounds)
+//   --tune   not the comparison: the first runner (--offset 0) builds under Node's CPU profiler, and the
+//            others race the number of compile threads
 //   --edits  how often the dev server's page is edited in each way, 0 to leave the dev server out
 import {execFileSync, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -34,6 +36,7 @@ const {values: args} = parseArgs({
     only: {type: 'string', default: 'analog,ngp,full-send-tsrs,full-send-unchecked'},
     edits: {type: 'string', default: '8'},
     builds: {type: 'string'},
+    tune: {type: 'boolean', default: true},
   },
 });
 if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next));
@@ -44,11 +47,17 @@ const VARIANTS = {
   'full-send': {root: args.next, options: "compiler: 'full-send', "},
   'full-send-tsrs': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", compared: true},
   'full-send-unchecked': {root: args.next, options: "compiler: 'full-send', typeCheck: false, ", check: false, serves: true},
+  // With other numbers of threads (--tune).
+  ...Object.fromEntries(
+    [['1-thread', {NGP_THREADS: '1'}], ['2-threads', {NGP_THREADS: '2'}], ['3-threads', {NGP_THREADS: '3'}], ['4-threads', {}], ['no-library-threads', {NGP_LIBRARY_THREADS: '0'}]].map(
+      ([name, env]) => [`ngp-${name}`, {root: args.next, options: "typeChecker: 'tsrs', ", compared: true, env}],
+    ),
+  ),
   // The browser bundle alone.
   'analog-browser': {root: args.today, config: 'vite.config.analog.mts', check: false, browserOnly: ['  builder: {},\n', '']},
   'full-send-tsrs-browser': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", browserOnly: ["ssr: { allowedHosts: ['localhost'] }", 'ssr: false']},
 };
-const only = args.only.split(',');
+const only = args.tune && args.offset !== '0' ? ['ngp-1-thread', 'ngp-2-threads', 'ngp-3-threads', 'ngp-4-threads', 'ngp-no-library-threads'] : args.only.split(',');
 const ids = Object.keys(VARIANTS).filter((id) => VARIANTS[id].root && only.includes(id));
 
 function replaceOnce(text, from, to) {
@@ -101,17 +110,17 @@ function bundleSeconds(output) {
   );
 }
 
-async function build(id, {keepCache = false} = {}) {
+async function build(id, {keepCache = false, node = []} = {}) {
   const {root, app, dist, cache, browserOnly} = VARIANTS[id];
   fs.rmSync(dist, {recursive: true, force: true});
   if (!keepCache) fs.rmSync(cache, {recursive: true, force: true});
   const steps = path.join(os.tmpdir(), `bench-steps-${process.pid}.jsonl`);
   fs.rmSync(steps, {force: true});
   const started = performance.now();
-  const child = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--config', `vite.config.bench-${id}.mts`], {
+  const child = spawn(process.execPath, [...node, path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--config', `vite.config.bench-${id}.mts`], {
     cwd: app,
     // DEBUG for the compiler's own steps (steps.mjs).
-    env: {...process.env, NO_COLOR: '1', BENCH_STEPS: steps, DEBUG: 'vite-plugin-ngp'},
+    env: {...process.env, NO_COLOR: '1', BENCH_STEPS: steps, DEBUG: 'vite-plugin-ngp', ...VARIANTS[id].env},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -160,6 +169,21 @@ const save = () => args.out && fs.writeFileSync(args.out, JSON.stringify(result,
 const describe = (sample) =>
   `${sample.seconds.toFixed(1)} s (browser ${sample.browser}, server ${sample.server ?? 'none'}, check ${sample.checkSeconds?.toFixed(1) ?? 'none'}), ${sample.peakMB} MB`;
 console.log(JSON.stringify(result.machine));
+if (args.tune && args.offset === '0') {
+  for (const id of ['ngp', 'full-send-tsrs']) {
+    for (const keepCache of [false, true]) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-profile-'));
+      if (keepCache) edit(VARIANTS[id].root, {template: 0, code: 0});
+      const sample = await build(id, {keepCache, node: ['--cpu-prof', '--cpu-prof-dir', dir]});
+      restore();
+      console.log(`\n${id}, ${keepCache ? 'incremental' : 'full'}, profiled: ${describe(sample)}`);
+      for (const {step, at, cpu} of sample.steps) console.log(`  ${at.toFixed(1)} s, ${cpu.toFixed(1)} s of processor time: ${step}`);
+      execFileSync(process.execPath, [path.join(import.meta.dirname, 'profile.mjs'), dir], {stdio: 'inherit'});
+    }
+  }
+  save();
+  process.exit();
+}
 for (let round = 0; round < Number(args.builds ?? args.rounds); round++) {
   const shift = (Number(args.offset) + round) % ids.length;
   for (const id of [...ids.slice(shift), ...ids.slice(0, shift)]) {
@@ -185,7 +209,7 @@ for (const id of ids.filter((id) => result.output['ngp'] && id.startsWith('full-
   if (!isSame) process.exitCode = 1;
 }
 
-if (Number(args.edits)) {
+if (Number(args.edits) && !args.tune) {
   const variants = ids
     .filter((id) => VARIANTS[id].compared || VARIANTS[id].serves)
     .map((id) => {
