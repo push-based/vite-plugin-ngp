@@ -26,7 +26,7 @@
 //          [--runs 5] [--warmup 1] [--edits 10] [--edit-warmup 2] [--max-load 4]
 //          [--out results/<name>.json]
 
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -476,7 +476,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: four versions of the plugin, in turns on one machine. Each builds from scratch, then
 // once more with the cache the first build left.
-const AB = ['main', 'before', 'threads', 'after'];
+const AB = ['main', 'before', 'after'];
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
 function abPrepare() {
   for (const id of AB) {
@@ -495,6 +495,65 @@ function abHash(dir) {
     hash.update(path.relative(dir, file)).update(fs.readFileSync(file));
   }
   return `${files.length} files ${hash.digest('hex').slice(0, 8)}`;
+}
+/** Builds over and over for RUNS minutes. One that takes longer than two minutes is looked into and killed. */
+async function hangProbe(app, tool) {
+  abPrepare();
+  const reports = path.join(os.tmpdir(), 'hang');
+  fs.mkdirSync(reports, {recursive: true});
+  const count = {};
+  const until = Date.now() + RUNS * 60_000;
+  for (let round = 0; Date.now() < until; round++) {
+    for (const id of AB) {
+      fs.rmSync(path.join(PLUGIN, 'dist'), {recursive: true, force: true});
+      fs.cpSync(path.join(PLUGIN, `dist-${id}`), path.join(PLUGIN, 'dist'), {recursive: true});
+      rmCaches(tool, app);
+      for (const kind of ['full', 'again']) {
+        fs.rmSync(tool.outDir(app), {recursive: true, force: true});
+        const command = tool.build(app);
+        const {CI: _, ...env} = process.env;
+        const child = spawn(command.cmd, command.args, {
+          cwd: app.dir,
+          env: {...env, ...command.env, NO_COLOR: '1', DEBUG: 'vite-plugin-ngp', NODE_OPTIONS: `--report-on-signal --report-signal=SIGUSR2 --report-directory=${reports}`},
+          stdio: ['ignore', 'pipe', 'pipe'],
+          detached: true,
+        });
+        let output = '';
+        child.stdout.on('data', (chunk) => (output += chunk));
+        child.stderr.on('data', (chunk) => (output += chunk));
+        const key = `${id} ${kind}`;
+        const ended = new Promise((resolve) => child.on('exit', (code, signal) => resolve({code, signal})));
+        const end = await Promise.race([ended, sleep(120_000).then(() => null)]);
+        const tally = (count[key] ??= {ok: 0, failed: 0, hung: 0});
+        if (end?.code === 0) tally.ok++;
+        else if (end) {
+          tally.failed++;
+          console.log(`PROBE ${app.id} ${key} #${round} FAILED ${JSON.stringify(end)}\n${output.slice(0, 10000)}\nPROBE end`);
+        } else {
+          tally.hung++;
+          console.log(`PROBE ${app.id} ${key} #${round} HUNG\n${output.slice(-6000)}`);
+          const show = (cmd) => {
+            try {
+              console.log(`PROBE $ ${cmd}\n${execFileSync('bash', ['-c', cmd], {encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe']}).slice(0, 60000)}`);
+            } catch (error) {
+              console.log(`PROBE $ ${cmd}: ${String(error).slice(0, 600)}`);
+            }
+          };
+          show('ps -eo pid,ppid,stat,pcpu,etimes,args --sort=pid | tail -30 | cut -c1-200');
+          show(`ps -Lo tid,stat,pcpu,wchan:32,comm -p ${child.pid}`);
+          child.kill('SIGUSR2');
+          await sleep(4000);
+          show(`cd ${reports} && for f in *.json; do node -e "const r=JSON.parse(require('fs').readFileSync(process.argv[1]));console.log(JSON.stringify({js:r.javascriptStack,heap:r.javascriptHeap?.usedMemory,uv:r.libuv,workers:r.workers?.map(w=>({js:w.javascriptStack,uv:w.libuv}))},null,1))" $f; done`);
+          show('which gdb || (sudo apt-get update -qq && sudo apt-get install -y -qq gdb) > /dev/null 2>&1');
+          show(`sudo gdb -p ${child.pid} -batch -ex 'set pagination off' -ex 'thread apply all bt 25' 2>/dev/null | cut -c1-220`);
+          try { process.kill(-child.pid, 'SIGKILL'); } catch {}
+          console.log('PROBE end');
+        }
+      }
+    }
+    if (round % 10 === 0) console.log(`PROBE ${app.id} round ${round} ${JSON.stringify(count)}`);
+  }
+  console.log(`PROBE ${app.id} total ${JSON.stringify(count)}`);
 }
 async function abSeries(app, tool) {
   abPrepare();
@@ -523,7 +582,7 @@ async function abSeries(app, tool) {
 }
 
 async function buildSeries(app, active) {
-  if (active.some((tool) => tool.id === 'ngp')) await abSeries(app, active.find((tool) => tool.id === 'ngp'));
+  if (active.some((tool) => tool.id === 'ngp')) await hangProbe(app, active.find((tool) => tool.id === 'ngp'));
   active = active.filter((tool) => tool.id === 'none');
   const samples = new Map(active.map((t) => [t.id, []]));
   const failed = new Map();
