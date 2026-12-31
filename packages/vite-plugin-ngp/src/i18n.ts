@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import {createRequire} from 'node:module';
 import * as path from 'node:path';
+import {Worker} from 'node:worker_threads';
 import remapping from '@jridgewell/remapping';
 import MagicString from 'magic-string';
 import type {Connect, Logger, Plugin, ResolvedConfig} from 'vite';
@@ -59,6 +60,8 @@ interface SourceMapJson {
  * it with the locale code and its locale data. Same name the Angular CLI uses.
  */
 const LOCALE_PLACEHOLDER = '___NG_LOCALE_INSERT___';
+/** From how many bytes of translation files on a thread parses them sooner than it takes to start. */
+const WORTH_A_THREAD = 1_000_000;
 const PRELUDE_ID = 'virtual:ngp-i18n';
 const RESOLVED_PRELUDE_ID = '\0' + PRELUDE_ID;
 
@@ -111,13 +114,15 @@ export function i18nPlugin(
   /** The URL the app is deployed under. Each locale lives at `<base><subPath>/`. */
   let deployBase = '/';
   const translations = new Map<string, Promise<Translations>>();
+  /** The translation files a thread is parsing for this build. */
+  let parsedAhead = new Map<string, Promise<TranslationFile>>();
   /** Every locale renders the same code for a chunk, so each chunk is parsed once. */
   const scans = new Map<string, Promise<LocalizeSites>>();
   const reported = new Set<string>();
 
   function loadLocale(locale: Locale): Promise<Translations> {
     let loaded = translations.get(locale.code);
-    loaded ??= loadTranslationFiles(locale, config.logger);
+    loaded ??= loadTranslationFiles(locale, config.logger, parsedAhead);
     translations.set(locale.code, loaded);
     return loaded;
   }
@@ -164,16 +169,22 @@ export function i18nPlugin(
       config = resolved;
     },
 
+    // A server build starts here a second time, with the files already on their way.
     buildStart() {
-      if (command !== 'build' || extracting() || !this.meta.watchMode) {
+      const files = locales.flatMap((locale) => locale.files);
+      if (command === 'build' && !extracting() && this.meta.watchMode) {
+        // Again after every edit, which can be one of theirs: nothing imports them.
+        translations.clear();
+        parsedAhead.clear();
+        reported.clear();
+        for (const file of files) {
+          this.addWatchFile(file);
+        }
+      }
+      if (command !== 'build' || extracting() || parsedAhead.size > 0 || sizeOf(files) < WORTH_A_THREAD) {
         return;
       }
-      // Again after every edit, which can be one of theirs: nothing imports them.
-      translations.clear();
-      reported.clear();
-      for (const file of locales.flatMap((locale) => locale.files)) {
-        this.addWatchFile(file);
-      }
+      parsedAhead = parseOnThread([...new Set(files)]);
     },
 
     resolveId: {
@@ -364,6 +375,11 @@ function mapFileNameOf(chunk: {fileName: string; sourcemapFileName?: string | nu
   return chunk.sourcemapFileName ?? `${chunk.fileName}.map`;
 }
 
+/** The files' size in bytes. One that isn't there is reported when it's read. */
+function sizeOf(files: string[]): number {
+  return files.reduce((bytes, file) => bytes + (fs.statSync(file, {throwIfNoEntry: false})?.size ?? 0), 0);
+}
+
 /** Every file below a directory, or none when it doesn't exist. */
 function listFiles(dir: string): string[] {
   if (!dir || !fs.existsSync(dir)) {
@@ -397,12 +413,23 @@ function targetMessage(translation: ParsedTranslation): string {
  * Reads a locale's translation files with @angular/localize's parsers, trying each format the CLI
  * accepts. Later files win over earlier ones for the same message id.
  */
-async function loadTranslationFiles(locale: Locale, logger: Logger): Promise<Translations> {
+async function loadTranslationFiles(locale: Locale, logger: Logger, parsed: Map<string, Promise<TranslationFile>>): Promise<Translations> {
   const translations: Translations = {};
   for (const file of locale.files) {
-    Object.assign(translations, await parseTranslationFile(file, await fs.promises.readFile(file, 'utf8'), logger));
+    const result = await (parsed.get(file) ?? fs.promises.readFile(file, 'utf8').then((contents) => parseTranslationFile(file, contents)));
+    for (const {type, message} of result.messages) {
+      if (type === 'error') logger.error(message);
+      else logger.warn(message);
+    }
+    Object.assign(translations, result.translations);
   }
   return translations;
+}
+
+/** What a translation file holds, and what to log about it. */
+export interface TranslationFile {
+  translations: Translations;
+  messages: {type: 'error' | 'warning'; message: string}[];
 }
 
 /**
@@ -411,15 +438,9 @@ async function loadTranslationFiles(locale: Locale, logger: Logger): Promise<Tra
  * error and the build goes on with what the parser read of it, as `ng build` does. Ghostfolio's
  * Catalan file has two such units, and `ng build` builds it with the errors in its log.
  */
-export async function parseTranslationFile(file: string, contents: string, logger: Logger): Promise<Translations> {
+export async function parseTranslationFile(file: string, contents: string): Promise<TranslationFile> {
   const tools = await import('@angular/localize/tools');
-  const parsers = [
-    new tools.Xliff2TranslationParser(),
-    new tools.Xliff1TranslationParser(),
-    new tools.XtbTranslationParser(),
-    new tools.SimpleJsonTranslationParser(),
-    new tools.ArbTranslationParser(),
-  ];
+  const parsers = parsersFor(contents).map((name) => new tools[name]());
   let parsed: ReturnType<(typeof parsers)[number]['parse']> | undefined;
   for (const parser of parsers) {
     const analysis = parser.analyze(file, contents);
@@ -431,17 +452,60 @@ export async function parseTranslationFile(file: string, contents: string, logge
   if (!parsed) {
     throw new Error(`vite-plugin-ngp: ${file} is not a translation file in a format @angular/localize reads.` + seeTroubleshooting('not-a-translation-file'));
   }
-  for (const {type, message} of parsed.diagnostics.messages) {
-    if (type === 'error') logger.error(`[vite-plugin-ngp] ${path.basename(file)}: ${message}`);
-    else logger.warn(`[vite-plugin-ngp] ${path.basename(file)}: ${message}`);
-  }
+  const name = path.basename(file);
+  const messages = parsed.diagnostics.messages.map(({type, message}) => ({type, message: `[vite-plugin-ngp] ${name}: ${message}`}));
   // The parsers take a file's locale from its header; a file configured under another code is
   // probably a mistake.
   const locale = (parsed as {locale?: string}).locale;
   if (locale && !file.includes(`.${locale}.`) && !file.includes(`/${locale}/`)) {
-    logger.warn(`[vite-plugin-ngp] ${path.basename(file)} says it is for locale '${locale}'.` + seeTroubleshooting('translation-locale-mismatch'));
+    messages.push({type: 'warning', message: `[vite-plugin-ngp] ${name} says it is for locale '${locale}'.` + seeTroubleshooting('translation-locale-mismatch')});
   }
-  return parsed.translations;
+  return {translations: parsed.translations, messages};
+}
+
+/**
+ * Parses translation files on a thread of their own, in order. The main thread has the bundler's
+ * plugins to run, and a build needs the translations only once it has bundled.
+ */
+function parseOnThread(files: string[]): Map<string, Promise<TranslationFile>> {
+  const waiting: {resolve(file: TranslationFile): void; reject(error: Error): void}[] = [];
+  const parsed = new Map<string, Promise<TranslationFile>>();
+  for (const file of files) {
+    const result = new Promise<TranslationFile>((resolve, reject) => waiting.push({resolve, reject}));
+    // Reported by whoever asks for the file, if the build gets that far.
+    result.catch(() => {});
+    parsed.set(file, result);
+  }
+  const fail = (error: Error) => waiting.splice(0).forEach(({reject}) => reject(error));
+  const worker = new Worker(new URL('./translation-worker.js', import.meta.url), {workerData: files});
+  worker.on('message', (result: TranslationFile | {error: Error}) => {
+    const next = waiting.shift()!;
+    if ('error' in result) {
+      next.reject(result.error);
+    } else {
+      next.resolve(result);
+    }
+  });
+  worker.on('error', (error) => fail(error as Error));
+  worker.on('exit', () => fail(new Error('vite-plugin-ngp: the thread that reads the translation files stopped.')));
+  return parsed;
+}
+
+type ParserName = 'Xliff1TranslationParser' | 'Xliff2TranslationParser' | 'XtbTranslationParser' | 'SimpleJsonTranslationParser' | 'ArbTranslationParser';
+
+/**
+ * The parsers to ask, the likeliest first. To say whether a file is its own, an XLIFF parser parses
+ * all of it, so asking in a fixed order read each XLIFF 1.2 file twice. The others look at the
+ * file's extension or for a key before that. At most one of them accepts a file, so the order
+ * changes nothing else.
+ */
+function parsersFor(contents: string): ParserName[] {
+  if (/^\s*\{/.test(contents)) {
+    return ['SimpleJsonTranslationParser', 'ArbTranslationParser'];
+  }
+  return /<xliff\s[^>]*\bversion=["']1\.2["']/.test(contents)
+    ? ['XtbTranslationParser', 'Xliff1TranslationParser', 'Xliff2TranslationParser']
+    : ['XtbTranslationParser', 'Xliff2TranslationParser', 'Xliff1TranslationParser'];
 }
 
 /**
