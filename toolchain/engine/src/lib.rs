@@ -59,14 +59,16 @@ struct Followed {
 
 impl Followed {
     fn read(tsconfig: PathBuf, record: Option<&Path>, closed: &Closed) -> Option<(Self, Option<Found>)> {
-        let fs = Arc::new(CachedFs::default());
+        let fs = Arc::new(CachedFs::noting());
         let options = AnalyzerOptions {
             tsconfig_path: Some(tsconfig.to_string_lossy().into_owned()),
             optimize: Some(true),
             ..Default::default()
         };
         let analyzer = Analyzer::new_core_with_physical_fs(options, fs.clone()).ok()?;
-        let (program, found) = Program::read(&analyzer, &tsconfig, &fs, record, closed)?;
+        // What a specifier leads to can change with the resolver that Angular's version brings.
+        let key = format!("{}\n{}", include_str!("../../versions.env"), tsconfig.display());
+        let (program, found) = Program::read(&analyzer, &tsconfig, &fs, record, key, closed)?;
         let followed = Self { analyzer, fs, tsconfig, program };
         followed.forget();
         Some((followed, found))
@@ -252,7 +254,7 @@ impl ProgramScan {
     #[napi]
     pub fn imports(&self, file: String) -> Option<Vec<ScannedImport>> {
         let State::Read(followed) = &*self.shared.state.lock().unwrap() else { return None };
-        let found = followed.program.scan(Path::new(&file), &mut self.scan.lock().unwrap())?;
+        let found = followed.program.scan(&file, &mut self.scan.lock().unwrap())?;
         let imports = found.into_iter();
         Some(imports.map(|(name, path)| ScannedImport { specifier: name.into(), importer: to_string(path) }).collect())
     }

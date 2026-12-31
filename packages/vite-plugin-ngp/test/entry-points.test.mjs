@@ -279,9 +279,10 @@ test('starts from the record of the last run, and sees what changed since', {ski
   const recorded = async () => {
     for (let i = 0; i < 200 && !fs.existsSync(record); i++) await sleep(20);
     const bytes = fs.readFileSync(record);
-    const header = 'ngp-program-2\n'.length;
-    assert.equal(bytes.toString('utf8', 0, header), 'ngp-program-2\n');
-    const at = header + 4 + bytes.readUInt32LE(header) * 4;
+    const header = 'ngp-program-3\n'.length;
+    assert.equal(bytes.toString('utf8', 0, header), 'ngp-program-3\n');
+    const lists = header + 4;
+    const at = lists + 4 + bytes.readUInt32LE(lists) * 4;
     const text = (from) => bytes.toString('utf8', from + 4, from + 4 + bytes.readUInt32LE(from));
     const files = Array.from({length: bytes.readUInt32LE(at)}, (_, i) => text(bytes.readUInt32LE(at + 4 + i * 4)));
     return files.map((file) => path.relative(root, file).split(path.sep).join('/')).sort();
@@ -324,6 +325,95 @@ test('starts from the record of the last run, and sees what changed since', {ski
   }
 });
 
+/** An app whose imports also go through a link, a package's entry, and a tsconfig that another extends. */
+async function linkedApp(t, prepare = () => {}) {
+  const library = (name) => ngModule(`${name}Module`, [['Alone', '../../src/alone']]);
+  const manifest = (entry) => JSON.stringify({name: 'linked', type: 'module', exports: entry});
+  const project = await app(t, {files: ['src/main.ts']}, {
+    ...APP,
+    'src/main.ts': `import 'linked';\nimport './late/late.module';\n${APP['src/main.ts']}`,
+    'libs/shared/other.ts': `export * from './highlight';\nexport class SharedModule {}\n`,
+    'libs/linked/package.json': manifest('./none.ts'),
+    'libs/linked/none.ts': 'export {};\n',
+    'libs/linked/one.ts': library('One'),
+    'libs/other/package.json': manifest('./other.ts'),
+    'libs/other/other.ts': library('Other'),
+  });
+  const {check, write, root, record} = project;
+  const at = (file) => path.join(root, file);
+  const base = (shared) => JSON.stringify({compilerOptions: {paths: {'@shared': [shared]}}});
+  write('tsconfig.json', JSON.stringify({extends: './tsconfig.base.json', files: ['src/main.ts'], compilerOptions: {target: 'es2022', module: 'preserve', moduleResolution: 'bundler', strict: true}}));
+  write('tsconfig.base.json', base('./libs/shared/index.ts'));
+  fs.mkdirSync(at('node_modules'));
+  fs.symlinkSync('../libs/linked', at('node_modules/linked'));
+  const linked = {write, at, library, manifest, base};
+  prepare(linked);
+  const recordId = () => fs.statSync(record, {throwIfNoEntry: false})?.ino;
+  /** Starts again, to take the program from the record, or to read it all and record that. */
+  const restart = async (from) => {
+    const before = recordId();
+    await project.restart();
+    const owners = await check();
+    for (let i = 0; from === 'disk' && i < 250 && recordId() === before; i++) await sleep(20);
+    // A record that shouldn't be replaced has this long to be.
+    if (from === 'record') await sleep(200);
+    assert.equal(recordId() === before ? 'record' : 'disk', from);
+    return owners;
+  };
+  // Records everything, with nothing too young for it.
+  await sleep(2100);
+  fs.rmSync(record, {force: true});
+  const first = await restart('disk');
+  assert.deepEqual(await restart('record'), first, 'nothing changed');
+  return {...linked, restart, first};
+}
+
+test('takes the program from the record, whatever else is in its folders', {skip}, async (t) => {
+  const {write, at, restart, first} = await linkedApp(t);
+  assert.deepEqual([first['libs/shared/highlight.ts'], first['src/alone.ts']], [['shared.module.ts'], [null]]);
+
+  write('build.log', 'x');
+  write('src/lazy/notes.txt', 'x');
+  fs.mkdirSync(at('dist'));
+  assert.deepEqual(await restart('record'), first, 'files and folders no import names');
+
+  const {'src/lazy/routes.ts': routes} = APP;
+  write('routes.tmp', `import '../unreached.module';\n${routes}`);
+  fs.renameSync(at('routes.tmp'), at('src/lazy/routes.ts'));
+  assert.deepEqual((await restart('record'))['src/alone.ts'], ['unreached.module.ts'], 'a source saved by replacing it');
+  write('src/lazy/routes.ts', routes);
+  assert.deepEqual(await restart('record'), first, 'a source changed back');
+});
+
+test('reads the program again when an import could lead elsewhere', {skip, concurrency: true}, async (t) => {
+  const addLate = ({write, library}) => write('src/late/late.module.ts', library('Late').replace('../../src/', '../'));
+  const changes = {
+    'a folder that was not there': {change: addLate, file: 'src/alone.ts', owner: 'late.module.ts'},
+    'a folder that was there': {prepare: addLate, change: ({at}) => fs.rmSync(at('src/late'), {recursive: true}), file: 'src/alone.ts', owner: null},
+    "a package's entry": {change: ({write, manifest}) => write('libs/linked/package.json', manifest('./one.ts')), file: 'src/alone.ts', owner: 'one.ts'},
+    'where a link leads': {
+      change({at}) {
+        fs.rmSync(at('node_modules/linked'));
+        fs.symlinkSync('../libs/other', at('node_modules/linked'));
+      },
+      file: 'src/alone.ts',
+      owner: 'other.ts',
+    },
+    'a tsconfig that another extends': {change: ({write, base}) => write('tsconfig.base.json', base('./libs/shared/other.ts')), file: 'libs/shared/highlight.ts', owner: null},
+  };
+  // Together: each waits for its files to be old enough for a record.
+  await Promise.all(
+    Object.entries(changes).map(([what, {prepare, change, file, owner}]) =>
+      t.test(what, async (t) => {
+        const project = await linkedApp(t, prepare);
+        assert.notDeepEqual(project.first[file], [owner]);
+        change(project);
+        assert.deepEqual((await project.restart('disk'))[file], [owner]);
+      }),
+    ),
+  );
+});
+
 test('an engine without ProgramFiles analyzes the whole program, as before', {skip}, async (t) => {
   const {root} = await app(t, {files: ['src/main.ts']});
   const {analyzeWhatsAsked} = await import('../dist/program-files.js');
@@ -333,17 +423,32 @@ test('an engine without ProgramFiles analyzes the whole program, as before', {sk
   assert.equal(analyzeWhatsAsked(analyzer, older, path.join(root, 'tsconfig.json'), path.join(root, 'x')), analyzer);
 });
 
-test('the dev server reads the program this way, and a build does not', {skip}, async (t) => {
+test('the dev server reads the program this way, and a build does not', {skip}, async () => {
   const root = await copyFixture('ng-build-app', 'entry-points');
   after(() => fs.rmSync(root, {recursive: true, force: true}));
   const records = () => fs.globSync('.vite/vite-plugin-ngp/*.program', {cwd: root});
   await build(root, {typeCheck: false});
   assert.deepEqual(records(), []);
-  const server = await createServer({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', server: {port: 0}, plugins: ngp({toolchain, typeCheck: false})});
-  t.after(() => server.close());
-  assert.match((await server.transformRequest('/src/app.ts')).code, /ɵɵdefineComponent/);
-  for (let i = 0; i < 200 && records().length === 0; i++) await sleep(20);
-  assert.equal(records().length, 1);
+  /** Which file the record is once a server has started, answered a request and closed. */
+  const serve = async () => {
+    const server = await createServer({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', server: {port: 0}, plugins: ngp({toolchain, typeCheck: false})});
+    try {
+      assert.match((await server.transformRequest('/src/app.ts')).code, /ɵɵdefineComponent/);
+      for (let i = 0; i < 200 && records().length === 0; i++) await sleep(20);
+      // Reading everything again replaces the record right after.
+      await sleep(300);
+      assert.equal(records().length, 1);
+      return fs.statSync(path.join(root, records()[0])).ino;
+    } finally {
+      await server.close();
+    }
+  };
+  await serve();
+  // Everything the plugin itself wrote is old enough for a record now.
+  await sleep(2100);
+  fs.rmSync(path.join(root, records()[0]));
+  const record = await serve();
+  assert.equal(await serve(), record, 'a restarted server reads the record, and nothing it writes on the way makes it stale');
 });
 
 test('the engine exports what Angular\'s own build of it does', () => {

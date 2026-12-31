@@ -65,7 +65,7 @@ To compile a directive or a pipe, the analyzer has to know which NgModule declar
 
 Only a file that imports `NgModule` can declare one. So before it analyzes anything, the plugin follows the same imports the analyzer would, and reads from each file only what it imports. That finds the files with NgModules, and the analyzer then looks in those and in what they import. It's the same answer from fewer files: your output doesn't change, whether your app has NgModules or not. An edit that adds an NgModule, removes one or moves a component to another one counts from the next compile, as before.
 
-What the plugin read is kept in Vite's cache directory, so the next start only checks which files changed.
+What the plugin read is kept in Vite's cache directory, with the file each import led to. The next start checks which files and folders changed, and follows the imports again only if one of them could lead somewhere else, such as a new `paths` entry or a package you updated. It does that as the server starts, while your browser is still opening the page. @@OPEN@@
 
 <details>
 <summary>When the whole program is analyzed after all</summary>

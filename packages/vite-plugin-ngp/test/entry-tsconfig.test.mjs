@@ -86,3 +86,19 @@ test('two writers of the same tsconfig at once both get it', async () => {
   assert.deepEqual(JSON.parse(await fs.readFile(files[0], 'utf8')).files, options.entries);
   assert.deepEqual(await fs.readdir(outDir), [path.basename(files[0])], 'no partial file is left behind');
 });
+
+test('a tsconfig that says the same is left as it is, and a damaged one is replaced', async () => {
+  const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-entry-'));
+  try {
+    const options = {tsconfig: '/app/tsconfig.json', entries: ['/app/src/main.ts'], outDir};
+    const file = await writeEntryTsconfig(options);
+    const [{ino}, text] = [await fs.stat(file), await fs.readFile(file, 'utf8')];
+    assert.equal(await writeEntryTsconfig(options), file);
+    assert.equal((await fs.stat(file)).ino, ino);
+    await fs.writeFile(file, text.slice(0, 10));
+    assert.equal(await writeEntryTsconfig(options), file);
+    assert.equal(await fs.readFile(file, 'utf8'), text);
+  } finally {
+    await fs.rm(outDir, {recursive: true});
+  }
+});

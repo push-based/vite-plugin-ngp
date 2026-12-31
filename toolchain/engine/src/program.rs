@@ -19,6 +19,7 @@
 //! packages/vite-plugin-ngp/test/entry-points.test.mjs compares the outcome.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::{BuildHasher, RandomState};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,22 +27,23 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::SystemTime;
 
 use futures::FutureExt;
+use hashbrown::hash_table::{Entry, HashTable};
 use ng_analyze::fs::normalize_path_structural;
 use ng_analyze::host::{AnalysisHost, ImportKind, LoadKind, ModuleFormat, ModuleId, ResolveRequest};
 use ng_analyze::tsconfig_resolution::load_and_resolve_tsconfig;
 use ng_analyze::Analyzer;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Expression, ImportDeclaration, ImportDeclarationSpecifier, ImportExpression, ObjectProperty,
-    Statement, TSImportType,
+    Expression, ImportDeclaration, ImportDeclarationSpecifier, ImportExpression, ObjectProperty, Statement,
+    TSImportType,
 };
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
 use oxc_resolver::FileSystem as _;
 
-use crate::cached_fs::{CachedFs, Folders};
+use crate::cached_fs::{Asked, CachedFs, Folders};
 use crate::loads::Loads;
-use crate::record::{self, Load, Record, Source, Specifier, Stamp};
+use crate::record::{self, Linked, Load, Name, Record, Source, Stamp, NONE};
 
 /// The walk's file table is behind one lock: more threads than this only wait for each other.
 const THREADS: usize = 8;
@@ -49,12 +51,25 @@ const THREADS: usize = 8;
 /// Set once nobody wants the answer any more.
 pub type Closed = AtomicBool;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct File {
-    source: Arc<Source>,
-    /// The TypeScript source each specifier leads to, if it does.
-    imports: Vec<Option<u32>>,
+    /// Its part of `Program::links`: where that starts, and how many.
+    links: (u32, u32),
+    /// Its `templateUrl`s, as written.
+    templates: Box<[Box<str>]>,
+    names_ng_module: bool,
+    /// See `Source::is_for_vite`.
+    is_for_vite: bool,
     read: bool,
+}
+
+/// A module the file names.
+#[derive(Clone, Copy, PartialEq)]
+struct Link {
+    /// The specifier, in `names`.
+    name: Name,
+    /// The TypeScript source it leads to, or `NONE`.
+    target: u32,
 }
 
 /// Where a file's text comes from.
@@ -66,29 +81,122 @@ enum From<'a> {
     Host,
 }
 
-#[derive(Default)]
+/// Texts, each once, by their place. A large program has 29,000 paths, so it matters that nothing
+/// else holds them, and that they aren't 29,000 allocations.
+#[derive(Clone, Default)]
+struct Texts {
+    /// All of them, one after the other.
+    all: String,
+    /// Where each ends.
+    ends: Vec<u32>,
+    places: HashTable<u32>,
+    state: RandomState,
+}
+
+impl Texts {
+    fn len(&self) -> usize {
+        self.ends.len()
+    }
+
+    fn get(&self, place: u32) -> &str {
+        nth(&self.all, &self.ends, place)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &str> {
+        (0..self.len() as u32).map(|place| self.get(place))
+    }
+
+    fn find(&self, text: &str) -> Option<u32> {
+        self.places.find(self.state.hash_one(text), |&place| self.get(place) == text).copied()
+    }
+
+    /// Its place, and whether it's new.
+    fn place(&mut self, text: &str) -> (u32, bool) {
+        let Self { all, ends, places, state } = self;
+        let entry = places.entry(
+            state.hash_one(text),
+            |&place| nth(all, ends, place) == text,
+            |&place| state.hash_one(nth(all, ends, place)),
+        );
+        match entry {
+            Entry::Occupied(known) => (*known.get(), false),
+            Entry::Vacant(entry) => {
+                let place = ends.len() as u32;
+                entry.insert(place);
+                all.push_str(text);
+                ends.push(all.len() as u32);
+                (place, true)
+            }
+        }
+    }
+
+    /// With no room to spare: a program seldom gets more.
+    fn of<'a>(texts: impl ExactSizeIterator<Item = &'a str> + Clone) -> Self {
+        let mut all = Self {
+            all: String::with_capacity(texts.clone().map(str::len).sum()),
+            ends: Vec::with_capacity(texts.len()),
+            places: HashTable::with_capacity(texts.len()),
+            state: RandomState::default(),
+        };
+        for text in texts {
+            all.place(text);
+        }
+        all
+    }
+}
+
+fn nth<'a>(all: &'a str, ends: &[u32], place: u32) -> &'a str {
+    let place = place as usize;
+    let start = if place == 0 { 0 } else { ends[place - 1] };
+    &all[start as usize..ends[place] as usize]
+}
+
+#[derive(Clone, Default)]
 pub struct Program {
-    ids: HashMap<Arc<Path>, u32>,
-    paths: Vec<Arc<Path>>,
+    paths: Texts,
+    /// By the place of their path.
     files: Vec<File>,
+    /// Every file's, in one list. A file that's read again gets a new part, and its old one stays.
+    links: Vec<Link>,
+    /// Every specifier.
+    names: Texts,
     roots: Vec<u32>,
     entry_points: Vec<u32>,
 }
 
 /// What the walk read, for the record.
 pub struct Found {
+    key: String,
+    program: Program,
     folders: Folders,
-    sources: Vec<(Arc<Path>, Stamp, Arc<Source>)>,
+    asked: Asked,
+    stamps: Vec<(u32, Option<Stamp>)>,
 }
 
 impl Found {
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let folders = self.folders.iter().filter_map(|(path, folder)| {
-            let (stamp, entries) = folder.as_ref()?.recorded()?;
-            Some((path.as_path(), stamp, entries))
+        let Self { key, program, folders, asked, stamps } = self;
+        let mut stamp_of = vec![None; program.files.len()];
+        stamps.iter().for_each(|&(id, stamp)| stamp_of[id as usize] = stamp);
+        let sources = program.files.iter().zip(program.paths.iter()).zip(stamp_of).map(|((file, path), stamp)| {
+            let links = program.links_of(file).iter().map(|link| (link.name, link.target)).collect();
+            let File { names_ng_module, is_for_vite, .. } = *file;
+            (path, stamp, Linked { names_ng_module, is_for_vite, links, templates: file.templates.to_vec() })
         });
-        let sources = self.sources.iter().map(|(path, stamp, source)| (&**path, *stamp, &**source));
-        record::save(path, folders.collect(), sources.collect())
+        let known = folders.iter().filter_map(|(path, folder)| {
+            let (stamp, asked, entries) = folder.as_ref()?.recorded();
+            Some((path.as_path(), stamp, asked, entries))
+        });
+        let contents = record::Contents {
+            key,
+            folders: known.collect(),
+            absent: folders.iter().filter(|(_, folder)| folder.is_none()).map(|(path, _)| path.as_path()).collect(),
+            asks: asked.iter().map(|((ask, path), answer)| (*ask, path.as_path(), &**answer)).collect(),
+            names: program.names.iter().collect(),
+            sources: sources.collect(),
+            roots: &program.roots,
+        };
+        record::save(path, contents)
     }
 }
 
@@ -100,7 +208,7 @@ pub struct Scan {
     /// What stands before and after the star.
     patterns: Vec<(String, String)>,
     files: HashSet<u32>,
-    imports: HashSet<(Arc<str>, Option<u32>, PathBuf)>,
+    imports: HashSet<(u32, u32, PathBuf)>,
 }
 
 impl Scan {
@@ -135,79 +243,113 @@ pub enum Change {
     Existence(PathBuf),
 }
 
+/// In place of a `templateUrl` that isn't a plain string.
+const UNKNOWN_TEMPLATE: &str = "";
+
+/// More changed sources than this, and the record is made anew: each start would read them again.
+const MOST_CHANGES: usize = 200;
+
 impl Program {
     /// Reads the whole program from the disk, with the help of the record an earlier run left.
-    /// Returns what to replace that with if it no longer says it all. None when the tsconfig can't
-    /// be read, or the program is `@angular/core` itself, where a decorator needs no import from it.
+    /// Returns what to replace that with if it's no longer good. None when the tsconfig can't be read,
+    /// or the program is `@angular/core` itself, where a decorator needs no import from it.
     ///
-    /// `fs` is what `analyzer` reads through. The caller tells `update` of the files that have
-    /// other text than the disk's.
+    /// `fs` is what `analyzer` reads through, made with `noting`, and it forgets everything. `key` is
+    /// what else the program depends on. The caller tells `update` of the files that have other text
+    /// than the disk's.
     pub fn read(
         analyzer: &Analyzer,
         tsconfig: &Path,
         fs: &CachedFs,
         record: Option<&Path>,
+        key: String,
         closed: &Closed,
     ) -> Option<(Self, Option<Found>)> {
         let recorded = Arc::new(record.map(Record::load).unwrap_or_default());
         fs.trust(recorded.clone());
+        if let Some(program) = Self::restore(analyzer, tsconfig, &recorded, &key, closed) {
+            fs.take();
+            return (!closed.load(Ordering::Relaxed)).then_some((program, None));
+        }
         let mut program = Self::default();
-        let read = program.read_roots(analyzer, tsconfig).map(|()| {
-            let start = program.roots.clone();
-            program.walk(analyzer.engine().host().as_ref(), start, From::Disk { recorded: &recorded }, closed)
+        let read = program.read_roots(analyzer, tsconfig).map(|roots| {
+            program.roots = roots.clone();
+            program.walk(analyzer.engine().host().as_ref(), roots, From::Disk { recorded: &recorded }, closed)
         });
-        let (folders, listed) = fs.take();
+        let known = fs.take();
         let stamps = read?;
         if closed.load(Ordering::Relaxed) {
             return None;
         }
         program.gather();
         program.entry_points = program.find_entry_points();
-        let changed = listed
-            || stamps.len() != recorded.source_count()
-            || stamps.iter().any(|(_, _, is_new)| *is_new);
-        let found = changed.then(|| Found {
-            folders,
-            sources: stamps
-                .into_iter()
-                .map(|(id, stamp, _)| {
-                    (program.paths[id as usize].clone(), stamp, program.files[id as usize].source.clone())
-                })
-                .collect(),
-        });
+        let known = known.filter(|_| record.is_some());
+        let found = known.map(|(folders, asked)| Found { key, program: program.clone(), folders, asked, stamps });
         Some((program, found))
+    }
+
+    /// The program as it was recorded, with the sources read again that have changed. None when
+    /// anything else has, or too many.
+    fn restore(analyzer: &Analyzer, tsconfig: &Path, recorded: &Record, key: &str, closed: &Closed) -> Option<Self> {
+        let (program, changes) = std::thread::scope(|scope| {
+            let changes = scope.spawn(|| recorded.changes(MOST_CHANGES));
+            let program = || {
+                let (roots, names, sources) = recorded.program(key)?;
+                let mut program = Self {
+                    paths: Texts::of(sources.iter().map(|(path, _)| *path)),
+                    files: Vec::with_capacity(sources.len()),
+                    links: Vec::with_capacity(sources.iter().map(|(_, source)| source.links.len()).sum()),
+                    names: Texts::of(names.into_iter()),
+                    roots,
+                    ..Self::default()
+                };
+                for (_, source) in sources {
+                    let links = program.add_links(source.links.into_iter().map(|(name, target)| Link { name, target }));
+                    let Linked { names_ng_module, is_for_vite, templates, .. } = source;
+                    program.files.push(File { links, templates: templates.into(), names_ng_module, is_for_vite, read: true });
+                }
+                // A text that's there twice would move all that follow.
+                let is_whole = program.paths.len() == program.files.len();
+                (is_whole && program.read_roots(analyzer, tsconfig)? == program.roots).then_some(program)
+            };
+            let program = program();
+            (program, changes.join().ok().flatten())
+        });
+        let (mut program, changes) = (program?, changes?);
+        for &id in &changes {
+            program.files[id as usize].read = false;
+        }
+        program.walk(analyzer.engine().host().as_ref(), changes, From::Disk { recorded }, closed);
+        program.entry_points = program.find_entry_points();
+        Some(program)
     }
 
     /// The files that import `NgModule`, in the order the analyzer reaches them.
     pub fn entry_points(&self) -> impl Iterator<Item = &Path> {
-        self.entry_points.iter().map(|&id| &*self.paths[id as usize])
+        self.entry_points.iter().map(|&id| self.path(id))
     }
 
     /// The files that may have a component whose `templateUrl` is `template`: those that say so, or
     /// if none does, those where only the analyzer can tell.
     pub fn owners_of_template(&self, template: &Path) -> Vec<&Path> {
         let name = template.file_name().unwrap_or_default().to_string_lossy();
-        let files = || self.paths.iter().zip(&self.files).map(|(path, file)| (&**path, &file.source.templates));
-        let exact: Vec<&Path> = files()
-            .filter(|(path, urls)| urls.iter().flatten().any(|url| normalize(&folder(path).join(&**url)) == template))
-            .map(|(path, _)| path)
-            .collect();
-        if !exact.is_empty() {
-            return exact;
+        let may_be = |url: &str| url == UNKNOWN_TEMPLATE || url.rsplit('/').next() == Some(&name);
+        let files = (0..).zip(&self.files).map(|(id, file)| (self.path(id), &file.templates));
+        let possible: Vec<_> = files.filter(|(_, urls)| urls.iter().any(|url| may_be(url))).collect();
+        let says_so = |path: &Path, urls: &[Box<str>]| urls.iter().any(|url| normalize(&folder(path).join(&**url)) == template);
+        let exact: Vec<&Path> = possible.iter().filter(|(path, urls)| says_so(path, urls)).map(|(path, _)| *path).collect();
+        if exact.is_empty() {
+            return possible.into_iter().map(|(path, _)| path).collect();
         }
-        files()
-            .filter(|(_, urls)| {
-                urls.iter().any(|url| url.as_ref().is_none_or(|url| url.rsplit('/').next() == Some(&name)))
-            })
-            .map(|(path, _)| path)
-            .collect()
+        exact
     }
 
     /// The imports by which a scan that has come to `file` goes on, each with the file it's in:
-    /// those in `file`, and in every file it leads to, that `Scan::follows` can't tell the end of. None for a file that isn't in the program, or that only Vite can scan.
-    pub fn scan(&self, file: &Path, scan: &mut Scan) -> Option<Vec<(&str, &Path)>> {
-        let &start = self.ids.get(file)?;
-        if self.files[start as usize].source.is_for_vite {
+    /// those in `file`, and in every file it leads to, that `Scan::follows` can't tell the end of.
+    /// None for a file that isn't in the program, or that only Vite can scan.
+    pub fn scan(&self, file: &str, scan: &mut Scan) -> Option<Vec<(&str, &Path)>> {
+        let start = self.paths.find(file)?;
+        if self.files[start as usize].is_for_vite {
             return None;
         }
         let mut found = Vec::new();
@@ -216,67 +358,77 @@ impl Program {
             if !scan.files.insert(id) {
                 continue;
             }
-            let (path, file) = (&*self.paths[id as usize], &self.files[id as usize]);
-            for (Specifier { name, load }, &import) in file.source.specifiers.iter().zip(&file.imports) {
-                if *load == Load::Never || (*load == Load::IfVerbatim && !scan.is_verbatim) {
+            let path = self.path(id);
+            for Link { name, target } in self.links_of(&self.files[id as usize]) {
+                if name.load() == Load::Never || (name.load() == Load::IfVerbatim && !scan.is_verbatim) {
                     continue;
                 }
-                match import {
-                    Some(import)
-                        if !self.files[import as usize].source.is_for_vite
-                            && scan.follows(name, &self.paths[import as usize]) =>
-                    {
-                        next.push(import)
-                    }
-                    // The same name leads elsewhere from another folder, or by another package.json.
-                    _ => {
-                        let from = if name.starts_with('.') { folder(path) } else { Path::new("") };
-                        if scan.imports.insert((name.clone(), import, from.into())) {
-                            found.push((&**name, path));
-                        }
-                    }
+                let text = self.names.get(name.place());
+                if *target != NONE && !self.files[*target as usize].is_for_vite && scan.follows(text, self.path(*target)) {
+                    next.push(*target);
+                    continue;
+                }
+                // The same name leads elsewhere from another folder, or by another package.json.
+                let from = if text.starts_with('.') { folder(path) } else { Path::new("") };
+                if scan.imports.insert((name.place(), *target, from.into())) {
+                    found.push((text, path));
                 }
             }
         }
         Some(found)
     }
 
-    /// Follows edits `analyzer` has been told about. Whether the entry points changed.
+    fn path(&self, id: u32) -> &Path {
+        Path::new(self.paths.get(id))
+    }
+
+    fn links_of(&self, file: &File) -> &[Link] {
+        let (start, count) = file.links;
+        &self.links[start as usize..][..count as usize]
+    }
+
+    fn add_links(&mut self, links: impl Iterator<Item = Link>) -> (u32, u32) {
+        let start = self.links.len();
+        self.links.extend(links);
+        (start as u32, (self.links.len() - start) as u32)
+    }
+
+    /// Follows edits the analyzer has been told about. Whether the entry points changed.
     pub fn update(&mut self, analyzer: &Analyzer, tsconfig: &Path, changes: &[Change]) -> bool {
         let host = analyzer.engine().host().clone();
+        let canonical = |path: &Path| analyzer.fs().canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let mut again = Vec::new();
-        let mut moved = Vec::new();
+        let mut appeared = Vec::new();
         for change in changes {
-            let (path, is_moved) = match change {
+            let (path, moved) = match change {
                 Change::Content(path) => (path, false),
                 Change::Existence(path) => (path, true),
             };
             if !is_source(path) {
                 continue;
             }
-            let path = analyzer.fs().canonicalize(path).unwrap_or_else(|_| path.clone());
-            let known = self.ids.get(&*path).copied();
-            again.extend(known);
-            if is_moved || known.is_none() {
-                moved.push(path);
+            let path = canonical(path);
+            let known = self.paths.find(&path.to_string_lossy());
+            again.extend(known.filter(|id| !again.contains(id)));
+            if moved || known.is_none() {
+                appeared.push(path);
             }
         }
-        if !moved.is_empty() {
-            self.read_roots(analyzer, tsconfig);
-            self.resolve_again(host.as_ref(), &moved);
+        if !appeared.is_empty() {
+            if let Some(roots) = self.read_roots(analyzer, tsconfig) {
+                self.roots = roots;
+            }
+            self.resolve_again(host.as_ref(), &appeared);
         }
-        let before: Vec<_> = again
-            .iter()
-            .map(|&id| (id, std::mem::take(&mut self.files[id as usize])))
-            .collect();
+        let before: Vec<_> = again.iter().map(|&id| (id, std::mem::take(&mut self.files[id as usize]))).collect();
         // Those, and a new root, or a file that an import now leads to.
-        let unread: Vec<u32> = (0..self.files.len() as u32).filter(|&id| !self.files[id as usize].read).collect();
+        let unread = (0..self.files.len() as u32).filter(|&id| !self.files[id as usize].read).collect();
         self.walk(host.as_ref(), unread, From::Host, &Closed::new(false));
         let is_same = |(id, before): &(u32, File)| {
             let now = &self.files[*id as usize];
-            now.imports == before.imports && now.source.names_ng_module == before.source.names_ng_module
+            self.links_of(now) == self.links_of(before) && now.names_ng_module == before.names_ng_module
         };
-        if moved.is_empty() && before.iter().all(is_same) {
+        if appeared.is_empty() && before.iter().all(is_same) {
             return false;
         }
         let entry_points = self.find_entry_points();
@@ -286,62 +438,55 @@ impl Program {
     }
 
     /// The tsconfig's files, as the analyzer takes them for its entry points.
-    fn read_roots(&mut self, analyzer: &Analyzer, tsconfig: &Path) -> Option<()> {
+    fn read_roots(&mut self, analyzer: &Analyzer, tsconfig: &Path) -> Option<Vec<u32>> {
         let config = load_and_resolve_tsconfig(tsconfig, analyzer.fs()).ok()?;
-        let roots: Vec<PathBuf> = config
+        let roots = config
             .files
             .into_iter()
             .filter(|path| ModuleFormat::from_path(path).is_some_and(ModuleFormat::is_compilation_root))
             .map(|path| analyzer.fs().canonicalize(&path).unwrap_or_else(|_| normalize(&path)))
-            .collect();
+            .collect::<Vec<_>>();
         // How the analyzer tells that it's compiling `@angular/core`.
-        if roots.iter().any(|path| path.file_name().is_some_and(|name| name == "r3_symbols.ts")) {
-            return None;
-        }
-        self.roots = roots.into_iter().map(|path| self.id(path)).collect();
-        Some(())
+        let is_core = roots.iter().any(|path| path.file_name().is_some_and(|name| name == "r3_symbols.ts"));
+        (!is_core).then(|| roots.iter().map(|path| self.id(path)).collect())
     }
 
-    fn id(&mut self, path: PathBuf) -> u32 {
-        if let Some(&id) = self.ids.get(&*path) {
-            return id;
+    fn id(&mut self, path: &Path) -> u32 {
+        let (id, is_new) = self.paths.place(&path.to_string_lossy());
+        if is_new {
+            self.files.push(File::default());
         }
-        let path: Arc<Path> = path.into();
-        let id = self.files.len() as u32;
-        self.ids.insert(path.clone(), id);
-        self.paths.push(path);
-        self.files.push(File::default());
         id
     }
 
     /// Finds again what an import leads to where a file that came or went can change the answer.
     fn resolve_again(&mut self, host: &dyn AnalysisHost, moved: &[PathBuf]) {
-        let gone: HashSet<u32> = moved.iter().filter_map(|path| self.ids.get(&**path).copied()).collect();
+        let gone: HashSet<u32> = moved.iter().filter_map(|path| self.paths.find(&path.to_string_lossy())).collect();
         let names: HashSet<String> = moved.iter().flat_map(|path| names_for(path)).collect();
         // Every import of the same name from the same folder leads to the same file.
-        let mut affected: HashMap<(&Path, &str), Vec<(usize, usize)>> = HashMap::new();
-        for (id, file) in self.files.iter().enumerate() {
-            for (at, (specifier, import)) in file.source.specifiers.iter().zip(&file.imports).enumerate() {
-                let keeps = import.is_some_and(|import| {
-                    !gone.contains(&import)
-                        && !names.contains(last_part(&specifier.name))
-                        && names_directly(&self.paths[id], &specifier.name, &self.paths[import as usize])
-                });
+        let mut affected: HashMap<(&Path, u32), (u32, Vec<usize>)> = HashMap::new();
+        for (id, file) in (0..).zip(&self.files) {
+            for (at, link) in (file.links.0 as usize..).zip(self.links_of(file)) {
+                let specifier = self.names.get(link.name.place());
+                let keeps = link.target != NONE
+                    && !gone.contains(&link.target)
+                    && !names.contains(last_part(specifier))
+                    && names_directly(self.path(id), specifier, self.path(link.target));
                 if !keeps {
-                    affected.entry((folder(&self.paths[id]), &specifier.name)).or_default().push((id, at));
+                    affected.entry((folder(self.path(id)), link.name.place())).or_insert((id, Vec::new())).1.push(at);
                 }
             }
         }
         let affected: Vec<_> = affected.into_iter().collect();
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(THREADS);
-        let paths = &self.paths;
-        let found: Vec<(Vec<(usize, usize)>, Option<PathBuf>)> = std::thread::scope(|scope| {
+        let this = &*self;
+        let found: Vec<(Vec<usize>, Option<PathBuf>)> = std::thread::scope(|scope| {
             let parts: Vec<_> = affected
                 .chunks(affected.len().div_ceil(threads).max(500))
                 .map(|part| {
                     scope.spawn(move || {
-                        let each = part.iter().map(|((_, specifier), imports)| {
-                            (imports.clone(), resolve(host, &paths[imports[0].0], specifier))
+                        let each = part.iter().map(|((_, name), (id, links))| {
+                            (links.clone(), resolve(host, this.path(*id), this.names.get(*name)))
                         });
                         each.collect::<Vec<_>>()
                     })
@@ -349,29 +494,28 @@ impl Program {
                 .collect();
             parts.into_iter().flat_map(|part| part.join().unwrap()).collect()
         });
-        for (imports, path) in found {
-            let target = path.map(|path| self.id(path));
-            for (id, at) in imports {
-                self.files[id].imports[at] = target;
+        for (links, path) in found {
+            let target = path.map_or(NONE, |path| self.id(&path));
+            for at in links {
+                self.links[at].target = target;
             }
         }
     }
 
-    /// Reads `start` and every file they lead to that hasn't been read. From the disk, resolves to
-    /// the files whose stamp says what was read, and whether that's new to the record.
-    fn walk(&mut self, host: &dyn AnalysisHost, start: Vec<u32>, from: From, closed: &Closed) -> Vec<(u32, Stamp, bool)> {
+    /// Reads `start` and every file they lead to that hasn't been read. Returns each with its stamp,
+    /// if that says what was read.
+    fn walk(&mut self, host: &dyn AnalysisHost, start: Vec<u32>, from: From, closed: &Closed) -> Vec<(u32, Option<Stamp>)> {
         struct State<'a> {
             program: &'a mut Program,
-            queue: VecDeque<(u32, Arc<Path>)>,
+            queue: VecDeque<(u32, PathBuf)>,
             reading: usize,
-            stamps: Vec<(u32, Stamp, bool)>,
+            stamps: Vec<(u32, Option<Stamp>)>,
             panicked: bool,
         }
         let mut queue = VecDeque::new();
         for id in start {
-            let file = &mut self.files[id as usize];
-            if !std::mem::replace(&mut file.read, true) {
-                queue.push_back((id, self.paths[id as usize].clone()));
+            if !std::mem::replace(&mut self.files[id as usize].read, true) {
+                queue.push_back((id, self.path(id).to_path_buf()));
             }
         }
         if queue.is_empty() {
@@ -404,8 +548,7 @@ impl Program {
                 };
                 let read = || {
                     let (source, stamp) = read_source(host, &path, from, &mut allocator);
-                    let targets: Vec<_> =
-                        source.specifiers.iter().map(|specifier| resolve(host, &path, &specifier.name)).collect();
+                    let targets: Vec<_> = source.specifiers.iter().map(|(name, _)| resolve(host, &path, name)).collect();
                     (source, stamp, targets)
                 };
                 let Ok((source, stamp, targets)) = catch_unwind(AssertUnwindSafe(read)) else {
@@ -417,20 +560,21 @@ impl Program {
                     ready.notify_all();
                     return;
                 };
-                let mut file = File { source, imports: Vec::with_capacity(targets.len()), read: true };
                 let mut state = state.lock().unwrap();
-                state.stamps.extend(stamp.map(|(stamp, is_new)| (id, stamp, is_new)));
-                for target in targets {
-                    let target = target.map(|path| state.program.id(path));
-                    file.imports.push(target);
-                    if let Some(target) = target {
-                        if !std::mem::replace(&mut state.program.files[target as usize].read, true) {
-                            let path = state.program.paths[target as usize].clone();
-                            state.queue.push_back((target, path));
-                        }
+                state.stamps.push((id, stamp));
+                let mut links = Vec::with_capacity(targets.len());
+                for ((name, load), target) in source.specifiers.iter().zip(targets) {
+                    let name = Name::new(state.program.names.place(name).0, *load);
+                    let target = target.map_or(NONE, |path| state.program.id(&path));
+                    links.push(Link { name, target });
+                    if target != NONE && !std::mem::replace(&mut state.program.files[target as usize].read, true) {
+                        let path = state.program.path(target).to_path_buf();
+                        state.queue.push_back((target, path));
                     }
                 }
-                state.program.files[id as usize] = file;
+                let links = state.program.add_links(links.into_iter());
+                let Source { names_ng_module, is_for_vite, templates, .. } = source;
+                state.program.files[id as usize] = File { links, templates: templates.into(), names_ng_module, is_for_vite, read: true };
                 state.reading -= 1;
                 drop(state);
                 ready.notify_all();
@@ -451,32 +595,10 @@ impl Program {
         state.stamps
     }
 
-    /// Copies what the walk found, with each specifier once. Its threads left it a little at a time
-    /// among all they needed to find it, and none of that memory could go back to the system.
+    /// Copies what the walk found. Eight threads left it a little at a time among all they needed to
+    /// find it, and none of that memory could go back to the system: 200 MB for 29,000 files.
     fn gather(&mut self) {
-        let mut names: HashSet<Arc<str>> = HashSet::new();
-        self.paths = self.paths.iter().map(|path| Arc::from(&**path)).collect();
-        self.ids = self.paths.iter().cloned().zip(0..).collect();
-        self.files = std::mem::take(&mut self.files)
-            .into_iter()
-            .map(|File { source, imports, read }| {
-                let specifiers = source.specifiers.iter().map(|specifier| {
-                    let name = names.get(&specifier.name).cloned().unwrap_or_else(|| {
-                        let name: Arc<str> = Arc::from(&*specifier.name);
-                        names.insert(name.clone());
-                        name
-                    });
-                    Specifier { name, load: specifier.load }
-                });
-                let source = Source {
-                    specifiers: specifiers.collect(),
-                    names_ng_module: source.names_ng_module,
-                    is_for_vite: source.is_for_vite,
-                    templates: source.templates.clone(),
-                };
-                File { source: Arc::new(source), imports: imports.as_slice().to_vec(), read }
-            })
-            .collect();
+        *self = self.clone();
     }
 
     /// Breadth first from the roots, as the analyzer lists its program.
@@ -493,12 +615,12 @@ impl Program {
         }
         let mut next = 0;
         while let Some(&id) = order.get(next) {
-            for &import in self.files[id as usize].imports.iter().flatten() {
-                add(&mut order, import);
+            for link in self.links_of(&self.files[id as usize]).iter().filter(|link| link.target != NONE) {
+                add(&mut order, link.target);
             }
             next += 1;
         }
-        order.retain(|&id| self.files[id as usize].source.names_ng_module);
+        order.retain(|&id| self.files[id as usize].names_ng_module);
         order
     }
 }
@@ -514,16 +636,12 @@ fn is_module(path: &Path) -> bool {
     (name.ends_with(".ts") && !name.ends_with(".d.ts")) || (name.ends_with(".mts") && !name.ends_with(".d.mts"))
 }
 
-fn folder(path: &Path) -> &Path {
-    path.parent().unwrap_or(Path::new("/"))
+fn last_part(specifier: &str) -> &str {
+    specifier.rsplit('/').next().unwrap_or_default()
 }
 
 fn stem(path: &Path) -> String {
     path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
-}
-
-fn last_part(specifier: &str) -> &str {
-    specifier.rsplit('/').next().unwrap_or_default()
 }
 
 /// The last parts a specifier for `path` can end in, when it names the file or its folder.
@@ -561,29 +679,31 @@ fn resolve(host: &dyn AnalysisHost, importer: &Path, specifier: &str) -> Option<
     (!module.external && is_source(&path)).then_some(path)
 }
 
-/// What `path` names. From the disk, also its stamp, unless a change since could have the same one,
-/// and whether that's new to the record.
-fn read_source(
-    host: &dyn AnalysisHost,
-    path: &Path,
-    from: From,
-    allocator: &mut Allocator,
-) -> (Arc<Source>, Option<(Stamp, bool)>) {
+/// What `path` names. From the disk, also its stamp, unless a change since could have the same one.
+fn read_source(host: &dyn AnalysisHost, path: &Path, from: From, allocator: &mut Allocator) -> (Source, Option<Stamp>) {
     let mut stamp = None;
     if let From::Disk { recorded } = from {
         let now = SystemTime::now();
         stamp = Stamp::of(path);
-        if let (Some(stamp), Some((then, source))) = (stamp, recorded.source(path)) {
-            if stamp == then {
-                return (Arc::new(source), Some((stamp, false)));
+        if let (Some(now), Some((then, source))) = (stamp, recorded.source(path)) {
+            if now == then {
+                return (source, stamp);
             }
         }
         stamp = stamp.filter(|stamp| stamp.is_settled(now));
     }
-    let load = || Some(host.load(&ModuleId::from_path(path), LoadKind::Module, false).now_or_never()?.ok()??.code);
-    let source = load().map(|text| parse(path, &text, allocator)).unwrap_or_default();
+    let text = match from {
+        From::Disk { .. } => std::fs::read_to_string(path).ok().map(Into::into),
+        From::Host => None,
+    };
+    let text = text.or_else(|| {
+        // What isn't text on disk may be to the analyzer, and that isn't recorded.
+        stamp = None;
+        Some(host.load(&ModuleId::from_path(path), LoadKind::Module, false).now_or_never()?.ok()??.code)
+    });
+    let source = text.map(|text| parse(path, &text, allocator)).unwrap_or_default();
     allocator.reset();
-    (Arc::new(source), stamp.map(|stamp| (stamp, true)))
+    (source, stamp)
 }
 
 fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
@@ -643,9 +763,9 @@ fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
         .map(Arc::from)
         .chain(nested.imports)
         .filter(|name: &Arc<str>| seen.insert(name.clone()))
-        .map(|name| Specifier { load: loads.of_module(&name), name })
+        .map(|name| (name.clone(), loads.of_module(&name)))
         .collect();
-    source.templates = nested.templates;
+    source.templates = nested.templates.into_iter().map(|url| url.as_deref().unwrap_or(UNKNOWN_TEMPLATE).into()).collect();
     source
 }
 
@@ -656,6 +776,10 @@ pub fn may_import_in_place(text: &str) -> bool {
         let rest = text[at + word.len()..].trim_start();
         rest.starts_with(['(', '/']) || (rest.starts_with('.') && !rest.starts_with(".meta"))
     })
+}
+
+fn folder(path: &Path) -> &Path {
+    path.parent().unwrap_or(Path::new("/"))
 }
 
 fn normalize(path: &Path) -> PathBuf {
