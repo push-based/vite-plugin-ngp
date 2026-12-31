@@ -121,3 +121,19 @@ test('a tsconfig that Windows won’t let two compilers write at once is there f
   mocked(() => Promise.reject(refuse('ENOSPC')));
   await assert.rejects(write('/app/third.ts'), {code: 'ENOSPC'});
 });
+
+test('a tsconfig that says the same is left as it is, and a damaged one is replaced', async () => {
+  const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-entry-'));
+  try {
+    const options = {tsconfig: '/app/tsconfig.json', entries: ['/app/src/main.ts'], outDir};
+    const file = await writeEntryTsconfig(options);
+    const [{ino}, text] = [await fs.stat(file), await fs.readFile(file, 'utf8')];
+    assert.equal(await writeEntryTsconfig(options), file);
+    assert.equal((await fs.stat(file)).ino, ino);
+    await fs.writeFile(file, text.slice(0, 10));
+    assert.equal(await writeEntryTsconfig(options), file);
+    assert.equal(await fs.readFile(file, 'utf8'), text);
+  } finally {
+    await fs.rm(outDir, {recursive: true});
+  }
+});
