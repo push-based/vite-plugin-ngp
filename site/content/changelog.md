@@ -51,6 +51,8 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - **Fewer template edits wait.** The plugin holds an update for up to 50 ms when the template reads a member the component's class doesn't name, in case the same save adds it. An inherited member, or what a structural directive hands its template, counted as one on every edit. Now a member the page's templates read before doesn't. On GitHub runners with 4 cores a template edit went from 60 to 27 ms on paperless-ngx and from 61 to 38 ms on squidex. The templates edited on four other apps never waited. [Component HMR](how-it-works#component-hmr)
 
+- **With Tailwind, a template edit no longer waits for the stylesheet.** Tailwind makes its CSS again after every template edit, and the browser used to get that first. Now it gets the template first, and the CSS about when it did before. On GitHub runners with 4 cores, a template edit on bitwarden went from 874 to 102 ms. [Component HMR](how-it-works#component-hmr)
+
 ### Performance
 
 - An i18n build reads its translation files once, and on a thread of their own while your app compiles. Before, an XLIFF 1.2 file, the format `ng extract-i18n` writes by default, was parsed twice, a JSON one went through the XML parsers first, and all of it held up the end of the build. On top of the source maps below, paperless-ngx, in 38 languages, builds in 4.5 seconds instead of 8.0 on an Apple M4 Max, as the median of three runs each, and every file comes out the same. With less than a megabyte of translation files there's no thread, because starting one takes longer than reading them. [Internationalization](i18n#the-build)
