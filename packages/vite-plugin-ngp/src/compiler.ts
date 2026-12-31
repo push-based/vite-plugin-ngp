@@ -179,6 +179,8 @@ export class NgpCompiler {
    * the type-check block of each: `processFile` generates one to report the template's errors.
    */
   private readonly compiled = new Set<string>();
+  /** See slotsOf. Emptied by every edit: a template's owner isn't always reported with it. */
+  private readonly slots = new Map<string, Promise<string>>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
   /**
@@ -597,6 +599,8 @@ export class NgpCompiler {
    * every constant its decorators read. So a change to a used component's public shape misses,
    * and a comment edit in that component's file hits. With `preprocessInlineStyle` the metadata
    * holds each inline style compiled, so an edit to a Sass partial one of them uses misses too.
+   * What isn't in it is the `<ng-content>` tags of those components, which ngp reads from their
+   * templates to tell content that misses its slot (NG8011): see slotsUsedBy.
    * The analyzer runs either way: only ngp's code generation is skipped. A missing input here
    * would serve a wrong module with no error, which is why there's a test for each kind.
    */
@@ -617,7 +621,49 @@ export class NgpCompiler {
         resources.push(url.resolvedPath, content);
       }
     }
-    return this.cache.key([this.cacheIdentity, file, code, resources, stableJson(metadata)]);
+    return this.cache.key([this.cacheIdentity, file, code, resources, await this.slotsUsedBy(metadata), stableJson(metadata)]);
+  }
+
+  /** The `<ng-content>` tags of the app's components that a template in `metadata` may use. */
+  private async slotsUsedBy(metadata: FileMetadata): Promise<string[]> {
+    const used = new Set<string>();
+    for (const {component} of metadata?.classes ?? []) {
+      // Only a control flow block can keep content from its slot.
+      const template = component && (await this.templateOf(component));
+      if (!template?.includes('@')) {
+        continue;
+      }
+      for (const {declarationType, filePath, selector} of component?.resolvedDeclarations ?? []) {
+        // A library's component has its slots in its declarations, and so in the metadata.
+        if (declarationType !== 'component' || !filePath || filePath.endsWith('.d.ts') || used.has(filePath)) {
+          continue;
+        }
+        // A selector can only match a template that has one of its names in it.
+        if (selector?.match(/[\w-]+/g)?.some((name) => template.includes(name))) {
+          used.add(filePath);
+        }
+      }
+    }
+    return Promise.all([...used].sort().map(async (file) => `${file}\0${await this.slotsOf(file)}`));
+  }
+
+  /** The `<ng-content>` tags in the templates of `file`'s components. Each file is read once. */
+  private slotsOf(file: string): Promise<string> {
+    let slots = this.slots.get(file);
+    if (!slots) {
+      slots = (async () => {
+        const metadata = await this.analyzer.getMetadataForFile(file);
+        const templates = await Promise.all((metadata?.classes ?? []).map(({component}) => (component ? this.templateOf(component) : '')));
+        return JSON.stringify(templates.map((template) => template.match(NG_CONTENT) ?? []));
+      })();
+      this.slots.set(file, slots);
+    }
+    return slots;
+  }
+
+  /** A component's template, or an empty one when its file is missing, which its own compile reports. */
+  private async templateOf(component: NonNullable<ClassMetadata['component']>): Promise<string> {
+    return component.template ?? (component.templateUrl ? await fs.readFile(component.templateUrl.resolvedPath, 'utf8').catch(() => '') : '');
   }
 
   /**
@@ -782,6 +828,7 @@ export class NgpCompiler {
    * generated from the file as it was.
    */
   private dropStale(file: string, invalidated: string[]): string[] {
+    this.slots.clear();
     const stale = invalidated.filter((f) => f.endsWith('.ts')).map(vitePath);
     const dropped = [...stale, file];
     this.hybrid.applyInvalidations([], dropped);
@@ -956,6 +1003,9 @@ async function analyzeAhead(analyzer: Analyzer): Promise<number> {
   }
   return files;
 }
+
+/** An `<ng-content>` tag, whose attributes may have a `>` in quotes. */
+const NG_CONTENT = /<ng-content\b(?:"[^"]*"|'[^']*'|[^'">])*>/g;
 
 /** NG8001 to NG8004: unknown element, property, reference target and pipe. */
 const SCOPE_ERRORS = new Set([8001, 8002, 8003, 8004]);
