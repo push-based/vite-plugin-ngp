@@ -20,6 +20,7 @@ import {
 } from './ngp-api.js';
 import {KeepWhenQuiet} from './keep-when-quiet.js';
 import {contentHash, type KeptOutput} from './kept-program.js';
+import {KeptBlocks} from './kept-blocks.js';
 import {KeptSession, type KeptModule, type SessionOutput} from './kept-session.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
@@ -316,6 +317,10 @@ export class NgpCompiler {
   private readonly keeper: KeepWhenQuiet<Compile> | null;
   /** The modules an earlier dev server served. Null in a build, and without an engine that can tell what they follow from. */
   private session: KeptSession | null = null;
+  /** The type-check blocks it had. Null with `session`. */
+  private blocks: KeptBlocks | null = null;
+  /** The external templates of each file in `tcbs`. */
+  private readonly templates = new Map<string, string[]>();
 
   /**
    * The pass `analyzeAhead` started: resolves to the number of files it analyzed, 0 when none was
@@ -424,6 +429,13 @@ export class NgpCompiler {
       return metadata && shared!.readScopesLate(file, metadata);
     };
     const unstyledAnalyzer = shared ? answering((file) => late(file, async (metadata) => metadata)) : analyzer;
+    const checkedAnalyzer = shared
+      ? unstyledAnalyzer
+      : answering(async (file) => {
+          const metadata = await analyzer.getMetadataForFile(file);
+          compiler!.templates.set(vitePath(file), templateFilesOf(metadata));
+          return metadata;
+        });
     const styledAnalyzer = options.preprocessInlineStyle
       ? answering((file) => (shared ? late(file, (metadata) => compiler!.withCompiledStyles(file, metadata)) : compiler!.metadata(file)))
       : unstyledAnalyzer;
@@ -445,7 +457,7 @@ export class NgpCompiler {
     // file of the program, most of which the page never asks for. `preserveWhitespaces` dates from
     // when ngp built a block from the compile's own parse, which collapses whitespace and so put
     // every span after a collapsed run too early. It builds one from `diagNodes` now, either way.
-    const typeCheckHybrid = new api.HybridCompiler(unstyledAnalyzer, {...hybridOptions, ...session, enableHmr: false, preserveWhitespaces: true});
+    const typeCheckHybrid = new api.HybridCompiler(checkedAnalyzer, {...hybridOptions, ...session, enableHmr: false, preserveWhitespaces: true});
     // Not under `staticDefer`, which compiles in HMR mode for another reason and runs no HMR.
     const remoteScoped = options.enableHmr ? new Set<string>() : null;
     if (remoteScoped) {
@@ -505,6 +517,14 @@ export class NgpCompiler {
         preprocessInlineStyle: options.preprocessInlineStyle ?? null,
         started,
       });
+      compiler.blocks = new KeptBlocks({
+        session: compiler.session,
+        analyzer: {hashFiles},
+        cache: options.cache!,
+        key: (part) => options.cache!.key([cacheIdentity, 'blocks', options.analyzerTsconfig, size, mtimeMs, part]),
+        activity: options.activity!,
+        started,
+      });
     }
     if (options.analyzeAhead) {
       compiler.analyzedAhead = analyzeAhead(engineAnalyzer);
@@ -538,9 +558,10 @@ export class NgpCompiler {
     this.compiledFrom.delete(file);
     const edit = this.edits;
     const written = await this.analyzer.getMetadataForFile(file);
+    this.undeclared[isUndeclared(written) ? 'add' : 'delete'](file);
     this.session?.settle(file);
+    this.blocks?.settle(file);
     const metadata = await this.withCompiledStyles(file, written);
-    this.undeclared[isUndeclared(metadata) ? 'add' : 'delete'](file);
     // A file edited since the server started will most likely be edited again. The next start finds
     // it changed and keeps what it is then, so a day's work leaves one entry and not one per save.
     const reuses = !(this.keeper && this.edited.has(file));
@@ -565,6 +586,7 @@ export class NgpCompiler {
     const isCurrent = edit === this.edits && this.known.get(file) === code;
     if (block !== undefined && isCurrent) {
       this.tcbs.set(file, block);
+      this.templates.set(file, templateFilesOf(metadata));
     }
     if (this.keeper && reuses && (!hit || this.session)) {
       const output = {result, block: isCurrent ? block : undefined} satisfies SessionOutput;
@@ -593,11 +615,13 @@ export class NgpCompiler {
     }
     const {module, output, styleDependencies} = taken;
     session.serve(file);
+    this.blocks?.settle(file);
     this.known.set(file, code);
     // It wasn't compiled in this session, so an edit has nothing to compare with.
     this.compiledFrom.delete(file);
     if (output.block !== undefined) {
       this.tcbs.set(file, output.block);
+      this.templates.set(file, module.templates);
     }
     if (styleDependencies.size > 0) {
       this.styleDependencies.set(file, styleDependencies);
@@ -1168,7 +1192,7 @@ export class NgpCompiler {
       return this.dropStale(file, [...invalidated, ...declared]);
     }
     const reported = invalidated.filter((f) => !session.isServed(vitePath(f)));
-    return this.dropStale(file, [...reported, ...declared, ...(await this.recheck(file))]);
+    return this.dropStale(file, [...reported, ...declared, ...(await this.recheck(file)), ...(await this.blocks!.changedBy(file))]);
   }
 
   /**
@@ -1257,6 +1281,7 @@ export class NgpCompiler {
         this.droppedBlocks.set(f, block);
       }
       this.tcbs.delete(f);
+      this.blocks?.settle(f);
       this.compiled.delete(f);
       this.keeper?.drop(f);
     }
@@ -1339,6 +1364,16 @@ export class NgpCompiler {
     // tsconfig's file list spells them with backslashes on Windows; elsewhere they're in that form
     // already, and resolving each one again would cost every check about 0.5 µs a file.
     const named = path.sep === '/' ? [...files] : [...new Set(Array.from(files, vitePath))];
+    const edit = this.edits;
+    const kept = await this.blocks?.take(new Set(named.filter((file) => !this.tcbs.has(file))));
+    if (kept && edit === this.edits) {
+      for (const {file, templates, block} of kept) {
+        if (!this.tcbs.has(file)) {
+          this.tcbs.set(file, block);
+          this.templates.set(file, templates);
+        }
+      }
+    }
     // The first check asks for the whole program, of which a dev server has analyzed what the page
     // needed. Nothing waits for this: a file it hasn't reached is analyzed when its block is made,
     // and a failure is that file's to report.
@@ -1357,6 +1392,7 @@ export class NgpCompiler {
         blocks.set(file, tcb);
       }
     }
+    void this.blocks?.keep(this.tcbs, this.templates, (file) => this.edited.has(file)).catch(() => {});
     return blocks;
   }
 
@@ -1492,6 +1528,7 @@ export class NgpCompiler {
 
   close(): void {
     this.keeper?.close();
+    this.blocks?.close();
     void this.analyzer.close();
   }
 }
