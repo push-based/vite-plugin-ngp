@@ -131,10 +131,13 @@ test('modules are handed out once the compiler is closed, and forgotten once eve
   assert.equal(await browser.transform('/plain.ts', 'code of /plain.ts'), null);
 });
 
-test('a module waits until the program is compiled and the compiler closed', async () => {
+/** Files that make a program a big one, which nothing compiles. */
+const DECLARATIONS = Array.from({length: 1000}, (_, i) => `/types-${i}.d.ts`);
+
+test('a big program: a module waits until all of it is compiled and the compiler closed', async () => {
   let release;
   const held = new Promise((resolve) => (release = resolve));
-  const {program, events} = fakeProgram({files: ['/a.ts', '/b.ts'], compile: (file) => (file === '/b.ts' ? held : undefined)});
+  const {program, events} = fakeProgram({files: ['/a.ts', '/b.ts', ...DECLARATIONS], compile: (file) => (file === '/b.ts' ? held : undefined)});
   await new Promise((resolve) => setTimeout(resolve, 10));
   const asked = program.module('/a.ts').then(() => events.push('handed out /a.ts'));
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -144,7 +147,19 @@ test('a module waits until the program is compiled and the compiler closed', asy
   assert.deepEqual(events, ['compiled /a.ts', 'compiled /b.ts', 'closed', 'handed out /a.ts']);
 });
 
-test('a module waits for the type-check, and is handed out whatever that finds', async () => {
+test('a small program: a module is handed out as soon as it is compiled', async () => {
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const {program, events} = fakeProgram({files: ['/a.ts', '/b.ts'], compile: (file) => (file === '/b.ts' ? held : undefined)});
+  assert.equal((await program.module('/a.ts')).result.code, 'compiled /a.ts');
+  assert.deepEqual(events, ['compiled /a.ts']);
+  const asked = program.module('/b.ts');
+  release();
+  assert.equal((await asked).result.code, 'compiled /b.ts');
+  await program.done;
+});
+
+test('a big program: a module waits for the type-check, and is handed out whatever that finds', async () => {
   for (const finish of ['resolve', 'reject']) {
     let end;
     const check = {
@@ -153,7 +168,7 @@ test('a module waits for the type-check, and is handed out whatever that finds',
       run: () => new Promise((resolve, reject) => (end = {resolve, reject}[finish])),
       abort: () => {},
     };
-    const {program, events} = fakeProgram({files: ['/a.ts'], check});
+    const {program, events} = fakeProgram({files: ['/a.ts', ...DECLARATIONS], check});
     const asked = program.module('/a.ts').then(() => events.push('handed out /a.ts'));
     await program.done;
     await new Promise((resolve) => setTimeout(resolve, 10));

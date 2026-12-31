@@ -58,6 +58,9 @@ export interface AheadProgramOptions {
   log?: (step: string) => void;
 }
 
+/** The most files a program has for its modules to be handed out as they're done. */
+const SMALL = 1000;
+
 const MODULE = /(?<!\.d)\.[cm]?ts$/;
 
 /**
@@ -85,8 +88,9 @@ export class AheadProgram {
   /** The files a compile leaves as they are, once the analyzer has listed them. */
   private readonly unchanged = new Set<string>();
   private readonly compiler: Promise<ProgramCompiler>;
-  /** Resolves when the compiler and the check are done and their memory is back with the system. */
-  private readonly freed: Promise<unknown>;
+  /** Resolves when modules can be handed out: see `module`. */
+  private readonly open: Promise<void>;
+  private handOut!: () => void;
   /** How many environments build from it, and how many of those have each module. */
   private readonly environments: number;
   private readonly takenBy = new Map<string, number>();
@@ -104,6 +108,7 @@ export class AheadProgram {
     private users: number,
   ) {
     this.environments = users;
+    this.open = new Promise((resolve) => (this.handOut = resolve));
     this.compiler = options.open();
     const blocks = this.run();
     this.done = blocks.then(
@@ -116,7 +121,8 @@ export class AheadProgram {
       () => options.log?.('checked the types'),
       () => {},
     );
-    this.freed = Promise.allSettled([this.done, checked]);
+    // The compiler and the check are done, and their memory is back with the system.
+    void Promise.allSettled([this.done, checked]).then(this.handOut);
   }
 
   /**
@@ -126,9 +132,12 @@ export class AheadProgram {
    * type-check is through. Once it can, Rolldown reads the whole program within half a second, and
    * it holds that to the end, so whatever still runs then adds its memory to Rolldown's. The
    * compiler and the checker keep the cores busy in the meantime.
+   *
+   * A small program has no memory to speak of, and doesn't keep the cores busy. There Rolldown gets
+   * each module as soon as it's compiled.
    */
   async module(file: string): Promise<CompiledModule | null> {
-    await this.freed;
+    await this.open;
     return this.compile(file);
   }
 
@@ -188,6 +197,9 @@ export class AheadProgram {
             queue.add(filePath);
           }
         }
+      }
+      if (program.size <= SMALL) {
+        this.handOut();
       }
       log?.(`analyzed ${program.size} files, compiled ${this.modules.size} modules`);
       // Each module's block is written as it's compiled. The app's other files are only checked.

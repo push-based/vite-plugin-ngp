@@ -5,7 +5,10 @@ import type {FromWorker, ToWorker, WorkerData} from './compile-worker.js';
 import type {CompiledModule, CompilerOptions} from './compiler.js';
 import {nativeBindingPath, type ProgramFile} from './ngp-api.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
+import type {TsconfigContents} from './tsconfig.js';
 import {vitePath} from './windows-paths.js';
+
+type Request = Extract<ToWorker, {type: 'compile' | 'blocks'}>;
 
 /** Modules a thread has at a time: the next one is there when it's done, or waits for a style. */
 const AHEAD = 4;
@@ -27,7 +30,7 @@ interface Thread {
 export class CompilePool implements ProgramCompiler {
   private readonly threads: Thread[] = [];
   private readonly asked = new Map<number, {resolve(result: never): void; reject(error: unknown): void}>();
-  private readonly queue: {message: ToWorker & {id: number}}[] = [];
+  private readonly queue: {message: Request}[] = [];
   private count = 0;
   private failure: unknown;
 
@@ -36,6 +39,7 @@ export class CompilePool implements ProgramCompiler {
     private readonly data: WorkerData,
     private readonly options: CompilerOptions,
     private readonly size: number,
+    private readonly tsconfig: Promise<TsconfigContents>,
   ) {}
 
   /** Null for an engine without an analyzer that threads can share. */
@@ -48,8 +52,9 @@ export class CompilePool implements ProgramCompiler {
     for (const [file, replacement] of options.fileReplacements ?? []) {
       await analyzer.updateFileContent([{filePath: file, content: await fs.readFile(replacement, 'utf8')}]);
     }
-    const data: WorkerData = {analyzer: analyzer.id, options: rest, tsconfig: await config!.read(), cache, styles: Boolean(preprocessInlineStyle)};
-    const pool = new CompilePool(analyzer, data, options, size);
+    const data: WorkerData = {analyzer: analyzer.id, options: rest, cache, styles: Boolean(preprocessInlineStyle)};
+    const pool = new CompilePool(analyzer, data, options, size, config!.read());
+    pool.tsconfig.catch((error) => pool.fail(error));
     pool.start();
     return pool;
   }
@@ -82,7 +87,7 @@ export class CompilePool implements ProgramCompiler {
     await this.analyzer.close();
   }
 
-  private ask<T>(message: (id: number) => ToWorker & {id: number}): Promise<T> {
+  private ask<T>(message: (id: number) => Request): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       if (this.failure) {
         return reject(this.failure);
@@ -109,6 +114,10 @@ export class CompilePool implements ProgramCompiler {
   private start(): void {
     const thread: Thread = {worker: new Worker(new URL('./compile-worker.js', import.meta.url), {workerData: this.data}), waiting: 0};
     this.threads.push(thread);
+    this.tsconfig.then(
+      (contents) => thread.worker.postMessage({type: 'tsconfig', contents} satisfies ToWorker),
+      () => {},
+    );
     thread.worker.on('message', async (message: FromWorker) => {
       if (message.type === 'style') {
         const {id, style} = message;

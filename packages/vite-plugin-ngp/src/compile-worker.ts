@@ -10,13 +10,14 @@ export interface WorkerData {
   /** The analyzer to attach to. */
   analyzer: number;
   options: Omit<CompilerOptions, 'cache' | 'config' | 'preprocessInlineStyle'>;
-  tsconfig: TsconfigContents;
   cache: {dir: string; scope: string} | null;
   /** Whether inline styles are compiled first, which the pool's own thread does: Vite is there. */
   styles: boolean;
 }
 
 export type ToWorker =
+  /** The first one: a thread starts before the tsconfig is read, and loads Angular's compiler. */
+  | {type: 'tsconfig'; contents: TsconfigContents}
   | {type: 'compile'; id: number; file: string; blockPath?: string}
   | {type: 'blocks'; id: number; files: [file: string, path: string][]}
   | {type: 'style'; id: number; result: {css: string; dependencies: string[]} | null; error?: unknown};
@@ -25,15 +26,17 @@ export type FromWorker =
   | {type: 'done'; id: number; result: CompiledModule | string[] | null; error?: unknown}
   | {type: 'style'; id: number; style: InlineStyle};
 
-const {analyzer, options, tsconfig, cache, styles} = workerData as WorkerData;
+const {analyzer, options, cache, styles} = workerData as WorkerData;
 const port = parentPort!;
 const asked = new Map<number, {resolve(result: {css: string; dependencies: string[]}): void; reject(error: unknown): void}>();
 let count = 0;
+let configure: (contents: TsconfigContents) => void;
+const tsconfig = new Promise<TsconfigContents>((resolve) => (configure = resolve));
 
 const compiler = NgpCompiler.create({
   ...options,
   sharedAnalyzer: analyzer,
-  config: {read: async () => tsconfig},
+  config: {read: () => tsconfig},
   ...(cache ? {cache: new OutputCache(cache.dir, cache.scope)} : {}),
   ...(styles
     ? {
@@ -50,6 +53,9 @@ const compiler = NgpCompiler.create({
 compiler.catch(() => {});
 
 port.on('message', async (message: ToWorker) => {
+  if (message.type === 'tsconfig') {
+    return configure(message.contents);
+  }
   if (message.type === 'style') {
     const {resolve, reject} = asked.get(message.id)!;
     asked.delete(message.id);
