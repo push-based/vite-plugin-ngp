@@ -483,11 +483,12 @@ export class NgpCompiler {
    */
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
     const started = Date.now();
-    // `metadata` below blocks Node until the file is analyzed, which it has to: an edit that came in
-    // while it waited would answer for other code than this. So the wait is here, before `update`,
-    // on the engine's threads. A dev server's modules are then analyzed side by side.
-    await this.analyzer.analyzeFiles?.([file]).catch(() => {});
+    // Metadata that isn't prepared when it's asked for blocks Node until the file is analyzed. So wait
+    // for it on the engine's threads, where a dev server's modules are analyzed side by side.
+    await this.analyzer.prepareMetadata?.(file).catch(() => {});
     await this.update(file, code, 'transform', readAt);
+    // An edit to any file undoes that, and at startup a plugin that writes code of its own makes some.
+    await this.analyzer.prepareMetadata?.(file).catch(() => {});
     // Until it's compiled: an edit in the meantime has nothing to compare with.
     this.compiledFrom.delete(file);
     const written = await this.analyzer.getMetadataForFile(file);
@@ -621,7 +622,7 @@ export class NgpCompiler {
     const importsOf = new Map<string, string[]>();
     /** The scope, if `file` has a component the module declares, and the files `file` imports. */
     const read = async (file: string | AnalysisResult): Promise<{scope: ScopeDeclaration[] | null; imports: string[]}> => {
-      const result = typeof file === 'string' ? await this.analyzer.getMetadataForFile(file) : file;
+      const result = typeof file === 'string' ? await this.askFor(file) : file;
       if (!result) {
         return {scope: null, imports: []};
       }
@@ -697,7 +698,13 @@ export class NgpCompiler {
    * template, so they stay as written.
    */
   async metadata(file: string): Promise<FileMetadata> {
-    return this.withCompiledStyles(file, await this.analyzer.getMetadataForFile(file));
+    return this.withCompiledStyles(file, await this.askFor(file));
+  }
+
+  /** The analyzer's metadata for a file, without blocking Node while it's made. */
+  private async askFor(file: string): Promise<FileMetadata> {
+    await this.analyzer.prepareMetadata?.(file).catch(() => {});
+    return this.analyzer.getMetadataForFile(file);
   }
 
   private async withCompiledStyles(file: string, metadata: FileMetadata): Promise<FileMetadata> {
@@ -846,7 +853,7 @@ export class NgpCompiler {
       slots = (async () => {
         const {analyzer} = this;
         const shared = 'getTemplatesWithSlots' in analyzer;
-        const classes = shared ? [] : ((await analyzer.getMetadataForFile(file))?.classes ?? []);
+        const classes = shared ? [] : ((await this.askFor(file))?.classes ?? []);
         // One for each class, empty for any that isn't a component.
         const templates = shared
           ? await (analyzer as unknown as SharedAnalyzer).getTemplatesWithSlots(file)
@@ -1073,10 +1080,10 @@ export class NgpCompiler {
       try {
         // The first few are asked before the rest: when what the edit changed is what others see of
         // `file`, it's in the metadata of all of them, and there's nothing to win.
-        const waiting = this.analyzer.analyzeFiles!([file, ...others]);
-        waiting.catch(() => {});
+        const ready = new Map([file, ...others].map((f) => [f, this.analyzer.prepareMetadata!(f)]));
+        ready.forEach((waiting) => waiting.catch(() => {}));
         for (const files of [[file], others.slice(0, FIRST), others.slice(FIRST)]) {
-          await (files.length > FIRST ? waiting : this.analyzer.analyzeFiles!(files));
+          await Promise.all(files.map((f) => ready.get(f)));
           for (const f of files) {
             const {metadata: before, clean} = this.compiledFrom.get(f)!;
             const now = await this.analyzer.getMetadataForFile(f);

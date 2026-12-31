@@ -3,15 +3,19 @@
 //! back with file after file: 90,000 of them in an app that has 2,800 different ones. As JavaScript
 //! objects they cost more time than the analysis, and most of the memory.
 //!
-//! `Declarations` hands out each one once, and a number for it from then on.
+//! `Declarations` hands out each one once, and a number for it from then on. Telling which ones it has
+//! handed out takes a hash of each, which `hash` makes on the engine's threads.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
-use napi::bindgen_prelude::Uint32Array;
-use napi::{Error, Result};
+use futures::FutureExt;
+use napi::bindgen_prelude::{Object, Uint32Array};
+use napi::{Env, Error, Result};
 use napi_derive::napi;
+use ng_analyze::compiler::analyzer::get_global_pool;
 use ng_analyze::types::api::DeclarationMetadata;
-use ng_analyze::{AnalysisResult, Analyzer};
+use ng_analyze::{AnalysisResult, Analyzer, ModuleRef};
 use siphasher::sip128::SipHasher13;
 
 use crate::shared::SharedAnalyzer;
@@ -26,14 +30,72 @@ pub struct NumberedMetadata {
     pub added: Vec<DeclarationMetadata>,
 }
 
+/// The declarations one JavaScript thread has been given, by a hash of everything in them, as only
+/// equal ones may share an object.
+#[derive(Default)]
+struct Known {
+    numbers: HashMap<u128, u32>,
+    /// Those that are yet to get a number: the only copies of them that are kept.
+    waiting: HashMap<u128, DeclarationMetadata>,
+}
+
+impl Known {
+    fn has(&self, hash: &u128) -> bool {
+        self.numbers.contains_key(hash) || self.waiting.contains_key(hash)
+    }
+}
+
+/// A file's metadata, with every `resolvedDeclarations` moved into `Known`.
+struct Hashed {
+    metadata: AnalysisResult,
+    /// The hashes of each class's. None for a class without any.
+    scopes: Vec<Option<Vec<u128>>>,
+}
+
+impl Hashed {
+    fn new(mut metadata: AnalysisResult, known: &Mutex<Known>) -> Result<Self> {
+        // The declaration being hashed, as JSON.
+        let mut json = Vec::new();
+        let mut scopes = Vec::with_capacity(metadata.classes.len());
+        for class in &mut metadata.classes {
+            let Some(scope) = class.component.as_mut().and_then(|component| component.resolved_declarations.as_mut()) else {
+                scopes.push(None);
+                continue;
+            };
+            let scope = std::mem::take(scope);
+            let mut hashes = Vec::with_capacity(scope.len());
+            for declaration in &scope {
+                json.clear();
+                serde_json::to_writer(&mut json, declaration).map_err(|error| Error::from_reason(error.to_string()))?;
+                hashes.push(SipHasher13::new().hash(&json).as_u128());
+            }
+            let mut known = known.lock().unwrap();
+            let mut others = Vec::new();
+            for (hash, declaration) in hashes.iter().zip(scope) {
+                if known.has(hash) {
+                    others.push(declaration);
+                } else {
+                    known.waiting.insert(*hash, declaration);
+                }
+            }
+            // Freeing them takes longer than the rest, and another thread may be waiting.
+            drop(known);
+            drop(others);
+            scopes.push(Some(hashes));
+        }
+        Ok(Self { metadata, scopes })
+    }
+}
+
+/// What `Declarations.hash` made of a file, for `Declarations.hashed`, which takes it: it's empty after.
+#[napi]
+pub struct HashedMetadata(Option<Hashed>);
+
 /// The declarations one JavaScript thread has been given.
 #[napi]
 #[derive(Default)]
 pub struct Declarations {
-    /// By a hash of everything in it, as only equal ones may share an object.
-    numbers: HashMap<u128, u32>,
-    /// The declaration being hashed, as JSON.
-    json: Vec<u8>,
+    known: Arc<Mutex<Known>>,
 }
 
 #[napi]
@@ -45,42 +107,58 @@ impl Declarations {
 
     /// `analyzer.getMetadataForFile(file)`.
     #[napi]
-    pub fn metadata(&mut self, analyzer: &Analyzer, file_path: String) -> Result<Option<NumberedMetadata>> {
-        let metadata = analyzer.get_metadata_for_file_checked(file_path).map_err(Error::from_reason)?;
-        self.number(metadata)
+    pub fn metadata(&self, analyzer: &Analyzer, file_path: String) -> Result<Option<NumberedMetadata>> {
+        self.answer(analyzer.get_metadata_for_file_checked(file_path).map_err(Error::from_reason)?)
     }
 
     /// The same from an analyzer that several threads share.
     #[napi]
-    pub fn shared_metadata(&mut self, analyzer: &SharedAnalyzer, file_path: String) -> Result<Option<NumberedMetadata>> {
-        self.number(analyzer.metadata_with_slots(file_path)?)
+    pub fn shared_metadata(&self, analyzer: &SharedAnalyzer, file_path: String) -> Result<Option<NumberedMetadata>> {
+        self.answer(analyzer.metadata_with_slots(file_path)?)
     }
 
-    fn number(&mut self, metadata: Option<AnalysisResult>) -> Result<Option<NumberedMetadata>> {
-        let Some(mut metadata) = metadata else {
-            return Ok(None);
-        };
-        let mut added = Vec::new();
-        let mut scopes = Vec::with_capacity(metadata.classes.len());
-        for class in &mut metadata.classes {
-            let Some(scope) = class.component.as_mut().and_then(|component| component.resolved_declarations.as_mut()) else {
-                scopes.push(None);
-                continue;
-            };
-            let mut numbers = Vec::with_capacity(scope.len());
-            for declaration in std::mem::take(scope) {
-                self.json.clear();
-                serde_json::to_writer(&mut self.json, &declaration).map_err(|error| Error::from_reason(error.to_string()))?;
-                let hash = SipHasher13::new().hash(&self.json).as_u128();
-                let next = self.numbers.len() as u32;
-                let number = *self.numbers.entry(hash).or_insert(next);
-                if number == next {
-                    added.push(declaration);
-                }
-                numbers.push(number);
-            }
-            scopes.push(Some(Uint32Array::new(numbers)));
+    /// `metadata` as far as the engine's threads can take it: they analyze the file, copy the answer
+    /// and hash it. Resolves to null when there's no answer.
+    #[napi(ts_return_type = "Promise<HashedMetadata | null>")]
+    pub fn hash<'env>(&self, env: &'env Env, analyzer: &Analyzer, file_path: String) -> Result<Object<'env>> {
+        let (deferred, promise) = env.create_deferred()?;
+        let pool = get_global_pool();
+        let known = self.known.clone();
+        let request = analyzer.request_metadata_core(ModuleRef::Path(file_path), pool.clone()).map_err(Error::from_reason)?;
+        pool.spawn_ok(request.map(move |answer| {
+            let metadata = answer.ok().and_then(|answer| answer.ok()).flatten();
+            let hashed = metadata.and_then(|metadata| Hashed::new(metadata, &known).ok());
+            deferred.resolve(move |_| Ok(hashed.map(|hashed| HashedMetadata(Some(hashed)))));
+        }));
+        Ok(promise)
+    }
+
+    /// The rest of it. Null for one that's been taken, and for another `Declarations`' own.
+    #[napi]
+    pub fn hashed(&self, hashed: &mut HashedMetadata) -> Option<NumberedMetadata> {
+        hashed.0.take().and_then(|hashed| self.number(hashed))
+    }
+
+    fn answer(&self, metadata: Option<AnalysisResult>) -> Result<Option<NumberedMetadata>> {
+        let hashed = metadata.map(|metadata| Hashed::new(metadata, &self.known)).transpose()?;
+        Ok(hashed.and_then(|hashed| self.number(hashed)))
+    }
+
+    fn number(&self, Hashed { metadata, scopes }: Hashed) -> Option<NumberedMetadata> {
+        let known = &mut *self.known.lock().unwrap();
+        let is_known = scopes.iter().flatten().flatten().all(|hash| known.has(hash));
+        if !is_known {
+            return None;
         }
-        Ok(Some(NumberedMetadata { metadata, scopes, added }))
+        let mut added = Vec::new();
+        let mut number = |hash| {
+            if let Some(declaration) = known.waiting.remove(&hash) {
+                known.numbers.insert(hash, known.numbers.len() as u32);
+                added.push(declaration);
+            }
+            known.numbers[&hash]
+        };
+        let scopes = scopes.into_iter().map(|scope| scope.map(|scope| Uint32Array::new(scope.into_iter().map(&mut number).collect()))).collect();
+        Some(NumberedMetadata { metadata, scopes, added })
     }
 }

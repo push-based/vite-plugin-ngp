@@ -1954,3 +1954,15 @@ The dev server doesn't do this. It rewrites one module at a time, and reading an
 **Cost.** Two builds of one project that take turns, with another mode or `define`, delete each other's chunks and each rewrites its own again, as before. A build whose process is killed leaves its chunks behind for good.
 
 **Revisit when** Rolldown can lower `async` functions alone, or ngp's apps no longer run on zone.js.
+
+## 153. Hash a module's declarations on the engine's threads
+
+*31 December 2026. Adds to 142.*
+
+**Decision.** In the dev server, `prepareMetadata` has the engine's threads do all of a module's metadata that isn't making JavaScript objects: the analysis, and the hash of each declaration in its scopes (`Declarations.hash`, [scopes.rs](../toolchain/engine/src/scopes.rs)). `getMetadataForFile` then only builds the objects Node doesn't have yet. An edit drops everything prepared.
+
+**Why.** Decision 142 made equal declarations one object, and still read every declaration of every scope on Node's thread to find out that they're equal. That's the thread that serves the page. On GitHub runners with 4 cores, medians of 9, OpenProject's start page is served in 9.65 s instead of 10.79 after a restart and in 17.48 s instead of 18.95 with no cache. After a restart, five other apps changed by 2% or less ([run 53017681954](https://github.com/push-based/vite-plugin-ngp/actions/runs/53017681954)).
+
+**Cost.** Two more classes in the engine, and a lock around the table of numbers. While a module's metadata waits for Node, it holds what the threads made. They share one copy of each declaration, because the first version, where each made its own, held 250 MB more on OpenProject.
+
+**Revisit when** 142 is.
