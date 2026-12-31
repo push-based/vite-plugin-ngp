@@ -53,6 +53,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - A repeated build also reuses each module's type-check block, so it no longer makes them all again. TypeScript still checks the whole app every time. [Reusing output between builds](how-it-works#reusing-output-between-builds)
 - **A repeated i18n build reads a translation file again only once it changes.** The rest come from the output cache. On a GitHub runner with 4 cores, paperless-ngx, with 37 translation files, builds again in 4.5 seconds instead of 5.7, with 1.6 GB instead of 2.0. A first build is no faster. [Internationalization](i18n#the-build)
 - **A repeated build of a zone.js app rewrites `async` functions only in the chunks that changed.** zone.js can't follow a native `await`, so esbuild goes over each finished chunk. On GitHub runners with 4 cores, a build with nothing changed takes 12% less time on openproject, 10% on squidex and 8% on paperless-ngx. After an edit it's 2 to 8%, because the largest chunk is often the one that changed. [Polyfills and zone.js](migrating-from-ng-build#polyfills-and-zone-js)
+- With an `anyComponentStyle` budget, a repeated build no longer minifies every component stylesheet to measure it, only the ones that changed. It's a small gain: 0 to 3% of a build with nothing changed on six open-source apps. [Budgets](migrating-from-ng-build#budgets)
 
 ### Dev server
 
