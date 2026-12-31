@@ -9,9 +9,9 @@ import * as path from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {ɵmakeParsedTranslation as makeParsedTranslation} from '@angular/localize';
-import {createBuilder} from 'vite';
+import {build, createBuilder} from 'vite';
 import {extractMessages} from '../dist/extract.js';
-import {localizeHtml, negotiateLocale, parseTranslationFile, translateChunk} from '../dist/i18n.js';
+import {i18nPlugin, localizeHtml, negotiateLocale, parseTranslationFile, translateChunk} from '../dist/i18n.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const playground = path.join(repo, 'playground');
@@ -45,6 +45,16 @@ test('translateChunk translates messages, inlines the locale, and adds locale da
   );
 });
 
+test('translateChunk generates a source map only when there is one to combine it with', async () => {
+  const code = 'export const locale = $localize.locale;';
+  const options = {translations: {}, missingTranslation: 'ignore', localeData: ''};
+  const withMap = await translateChunk(code, 'chunk.js', {code: 'de'}, options);
+  const without = await translateChunk(code, 'chunk.js', {code: 'de'}, {...options, sourceMap: false});
+  assert.ok(withMap.map);
+  assert.equal(without.map, null);
+  assert.equal(without.code, withMap.code);
+});
+
 test('parseTranslationFile reports a unit it cannot read and keeps the rest, as ng build does', async () => {
   // Ghostfolio's Catalan file has a target with `${emergencyFund}` in it, which the parser reads
   // as the start of an ICU expression. The CLI logs the error and builds; so does the plugin.
@@ -57,14 +67,41 @@ test('parseTranslationFile reports a unit it cannot read and keeps the rest, as 
     </body>
   </file>
 </xliff>`;
-  const logged = {error: [], warn: []};
-  const logger = {error: (m) => logged.error.push(m), warn: (m) => logged.warn.push(m), info() {}, warnOnce() {}};
-  const translations = await parseTranslationFile('/app/src/locales/messages.ca.xlf', xlf, logger);
+  const {translations, messages} = await parseTranslationFile('/app/src/locales/messages.ca.xlf', xlf);
   assert.equal(translations.good.messageParts.join(''), 'Hola');
   // The parser keeps what it read of the unit up to the `{`, as it does for the CLI.
   assert.equal(translations.bad.messageParts.join(''), 'Fons de $');
-  assert.ok(logged.error.length >= 1, 'expected the unreadable unit to be reported');
-  assert.match(logged.error[0], /messages\.ca\.xlf: /);
+  const errors = messages.filter((m) => m.type === 'error');
+  assert.ok(errors.length >= 1, 'expected the unreadable unit to be reported');
+  assert.match(errors[0].message, /messages\.ca\.xlf: /);
+});
+
+test('parseTranslationFile parses a file once, whatever its format', async (t) => {
+  const tools = await import('@angular/localize/tools');
+  const files = {
+    'messages.de.xlf': ['Xliff1TranslationParser', '<?xml version="1.0"?>\n<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2"><file source-language="en" target-language="de" datatype="plaintext" original="x"><body><trans-unit id="hi" datatype="html"><source>Hello</source><target>Hallo</target></trans-unit></body></file></xliff>'],
+    'messages2.de.xlf': ['Xliff2TranslationParser', '<xliff version="2.0" xmlns="urn:oasis:names:tc:xliff:document:2.0" srcLang="en" trgLang="de"><file id="x"><unit id="hi"><segment><source>Hello</source><target>Hallo</target></segment></unit></file></xliff>'],
+    'messages.de.json': ['SimpleJsonTranslationParser', '{"locale": "de", "translations": {"hi": "Hallo"}}'],
+    'messages.de.arb': ['ArbTranslationParser', '{"@@locale": "de", "hi": "Hallo"}'],
+    'messages.de.xtb': ['XtbTranslationParser', '<translationbundle lang="de"><translation id="hi">Hallo</translation></translationbundle>'],
+  };
+  // The XML parsers read the whole file to say whether it's theirs. The others look at its name or
+  // for a key first, so being asked costs nothing.
+  const read = [];
+  for (const name of ['Xliff1TranslationParser', 'Xliff2TranslationParser']) {
+    const {analyze} = tools[name].prototype;
+    t.mock.method(tools[name].prototype, 'analyze', function (...args) {
+      read.push(name);
+      return analyze.apply(this, args);
+    });
+  }
+  for (const [name, [parser, contents]] of Object.entries(files)) {
+    read.length = 0;
+    const {translations, messages} = await parseTranslationFile(`/app/${name}`, contents);
+    assert.deepEqual(messages, [], name);
+    assert.equal(translations.hi.messageParts.join(''), 'Hallo', name);
+    assert.deepEqual(read, parser.startsWith('Xliff') ? [parser] : [], name);
+  }
 });
 
 test('localizeHtml sets lang and base href', () => {
@@ -100,6 +137,39 @@ test('ngp-extract-i18n prints usage, not a stack trace, for a flag it does not k
   const help = run('--help');
   assert.equal(help.status, 0);
   assert.match(help.stdout, /Usage: ngp-extract-i18n \[options\]/);
+});
+
+test('translation files over a megabyte are parsed on a thread, with the same output and messages', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-i18n-'));
+  await fs.writeFile(path.join(root, 'index.html'), '<html><head></head><body><script type="module" src="/main.ts"></script></body></html>');
+  await fs.writeFile(path.join(root, 'main.ts'), 'console.log($localize`:@@hi:Hello`, $localize`:@@who:Hi ${name}:name:!`);');
+  const unit = (id, target) => `<trans-unit id="${id}" datatype="html"><source>x</source><target>${target}</target></trans-unit>`;
+  const xliff = (extra) =>
+    `<xliff version="1.2"><file source-language="en-US" target-language="de" original="x"><body>${unit('hi', 'Hallo')}${unit('who', 'Hallo <x id="name"/>!')}${unit('bad', 'a ${b}')}${extra}</body></file></xliff>`;
+  const localized = async (locales) => {
+    const logged = [];
+    const log = (message) => logged.push(message);
+    const logger = {info() {}, warn: log, warnOnce: log, error: log, clearScreen() {}, hasErrorLogged: () => false, hasWarned: false};
+    const {output} = await build({root, configFile: false, customLogger: logger, build: {write: false}, plugins: [i18nPlugin({locales}, () => [path.join(root, 'main.ts')])]});
+    return {logged, output: output.map((f) => [f.fileName, String(f.source)])};
+  };
+  await fs.writeFile(path.join(root, 'messages.de.xlf'), xliff(''));
+  const small = await localized({de: 'messages.de.xlf'});
+  assert.match(small.output.map(([, source]) => source).join('\n'), /Hallo/);
+  assert.ok(small.logged.some((message) => message.includes('messages.de.xlf')), 'the unit it cannot read is reported');
+
+  await fs.writeFile(path.join(root, 'messages.de.xlf'), xliff(Array.from({length: 12_000}, (_, i) => unit(`unused-${i}`, 'Etwas, das die App nicht benutzt')).join('')));
+  const large = await localized({de: 'messages.de.xlf'});
+  const names = (result) => result.output.map(([name]) => name.replace(/-[\w-]{8}\./, '.'));
+  const sources = (result) => result.output.map(([, source]) => source.replace(/-[\w-]{8}\.js/g, '.js'));
+  assert.deepEqual(names(large), names(small));
+  assert.deepEqual(sources(large), sources(small));
+  assert.equal(large.logged.filter((m) => m.includes('messages.de.xlf')).length, small.logged.filter((m) => m.includes('messages.de.xlf')).length);
+
+  // What goes wrong on the thread fails the build as it does without one.
+  await fs.writeFile(path.join(root, 'messages.de.xlf'), `not a translation file ${' '.repeat(1_000_000)}`);
+  await assert.rejects(localized({de: 'messages.de.xlf'}), /messages\.de\.xlf is not a translation file/);
+  await fs.rm(root, {recursive: true});
 });
 
 test('vite build writes one translated folder per locale', async () => {
