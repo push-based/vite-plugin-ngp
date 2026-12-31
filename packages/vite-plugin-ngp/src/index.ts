@@ -1073,13 +1073,16 @@ function compilerPlugin(
           throw new Error('[vite-plugin-ngp] i18n with @angular/ssr is not supported yet: use the render(url, document) server entry' + seeTroubleshooting('i18n-with-angular-ssr'));
         }
       }
+      // One tsconfig for the whole app, as `ng build` has it. Without this Vite looks for each file's
+      // own, in every folder above it. A missing one is reported when it's read.
+      const tsconfig = userConfig.tsconfig ?? tsconfigCandidates(root, options.tsconfig, testing).find((file) => fs.existsSync(file));
       if (testing) {
         // `test.jitCompat` keeps NgModule scopes, which TestBed's JIT overrides read.
         const define = {ngJitMode: String(jitCompat), ngHmrMode: 'false'};
         // With `test.externalLibraries` the libraries stay with Node, linked by a hook: see
         // link-hook.ts.
         if (externalLibraries) {
-          return {define};
+          return {define, tsconfig};
         }
         // Vitest leaves node_modules to Node, which would load Angular libraries unlinked, and
         // they'd need the JIT compiler. Inlining them sends them through the linker, and keeps
@@ -1088,9 +1091,10 @@ function compilerPlugin(
           /[\\/]node_modules[\\/]@angular[\\/]/,
           ...findAngularLibraries(root, {devDependencies: true}).map(packagePathPattern),
         ];
-        return {define, test: {...defaultPool(userConfig), server: {deps: {inline}}}} as UserConfig;
+        return {define, tsconfig, test: {...defaultPool(userConfig), server: {deps: {inline}}}} as UserConfig;
       }
       return {
+        tsconfig,
         define: {
           ngJitMode: 'false',
           // `$localize`, never Closure's goog.getMsg, for i18n messages.
@@ -1898,17 +1902,18 @@ function modulesOf(graph: EnvironmentModuleGraph, files: string[]): EnvironmentM
   return files.flatMap((f) => [...(graph.getModulesByFile(f) ?? [])]);
 }
 
+function tsconfigCandidates(root: string, configured: string | undefined, testing: boolean): string[] {
+  const names = configured ? [configured] : [...(testing ? ['tsconfig.spec.json'] : []), 'tsconfig.app.json', 'tsconfig.json'];
+  return names.map((name) => path.resolve(root, name));
+}
+
 function resolveTsconfig(root: string, configured: string | undefined, testing: boolean): string {
-  const candidates = configured
-    ? [configured]
-    : [...(testing ? ['tsconfig.spec.json'] : []), 'tsconfig.app.json', 'tsconfig.json'];
-  for (const candidate of candidates) {
-    const file = path.resolve(root, candidate);
-    if (fs.existsSync(file)) {
-      return file;
-    }
+  const candidates = tsconfigCandidates(root, configured, testing);
+  const file = candidates.find((candidate) => fs.existsSync(candidate));
+  if (file) {
+    return file;
   }
-  throw new Error(`vite-plugin-ngp: no tsconfig found in ${root} (tried ${candidates.join(', ')})` + seeTroubleshooting('no-tsconfig'));
+  throw new Error(`vite-plugin-ngp: no tsconfig found in ${root} (tried ${candidates.map((candidate) => path.relative(root, candidate)).join(', ')})` + seeTroubleshooting('no-tsconfig'));
 }
 
 /** A module the compiler plugin transforms: the app's own TypeScript. */
