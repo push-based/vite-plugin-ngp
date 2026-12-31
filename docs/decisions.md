@@ -1967,6 +1967,30 @@ The dev server doesn't do this. It rewrites one module at a time, and reading an
 
 **Revisit when** Rolldown can lower `async` functions alone, or ngp's apps no longer run on zone.js.
 
+## 153. Hash a module's declarations on the engine's threads
+
+*31 December 2026. Adds to 142.*
+
+**Decision.** In the dev server, `prepareMetadata` has the engine's threads do all of a module's metadata that isn't making JavaScript objects: the analysis, and the hash of each declaration in its scopes (`Declarations.hash`, [scopes.rs](../toolchain/engine/src/scopes.rs)). `getMetadataForFile` then only builds the objects Node doesn't have yet. An edit drops everything prepared.
+
+**Why.** Decision 142 made equal declarations one object, and still read every declaration of every scope on Node's thread to find out that they're equal. That's the thread that serves the page. On GitHub runners with 4 cores, medians of 9, OpenProject's start page is served in 9.65 s instead of 10.79 after a restart and in 17.48 s instead of 18.95 with no cache. After a restart, five other apps changed by 2% or less ([run 53017681954](https://github.com/push-based/vite-plugin-ngp/actions/runs/53017681954)).
+
+**Cost.** Two more classes in the engine, and a lock around the table of numbers. While a module's metadata waits for Node, it holds what the threads made. They share one copy of each declaration, because the first version, where each made its own, held 250 MB more on OpenProject.
+
+**Revisit when** 142 is.
+
+## 154. Keep edits apart from the engine's threads
+
+*31 December 2026. Adds to 138 and 142.*
+
+**Decision.** `Threads` in [program-files.ts](../packages/vite-plugin-ngp/src/program-files.ts) lets an edit through only when no request of ours is under way on the engine's threads, and holds back requests while an edit waits. The background pass over the program before a type-check asks for 10 files at a time instead of 200, so that an edit never waits long.
+
+**Why.** An edit makes the analyzer drop its requests and start them again. What a dropped request had already started runs on, and can store its analysis of the file as it was after the edit has cleared the file. The analyzer then answers with the old one until the file's next edit. A test that edits a component at twelve points of its compile failed in every run. No release has this: the requests came with 138 and 142. We don't patch ngp, and nothing tells us when such leftovers are done, except that a request that's left alone finishes after everything it started.
+
+**Cost.** An edit during that pass waits for one batch: at most 26 ms on squidex, on an Apple M4 Max, where 200 files at a time took 320. The pass got no slower, 255 ms instead of 370.
+
+**Revisit when** the analyzer waits for those leftovers itself.
+
 ## 164. Ask again about components that had no NgModule
 
 *1 January 2027.*

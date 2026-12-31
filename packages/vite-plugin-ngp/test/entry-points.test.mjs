@@ -256,6 +256,46 @@ test('an edit made while the program is read counts', {skip}, async (t) => {
   assert.deepEqual((await check())['src/alone.ts'], ['unreached.module.ts']);
 });
 
+test('an edit that comes in while a file compiles leaves nothing of the file as it was', {skip}, async (t) => {
+  const {few, root, save, check} = await app(t, {files: ['src/main.ts']});
+  const file = path.join(root, 'src/legacy.component.ts');
+  const original = APP['src/legacy.component.ts'];
+  for (let step = 0; step < 12; step++) {
+    const [before, after] = [`{{ missing${step} }}`, `{{ found${step} }}`].map((text) => original.replace('{{ missing }}', text));
+    await save('src/legacy.component.ts', before);
+    const compiling = few.transform(file, before);
+    // The compile gets a little further each time before the edit.
+    for (let i = 0; i < step * 2; i++) await new Promise((resolve) => setImmediate(resolve));
+    await save('src/legacy.component.ts', after);
+    await compiling;
+    assert.match(JSON.stringify(await few.metadata(file)), new RegExp(`found${step}\\b`), `step ${step}`);
+    assert.match((await few.typeCheckBlocks([file])).get(file), new RegExp(`found${step}\\b`), `step ${step}`);
+  }
+  await check();
+});
+
+test('metadata prepared before an edit to another file is not what the file gets', {skip}, async (t) => {
+  const {few, root, save, check} = await app(t, {files: ['src/main.ts']});
+  const file = path.join(root, 'libs/shared/highlight.ts');
+  const owner = async () => (await few.analyzer.getMetadataForFile(file)).classes[0].directive.declaringNgModule;
+  const module = APP['libs/shared/shared.module.ts'];
+  const without = module.replace('declarations: [Highlight], exports: [Highlight]', '');
+
+  await few.analyzer.prepareMetadata(file);
+  await save('libs/shared/shared.module.ts', without);
+  assert.equal(await owner(), undefined, 'ready before the edit');
+  // Asked for in the same tick as the edit, and each started first once.
+  const preparing = few.analyzer.prepareMetadata(file);
+  await save('libs/shared/shared.module.ts', module);
+  await preparing;
+  assert.ok(await owner(), 'started before the edit');
+  const saving = save('libs/shared/shared.module.ts', without);
+  await few.analyzer.prepareMetadata(file);
+  await saving;
+  assert.equal(await owner(), undefined, 'started after the edit');
+  await check();
+});
+
 test('a template leads to a component nothing asked for', {skip}, async (t) => {
   const {few, root} = await app(t, {files: ['src/main.ts']});
   assert.equal(await few.componentForTemplate(path.join(root, 'src/app.html')), path.join(root, 'src/app.ts'));

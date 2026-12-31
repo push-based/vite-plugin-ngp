@@ -185,7 +185,7 @@ Everything is still compiled again when you change the edited component's templa
 
 Those components also share their lists in memory. The same few thousand declarations used to come back from the analyzer with file after file.
 
-On [OpenProject](https://github.com/opf/openproject), whose frontend is built from NgModules, a class edit took 8.6 s until every module of the start page was served again, and now takes 1.1 s. A cold start of the dev server went from 11.6 s to 7.0 s, and from 6.6 GB of memory to 4.6 GB. Those are from one Mac, two runs each.
+On [OpenProject](https://github.com/opf/openproject), whose frontend is built from NgModules, a class edit took 8.6 s until every module of the start page was served again, and now takes 1.1 s. A cold start of the dev server went from 11.6 s to 7.0 s, and from 6.6 GB of memory to 4.6 GB. Those are from one Mac, two runs each. Since then the engine also reads each module's list on threads of its own instead of on Node's, so modules your browser asks for together are read together. On GitHub runners with 4 cores that shows openproject's start page in 9.7 s instead of 10.8 s after a restart, and in 17.5 s instead of 19.0 s with no cache. Five other open-source apps, with shorter lists, changed by 2% or less after a restart ([run 53017681954](https://github.com/push-based/vite-plugin-ngp/actions/runs/53017681954)).
 
 ### What a dev server doesn't load
 
