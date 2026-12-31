@@ -374,16 +374,34 @@ Since 31 December 2026 `vite build` also keeps what isn't a module's:
 - **Each chunk of a [zone.js app](migrating-from-ng-build#polyfills-and-zone-js)** with its `async` functions rewritten, by the chunk's code and the version of esbuild. These are large, so a build deletes the ones only the build before it used.
 - **The minified size of each component stylesheet** an `anyComponentStyle` [budget](migrating-from-ng-build#budgets) measures, by its CSS and the version of esbuild.
 
-The analyzer runs either way, because the hash needs its metadata. That's the Rust part, and the cheap one. Only a build that [knows which modules changed](how-it-works#a-repeated-build-compiles-only-what-changed) does without. What a hit skips is the TypeScript code generation, the build optimizer and, for libraries, the linker. Where a build [compiles on several threads](how-it-works#a-production-build-compiles-on-several-threads), the entry holds the module's type-check block too, so a hit skips making that. Diagnostics are kept with the output, so a warning repeats on a hit as it would on a compile. A missing template file is never cached, since that compile has to report NG2008.
+The analyzer runs either way, because the hash needs its metadata. That's the Rust part, and the cheap one. Only a build that [knows which modules changed](how-it-works#a-repeated-build-compiles-only-what-changed) does without, and a [restarted dev server](how-it-works#a-restarted-dev-server). What a hit skips is the TypeScript code generation, the build optimizer and, for libraries, the linker. Where a build [compiles on several threads](how-it-works#a-production-build-compiles-on-several-threads), the entry holds the module's type-check block too, so a hit skips making that. Diagnostics are kept with the output, so a warning repeats on a hit as it would on a compile. A missing template file is never cached, since that compile has to report NG2008.
 
 ### A restarted dev server
 
 The dev server compiles only what the page asks for, and after a restart it reads that from the cache. On GitHub runners with 4 cores, six open-source apps show their start page 5 to 40% sooner after a restart: paperless-ngx in 2.5 s instead of 4.2 s, openproject in 7.1 s instead of 10.6 s.
 
-Three things differ from a build:
+It doesn't analyze that page either. An entry of the cache is named by the analyzer's result, so finding one used to take the analysis, and in an app of NgModules the first module's takes the whole program's. The dev server now also keeps what [a repeated build](how-it-works#a-repeated-build-compiles-only-what-changed) keeps: a hash of every file a module's compiled code can follow from. It makes the hashes again as it starts, and serves each module whose hash, code, templates and stylesheets are the same.
+
+On GitHub runners with 4 cores, medians of 7 starts with the cache of the last one ([run 53031732076](https://github.com/push-based/vite-plugin-ngp/actions/runs/53031732076)):
+
+| App | First paint | Processor time until the first check is done | Memory then |
+|---|---|---|---|
+| openproject | 5.6 → 4.4 s | 11.6 → 6.9 s | 2,073 → 1,141 MB |
+| bitwarden | 9.1 → 8.9 s | 29.1 → 21.5 s | 1,700 → 1,163 MB |
+| kavita | 2.5 → 2.3 s | 5.8 → 4.5 s | 811 → 667 MB |
+| paperless-ngx | 2.4 → 2.2 s | 3.4 → 2.9 s | 637 → 603 MB |
+| squidex | 1.6 → 1.5 s | 4.3 → 4.1 s | 717 → 765 MB |
+| super-productivity | 11.2 → 11.2 s | 22.6 → 22.7 s | 1,536 → 1,504 MB |
+
+- **Apps built from NgModules gain most,** because there the first module's analysis takes the whole program's.
+- **A start with no cache takes as long as before.**
+- **The first edit of a class pays for it.** The analyzer meets the files that edit reaches for the first time. On openproject that edit took 0.8 s instead of 0.35 s on an M4 Max, once, and the next ones took what they always did. A template edit isn't slower.
+- **A plugin that rewrites your code before this one sees it** turns this off for the files it rewrites, because they have to be analyzed as rewritten. super-productivity has one that changes about 50 files, and gains nothing.
+
+Three more things differ from a build:
 
 - **Entries are written once the server is quiet.** Working out what an output depends on takes longer than writing it, so the plugin leaves it until nothing has been asked of the server for three seconds. Stop the server before that, and the next start compiles again what wasn't kept. A first start doesn't look anything up either, since nothing is there.
-- **A file you edit is served, but not kept, until the next start.** Otherwise every save would leave an entry. The next start finds the file changed, compiles it once and keeps that.
+- **A file you edit is served, but not kept, until the next start.** Otherwise every save would leave an entry. The next start finds the file changed, compiles it once and keeps that. The same goes for every module your edits changed the hash of, so a restart always starts from what's on disk.
 - **What an NgModule gives its components is never kept.** With HMR, the module's file carries it, and it follows from other files too. The plugin works it out on every start and adds it to what the cache has.
 
 ### What it saves

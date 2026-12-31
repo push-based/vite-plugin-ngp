@@ -240,6 +240,21 @@ impl ProgramFiles {
         })
     }
 
+    /// The closures that are another than in the last `closures`, by the edits since. Null when that
+    /// takes another look at every file.
+    #[napi(ts_return_type = "Promise<ChangedClosures | null>")]
+    pub fn changed_closures<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        let shared = self.shared.clone();
+        in_background(env, move || {
+            let State::Read(followed) = &mut *shared.state.lock().unwrap() else { return None };
+            let changed = followed.program.changed_closures()?;
+            Some(ChangedClosures {
+                files: changed.iter().map(|(path, _)| path.to_string()).collect(),
+                hashes: to_buffer(changed.iter().map(|(_, hash)| *hash).collect()),
+            })
+        })
+    }
+
     /// Whether no file of the program has changed since `time`, in milliseconds since 1970.
     #[napi(ts_return_type = "Promise<boolean>")]
     pub fn is_older_than<'env>(&self, env: &'env Env, time: f64) -> Result<Object<'env>> {
@@ -267,6 +282,13 @@ pub struct Closures {
     pub hashes: Buffer,
     /// 1 for each file the tsconfig's lead to, else 0.
     pub reached: Buffer,
+}
+
+/// Hashes as in `Closures`.
+#[napi(object)]
+pub struct ChangedClosures {
+    pub files: Vec<String>,
+    pub hashes: Buffer,
 }
 
 /// The hash of each file's content: zeros for one that can't be read. Null when one has changed since
