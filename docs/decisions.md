@@ -1812,3 +1812,21 @@ What counts as unchanged is what the output cache already goes by: the metadata 
 **Cost.** The metadata of every module served is kept, to compare with. It's mostly the shared declarations. A mistake here is a module that stays as it was after an edit, until the next restart, so the test compares every file the plugin keeps with what a new compiler makes of it: code, map, diagnostics and type-check block. Another reads Angular's compiler for public methods it asks for. ngp compares metadata as JSON after an edit, so a shared scope has a `toJSON` that gives its numbers instead of a megabyte, and code that wants the declarations as JSON has to copy the array.
 
 **Revisit when** the analyzer leaves positions out of what it compares, or hands out scopes by reference, which would delete one half or the other; or when Angular's compiler reads something else a declaration has.
+
+## 143. Compile a build's program on threads, before Vite asks for it
+
+*31 December 2026. 136 to 142 are taken by open pull requests.*
+
+**Decision.** `vite build` on the native engine, with four cores or more, compiles the program its entries import as soon as it starts, on up to eight worker threads that share one analyzer, and the transform hook hands out what's ready ([build-ahead.ts](../packages/vite-plugin-ngp/src/build-ahead.ts)). In a program of over 1,000 files the compile, the type-check and the bundling run one after the other. This supersedes [decision 117](#117-analyze-a-builds-program-on-the-analyzers-threads-ahead-of-the-transforms) where it applies.
+
+**Why.** ngp generates code in JavaScript, and Vite's hooks run on Node's main thread, so most of a large build was one core's work. The modules don't need each other's output, only the analysis. Vite also learns of a module only once it has parsed the one that imports it, while the tsconfig names the program from the start.
+
+- **One analysis, not one per thread.** An analyzer per thread would analyze the program once per thread and hold it as often. ngp's `Analyzer` can't cross threads because Node ties the object to the thread that made it, not because of the analyzer, whose methods the engine's own threads call all the time. So the crate from [decision 138](#138-find-the-files-with-ngmodules-first-so-the-dev-server-analyzes-only-what-the-page-asks-for) wraps it. Angular's source stays as it is.
+- **One after the other, not side by side.** Rolldown reads the whole program within half a second of being let at it and holds it to the end. Bundling beside the compiler and the check was tried and takes the sum of their memory. The compiler and the check keep the cores busy by themselves, so in a big program little is lost. A small one has neither problem and isn't held back.
+- **Both bundles from one compile.** A build has no HMR code, so the browser's and the server's modules come out the same.
+
+Bundling the browser and the server at once was tried too: 2 s faster on a 16-core laptop, with 2 GB more. That's left alone.
+
+**Cost.** Worker threads load Angular's compiler each. A plugin that changes a module before this one makes it compile twice, and a changed component has the types checked twice. The program is what the tsconfig and the entries say, so a module only Vite knows of, such as a virtual one, is compiled by a compiler of its own, as before. `SharedAnalyzer` calls ng-analyze below its N-API surface, so a new Angular commit can break its build, which is where it would show. The threads write an entry of the output cache in place, without the rename: on a Mac, 10,000 entries of 12 kB took 1.0 s instead of 2.5 s. A torn one doesn't parse, and is a miss.
+
+**Revisit when** ngp generates code in Rust, or compiles on threads itself; when someone can measure it with two cores; or when Windows paths ([windows-paths.ts](../packages/vite-plugin-ngp/src/windows-paths.ts)) are translated for the shared analyzer.

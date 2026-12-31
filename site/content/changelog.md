@@ -16,6 +16,9 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Builds
 
+- **`vite build` compiles your app on several threads.** Angular's compiler is JavaScript and used to run on one core, one module at a time, for most of a large build. The plugin now compiles the whole program before Vite asks for it, on up to eight threads, and uses the result for the browser and the server bundle. @@NUMBERS@@ The output doesn't change. It needs four cores, and Windows and `engine: 'wasm'` build as before. [A production build compiles on several threads](how-it-works#a-production-build-compiles-on-several-threads)
+- A type error in an app of more than 1,000 files now stops the build before Vite bundles anything, instead of after.
+- A repeated build also reuses each module's type-check block, so it no longer makes them all again. TypeScript still checks the whole app every time. [Reusing output between builds](how-it-works#reusing-output-between-builds)
 - A cached build no longer reports NG8011 by slots a component used to have. The warning says that content won't land in its `<ng-content>` slot because a control flow block is in the way, and it depends on the other component's template. The output cache didn't look there: after an edit to that component's slots, `vite build` and Vitest kept the old warning, or left out a new one, until the file that uses it changed too. If your tsconfig makes the check an error, a build could pass that should have failed. The first build after the update compiles the app's modules again, since every cache key is new. [Reusing output between builds](how-it-works#reusing-output-between-builds)
 
 ### Performance
