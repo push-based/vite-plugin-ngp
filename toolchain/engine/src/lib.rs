@@ -59,8 +59,6 @@ struct Followed {
     fs: Arc<CachedFs>,
     tsconfig: PathBuf,
     program: Program,
-    /// From the last closures.
-    slots: closures::Slots,
 }
 
 impl Followed {
@@ -75,7 +73,7 @@ impl Followed {
         // What a specifier leads to can change with the resolver that Angular's version brings.
         let key = format!("{}\n{}", include_str!("../../versions.env"), tsconfig.display());
         let (program, found) = Program::read(&analyzer, &tsconfig, &fs, record, key, closed)?;
-        let followed = Self { analyzer, fs, tsconfig, program, slots: Default::default() };
+        let followed = Self { analyzer, fs, tsconfig, program };
         followed.forget();
         Some((followed, found))
     }
@@ -233,11 +231,26 @@ impl ProgramFiles {
                 followed.follow(replaced.into_iter().map(Edit::Content).collect());
             }
             followed.forget();
-            let closures = followed.program.closures(&mut followed.slots);
+            let closures = followed.program.closures();
             Some(Closures {
                 files: closures.iter().map(|(path, ..)| path.to_string()).collect(),
                 hashes: to_buffer(closures.iter().map(|(_, hash, _)| *hash).collect()),
                 reached: closures.iter().map(|(.., is_reached)| u8::from(*is_reached)).collect::<Vec<_>>().into(),
+            })
+        })
+    }
+
+    /// The closures that are another than in the last `closures`, by the edits since. Null when that
+    /// takes another look at every file.
+    #[napi(ts_return_type = "Promise<ChangedClosures | null>")]
+    pub fn changed_closures<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        let shared = self.shared.clone();
+        in_background(env, move || {
+            let State::Read(followed) = &mut *shared.state.lock().unwrap() else { return None };
+            let changed = followed.program.changed_closures()?;
+            Some(ChangedClosures {
+                files: changed.iter().map(|(path, _)| path.to_string()).collect(),
+                hashes: to_buffer(changed.iter().map(|(_, hash)| *hash).collect()),
             })
         })
     }
@@ -269,6 +282,13 @@ pub struct Closures {
     pub hashes: Buffer,
     /// 1 for each file the tsconfig's lead to, else 0.
     pub reached: Buffer,
+}
+
+/// Hashes as in `Closures`.
+#[napi(object)]
+pub struct ChangedClosures {
+    pub files: Vec<String>,
+    pub hashes: Buffer,
 }
 
 /// The hash of each file's content: zeros for one that can't be read. Null when one has changed since
