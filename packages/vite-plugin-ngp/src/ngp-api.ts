@@ -59,6 +59,8 @@ export interface ScopeDeclaration {
   selector?: string;
   /** A pipe's name in templates. */
   pipeName?: string;
+  /** A component's slots, where the analyzer knows them. */
+  ngContentSelectors?: string[] | null;
   /** The declaration as the file of the component's NgModule names it. */
   refInDeclaringModule?: Reference;
 }
@@ -127,13 +129,21 @@ export interface Analyzer {
    * `getMetadataForFile`. `updateFileContent` and `invalidateFiles` cancel a pass under way, which
    * then ends early without an error.
    */
-  analyzeOptimized(): AsyncIterable<{files: unknown[]}>;
+  analyzeOptimized(): AsyncIterable<{files: ProgramFile[]}>;
   /**
    * Not ngp's: `analyzeWhatsAsked` adds it. Analyzes files on the engine's threads, so that
    * `getMetadataForFile` doesn't have to do it on Node's. Safe beside edits and everything else.
    */
   analyzeFiles?(files: string[]): Promise<void>;
-  close(): void;
+  /** The one threads share (shared-analyzer.ts) resolves a promise once it has given its memory back. */
+  close(): void | Promise<void>;
+}
+
+/** A file the analyzer went through. */
+export interface ProgramFile {
+  filePath: string;
+  /** Whether a compile leaves the file as it is. Only the shared analyzer says. */
+  unchanged?: boolean;
 }
 
 export interface HybridCompiler {

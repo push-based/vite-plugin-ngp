@@ -8,6 +8,7 @@ mod cached_fs;
 mod program;
 mod record;
 mod scopes;
+mod shared;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
