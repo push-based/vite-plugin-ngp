@@ -15,6 +15,7 @@ import {createServer} from 'vite';
 import {NgpCompiler} from '../dist/compiler.js';
 import {ngp} from '../dist/index.js';
 import {nativeBindingPath} from '../dist/ngp-api.js';
+import {analyzeWhatsAsked, readProgram} from '../dist/program-files.js';
 import {build, copyFixture, toolchain} from './fixture.mjs';
 
 // Inside the repo, so that each app finds Angular in the repo's node_modules.
@@ -332,6 +333,31 @@ test('modules that ask for the same file at once share one answer, and an edit e
   await Promise.all([other, editing]);
   await save('libs/shared/shared.module.ts', without);
   await check();
+});
+
+test('closures that are asked for before an edit, and made after it, hide it from nobody', {skip}, async (t) => {
+  const {root} = await app(t, {files: ['src/main.ts']});
+  const binding = nativeBindingPath(toolchain);
+  const program = readProgram(binding, path.join(root, 'tsconfig.json'), path.join(root, 'cache/closures.program'));
+  // A restart asks for the closures as soon as the program is read. Here the engine's thread is slow.
+  const {promise: started, resolve: start} = Promise.withResolvers();
+  const first = Promise.all([program.read, started]).then(async () => {
+    const {files, hashes} = await program.files.closures([], []);
+    return new Map(files.map((file, i) => [file, hashes.toString('hex', i * 16, (i + 1) * 16)]));
+  });
+  const analyzer = analyzeWhatsAsked({setEntryPoints: async () => [], updateFileContent: async () => [], close() {}}, {...program, closures: first});
+  t.after(() => analyzer.close());
+  const highlight = path.join(root, 'libs/shared/highlight.ts');
+  const asked = analyzer.closures();
+  await sleep(100);
+  const content = APP['libs/shared/highlight.ts'].replace('[highlight]', '[marked]');
+  await analyzer.updateFileContent([{filePath: highlight, content}]);
+  start();
+  await Promise.all([asked, first]);
+  const now = (await analyzer.closures()).get(highlight);
+  assert.equal(now, (await analyzer.closures(true)).get(highlight));
+  await analyzer.updateFileContent([{filePath: highlight, content: APP['libs/shared/highlight.ts']}]);
+  assert.notEqual((await analyzer.closures()).get(highlight), now);
 });
 
 test('a template leads to a component nothing asked for', {skip}, async (t) => {

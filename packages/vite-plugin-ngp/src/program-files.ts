@@ -1,3 +1,4 @@
+import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {Declarations, type DeclarationsEngine, type HashedMetadata} from './declarations.js';
 import type {AnalysisResult, Analyzer, Closures as Hashes, FileUpdateType, ScannedImport} from './ngp-api.js';
@@ -64,6 +65,12 @@ function hashesOf({files, hashes}: Pick<Closures, 'files' | 'hashes'>): Map<stri
   return new Map(files.map((file, i) => [file, nthHash(hashes, i)]));
 }
 
+/** Null when the program can't be read. */
+async function closuresOf(program: ProgramFiles): Promise<Map<string, string> | null> {
+  const found = await program.closures!([], []);
+  return found && hashesOf(found);
+}
+
 /** What `first` has of each file, else `then`. */
 function lookUp(first: Map<string, string>, then: Map<string, string>): Hashes {
   const get = (file: string) => {
@@ -77,8 +84,10 @@ function lookUp(first: Map<string, string>, then: Map<string, string>): Hashes {
 export interface ReadingProgram {
   binding: Engine & Required<Pick<Engine, 'ProgramFiles'>>;
   files: ProgramFiles;
-  /** Never rejects: a program that can't be read has no entry points to give. */
-  read: Promise<void>;
+  /** Resolves to its entry points. Never rejects: a program that can't be read has none to give. */
+  read: Promise<string[] | null>;
+  /** The closures as they were then, if they're needed. */
+  closures: Promise<Map<string, string> | null> | null;
 }
 
 /**
@@ -87,14 +96,30 @@ export interface ReadingProgram {
  *
  * `record` is a file that keeps what was read, so the next start only looks at what changed since.
  * Null when the engine has no `ProgramFiles`: one built by an older toolchain.
+ *
+ * With `needsClosures` the engine goes on with those when an earlier start left a record. They too
+ * take nothing but the program, and the first module of a restarted server waits for them. In a first
+ * start nothing does, and the page's own work would share the processors with them.
  */
-export function readProgram(nativeBinding: string, tsconfig: string, record: string): ReadingProgram | null {
+export function readProgram(nativeBinding: string, tsconfig: string, record: string, needsClosures = false): ReadingProgram | null {
   const binding = createRequire(import.meta.url)(nativeBinding) as Engine;
   if (!binding.ProgramFiles) {
     return null;
   }
+  const isRestart = existsSync(record);
   const files = new binding.ProgramFiles(tsconfig, record);
-  return {binding: binding as ReadingProgram['binding'], files, read: files.read().catch(() => files.close())};
+  // Asked for before the closures are, which hold the program while they're made: this call would
+  // keep Node's thread waiting for them.
+  const read = files.read().then(
+    () => files.entryPoints(),
+    () => (files.close(), null),
+  );
+  return {
+    binding: binding as ReadingProgram['binding'],
+    files,
+    read,
+    closures: needsClosures && isRestart && files.closures ? read.then(() => closuresOf(files)).catch(() => null) : null,
+  };
 }
 
 /**
@@ -203,15 +228,14 @@ const FILES_AT_ONCE = 10;
  *
  * Resolves the analyzer's questions as before, entry points and all, when the program can't be read.
  */
-export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, read}: ReadingProgram, options: Record<string, unknown> = {}): Analyzer {
+export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, read, closures: first}: ReadingProgram, options: Record<string, unknown> = {}): Analyzer {
   /** What each file's metadata is, as far as it's made, until the next edit: that can change any file's. */
   const prepared = new Map<string, {hashed: HashedMetadata} | {answer: AnalysisResult}>();
   /** What the engine's threads are asked for. Many modules use the same few files, at the same time. */
   const asking = new Map<string, Promise<void>>();
   /** Makes the current entry points the analyzer's, at once. Resolves to the files that makes stale. */
-  const setEntryPoints = async (): Promise<string[]> => {
+  const setEntryPoints = async (files = program.entryPoints()): Promise<string[]> => {
     prepared.clear();
-    const files = program.entryPoints();
     return files ? analyzer.setEntryPoints(files) : [];
   };
   // Closed, it has no entry points to give, and the analyzer keeps the tsconfig's.
@@ -224,7 +248,12 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
   };
   const threads = new Threads();
   /** The last closures of the whole program. */
-  let closures: Promise<Map<string, string> | null> = Promise.resolve(null);
+  let closures = first ?? Promise.resolve(null);
+  /**
+   * The last question about them. One waits for the other: the engine says what changed since the
+   * closures it made last, and its threads can make them in another order than they were asked for.
+   */
+  let question: Promise<unknown> = closures;
   // ngp's class around the engine's `Analyzer`, which it keeps in a field that's private to its types.
   const engine = (analyzer as {analyzer?: object}).analyzer;
   const isShared = binding.SharedAnalyzer !== undefined && engine instanceof binding.SharedAnalyzer;
@@ -279,12 +308,16 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       ? {
           async closures(isThorough = false) {
             await ready;
-            const changed = isThorough ? null : await program.changedClosures?.();
-            if (!changed) {
-              closures = program.closures!([], []).then((found) => found && hashesOf(found));
-            }
-            const all = await closures;
-            return all && lookUp(changed ? hashesOf(changed) : new Map(), all);
+            const answer = question.then(async () => {
+              const changed = isThorough ? null : await program.changedClosures?.();
+              if (!changed) {
+                closures = closuresOf(program);
+              }
+              const all = await closures;
+              return all && lookUp(changed ? hashesOf(changed) : new Map(), all);
+            });
+            question = answer.catch(() => {});
+            return answer;
           },
           async hashFiles(files: string[], unlessSince: number | null) {
             const hashes = files.length > 0 ? await binding.hashFiles!(files, unlessSince) : Buffer.alloc(0);
