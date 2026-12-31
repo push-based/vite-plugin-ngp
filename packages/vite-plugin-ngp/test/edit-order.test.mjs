@@ -215,6 +215,11 @@ test('a page gets its update after another page has loaded the component', async
   assert.equal(await page.fetch({...update, timestamp: update.timestamp + 1}), '');
 });
 
+test('a page can ask for the update of a component named error', async (t) => {
+  const page = await serve(t, {'app.ts': component('App', 'app-root', `template: ''`)});
+  assert.equal(await request(page.server, '/@ng/component?c=error'), '');
+});
+
 test('a type-check block comes back as it was when an edit is undone', async (t) => {
   const x = (isSignal) => component('X', 'app-x', `template: ''`, isSignal ? ' label = input<string>(); ' : ' @Input() label?: string; ');
   const page = await serve(t, {'app.ts': component('App', 'app-root', `template: ''`), 'f.ts': component('F', 'app-f', `imports: [X], template: '<app-x [label]="l" />'`, ` l = ''; `, `import {X} from './x';\n`), 'x.ts': x(false)});

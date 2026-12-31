@@ -386,7 +386,7 @@ function unescape(text: string): string {
   );
 }
 
-function isComponentStylesheet(mod: EnvironmentModuleNode): boolean {
+export function isComponentStylesheet(mod: EnvironmentModuleNode): boolean {
   const query = mod.url.split('?')[1];
   return query !== undefined && new URLSearchParams(query).has('ngcomp');
 }
