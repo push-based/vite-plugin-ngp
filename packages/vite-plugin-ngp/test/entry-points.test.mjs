@@ -83,17 +83,19 @@ async function app(t, config, files = APP) {
     fs.rmSync(root, {recursive: true});
   });
   const sources = () => fs.globSync('{src,libs}/**/*.ts', {cwd: root}).sort();
-  const outputs = async (compiler) => {
+  const outputs = async (compiler, checksFirst = false) => {
     const found = {};
+    const block = async (full) => (await compiler.typeCheckBlocks([full])).get(full);
     for (const file of sources()) {
       const full = path.join(root, file);
       const metadata = await compiler.metadata(full);
+      const before = checksFirst && (await block(full));
       found[file] = {
         // Ids are handed out in the order the engine meets files.
         metadata: JSON.parse(JSON.stringify(metadata, everything)),
         owners: metadata.classes.map((cls) => (cls.component ?? cls.directive ?? cls.pipe)?.declaringNgModule?.filePath ?? null),
         output: await compiler.transform(full, fs.readFileSync(full, 'utf8')),
-        block: (await compiler.typeCheckBlocks([full])).get(full),
+        block: checksFirst ? before : await block(full),
       };
     }
     return found;
@@ -101,7 +103,8 @@ async function app(t, config, files = APP) {
   /** `few` against a new compiler. Resolves to the NgModule file of each class, by file. */
   const check = async () => {
     const fresh = await open(undefined);
-    const [actual, expected] = [await outputs(few), await outputs(fresh)];
+    // `few` checks a module with the block its compile made, and `fresh` with one made for the check.
+    const [actual, expected] = [await outputs(few), await outputs(fresh, true)];
     fresh.close();
     assert.deepEqual(actual, expected);
     // As much analyzed as `few`, for the next edit.
@@ -256,6 +259,81 @@ test('an edit made while the program is read counts', {skip}, async (t) => {
   // Nothing has been asked yet, so nothing has waited for the program.
   await save('src/main.ts', `import './unreached.module';\n${APP['src/main.ts']}`);
   assert.deepEqual((await check())['src/alone.ts'], ['unreached.module.ts']);
+});
+
+test('an edit that comes in while a file compiles leaves nothing of the file as it was', {skip}, async (t) => {
+  const {few, root, save, check} = await app(t, {files: ['src/main.ts']});
+  const file = path.join(root, 'src/legacy.component.ts');
+  const original = APP['src/legacy.component.ts'];
+  for (let step = 0; step < 12; step++) {
+    const [before, after] = [`{{ missing${step} }}`, `{{ found${step} }}`].map((text) => original.replace('{{ missing }}', text));
+    await save('src/legacy.component.ts', before);
+    const compiling = few.transform(file, before);
+    // The compile gets a little further each time before the edit.
+    for (let i = 0; i < step * 2; i++) await new Promise((resolve) => setImmediate(resolve));
+    await save('src/legacy.component.ts', after);
+    await compiling;
+    assert.match(JSON.stringify(await few.metadata(file)), new RegExp(`found${step}\\b`), `step ${step}`);
+    assert.match((await few.typeCheckBlocks([file])).get(file), new RegExp(`found${step}\\b`), `step ${step}`);
+  }
+  await check();
+});
+
+test('metadata prepared before an edit to another file is not what the file gets', {skip}, async (t) => {
+  const {few, root, save, check} = await app(t, {files: ['src/main.ts']});
+  const file = path.join(root, 'libs/shared/highlight.ts');
+  const owner = async () => (await few.analyzer.getMetadataForFile(file)).classes[0].directive.declaringNgModule;
+  const module = APP['libs/shared/shared.module.ts'];
+  const without = module.replace('declarations: [Highlight], exports: [Highlight]', '');
+
+  await few.analyzer.prepareMetadata(file);
+  await save('libs/shared/shared.module.ts', without);
+  assert.equal(await owner(), undefined, 'ready before the edit');
+  // Asked for in the same tick as the edit, and each started first once.
+  const preparing = few.analyzer.prepareMetadata(file);
+  await save('libs/shared/shared.module.ts', module);
+  await preparing;
+  assert.ok(await owner(), 'started before the edit');
+  const saving = save('libs/shared/shared.module.ts', without);
+  await few.analyzer.prepareMetadata(file);
+  await saving;
+  assert.equal(await owner(), undefined, 'started after the edit');
+  await check();
+});
+
+test('modules that ask for the same file at once share one answer, and an edit ends that', {skip}, async (t) => {
+  const {few, root, save, check} = await app(t, {files: ['src/main.ts']});
+  const {Declarations} = createRequire(import.meta.url)(nativeBindingPath(toolchain));
+  const requests = [];
+  const {hash} = Declarations.prototype;
+  Declarations.prototype.hash = function (analyzer, file) {
+    requests.push(path.relative(root, file));
+    return hash.call(this, analyzer, file);
+  };
+  t.after(() => (Declarations.prototype.hash = hash));
+
+  const file = path.join(root, 'libs/shared/highlight.ts');
+  const ask = async () => {
+    await few.analyzer.prepareMetadata(file);
+    return few.analyzer.getMetadataForFile(file);
+  };
+  const owner = (metadata) => metadata.classes[0].directive.declaringNgModule;
+  const answers = await Promise.all([ask(), ask(), ask()]);
+  answers.push(await ask());
+  assert.deepEqual(requests, ['libs/shared/highlight.ts']);
+  assert.ok(owner(answers[0]));
+  for (const answer of answers) assert.equal(answer, answers[0]);
+
+  // The edit waits for a request under way, and who asks in the meantime waits for the edit.
+  const other = few.analyzer.prepareMetadata(path.join(root, 'src/app.ts'));
+  while (requests.length < 2) await null;
+  const module = path.join(root, 'libs/shared/shared.module.ts');
+  const without = APP['libs/shared/shared.module.ts'].replace('declarations: [Highlight], exports: [Highlight]', '');
+  const editing = few.analyzer.updateFileContent([{filePath: module, content: without}]);
+  assert.equal(owner(await ask()), undefined);
+  await Promise.all([other, editing]);
+  await save('libs/shared/shared.module.ts', without);
+  await check();
 });
 
 test('a template leads to a component nothing asked for', {skip}, async (t) => {

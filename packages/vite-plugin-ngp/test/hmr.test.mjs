@@ -32,9 +32,31 @@ export class App {
 }
 `;
 const TEMPLATE = (field, text = 'Count') => `<p>${text}: {{ ${field}() }}</p>\n`;
+const BADGE = "import {Component} from '@angular/core';\n\n@Component({selector: 'app-badge', templateUrl: './badge.html'})\nexport class Badge {}\n";
+const HEIR = `import {Component} from '@angular/core';
+import {NgTemplateOutlet} from '@angular/common';
+import {Base} from './base';
+
+@Component({selector: 'app-heir', imports: [NgTemplateOutlet], templateUrl: './heir.html'})
+export class Heir extends Base {}
+`;
+const HEIR_TEMPLATE = (label) => `<ng-template #row let-size="size">{{ size }}</ng-template>
+<ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{size: 2}" />
+<p>${label}: {{ total }}</p>
+`;
+const CARD = "import {Component} from '@angular/core';\n\n@Component({selector: 'app-card', templateUrl: './card.html'})\nexport class Card {}\n";
+const INLINE = (cls) => `import {Component} from '@angular/core';\n\n@Component({selector: 'app-inline', template: '<p class="${cls}">inline</p>'})\nexport class Inline {}\n`;
+const STYLED = "import {Component} from '@angular/core';\n\n@Component({selector: 'app-styled', templateUrl: './styled.html', styleUrl: './styled.css'})\nexport class Styled {}\n";
+/**
+ * The files each stylesheet lists as its dependencies: a global one, and a component's own, as
+ * one that imports Tailwind's utilities for a shadow root does.
+ */
+const SCANNED = {'scanned.css': ['card.html', 'inline.ts', 'styled.html'], 'styled.css': ['styled.html']};
 
 let root;
 let server;
+/** The name the dev server serves `styled.css` under. */
+let stylesheet;
 /** Everything the plugin and Vite sent over the client's HMR channel. */
 let sent = [];
 /** The plugin's debug log: one line per compile, and one per template update with its timings. */
@@ -65,6 +87,22 @@ before(async () => {
   );
   await fs.writeFile(path.join(root, 'src/app.ts'), COMPONENT('count'));
   await fs.writeFile(path.join(root, 'src/app.html'), TEMPLATE('count'));
+  // A component of its own, and a module that imports it the way a lazy route's component would:
+  // the page loads it only after an edit has updated the component in place.
+  await fs.writeFile(path.join(root, 'src/badge.ts'), BADGE);
+  await fs.writeFile(path.join(root, 'src/badge.html'), '<b>one</b>\n');
+  await fs.writeFile(path.join(root, 'src/lazy.ts'), "import {Badge} from './badge';\n\nexport const lazy = Badge;\n");
+  await fs.writeFile(path.join(root, 'src/card.ts'), CARD);
+  await fs.writeFile(path.join(root, 'src/card.html'), '<p>card</p>\n');
+  // What its template reads is in another file: a member of its base class, and a directive's context.
+  await fs.writeFile(path.join(root, 'src/base.ts'), 'export class Base {\n  total = 1;\n}\n');
+  await fs.writeFile(path.join(root, 'src/heir.ts'), HEIR);
+  await fs.writeFile(path.join(root, 'src/heir.html'), HEIR_TEMPLATE('one'));
+  await fs.writeFile(path.join(root, 'src/inline.ts'), INLINE('a'));
+  await fs.writeFile(path.join(root, 'src/scanned.css'), 'p {}\n');
+  await fs.writeFile(path.join(root, 'src/styled.ts'), STYLED);
+  await fs.writeFile(path.join(root, 'src/styled.html'), '<p>styled</p>\n');
+  await fs.writeFile(path.join(root, 'src/styled.css'), 'p { color: red; }\n');
 
   server = await createServer({
     root,
@@ -73,11 +111,11 @@ before(async () => {
     logLevel: 'silent',
     // No type-check: nothing here looks at it, and it would run tsgo on every core 300 ms after
     // each edit, next to the watcher and the timings this suite checks.
-    plugins: [ngp({toolchain, typeCheck: false})],
+    plugins: [ngp({toolchain, typeCheck: false}), scanner()],
     server: {middlewareMode: true, ws: false},
   });
   // Edits made before the watcher has seen the files would go unreported.
-  await until(() => server.watcher.getWatched()[path.join(root, 'src')]?.includes('app.html'));
+  await until(() => ['app.html', 'badge.html', 'card.html', 'heir.html', 'styled.html'].every((f) => server.watcher.getWatched()[path.join(root, 'src')]?.includes(f)));
   const hot = server.environments.client.hot;
   const send = hot.send.bind(hot);
   hot.send = (payload, ...rest) => {
@@ -86,7 +124,35 @@ before(async () => {
   };
   // Puts the component in the client's module graph, as a page load would.
   await server.environments.client.transformRequest('/src/app.ts');
+  await server.environments.client.transformRequest('/src/badge.ts');
+  for (const url of ['/src/card.ts', '/src/heir.ts', '/src/inline.ts', '/src/scanned.css']) {
+    await server.environments.client.transformRequest(url);
+  }
+  // The component's stylesheet, as its <link> asks for it: under its flat name, with the
+  // component's encapsulation id, and `direct` from Vite for a request that wants CSS.
+  const styled = await server.environments.client.transformRequest('/src/styled.ts');
+  stylesheet = /styled\.ngp-[0-9a-f]{8}\.css/.exec(styled.code)[0];
+  await server.environments.client.transformRequest(`/${stylesheet}?direct&ngcomp=ng-c123456&e=0`);
 });
+
+/**
+ * Stands in for Tailwind, which lists every file it scans for class names as a dependency of the
+ * stylesheet, so the stylesheet is built again when one changes. Vite makes each an import of it.
+ */
+function scanner() {
+  return {
+    name: 'test:scanner',
+    transform(code, id) {
+      const scanned = SCANNED[path.basename(id.split('?')[0])];
+      if (scanned) {
+        for (const file of scanned) {
+          this.addWatchFile(path.join(root, 'src', file));
+        }
+        return code;
+      }
+    },
+  };
+}
 
 after(async () => {
   process.stderr.write = stderrWrite;
@@ -98,6 +164,10 @@ after(async () => {
 
 const updates = () => sent.filter((p) => p.type === 'custom' && p.event === 'angular:component-update');
 const reloads = () => sent.filter((p) => p.type === 'full-reload');
+/** The component stylesheets the plugin reloaded, by name, one list per update. */
+const styleUpdates = () => sent.filter((p) => p.type === 'custom' && p.event === 'angular:stylesheet-update').map((p) => p.data.names);
+/** The modules Vite itself updated, by path. */
+const viteUpdates = () => sent.filter((p) => p.type === 'update').flatMap((p) => p.updates.map((u) => u.path));
 /** How long the plugin's last template update waited for the rest of its save, from its log. */
 function lastWait() {
   const line = logged.findLast((l) => l.startsWith('vite-plugin-ngp hmr '));
@@ -134,9 +204,10 @@ function served(id) {
       getHeader: (name) => headers[name],
       setHeader: (name, value) => (headers[name] = value),
       once: (_event, listener) => (onClose = listener),
-      end: (body) => {
+      end: (body, sent) => {
         resolve(body);
         onClose?.();
+        sent?.();
       },
     };
     const req = {url: `/src/@ng/component?c=${id}`, method: 'GET', headers: {}};
@@ -153,6 +224,74 @@ test('a template-only edit updates the component in place', async () => {
   await write('app.html', TEMPLATE('count', 'Total'));
   await settle(() => updates().length > 0);
   assert.deepEqual(updates().map((p) => decodeURIComponent(p.data.id)), ['src/app.ts@App']);
+  assert.equal(reloads().length, 0);
+});
+
+test('a module the page imports after an in-place update imports the same copy of the component', async () => {
+  sent = [];
+  await write('badge.html', '<b>two</b>\n');
+  await settle(() => updates().length > 0);
+  assert.deepEqual(updates().map((p) => decodeURIComponent(p.data.id)), ['src/badge.ts@Badge']);
+  // The page patched the module it has. A later import that names it by another URL, as Vite's
+  // ?t= for an HMR update does, makes the browser run the file again: a second Badge class, which
+  // later edits don't reach (issue 281).
+  const lazy = (await server.environments.client.transformRequest('/src/lazy.ts')).code;
+  assert.match(lazy, /from "\/src\/badge\.ts"/);
+  assert.doesNotMatch(lazy, /badge\.ts\?t=/);
+  // A full load still gets the edit.
+  assert.match((await server.environments.client.transformRequest('/src/badge.ts')).code, /two/);
+});
+
+/**
+ * Fetches each update as a page does, a little late. Resolves to the stylesheets Vite had updated by
+ * then: none, since making one would keep the page waiting for the template.
+ */
+async function fetchLate() {
+  await until(() => updates().length > 0);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const early = viteUpdates();
+  for (const {data} of updates()) await served(data.id);
+  return early;
+}
+
+test('a template edit updates in place, and then a stylesheet that scans the template', async () => {
+  sent = [];
+  await write('card.html', '<p class="p-8">card</p>\n');
+  assert.deepEqual(await fetchLate(), []);
+  await settle(() => updates().length > 0 && viteUpdates().length > 0);
+  assert.deepEqual(updates().map((p) => decodeURIComponent(p.data.id)), ['src/card.ts@Card']);
+  // Tailwind builds its CSS from the class names in the files it scans: without this the new
+  // class has no style until a reload (issue 282).
+  assert.deepEqual(viteUpdates(), ['/src/scanned.css']);
+  assert.equal(reloads().length, 0);
+});
+
+test('an inline template edit updates in place, and then a stylesheet that scans the file', async () => {
+  sent = [];
+  await write('inline.ts', INLINE('p-8'));
+  assert.deepEqual(await fetchLate(), []);
+  await settle(() => updates().length > 0 && viteUpdates().length > 0);
+  assert.deepEqual(updates().map((p) => decodeURIComponent(p.data.id)), ['src/inline.ts@Inline']);
+  assert.deepEqual(viteUpdates(), ['/src/scanned.css']);
+  assert.equal(reloads().length, 0);
+});
+
+test('a stylesheet that scans a template is updated without a page to fetch the template', async () => {
+  sent = [];
+  await write('card.html', '<p class="p-9">card</p>\n');
+  await settle(() => viteUpdates().length > 0);
+  assert.deepEqual(viteUpdates(), ['/src/scanned.css']);
+});
+
+test('a template edit reloads the <link>s of a component stylesheet that scans it', async () => {
+  sent = [];
+  await write('styled.html', '<p class="p-8">styled</p>\n');
+  await settle(() => updates().length > 0 && styleUpdates().length > 0 && viteUpdates().length > 0);
+  assert.deepEqual(updates().map((p) => decodeURIComponent(p.data.id)), ['src/styled.ts@Styled']);
+  // The plugin reloads a component stylesheet's <link>s itself (decision 34), and takes it off
+  // Vite's list: Vite's own update drops the query, and the stylesheet's scoping with it.
+  assert.deepEqual(styleUpdates(), [[stylesheet]]);
+  assert.deepEqual(viteUpdates(), ['/src/scanned.css']);
   assert.equal(reloads().length, 0);
 });
 
@@ -306,6 +445,20 @@ test('a template that reads only what the class has sends its update without wai
   await settle(() => updates().length > 0);
   assert.equal(updates().length, 1);
   assert.ok(lastWait() < 5, `waited ${lastWait()} ms for a class change the template doesn't need`);
+});
+
+test('a template that reads what it read before sends its update without waiting, wherever that is declared', async () => {
+  // As a page has it: a late report of a file written before the server started can have dropped it.
+  await server.environments.client.transformRequest('/src/heir.ts');
+  for (const label of ['two', 'three']) {
+    sent = [];
+    await write('heir.html', HEIR_TEMPLATE(label));
+    // At once: on macOS the watcher's own report can take the whole window.
+    reportAgain('heir.html');
+    await settle(() => updates().length > 0);
+    assert.equal(updates().length, 1);
+    assert.ok(lastWait() < 5, `waited ${lastWait()} ms for '${label}'`);
+  }
 });
 
 test('a template that reads a member the class lacks waits for the class of its save', async () => {

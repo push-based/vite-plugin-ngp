@@ -38,7 +38,7 @@ export class OutputCache {
    */
   constructor(
     readonly dir: string,
-    private readonly scope: string,
+    readonly scope: string,
   ) {}
 
   /** Whether there's an entry, without counting it as a hit or a miss. */
@@ -175,6 +175,46 @@ export class OutputCache {
 }
 
 /**
+ * Entries of which the cache keeps only those the last build used. It's for a build's chunks: they're
+ * megabytes each, and most edits make a new one of the largest.
+ */
+export class LastUsedEntries {
+  private readonly used = new Set<string>();
+
+  /** `name` says whose they are, such as one environment of one project. */
+  constructor(
+    private readonly cache: OutputCache,
+    private readonly name: readonly unknown[],
+  ) {}
+
+  /** `OutputCache.reuse`, without waiting for a new entry to be written. */
+  async reuse<T>(parts: readonly unknown[], compute: () => Promise<T>): Promise<T> {
+    const key = this.cache.key(parts);
+    this.used.add(key);
+    const hit = await this.cache.get<{result: T}>(key);
+    if (hit) {
+      return hit.result;
+    }
+    const result = await compute();
+    this.cache.putLater(key, {result});
+    return result;
+  }
+
+  /** At the end of a build: deletes what the last one used and this one didn't. */
+  async removeOthers(): Promise<void> {
+    await this.cache.settled();
+    const list = this.cache.key(this.name);
+    const before = (await this.cache.get<string[]>(list)) ?? [];
+    const gone = before.filter((key) => !this.used.has(key));
+    if (gone.length > 0 || before.length !== this.used.size) {
+      await Promise.all(gone.map((key) => this.cache.remove(key)));
+      await this.cache.put(list, [...this.used]);
+    }
+    this.used.clear();
+  }
+}
+
+/**
  * `value` as JSON, without what differs between runs of the same code: the ids ngp's analyzer
  * hands out in the order it meets files and symbols (`fileId`, `symbolId`), and every span, which
  * follows from the module's own code, already in the key.
@@ -253,6 +293,11 @@ function pluginId(): string {
     }
   }
   return hash.digest('hex');
+}
+
+/** The version of a package this plugin uses, for the key of what that package made. */
+export function packageVersion(name: string): string {
+  return (createRequire(import.meta.url)(`${name}/package.json`) as {version: string}).version;
 }
 
 /**

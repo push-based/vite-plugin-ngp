@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module';
-import {Declarations, type DeclarationsEngine} from './declarations.js';
-import type {Analyzer, FileUpdateType, ScannedImport} from './ngp-api.js';
+import {Declarations, type DeclarationsEngine, type HashedMetadata} from './declarations.js';
+import type {AnalysisResult, Analyzer, FileUpdateType, ScannedImport} from './ngp-api.js';
 
 /**
  * Which files of the program can declare an NgModule, as the native engine reads them
@@ -39,10 +39,21 @@ interface Engine extends DeclarationsEngine {
   ProgramFiles?: new (tsconfig: string, record: string) => ProgramFiles;
   /** `imports` gives each import once, and null for a file that has to be read. */
   ProgramScan?: new (program: ProgramFiles, isVerbatim: boolean, paths: string[]) => {imports(file: string): ScannedImport[] | null};
+  /** 16 bytes for each file's content, zeros for one that isn't there. Null when one has changed since. */
+  hashFiles?(files: string[], unlessSince: number | null): Promise<Buffer | null>;
   /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
   /** Gives the system back the memory the engine has freed. An older toolchain's has none. */
   trim?(): Promise<void>;
+}
+
+/** Of 16 bytes, in hexadecimal digits. */
+const HASH = 32;
+/** For what can't be told or read. */
+export const NO_HASH = '0'.repeat(HASH);
+
+export function nthHash(hashes: Buffer, i: number): string {
+  return hashes.toString('hex', (i * HASH) / 2, ((i + 1) * HASH) / 2);
 }
 
 /** The program that `readProgram` started to read. */
@@ -69,8 +80,53 @@ export function readProgram(nativeBinding: string, tsconfig: string, record: str
   return {binding: binding as ReadingProgram['binding'], files, read: files.read().catch(() => files.close())};
 }
 
-/** Each is looked up on Node's thread before the engine takes over, so a page's requests come between. */
-const FILES_AT_ONCE = 200;
+/**
+ * Keeps edits apart from what the engine's threads analyze. The analyzer lets go of a request when
+ * an edit comes in and starts it again after, but what the request had already started runs on, and
+ * can leave its answer about the file as it was behind the edit, for good.
+ *
+ * So an edit waits for the requests under way, and those that come after it wait for the edit.
+ */
+class Threads {
+  private readonly working = new Set<Promise<void>>();
+  /** The last of the edits that wait. */
+  private waiting: Promise<unknown> | null = null;
+
+  /** Resolves once no edit waits. What's read before anything else is awaited is as they left it. */
+  async edited(): Promise<void> {
+    while (this.waiting) {
+      await this.waiting;
+    }
+  }
+
+  async work(start: () => Promise<void>): Promise<void> {
+    await this.edited();
+    const work = start().finally(() => this.working.delete(work));
+    this.working.add(work);
+    return work;
+  }
+
+  /** Makes the edit at once when nothing is under way. */
+  edit<T>(make: () => Promise<T>): Promise<T> {
+    if (!this.waiting && this.working.size === 0) {
+      return make();
+    }
+    const made = Promise.allSettled([this.waiting, ...this.working]).then(make);
+    const waiting = made.then(
+      () => {},
+      () => {},
+    ).then(() => {
+      if (this.waiting === waiting) {
+        this.waiting = null;
+      }
+    });
+    this.waiting = waiting;
+    return made;
+  }
+}
+
+/** Few, since an edit waits for them, and so do a page's requests while Node's thread looks each up. */
+const FILES_AT_ONCE = 10;
 
 /**
  * `analyzer`, made to analyze what it's asked about instead of the whole program, with the same
@@ -87,8 +143,13 @@ const FILES_AT_ONCE = 200;
  * Resolves the analyzer's questions as before, entry points and all, when the program can't be read.
  */
 export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, read}: ReadingProgram, options: Record<string, unknown> = {}): Analyzer {
+  /** What each file's metadata is, as far as it's made, until the next edit: that can change any file's. */
+  const prepared = new Map<string, {hashed: HashedMetadata} | {answer: AnalysisResult}>();
+  /** What the engine's threads are asked for. Many modules use the same few files, at the same time. */
+  const asking = new Map<string, Promise<void>>();
   /** Makes the current entry points the analyzer's, at once. Resolves to the files that makes stale. */
   const setEntryPoints = async (): Promise<string[]> => {
+    prepared.clear();
     const files = program.entryPoints();
     return files ? analyzer.setEntryPoints!(files) : [];
   };
@@ -96,9 +157,11 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
   const ready = read.then(setEntryPoints).then(() => {}, () => program.close());
   /** Both sides take an edit in the same tick, so no question is answered between the two. */
   const follow = async (stale: Promise<string[]>, changed: boolean): Promise<string[]> => {
+    prepared.clear();
     const more = changed ? setEntryPoints() : [];
     return [...(await stale), ...(await more)];
   };
+  const threads = new Threads();
   // ngp's class around the engine's `Analyzer`, which it keeps in a field that's private to its types.
   const engine = (analyzer as {analyzer?: object}).analyzer;
   const declarations = binding.Declarations && engine instanceof binding.Analyzer ? new Declarations(binding as Required<Engine>) : null;
@@ -110,7 +173,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
         return;
       }
       for (let i = 0; i < files.length && !closed; i += FILES_AT_ONCE) {
-        await binding.analyzeFiles(engine, files.slice(i, i + FILES_AT_ONCE));
+        await threads.work(() => binding.analyzeFiles(engine, files.slice(i, i + FILES_AT_ONCE)));
       }
     },
     async scanImports(followsPaths) {
@@ -121,13 +184,62 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       const scan = new binding.ProgramScan(program, options['verbatimModuleSyntax'] === true, followsPaths ? Object.keys(options['paths'] ?? {}) : []);
       return (file) => scan.imports(file);
     },
+    async prepareMetadata(file) {
+      await ready;
+      if (closed || !declarations) {
+        return asked.analyzeFiles!([file]);
+      }
+      // An answer from before an edit that waits isn't one to share.
+      await threads.edited();
+      if (prepared.has(file)) {
+        return;
+      }
+      let request = asking.get(file);
+      if (!request) {
+        request = threads
+          .work(async () => {
+            const hashed = await declarations.hash(engine!, file);
+            if (hashed) {
+              prepared.set(file, {hashed});
+            }
+          })
+          .finally(() => asking.delete(file));
+        asking.set(file, request);
+      }
+      await request;
+    },
+    ...(binding.hashFiles && program.closures && program.isOlderThan
+      ? {
+          async closures() {
+            await ready;
+            const found = await program.closures!([], []);
+            return found && new Map(found.files.map((file, i) => [file, nthHash(found.hashes, i)] as const).filter(([, hash]) => hash !== NO_HASH));
+          },
+          async hashFiles(files: string[], unlessSince: number | null) {
+            const hashes = files.length > 0 ? await binding.hashFiles!(files, unlessSince) : Buffer.alloc(0);
+            return hashes && files.map((_, i) => nthHash(hashes, i));
+          },
+          isOlderThan: (time: number) => program.isOlderThan!(time),
+        }
+      : {}),
     async getMetadataForFile(file) {
       await ready;
-      return declarations ? declarations.metadata(engine!, file) : analyzer.getMetadataForFile(file);
+      if (!declarations) {
+        return analyzer.getMetadataForFile(file);
+      }
+      const known = prepared.get(file);
+      if (known && 'answer' in known) {
+        return known.answer;
+      }
+      const answer = (known && declarations.hashed(known.hashed)) ?? declarations.metadata(engine!, file);
+      if (answer) {
+        prepared.set(file, {answer});
+      }
+      return answer;
     },
     trim: async () => binding.trim?.(),
-    updateFileContent: (updates) => follow(analyzer.updateFileContent(updates), program.updateFileContent(updates)),
-    invalidateFiles: (updates) => follow(analyzer.invalidateFiles(updates), program.invalidateFiles(updates)),
+    updateFileContent: (updates) => threads.edit(() => follow(analyzer.updateFileContent(updates), program.updateFileContent(updates))),
+    invalidateFiles: (updates) => threads.edit(() => follow(analyzer.invalidateFiles(updates), program.invalidateFiles(updates))),
     async getTsFileForTemplate(template) {
       await ready;
       const known = await analyzer.getTsFileForTemplate(template);
@@ -135,9 +247,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
         return known;
       }
       // The analyzer knows a template from analyzing its component, which nothing may have asked for.
-      for (const file of program.ownersOfTemplate(template)) {
-        await analyzer.getMetadataForFile(file);
-      }
+      await asked.analyzeFiles!(program.ownersOfTemplate(template));
       return analyzer.getTsFileForTemplate(template);
     },
     close() {

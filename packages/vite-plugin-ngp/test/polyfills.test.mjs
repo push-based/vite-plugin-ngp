@@ -41,6 +41,52 @@ test('zone.js apps: zone.js loads first and tracks async code, in the build', as
   assert.ok(!/\basync\s*(function\b|\(|[\w$]+\s*\()/.test(code), 'no async functions left');
 });
 
+test('zone.js apps: a repeated build reuses the chunks it rewrote, and keeps no others', async () => {
+  const root = await copyFixture('ng-build-app', 'zone-again');
+  const output = async () => (await readOutput(path.join(root, 'dist'))).sort((a, b) => a.name.localeCompare(b.name));
+  const cache = path.join(root, '.vite/vite-plugin-ngp/cache');
+  /** The rewritten chunks in the cache: nothing else holds the app's own text after bundling. */
+  const chunks = async () => {
+    const found = [];
+    for (const name of await fs.readdir(cache, {recursive: true})) {
+      const {result} = name.endsWith('.json') ? JSON.parse(await fs.readFile(path.join(cache, name), 'utf8')) : {};
+      if (result && Object.keys(result).join() === 'code,map' && result.code.includes('__async')) {
+        found.push(path.join(cache, name));
+      }
+    }
+    return found.sort();
+  };
+  const options = {polyfills: ['zone.js'], ssr: true};
+  await build(root, options);
+  const first = await output();
+  const kept = await chunks();
+  assert.ok(kept.length >= 2, `both bundles have rewritten chunks in the cache, found ${kept.length}`);
+
+  await build(root, options);
+  assert.deepEqual(await output(), first);
+  assert.deepEqual(await chunks(), kept);
+
+  // Every chunk that comes from the cache says so.
+  const originals = new Map(await Promise.all(kept.map(async (file) => [file, await fs.readFile(file, 'utf8')])));
+  for (const [file, json] of originals) {
+    const entry = JSON.parse(json);
+    entry.result.code += '\nglobalThis.__fromCache = 1;\n';
+    await fs.writeFile(file, JSON.stringify(entry));
+  }
+  await build(root, options);
+  assert.match((await output()).map((f) => f.content).join('\n'), /__fromCache/);
+  await Promise.all([...originals].map(([file, json]) => fs.writeFile(file, json)));
+
+  // An edit makes new chunks, and those they replace go.
+  const app = path.join(root, 'src/app.ts');
+  await fs.writeFile(app, `${await fs.readFile(app, 'utf8')}\nexport const later = async () => {\n  await null;\n  document.title = 'edited';\n};\n(globalThis as {later?: unknown}).later = later;\n`);
+  await build(root, options);
+  assert.match((await output()).map((f) => f.content).join('\n'), /edited/);
+  const edited = await chunks();
+  assert.equal(edited.length, kept.length);
+  assert.notDeepEqual(edited, kept);
+});
+
 test('zone.js apps: a server entry named in `ssr` gets zone.js/node without listing it in `entries`', async () => {
   const root = await copyFixture('ng-build-app', 'zone-custom-server-entry');
   await fs.rename(path.join(root, 'src/main.server.ts'), path.join(root, 'src/server.ts'));
