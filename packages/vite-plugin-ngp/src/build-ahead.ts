@@ -122,7 +122,8 @@ export class AheadProgram {
       () => {},
     );
     // The compiler and the check are done, and their memory is back with the system.
-    void Promise.allSettled([this.done, checked]).then(this.handOut);
+    // NGP_BESIDE_CHECK is only here to race it (bench/full-build).
+    void Promise.allSettled([this.done, process.env['NGP_BESIDE_CHECK'] ? null : checked]).then(this.handOut);
   }
 
   /**

@@ -9,6 +9,7 @@ const median = (values) => {
 const LABELS = {
   analog: "Analog's fastCompile: no type check",
   ngp: 'ngp, tsrs check',
+  'ngp-beside-check': 'ngp, tsrs check beside the bundling',
   'ngp-unthreaded': 'ngp without its threads, tsrs check',
   'full-send': 'full-send, tsgo check',
   'full-send-tsrs': 'full-send, tsrs check',
