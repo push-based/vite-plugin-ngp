@@ -256,6 +256,24 @@ test('an edit made while the program is read counts', {skip}, async (t) => {
   assert.deepEqual((await check())['src/alone.ts'], ['unreached.module.ts']);
 });
 
+test('an edit that comes in while a file compiles leaves nothing of the file as it was', {skip}, async (t) => {
+  const {few, root, save, check} = await app(t, {files: ['src/main.ts']});
+  const file = path.join(root, 'src/legacy.component.ts');
+  const original = APP['src/legacy.component.ts'];
+  for (let step = 0; step < 12; step++) {
+    const [before, after] = [`{{ missing${step} }}`, `{{ found${step} }}`].map((text) => original.replace('{{ missing }}', text));
+    await save('src/legacy.component.ts', before);
+    const compiling = few.transform(file, before);
+    // The compile gets a little further each time before the edit.
+    for (let i = 0; i < step * 2; i++) await new Promise((resolve) => setImmediate(resolve));
+    await save('src/legacy.component.ts', after);
+    await compiling;
+    assert.match(JSON.stringify(await few.metadata(file)), new RegExp(`found${step}\\b`), `step ${step}`);
+    assert.match((await few.typeCheckBlocks([file])).get(file), new RegExp(`found${step}\\b`), `step ${step}`);
+  }
+  await check();
+});
+
 test('metadata prepared before an edit to another file is not what the file gets', {skip}, async (t) => {
   const {few, root, save, check} = await app(t, {files: ['src/main.ts']});
   const file = path.join(root, 'libs/shared/highlight.ts');
