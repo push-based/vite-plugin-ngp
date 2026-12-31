@@ -1,6 +1,7 @@
 // Times the marketplace app's dev server in headless Chrome: from starting it with no cache, and
 // with the cache it left, to the rendered start page, then edits to that page's template and class
-// until they show, and the memory it holds after the page has settled and after the edits.
+// until they show, and the memory it holds after the page and its type-check have settled and after
+// the edits.
 import {execFileSync, spawn} from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
