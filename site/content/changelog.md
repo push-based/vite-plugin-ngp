@@ -54,6 +54,13 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 31 December 2026
 
+### Builds
+
+- **`vite build` compiles your app on several threads.** Angular's compiler is JavaScript and used to run on one core, one module at a time, for most of a large build. The plugin now compiles the whole program before Vite asks for it, on up to half your cores, and uses the result for the browser and the server bundle. On a GitHub runner with 4 cores, a full build of five open-source apps takes 6 to 21% less time, and a repeated one 12 to 36% less. The output doesn't change. It needs four cores, and Windows and `engine: 'wasm'` build as before. [A production build compiles on several threads](how-it-works#a-production-build-compiles-on-several-threads)
+- On Linux a build gives the compiler's memory back before Vite bundles. Together with the threads, that took [bitwarden](benchmarks-bitwarden)'s peak from 6.2 to 4.0 GB, measured in two runs. [What it saves](how-it-works#a-production-build-compiles-on-several-threads)
+- A type error in an app of more than 1,000 files now stops the build before Vite bundles anything, instead of after.
+- A repeated build also reuses each module's type-check block, so it no longer makes them all again. TypeScript still checks the whole app every time. [Reusing output between builds](how-it-works#reusing-output-between-builds)
+
 ### Dev server
 
 - **In an app built from NgModules, an edit no longer compiles every component of the module again.** A method added to one component used to invalidate each component that can use it. The plugin now compiles only the files whose output can differ. On OpenProject, whose frontend works that way, a class edit went from 8.6 s to 1.1 s until the whole start page was served again, measured on a Mac. [Editing a component that an NgModule declares](how-it-works#editing-a-component-that-an-ngmodule-declares)
