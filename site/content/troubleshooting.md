@@ -184,7 +184,7 @@ You set `typeChecker: 'tsrs'`, and tsrs isn't installed in the app. The check re
 
 ### tsrs says the platform isn't supported {#tsrs-platform}
 
-tsrs ships binaries for macOS on Apple silicon and for Linux on x64 and arm64, glibc and musl. An Intel Mac has none. Remove `typeChecker: 'tsrs'` to check with `tsgo`. [Type-checking](type-checking#checking-with-tsrs)
+tsrs 7.1.0 ships binaries for macOS, Windows and Linux (glibc and musl), each on x64 and arm64. Its previews had none for an Intel Mac or for Windows, so update tsrs first. On any other platform, remove `typeChecker: 'tsrs'` to check with `tsgo`. [Type-checking](type-checking#checking-with-tsrs)
 
 ### `type-check failed: ...` {#type-check-failed}
 

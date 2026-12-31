@@ -17,7 +17,7 @@ These are the plugin's peer dependencies and its `engines` field, as its `packag
 | Vite | `^8.3.0` | 8.3.4 |
 | TypeScript | `>=6.0 <6.1` | 6.0.3 |
 | Node | `>=26.0.0` | 26 |
-| tsrs, only with [`typeChecker: 'tsrs'`](type-checking#checking-with-tsrs) | `>=0.16.0-0` | `0.16.0-ts7.1.0-dev.20260929` |
+| tsrs, only with [`typeChecker: 'tsrs'`](type-checking#checking-with-tsrs) | `>=0.16.0-0` | `7.1.0` |
 | `@angular/service-worker`, only with [`serviceWorker`](configuration#serviceworker) | `>=22.3.0-rc.0 <22.4.0` | `22.3.2` |
 
 `@angular/localize`, `@angular/service-worker` and tsrs are optional peers: an app that doesn't use i18n, `serviceWorker` or `typeChecker: 'tsrs'` doesn't install them. The package's type declarations import none of the three, so such an app type-checks with `skipLibCheck: false` too. A test reads every declaration file the package ships and fails on an import of anything but Node, a dependency or a required peer.
