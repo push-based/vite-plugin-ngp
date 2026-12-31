@@ -12,8 +12,14 @@ type Request = Extract<ToWorker, {type: 'compile' | 'blocks'}>;
 
 /** Modules a thread has at a time: the next one is there when it's done, or waits for a style. */
 const AHEAD = 4;
-/** A thread loads Angular's compiler first, so another starts only for this many more modules. */
-const MODULES_PER_THREAD = 40;
+/**
+ * A thread loads Angular's compiler first and runs it cold, so another starts only when this many
+ * modules wait for each there is. On four cores a second one made a build of 550 modules slower and
+ * one of 1,600 faster (decision 143).
+ */
+const MODULES_PER_THREAD = 500;
+/** The files whose type-check blocks are written in one request. */
+const BLOCKS = 40;
 
 interface Thread {
   worker: Worker;
@@ -67,8 +73,8 @@ export class CompilePool implements ProgramCompiler {
 
   async writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<string[]> {
     const parts: Promise<string[]>[] = [];
-    for (let i = 0; i < files.length; i += MODULES_PER_THREAD) {
-      parts.push(this.ask((id) => ({type: 'blocks', id, files: files.slice(i, i + MODULES_PER_THREAD)})));
+    for (let i = 0; i < files.length; i += BLOCKS) {
+      parts.push(this.ask((id) => ({type: 'blocks', id, files: files.slice(i, i + BLOCKS)})));
     }
     return (await Promise.all(parts)).flat();
   }

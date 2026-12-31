@@ -59,6 +59,8 @@ export interface ScopeDeclaration {
   selector?: string;
   /** A pipe's name in templates. */
   pipeName?: string;
+  /** A component's slots, where the analyzer knows them. */
+  ngContentSelectors?: string[] | null;
   /** The declaration as the file of the component's NgModule names it. */
   refInDeclaringModule?: Reference;
 }

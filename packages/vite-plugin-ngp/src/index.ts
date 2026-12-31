@@ -387,7 +387,11 @@ const CONTEXT_NAMES = new Set(['$implicit', '$index', '$count']);
  */
 const PENDING_EDIT_MS = 1000;
 
-/** The most threads a build compiles on. Each loads Angular's compiler, and past eight there's little left to gain. */
+/**
+ * The most threads a build compiles on, whatever the machine, and then half its cores: the
+ * analyzer, the type-check and Rolldown want the rest. On four cores a third and a fourth thread
+ * took 3% off a build of 10,600 modules and added 4% to one of 5,000 (decision 143).
+ */
 const MOST_THREADS = 8;
 
 export function ngp(options: NgpPluginOptions = {}): Plugin[] {
@@ -723,7 +727,7 @@ function compilerPlugin(
   }
 
   async function openProgram(): Promise<ProgramCompiler> {
-    return CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cacheScope(config.root)}, Math.min(MOST_THREADS, availableParallelism()));
+    return CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cacheScope(config.root)}, Math.min(MOST_THREADS, Math.floor(availableParallelism() / 2)));
   }
 
   async function compilerOptions(consumer: Consumer, {analyzeAhead = false, cache}: {analyzeAhead?: boolean; cache?: OutputCache}): Promise<CompilerOptions> {

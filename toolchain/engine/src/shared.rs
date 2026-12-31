@@ -6,7 +6,7 @@
 //! So this class has the same ones over an `Arc`, and `attach` gives another thread one to the same
 //! analyzer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use futures::channel::mpsc::UnboundedReceiver;
@@ -23,12 +23,40 @@ struct Shared {
     analyzer: Analyzer,
     /// The pass `analyzeProgram` started.
     ahead: Mutex<Option<Chunks>>,
+    /// See `without_slots`, by file.
+    without_slots: Mutex<HashMap<String, Arc<HashSet<u32>>>>,
+}
+
+impl Shared {
+    fn metadata(&self, file_path: String) -> Result<Option<AnalysisResult>> {
+        self.analyzer.get_metadata_for_file_checked(file_path).map_err(Error::from_reason)
+    }
+
+    /// Where the name starts of each component in a file whose template has no `<ng-content>`.
+    fn without_slots(&self, file_path: &str) -> Result<Arc<HashSet<u32>>> {
+        if let Some(found) = self.without_slots.lock().unwrap().get(file_path) {
+            return Ok(found.clone());
+        }
+        let classes = self.metadata(file_path.into())?.map_or_else(Vec::new, |metadata| metadata.classes);
+        let components = classes.into_iter().filter(|class| {
+            let template = class.component.as_ref().and_then(|component| component.template.as_ref());
+            // The word alone rules out every way to write the tag.
+            template.is_some_and(|template| !template.to_ascii_lowercase().contains("ng-content"))
+        });
+        let found = Arc::new(components.filter_map(|class| Some(class.name_span?.start)).collect::<HashSet<u32>>());
+        self.without_slots.lock().unwrap().insert(file_path.into(), found.clone());
+        Ok(found)
+    }
 }
 
 /// The open ones, by the id another thread attaches with.
 fn open() -> MutexGuard<'static, (u32, HashMap<u32, Arc<Shared>>)> {
     static OPEN: OnceLock<Mutex<(u32, HashMap<u32, Arc<Shared>>)>> = OnceLock::new();
     OPEN.get_or_init(Default::default).lock().unwrap()
+}
+
+fn is_declaration_file(file: &str) -> bool {
+    [".d.ts", ".d.mts", ".d.cts"].iter().any(|ending| file.ends_with(ending))
 }
 
 /// Files `analyzeProgram` went through.
@@ -51,7 +79,7 @@ impl SharedAnalyzer {
     #[napi(constructor)]
     pub fn new(options: AnalyzerOptions) -> Result<Self> {
         let analyzer = Analyzer::new_core(options).map_err(Error::from_reason)?;
-        let shared = Arc::new(Shared { analyzer, ahead: Mutex::new(None) });
+        let shared = Arc::new(Shared { analyzer, ahead: Mutex::new(None), without_slots: Mutex::default() });
         let mut open = open();
         open.0 += 1;
         let id = open.0;
@@ -73,7 +101,25 @@ impl SharedAnalyzer {
     }
 
     pub(crate) fn metadata(&self, file_path: String) -> Result<Option<AnalysisResult>> {
-        self.shared()?.analyzer.get_metadata_for_file_checked(file_path).map_err(Error::from_reason)
+        self.shared()?.metadata(file_path)
+    }
+
+    /// The same, where a component that a template can use says so if it has no slots, as one from a
+    /// library does. ngp asks for the metadata of each one that doesn't and parses its template, on
+    /// every thread, and most have none.
+    pub(crate) fn metadata_with_slots(&self, file_path: String) -> Result<Option<AnalysisResult>> {
+        let shared = self.shared()?;
+        let mut metadata = shared.metadata(file_path.clone())?;
+        let components = metadata.iter_mut().flat_map(|metadata| &mut metadata.classes).filter_map(|class| class.component.as_mut());
+        for declaration in components.filter_map(|component| component.resolved_declarations.as_mut()).flatten() {
+            let Some(file) = &declaration.file_path else { continue };
+            let is_unknown = declaration.declaration_type == "component" && declaration.ng_content_selectors.is_none();
+            // Those of the file itself are parsed for their own compile.
+            if is_unknown && *file != file_path && !is_declaration_file(file) && shared.without_slots(file)?.contains(&declaration.name_span.start) {
+                declaration.ng_content_selectors = Some(Vec::new());
+            }
+        }
+        Ok(metadata)
     }
 
     fn shared(&self) -> Result<&Arc<Shared>> {
@@ -141,6 +187,24 @@ impl SharedAnalyzer {
         Ok(metadata)
     }
 
+    /// The template of each class in a file that has an `<ng-content>` in it, and an empty one for
+    /// any other class. Every module that uses a component asks for its slots, and its metadata as
+    /// JavaScript objects costs many times what reading the template does.
+    #[napi]
+    pub fn get_templates_with_slots(&self, file_path: String) -> Result<Vec<String>> {
+        let classes = self.metadata(file_path)?.map_or_else(Vec::new, |metadata| metadata.classes);
+        let templates = classes.into_iter().map(|class| {
+            let component = class.component?;
+            let template = component.template.or_else(|| {
+                // A missing one is reported by the component's own compile.
+                let text = std::fs::read(component.template_url?.resolved_path).ok()?;
+                Some(String::from_utf8_lossy(&text).into_owned())
+            });
+            template.filter(|template| template.contains("<ng-content"))
+        });
+        Ok(templates.map(Option::unwrap_or_default).collect())
+    }
+
     #[napi]
     pub fn get_file_content(&self, file_path: String) -> Result<String> {
         self.shared()?.analyzer.get_file_content_core(file_path).map_err(Error::from_reason)
@@ -163,11 +227,13 @@ impl SharedAnalyzer {
 
     #[napi]
     pub fn update_file_content(&self, updates: Vec<FileUpdate>) -> Result<Vec<String>> {
+        self.shared()?.without_slots.lock().unwrap().clear();
         self.shared()?.analyzer.update_file_content_core(updates).map_err(Error::from_reason)
     }
 
     #[napi]
     pub fn invalidate_files(&self, updates: Vec<FileInvalidation>) -> Result<Vec<String>> {
+        self.shared()?.without_slots.lock().unwrap().clear();
         self.shared()?.analyzer.invalidate_files_core(updates).map_err(Error::from_reason)
     }
 

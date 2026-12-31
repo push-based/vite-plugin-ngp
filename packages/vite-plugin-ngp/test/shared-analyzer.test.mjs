@@ -76,6 +76,23 @@ test('a template is still checked against the slots of a component its NgModule 
   assert.match([...messages.warnings, ...messages.errors].join('\n'), /NG8011|would not be projected/);
 });
 
+test('a component that a template can use says when it has no slots, and only then', async (t) => {
+  const root = await moduleApp('shared-analyzer-slotless');
+  const file = (name) => path.join(root, 'src', name);
+  await fs.writeFile(file('page.html'), '<app-card />');
+  await fs.writeFile(file('page.ts'), MODULE_APP['src/page.ts'].replace(/template: '.*'/, `templateUrl: './page.html'`));
+  const analyzer = openSharedAnalyzer(nativeBindingPath(toolchain), {tsconfigPath: path.join(root, 'tsconfig.json'), optimize: true, enableHmr: false});
+  t.after(() => analyzer.close());
+  const slots = async (of, name) => scopeOf(await analyzer.getMetadataForFile(file(of))).find((declaration) => declaration.name === name).ngContentSelectors ?? null;
+  assert.deepEqual(await slots('app.ts', 'Page'), []);
+  assert.equal(await slots('page.ts', 'Card'), null, 'ngp has to parse this one');
+  assert.deepEqual(await analyzer.getTemplatesWithSlots(file('page.ts')), ['']);
+  assert.deepEqual(await analyzer.getTemplatesWithSlots(file('card.ts')), ['<ng-content select="h2" /><ng-content />']);
+
+  await analyzer.updateFileContent([{filePath: file('page.ts'), content: MODULE_APP['src/page.ts'].replace('<app-card>', '<ng-content /><app-card>')}]);
+  assert.equal(await slots('app.ts', 'Page'), null, 'after an edit');
+});
+
 /** The engine's own analyzer over the app, and the `Declarations` that number what it answers. */
 async function numbered(t, label, most) {
   const root = await moduleApp(label);
