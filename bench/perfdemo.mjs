@@ -16,11 +16,4 @@ log(sh('pnpm build | tail -1; mkdir -p packed && node toolchain/bundle.mjs --hos
 log(sh(`mkdir -p ${DEMO} && cd ${DEMO} && git init -q && node ${ROOT}/bench/full-build/pin.mjs ${DEMO} ${ROOT}/packed/plugin.tgz && npm install --force --no-audit --no-fund 2>&1 | tail -1`));
 const app = `${DEMO}/apps/marketplace`;
 fs.writeFileSync(`${app}/vite.config.serve.mts`, fs.readFileSync(path.join(import.meta.dirname, 'full-build/vite.config.serve-ngp.mts'), 'utf8').replace('ngp({ ', "ngp({ typeChecker: 'tsrs', "));
-const engine = sh(`find ${DEMO}/node_modules/@push-based/vite-plugin-ngp/ngp -name '*.node' | head -1`);
-log(`engine ${engine}`);
-const run = `T=${engine} node ${ROOT}/bench/devread.mjs ${app}/tsconfig.app.json`;
-log(sh(run)); log(sh(run));
-const report = (sort, lines) => sh(`perf report -i /tmp/read.data --stdio --no-children -g none --sort ${sort} 2>/dev/null | grep -v "^#" | grep -v "^$" | cut -c1-150 | head -${lines}`);
-log(sh(`ONLY=warm N=8 T=${engine} perf record --call-graph dwarf,16384 -F 499 -o /tmp/read.data node ${ROOT}/bench/devread.mjs ${app}/tsconfig.app.json 2>&1 | tail -10`));
-log(report('dso', 6)); log(report('dso,symbol', 60));
-log('inclusive'); log(sh(`perf report -i /tmp/read.data --stdio --children -g none --sort symbol 2>/dev/null | grep -v "^#" | grep -v "^$" | grep -i "ngp_engine\\|resolver\\|sys_" | cut -c1-150 | head -50`));
+log(sh(`node ${ROOT}/bench/devtimes.mjs ${DEMO} vite.config.serve.mts 3 8 2>&1`));
