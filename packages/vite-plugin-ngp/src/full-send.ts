@@ -9,7 +9,7 @@ import {createRequire} from 'node:module';
 import * as path from 'node:path';
 import type {StylesheetPreprocessor} from './compiler.js';
 import {angularEncapsulateStyle} from './styles.js';
-import type {AnalysisResult, Analyzer, FileUpdateType, HybridCompiler, HybridCompilerOptions, NgpDiagnostic, ProcessedFile} from './ngp-api.js';
+import type {AnalysisResult, Analyzer, FileUpdateType, HybridCompiler, HybridCompilerOptions, NgpDiagnostic, ProcessedFile, ScannedImport} from './ngp-api.js';
 
 /** The `fullsend-native` engine's compiler. Compiles and analysis run on threads of its own. */
 interface FullSendCompiler {
@@ -37,6 +37,8 @@ interface FullSendCompiler {
   emitHmrUpdateModule(filePath: string, className: string, stylesJson?: string): string | null;
   /** Whether a component, as `<file>#<Class>`, gets no `dependencies`: its NgModule sets its scope. */
   setRemoteScoped(classKey: string, isScoped: boolean): void;
+  /** Resolves once the program is read, to whether it could be. */
+  hasProgram(): Promise<boolean>;
   trim(): Promise<void>;
   /** Resolves once the memory is back with the system. */
   close(): Promise<void>;
@@ -67,6 +69,7 @@ class RemoteScopedClasses extends Set<string> {
 interface FullSendBinding {
   encapsulateStyle(css: string, componentId: string): string;
   FullSendCompiler: new (requestJson: string) => FullSendCompiler;
+  ProgramScan: new (compiler: FullSendCompiler, followsPaths: boolean) => {imports(file: string): ScannedImport[] | null};
 }
 
 interface FullSendResult {
@@ -135,7 +138,7 @@ export async function createFullSend(
     );
   });
   const require = createRequire(import.meta.url);
-  const {FullSendCompiler} = require(bindingPath) as FullSendBinding;
+  const {FullSendCompiler, ProgramScan} = require(bindingPath) as FullSendBinding;
   const request = {
     tsconfigPath,
     rootDir: options.rootDir,
@@ -196,6 +199,13 @@ export async function createFullSend(
       for (let ready = await main.analyzed(); ready; ready = await main.analyzed()) {
         yield {files: [...ready.angular.map((filePath) => ({filePath})), ...ready.others.map((filePath) => ({filePath, unchanged: true}))]};
       }
+    },
+    async scanImports(followsPaths) {
+      if (!(await main.hasProgram())) {
+        return null;
+      }
+      const scan = new ProgramScan(main, followsPaths);
+      return (file) => scan.imports(file);
     },
     trim() {
       return main.trim();

@@ -33,7 +33,8 @@ use oxc_parser::Parser;
 use oxc_resolver::FileSystem;
 
 use crate::cached_fs::{Asked, CachedFs, Folders};
-use crate::record::{self, Record, Source, Stamp, NONE};
+use crate::loads::Loads;
+use crate::record::{self, Linked, Load, Name, Record, Source, Stamp, NONE};
 
 /// The analyzer's file table is behind one lock, and so is the walk's: more threads than this only
 /// wait for each other.
@@ -46,6 +47,8 @@ struct File {
     /// Its `templateUrl`s, as written.
     templates: Box<[Box<str>]>,
     names_ng_module: bool,
+    /// See `Source::is_for_vite`.
+    is_for_vite: bool,
     read: bool,
 }
 
@@ -53,7 +56,7 @@ struct File {
 #[derive(Clone, Copy, PartialEq)]
 struct Link {
     /// The specifier, in `names`.
-    name: u32,
+    name: Name,
     /// The TypeScript source it leads to, or `NONE`.
     target: u32,
 }
@@ -148,6 +151,9 @@ pub struct Program {
     names: Texts,
     roots: Vec<u32>,
     entry_points: Vec<u32>,
+    /// The tsconfig's `verbatimModuleSyntax`, and the names its `paths` map.
+    is_verbatim: bool,
+    mapped: Vec<String>,
 }
 
 /// What the walk read, for the record.
@@ -166,7 +172,8 @@ impl Found {
         stamps.iter().for_each(|&(id, stamp)| stamp_of[id as usize] = stamp);
         let sources = program.files.iter().zip(program.paths.iter()).zip(stamp_of).map(|((file, path), stamp)| {
             let links = program.links_of(file).iter().map(|link| (link.name, link.target)).collect();
-            (path, stamp, file.names_ng_module, links, &*file.templates)
+            let File { names_ng_module, is_for_vite, .. } = *file;
+            (path, stamp, Linked { names_ng_module, is_for_vite, links, templates: file.templates.to_vec() })
         });
         let known = folders.iter().filter_map(|(path, folder)| {
             let (stamp, asked, entries) = folder.as_ref()?.recorded();
@@ -182,6 +189,31 @@ impl Found {
             roots: &program.roots,
         };
         record::save(path, contents)
+    }
+}
+
+/// How far a scan for the modules an app loads has come.
+#[derive(Default)]
+pub struct Scan {
+    is_verbatim: bool,
+    paths: HashSet<String>,
+    /// What stands before and after the star.
+    patterns: Vec<(String, String)>,
+    files: HashSet<u32>,
+    imports: HashSet<(u32, u32, PathBuf)>,
+}
+
+impl Scan {
+    /// Whether an import of `name` that leads to `target` leads there for the bundler too.
+    fn follows(&self, name: &str, target: &Path) -> bool {
+        let is_mapped = || {
+            let fits = |(before, after): &(String, String)| {
+                name.len() >= before.len() + after.len() && name.starts_with(&**before) && name.ends_with(&**after)
+            };
+            self.paths.contains(name) || self.patterns.iter().any(fits)
+        };
+        let is_package = || target.components().any(|part| part.as_os_str() == "node_modules");
+        name.starts_with('.') || (is_mapped() && !is_package())
     }
 }
 
@@ -249,8 +281,8 @@ impl Program {
                 };
                 for (_, source) in sources {
                     let links = program.add_links(source.links.into_iter().map(|(name, target)| Link { name, target }));
-                    let templates = source.templates.into();
-                    program.files.push(File { links, templates, names_ng_module: source.names_ng_module, read: true });
+                    let Linked { names_ng_module, is_for_vite, templates, .. } = source;
+                    program.files.push(File { links, templates: templates.into(), names_ng_module, is_for_vite, read: true });
                 }
                 // A text that's there twice would move all that follow.
                 let is_whole = program.paths.len() == program.files.len();
@@ -295,6 +327,53 @@ impl Program {
             return possible.into_iter().map(|(path, _)| path).collect();
         }
         exact
+    }
+
+    /// A scan for a bundler that follows the tsconfig's `paths`, or one that doesn't.
+    pub fn start_scan(&self, follows_paths: bool) -> Scan {
+        let mapped = if follows_paths { self.mapped.clone() } else { Vec::new() };
+        let (patterns, paths): (Vec<_>, Vec<_>) = mapped.into_iter().partition(|path| path.contains('*'));
+        let split = |path: String| path.split_once('*').map(|(before, after)| (before.into(), after.into()));
+        Scan {
+            is_verbatim: self.is_verbatim,
+            paths: paths.into_iter().collect(),
+            patterns: patterns.into_iter().filter_map(split).collect(),
+            ..Default::default()
+        }
+    }
+
+    /// The imports by which a scan that has come to `file` goes on, each with the file it's in:
+    /// those in `file`, and in every file it leads to, that `Scan::follows` can't tell the end of.
+    /// None for a file that isn't in the program, or that only Vite can scan.
+    pub fn scan(&self, file: &str, scan: &mut Scan) -> Option<Vec<(&str, &Path)>> {
+        let start = self.paths.find(file)?;
+        if self.files[start as usize].is_for_vite {
+            return None;
+        }
+        let mut found = Vec::new();
+        let mut next = vec![start];
+        while let Some(id) = next.pop() {
+            if !scan.files.insert(id) {
+                continue;
+            }
+            let path = self.path(id);
+            for Link { name, target } in self.links_of(&self.files[id as usize]) {
+                if name.load() == Load::Never || (name.load() == Load::IfVerbatim && !scan.is_verbatim) {
+                    continue;
+                }
+                let text = self.names.get(name.place());
+                if *target != NONE && !self.files[*target as usize].is_for_vite && scan.follows(text, self.path(*target)) {
+                    next.push(*target);
+                    continue;
+                }
+                // The same name leads elsewhere from another folder, or by another package.json.
+                let from = if text.starts_with('.') { folder(path) } else { Path::new("") };
+                if scan.imports.insert((name.place(), *target, from.into())) {
+                    found.push((text, path));
+                }
+            }
+        }
+        Some(found)
     }
 
     fn path(&self, id: u32) -> &Path {
@@ -365,6 +444,8 @@ impl Program {
     /// The tsconfig's files, as the analyzer takes them for its entry points.
     fn read_roots(&mut self, analyzer: &Analyzer, tsconfig: &Path) -> Option<Vec<u32>> {
         let config = load_and_resolve_tsconfig(tsconfig, analyzer.fs()).ok()?;
+        self.is_verbatim = config.compiler_options.verbatim_module_syntax == Some(true);
+        self.mapped = config.compiler_options.paths.iter().flatten().map(|(name, _)| name.clone()).collect();
         let roots = config
             .files
             .into_iter()
@@ -392,13 +473,13 @@ impl Program {
         let mut affected: HashMap<(&Path, u32), (u32, Vec<usize>)> = HashMap::new();
         for (id, file) in (0..).zip(&self.files) {
             for (at, link) in (file.links.0 as usize..).zip(self.links_of(file)) {
-                let specifier = self.names.get(link.name);
+                let specifier = self.names.get(link.name.place());
                 let keeps = link.target != NONE
                     && !gone.contains(&link.target)
                     && !names.contains(last_part(specifier))
                     && names_directly(self.path(id), specifier, self.path(link.target));
                 if !keeps {
-                    affected.entry((folder(self.path(id)), link.name)).or_insert((id, Vec::new())).1.push(at);
+                    affected.entry((folder(self.path(id)), link.name.place())).or_insert((id, Vec::new())).1.push(at);
                 }
             }
         }
@@ -462,12 +543,12 @@ impl Program {
                     }
                 };
                 let (source, stamp) = read_source(host, &path, from, &mut allocator);
-                let targets: Vec<_> = source.specifiers.iter().map(|specifier| resolve(host, &path, specifier)).collect();
+                let targets: Vec<_> = source.specifiers.iter().map(|(name, _)| resolve(host, &path, name)).collect();
                 let mut state = state.lock().unwrap();
                 state.stamps.push((id, stamp));
                 let mut links = Vec::with_capacity(targets.len());
-                for (specifier, target) in source.specifiers.iter().zip(targets) {
-                    let name = state.program.names.place(specifier).0;
+                for ((name, load), target) in source.specifiers.iter().zip(targets) {
+                    let name = Name::new(state.program.names.place(name).0, *load);
                     let target = target.map_or(NONE, |path| state.program.id(&path));
                     links.push(Link { name, target });
                     if target != NONE && !std::mem::replace(&mut state.program.files[target as usize].read, true) {
@@ -476,8 +557,8 @@ impl Program {
                     }
                 }
                 let links = state.program.add_links(links.into_iter());
-                let Source { names_ng_module, templates, .. } = source;
-                state.program.files[id as usize] = File { links, templates: templates.into(), names_ng_module, read: true };
+                let Source { names_ng_module, is_for_vite, templates, .. } = source;
+                state.program.files[id as usize] = File { links, templates: templates.into(), names_ng_module, is_for_vite, read: true };
                 state.reading -= 1;
                 drop(state);
                 ready.notify_all();
@@ -527,6 +608,12 @@ impl Program {
 
 fn is_source(path: &Path) -> bool {
     ModuleFormat::from_path(path).is_some_and(ModuleFormat::is_ts_source)
+}
+
+/// Whether it's TypeScript that runs as it is: no declarations, CommonJS or JSX.
+fn is_module(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    (name.ends_with(".ts") && !name.ends_with(".d.ts")) || (name.ends_with(".mts") && !name.ends_with(".d.mts"))
 }
 
 fn last_part(specifier: &str) -> &str {
@@ -594,13 +681,14 @@ fn read_source(host: &dyn AnalysisHost, path: &Path, from: From, allocator: &mut
         stamp = None;
         Some(host.load(&ModuleId::from_path(path), LoadKind::Module, false).now_or_never()?.ok()??.code)
     });
-    let source = text.map(|text| parse(ModuleFormat::from_path(path).unwrap_or(ModuleFormat::Ts), &text, allocator)).unwrap_or_default();
+    let source = text.map(|text| parse(path, &text, allocator)).unwrap_or_default();
     allocator.reset();
     (source, stamp)
 }
 
-fn parse(format: ModuleFormat, text: &str, allocator: &Allocator) -> Source {
+fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
     let mut source = Source::default();
+    let format = ModuleFormat::from_path(path).unwrap_or(ModuleFormat::Ts);
     let parsed = Parser::new(allocator, text, format.to_oxc_source_type()).parse();
     let requested = &parsed.module_record.requested_modules;
 
@@ -646,6 +734,8 @@ fn parse(format: ModuleFormat, text: &str, allocator: &Allocator) -> Source {
     if text.contains("templateUrl") || may_import_in_place(text) {
         nested.visit_program(&parsed.program);
     }
+    let loads = Loads::of(&parsed.program, text);
+    source.is_for_vite = loads.is_for_vite || !is_module(path);
     let mut seen = HashSet::new();
     source.specifiers = values
         .into_iter()
@@ -653,6 +743,7 @@ fn parse(format: ModuleFormat, text: &str, allocator: &Allocator) -> Source {
         .map(Arc::from)
         .chain(nested.imports)
         .filter(|name: &Arc<str>| seen.insert(name.clone()))
+        .map(|name| (name.clone(), loads.of_module(&name)))
         .collect();
     source.templates = nested.templates.into_iter().map(|url| url.as_deref().unwrap_or(UNKNOWN_TEMPLATE).into()).collect();
     source
@@ -660,7 +751,7 @@ fn parse(format: ModuleFormat, text: &str, allocator: &Allocator) -> Source {
 
 /// Whether the text could have an `import()` call or an import type: `import`, then a parenthesis,
 /// or something that could stand before one: a comment, or a phase as in `import.defer()`.
-fn may_import_in_place(text: &str) -> bool {
+pub fn may_import_in_place(text: &str) -> bool {
     text.match_indices("import").any(|(at, word)| {
         let rest = text[at + word.len()..].trim_start();
         rest.starts_with(['(', '/']) || (rest.starts_with('.') && !rest.starts_with(".meta"))

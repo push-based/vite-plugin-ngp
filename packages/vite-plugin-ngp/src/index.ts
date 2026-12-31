@@ -15,7 +15,7 @@ import {
   type UserConfig,
   type ViteDevServer,
 } from 'vite';
-import {dependencyClosure, findAngularLibraries, packagePathPattern, packagePattern} from './angular-libraries.js';
+import {dependencyClosure, findAngularLibraries, mainFileOf, packagePathPattern, packagePattern} from './angular-libraries.js';
 import {
   angularSsrDevMiddleware,
   angularSsrPlugin,
@@ -26,6 +26,7 @@ import {
 } from './angular-ssr.js';
 import {assetsPlugin, validateAssets, type AssetPattern} from './assets.js';
 import {budgetsPlugin, type Budget} from './budgets.js';
+import {dependencyScanPlugin} from './dependency-scan.js';
 import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
 import {AheadProgram, ANGULAR_CODE, BuildCompiler, type ProgramCompiler, type SharedProgram} from './build-ahead.js';
 import {CompilePool} from './compile-pool.js';
@@ -555,6 +556,8 @@ function compilerPlugin(
    * and what inline styles read.
    */
   let watcher: ViteDevServer['watcher'] | null = null;
+  /** Null under Vitest, in a build, and before Vite has made one. */
+  let devServer: ViteDevServer | null = null;
   const watchedResources = new Set<string>();
   /** Requests and compiles in flight: the first type-check waits until there are none. */
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
@@ -805,6 +808,23 @@ function compilerPlugin(
       compilers.set(consumer, compiler);
     }
     return compiler;
+  }
+
+  function dependencyScan(consumer: Consumer): RolldownPlugin {
+    let libraries: Set<string> | undefined;
+    return dependencyScanPlugin({
+      async open() {
+        const {alias, tsconfigPaths} = config.resolve;
+        // An alias of the app's comes first, and could lead elsewhere. Vite has two of its own.
+        const followsPaths = tsconfigPaths === true && alias.every(({find}) => find instanceof RegExp && find.source.includes('@vite'));
+        // Only a dev server has a use for the compiler this creates, and closes it.
+        return devServer && (await getCompiler(consumer)).scanImports(followsPaths);
+      },
+      mainFile({specifier, importer}) {
+        libraries ??= new Set(findAngularLibraries(root).filter((name) => !name.startsWith('@angular/')));
+        return libraries.has(specifier) ? mainFileOf(specifier, importer) : null;
+      },
+    });
   }
 
   /**
@@ -1081,7 +1101,10 @@ function compilerPlugin(
 
     configEnvironment(name, environment) {
       if ((environment.consumer ?? (name === 'client' ? 'client' : 'server')) === 'client') {
-        return {define: {ngServerMode: 'false'}};
+        return {
+          define: {ngServerMode: 'false'},
+          ...(serve && !testing && name === 'client' ? {optimizeDeps: {rolldownOptions: {plugins: [dependencyScan('client')]}}} : {}),
+        };
       }
       // Server environments externalize node_modules by default, and Node would then load Angular
       // libraries unlinked, which needs the JIT compiler. Bundling them runs the linker, and keeps
@@ -1099,7 +1122,7 @@ function compilerPlugin(
           ? {
               optimizeDeps:
                 ssrEntry && name === 'ssr'
-                  ? serverOptimizeDeps(noExternal, angularSsr)
+                  ? serverOptimizeDeps(noExternal, angularSsr, dependencyScan('server'))
                   : {rolldownOptions: {plugins: [linkerRolldownPlugin()]}},
             }
           : {}),
@@ -1204,6 +1227,7 @@ function compilerPlugin(
         });
         return;
       }
+      devServer = server;
       if (typeCheck) {
         const viteHmr = server.config.server.hmr;
         typeCheckOverlay = viteHmr !== false && (typeof viteHmr !== 'object' || viteHmr.overlay !== false);
@@ -1708,7 +1732,7 @@ function ssrEnvironments(userConfig: UserConfig, ssrEntry: string | Record<strin
  * the bundle and for the app. The cache lives in `node_modules/.vite/deps_ssr`, keyed by the
  * lockfile and the config, like the client's.
  */
-function serverOptimizeDeps(noExternal: RegExp[], angularSsr: AngularSsrFiles | null): DepOptimizationOptions {
+function serverOptimizeDeps(noExternal: RegExp[], angularSsr: AngularSsrFiles | null, scan: RolldownPlugin): DepOptimizationOptions {
   const bundled = (id: string) => noExternal.some((pattern) => pattern.test(id));
   const externalizer: RolldownPlugin = {
     name: 'vite-plugin-ngp:ssr-external',
@@ -1752,7 +1776,7 @@ function serverOptimizeDeps(noExternal: RegExp[], angularSsr: AngularSsrFiles | 
       // The server environment's `define` (the `config` and `configEnvironment` hooks), baked in
       // so Vite's define transform finds nothing to replace in the pre-bundle on each start.
       transform: {define: {ngJitMode: 'false', ngI18nClosureMode: 'false', ngHmrMode: 'false', ngServerMode: 'true'}},
-      plugins: [externalizer, linkerRolldownPlugin(), noSourcemaps],
+      plugins: [scan, externalizer, linkerRolldownPlugin(), noSourcemaps],
     },
   };
 }

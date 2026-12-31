@@ -8,6 +8,9 @@
 
 mod cached_fs;
 mod fingerprint;
+// The same as the released engine's.
+#[path = "../../engine/src/loads.rs"]
+mod loads;
 mod memory;
 mod metadata;
 mod pool;
@@ -39,7 +42,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cached_fs::CachedFs;
 use crate::metadata::FileMetadata;
-use crate::program::{Change, Program};
+use crate::program::{Change, Program, Scan};
 use crate::styles::{FileStyles, Styles};
 
 #[cfg(feature = "mimalloc")]
@@ -156,6 +159,43 @@ fn on_thread<'env, T: ToNapiValue + Send + 'static>(
         }
     });
     Ok(promise)
+}
+
+/// An import, and the file it's in.
+#[napi(object)]
+pub struct ScannedImport {
+    pub specifier: String,
+    pub importer: String,
+}
+
+/// Finds which modules an app loads, for the packages among them. It follows the relative imports
+/// of the program's files, and those the tsconfig's `paths` map if the bundler does. Every other
+/// import is for whoever asks: what a package or an alias leads to is the bundler's to say.
+#[napi]
+pub struct ProgramScan {
+    compiler: Arc<Compiler>,
+    follows_paths: bool,
+    scan: Option<Scan>,
+}
+
+#[napi]
+impl ProgramScan {
+    #[napi(constructor)]
+    pub fn new(compiler: &FullSendCompiler, follows_paths: bool) -> Result<Self> {
+        Ok(Self { compiler: compiler.compiler()?.clone(), follows_paths, scan: None })
+    }
+
+    /// The imports the scan goes on with once it has come to `file`, without those it has given
+    /// before. Null when the program doesn't say: the file has to be read.
+    #[napi]
+    pub fn imports(&mut self, file: String) -> Option<Vec<ScannedImport>> {
+        let (state, _) = self.compiler.program.as_ref()?;
+        let state = state.lock().unwrap();
+        let ProgramState::Read(Some(program)) = &*state else { return None };
+        let scan = self.scan.get_or_insert_with(|| program.start_scan(self.follows_paths));
+        let imports = program.scan(&file, scan)?.into_iter();
+        Some(imports.map(|(name, path)| ScannedImport { specifier: name.into(), importer: path.to_string_lossy().into() }).collect())
+    }
 }
 
 /// What a compile reads, shared with the threads it runs on.
@@ -663,6 +703,16 @@ impl FullSendCompiler {
             let Some(file) = compiler.metadata(&file_path)? else { return Ok(None) };
             let hash = compiler.fingerprint.then(|| fingerprint::fingerprint(&file)).transpose();
             to_json(&FileMetadata::new(&file, hash.map_err(|error| Error::from_reason(error.to_string()))?)).map(Some)
+        })
+    }
+
+    /// Resolves once the program is read, to whether it could be. False when it isn't asked for.
+    #[napi]
+    pub fn has_program<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        let compiler = self.compiler()?.clone();
+        on_thread(env, move || {
+            compiler.wait_for_program();
+            Ok(compiler.program_is(|_| true))
         })
     }
 

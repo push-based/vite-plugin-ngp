@@ -19,9 +19,9 @@
 //! - Five lists: a count, and the position of each.
 //!   - Folders, sorted by path: the path, the stamp, the names it was asked for in one text, and the
 //!     entries: a count, the position of each, sorted by name, and at each the name and its `Kind`.
-//!   - Sources, sorted by path: the path, the stamp, 1 if it names NgModule, its imports and its
-//!     templates, both preceded by their count. An import is the place of its specifier in the names,
-//!     and of the source it leads to in this list, or `NONE`. A template is its URL.
+//!   - Sources, sorted by path: the path, the stamp, 1 if it names NgModule, 1 if only Vite can scan
+//!     it, its imports and its templates, both preceded by their count. An import is a `Name`, and
+//!     the place of the source it leads to in this list, or `NONE`. A template is its URL.
 //!   - Names: every specifier once.
 //!   - Folders that weren't there: the path.
 //!   - What only the disk could answer: an `Ask`, the path, and the answer.
@@ -40,7 +40,7 @@ use ng_analyze::physical_fs::{NativeFs, PhysicalFs};
 use oxc_resolver::FileMetadata;
 
 /// Ends in a number that goes up when the layout, what an entry says, or how it's found changes.
-const MAGIC: &[u8] = b"ngp-program-4\n";
+const MAGIC: &[u8] = b"ngp-program-5\n";
 
 /// In place of a source an import leads to.
 pub const NONE: u32 = u32::MAX;
@@ -84,13 +84,50 @@ pub enum Kind {
     Other,
 }
 
+/// Whether the browser loads a module that a source names.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub enum Load {
+    /// Only types come from it.
+    Never,
+    /// With `verbatimModuleSyntax`: what's imported is only ever a type, but not the import itself.
+    IfVerbatim,
+    Always,
+}
+
+/// The place of a specifier in the names, and in the top two bits how a source loads it.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Name(u32);
+
+impl Name {
+    const LOAD: u32 = 30;
+
+    pub fn new(place: u32, load: Load) -> Self {
+        debug_assert!(place < 1 << Self::LOAD);
+        Self(place | (load as u32) << Self::LOAD)
+    }
+
+    pub fn place(self) -> u32 {
+        self.0 & ((1 << Self::LOAD) - 1)
+    }
+
+    pub fn load(self) -> Load {
+        match self.0 >> Self::LOAD {
+            0 => Load::Never,
+            1 => Load::IfVerbatim,
+            _ => Load::Always,
+        }
+    }
+}
+
 /// What a source names (program.rs).
 #[derive(Default)]
 pub struct Source {
     /// Every module it names, once, in the order the analyzer follows them: value imports and
     /// re-exports, then type-only ones, then `import()` calls and import types.
-    pub specifiers: Vec<Arc<str>>,
+    pub specifiers: Vec<(Arc<str>, Load)>,
     pub names_ng_module: bool,
+    /// It loads modules in a way that `specifiers` doesn't show, but Vite's own scan does.
+    pub is_for_vite: bool,
     /// Its `templateUrl`s, as written.
     pub templates: Vec<Box<str>>,
 }
@@ -154,9 +191,10 @@ impl<'a> Reader<'a> {
     /// What follows a source's stamp.
     fn linked(&mut self) -> Option<Linked> {
         let names_ng_module = self.take(1)? == [1];
-        let links = (0..self.number()?).map(|_| Some((self.number()? as u32, self.number()? as u32))).collect::<Option<_>>()?;
+        let is_for_vite = self.take(1)? == [1];
+        let links = (0..self.number()?).map(|_| Some((Name(self.number()? as u32), self.number()? as u32))).collect::<Option<_>>()?;
         let templates = (0..self.number()?).map(|_| Some(self.str()?.into())).collect::<Option<_>>()?;
-        Some(Linked { names_ng_module, links, templates })
+        Some(Linked { names_ng_module, is_for_vite, links, templates })
     }
 
     fn stamp(&mut self) -> Option<Stamp> {
@@ -238,9 +276,10 @@ impl Record {
     pub fn source(&self, path: &Path) -> Option<(Stamp, Source)> {
         let mut found = self.find(self.sources, path.as_os_str())?;
         let stamp = found.stamp()?;
-        let Linked { names_ng_module, links, templates } = found.linked()?;
-        let specifiers = links.iter().map(|&(name, _)| Some(self.nth(self.names, name as usize)?.str()?.into()));
-        Some((stamp, Source { names_ng_module, specifiers: specifiers.collect::<Option<_>>()?, templates }))
+        let Linked { names_ng_module, is_for_vite, links, templates } = found.linked()?;
+        let specifiers =
+            links.iter().map(|&(name, _)| Some((self.nth(self.names, name.place() as usize)?.str()?.into(), name.load())));
+        Some((stamp, Source { names_ng_module, is_for_vite, specifiers: specifiers.collect::<Option<_>>()?, templates }))
     }
 
     /// The program as it was, if the record is good for `key`: the roots, the names, and each source
@@ -258,8 +297,8 @@ impl Record {
             let path = source.str()?;
             source.stamp()?;
             let linked = source.linked()?;
-            let is_known = |&(name, target): &(u32, u32)| {
-                known(name, self.names).is_some() && (target == NONE || known(target, self.sources).is_some())
+            let is_known = |&(name, target): &(Name, u32)| {
+                known(name.place(), self.names).is_some() && (target == NONE || known(target, self.sources).is_some())
             };
             linked.links.iter().all(is_known).then_some((path, linked))
         });
@@ -350,8 +389,9 @@ impl Record {
 /// A source as the record has it.
 pub struct Linked {
     pub names_ng_module: bool,
-    /// The place of each specifier in the names, and of what it leads to in the sources.
-    pub links: Vec<(u32, u32)>,
+    pub is_for_vite: bool,
+    /// Each specifier, and the place in the sources of what it leads to.
+    pub links: Vec<(Name, u32)>,
     pub templates: Vec<Box<str>>,
 }
 
@@ -438,7 +478,7 @@ pub struct Contents<'a> {
     pub asks: Vec<(Ask, &'a Path, &'a [u8])>,
     pub names: Vec<&'a str>,
     /// Links lead to places in this list, as `roots` do.
-    pub sources: Vec<(&'a str, Option<Stamp>, bool, Vec<(u32, u32)>, &'a [Box<str>])>,
+    pub sources: Vec<(&'a str, Option<Stamp>, Linked)>,
     pub roots: &'a [u32],
 }
 
@@ -486,14 +526,15 @@ pub fn save(path: &Path, mut contents: Contents) -> std::io::Result<()> {
         }
     }
     for (nth, &source) in order.iter().enumerate() {
-        let (path, stamp, names_ng_module, links, templates) = &sources[source as usize];
+        let (path, stamp, Linked { names_ng_module, is_for_vite, links, templates }) = &sources[source as usize];
         written.place(source_list, nth);
         written.text(path.as_bytes());
         written.stamp(*stamp);
         written.bytes.push((*names_ng_module).into());
+        written.bytes.push((*is_for_vite).into());
         written.number(links.len());
         for &(name, target) in links {
-            written.number(name as usize);
+            written.number(name.0 as usize);
             written.number(place(target));
         }
         written.number(templates.len());

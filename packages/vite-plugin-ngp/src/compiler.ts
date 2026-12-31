@@ -17,6 +17,7 @@ import {
   type ProgramFile,
   type ScopeDeclaration,
   type StylesheetContext,
+  type ScannedImport,
 } from './ngp-api.js';
 import {createFullSend, fullSendId} from './full-send.js';
 import {KeepWhenQuiet} from './keep-when-quiet.js';
@@ -370,7 +371,7 @@ export class NgpCompiler {
         process.platform === 'win32'
           ? withWindowsPaths(engineAnalyzer)
           : options.programRecord && binding.nativeBinding
-            ? analyzeWhatsAsked(engineAnalyzer, binding.nativeBinding, options.analyzerTsconfig, options.programRecord)
+            ? analyzeWhatsAsked(engineAnalyzer, binding.nativeBinding, options.analyzerTsconfig, options.programRecord, ngOptions ?? {})
             : engineAnalyzer;
       // ngp asks the analyzer for a file's metadata and compiles the `styles` it finds there, in a
       // module and in an HMR update alike. So the analyzer it's given answers with each inline style
@@ -472,6 +473,11 @@ export class NgpCompiler {
       compiler.analyzedAhead = analyzeAhead(analyzer);
     }
     return compiler;
+  }
+
+  /** See `Analyzer.scanImports`. Null too for an analyzer that has none. */
+  async scanImports(followsPaths: boolean): Promise<((file: string) => ScannedImport[] | null) | null> {
+    return (await this.analyzer.scanImports?.(followsPaths)) ?? null;
   }
 
   /**

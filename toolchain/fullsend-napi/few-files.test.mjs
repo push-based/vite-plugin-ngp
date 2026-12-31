@@ -257,7 +257,7 @@ test('starts from the record of the last run, and sees what changed since', asyn
     for (let i = 0; i < 100 && !fs.existsSync(record); i++) await sleep(20);
     // Its layout is in src/record.rs.
     const bytes = fs.readFileSync(record);
-    const lists = 'ngp-program-4\n'.length + 4;
+    const lists = 'ngp-program-5\n'.length + 4;
     const sources = lists + 4 + bytes.readUInt32LE(lists) * 4;
     const text = (at) => bytes.toString('utf8', at + 4, at + 4 + bytes.readUInt32LE(at));
     const files = Array.from({length: bytes.readUInt32LE(sources)}, (_, nth) => text(bytes.readUInt32LE(sources + 4 + nth * 4)));
