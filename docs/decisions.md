@@ -2071,6 +2071,18 @@ The tests make eleven kinds of edits, each while a server runs and while none do
 
 **Revisit when** ngp's analyzer can restore its own state, which would make this and 159 unnecessary.
 
+## 161. Copy the public folder only into the browser's output
+
+*31 December 2026.*
+
+**Decision.** With `ssr`, the plugin sets `copyPublicDir: false` on the `ssr` environment, unless the app sets it there.
+
+**Why.** Vite copies the public folder into the output of every environment. Browsers get these files from the browser's folder, `ng build` writes them there only, and so did this plugin with `i18n` and for its `assets`. On an app with 24,000 modules and 58 MB of public files, a repeated build writes 2,047 files less and takes 24.6 s instead of 25.0 on a GitHub runner with 4 cores, medians of 9. It was faster in 7 of the 9 pairs, and the code it wrote was the same in all of them ([run 53040462268](https://github.com/push-based/vite-plugin-ngp/actions/runs/53040462268)).
+
+**Cost.** A server that reads a public file from its own folder has to turn the copy on again.
+
+**Revisit when** an app's server needs them there by default, on a host that deploys the server's folder alone.
+
 ## 164. Ask again about components that had no NgModule
 
 *1 January 2027.*
