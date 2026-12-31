@@ -54,6 +54,9 @@ export interface DeclaringNgModule {
 export interface ScopeDeclaration {
   /** `component`, `directive`, `pipe` or `ngmodule`. */
   declarationType: string;
+  /** The declaration's own file. */
+  filePath?: string;
+  selector?: string;
   /** A pipe's name in templates. */
   pipeName?: string;
   /** The declaration as the file of the component's NgModule names it. */
@@ -75,6 +78,8 @@ export interface ClassMetadata {
      * the modules it imports export.
      */
     resolvedDeclarations?: ScopeDeclaration[];
+    /** The inline `template`, as evaluated. */
+    template?: string;
     /** The inline `template` string, as a span of the file. */
     templateSpan?: {start: number; end: number};
     templateUrl?: {url: string; resolvedPath: string; stringLiteralSpan?: {start: number; end: number}};
