@@ -1940,3 +1940,17 @@ The first version hashed the whole text of imported files. In OpenProject, whose
 **Cost.** An entry per version of each file, which nothing prunes, as for modules. The key has to name everything the step reads, so a step that reads other files, such as Sass, doesn't belong here: only Sass knows which partials it looked for and didn't find.
 
 **Revisit when** the cache needs pruning.
+
+## 152. Keep the chunks rewritten for zone.js, those of the last build only
+
+*31 December 2026. Adds to 151.*
+
+**Decision.** `zoneAsyncPlugin` puts each chunk it rewrote into the output cache, by the chunk's code. When a build ends, `LastUsedEntries` deletes the chunks that the build before it used and this one didn't, for the same project and environment.
+
+**Why.** Rolldown minifies nothing until every chunk is back from `renderChunk`, and esbuild takes longest over the largest, which is megabytes. In a repeated build most chunks come out as they were. On GitHub runners with 4 cores that's 8 to 12% of a build with nothing changed on the three of six apps that have much to rewrite ([run 53007688464](https://github.com/push-based/vite-plugin-ngp/actions/runs/53007688464)). Entries for modules are never deleted, because one that's stale today is right again after a `git switch`. A chunk is a thousand times the size, and any edit to one of its modules makes a new one.
+
+The dev server doesn't do this. It rewrites one module at a time, and reading an entry takes about as long: OpenProject and Squidex started no sooner.
+
+**Cost.** Two builds of one project that take turns, with another mode or `define`, delete each other's chunks and each rewrites its own again, as before. A build whose process is killed leaves its chunks behind for good.
+
+**Revisit when** Rolldown can lower `async` functions alone, or ngp's apps no longer run on zone.js.
