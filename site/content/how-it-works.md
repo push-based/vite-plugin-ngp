@@ -52,7 +52,7 @@ What it saves, against the same version without it, on one runner per app (4 cor
 | super-productivity (1,597) | 15.2 → 13.5 s | 11.9 → 9.6 s |
 | bitwarden (5,128) | 29.0 → 24.0 s | 21.0 → 17.8 s |
 
-- **A repeated build gains the most.** Its modules come out of the [output cache](how-it-works#reusing-output-between-builds), type-check blocks included, and the threads read them.
+- **A repeated build gains the most.** Its modules come out of the [output cache](how-it-works#reusing-output-between-builds), type-check blocks included. It's quicker still since: it now [compiles only what changed](how-it-works#a-repeated-build-compiles-only-what-changed), which these numbers don't have.
 - **A small app gains the least.** Starting a thread and loading Angular's compiler in it takes a larger share of its build.
 - **The memory comes back too.** On Linux the plugin asks the system to take back what the analysis held. Without that, OpenProject's build peaked at 4.9 GB and now peaks at 3.4 GB, bitwarden's at 4.8 GB and now at 4.0 GB. Both build as fast as before, within 2% ([run 52912389024](https://github.com/push-based/vite-plugin-ngp/actions/runs/52912389024)).
 
@@ -66,6 +66,39 @@ Your output is the same. A module that another plugin changed before this one se
 - **With [`entryOnlyTsconfig: false`](configuration#entryonlytsconfig), `vite build --watch`, and in a library build.**
 
 </details>
+
+### A repeated build compiles only what changed
+
+The output cache names an entry by the analyzer's result for the module, so to find one, a build had to analyze your whole program first. Since 31 December 2026 a build that compiles on several threads keeps a second thing: for each module, a hash of every file its compiled code can follow from. The next build works those hashes out again, which takes no analysis, and compiles only the modules whose hash is another. Vite gets the rest straight from the cache.
+
+What makes a module compile again:
+
+- **An edit to the module,** its template, or a stylesheet or Sass file it uses.
+- **An edit to something it imports,** directly or through other files, that another file could notice: a selector, an input, a type, a constant. A comment, a layout change, the body of a method, a template or a style in an imported file isn't noticed, except for its `<ng-content>` tags.
+- **An edit to an NgModule that declares it,** or to anything that NgModule imports.
+
+Six open-source apps, built on GitHub runners with 4 cores, with and without it in turns on one machine ([run 52935737889](https://github.com/push-based/vite-plugin-ngp/actions/runs/52935737889)). Each had its output cache from the build before, in both columns:
+
+| | Nothing changed, before | Now | One template edited, before | Now |
+|---|---|---|---|---|
+| openproject | 16.9 s | 13.0 s | 16.7 s | 14.6 s |
+| bitwarden | 15.7 s | 13.9 s | 15.9 s | 14.5 s |
+| super-productivity | 8.3 s | 7.9 s | 8.6 s | 8.0 s |
+| paperless-ngx | 6.3 s | 6.2 s | 6.3 s | 6.3 s |
+| squidex | 4.3 s | 3.8 s | 4.3 s | 4.1 s |
+| kavita | 3.3 s | 2.9 s | 3.4 s | 3.0 s |
+
+Medians of 5 builds, and of 4 for openproject with nothing changed: tsrs stopped the fifth with a type error that isn't there, which it [does now and then](type-checking#checking-with-tsrs).
+
+- **The larger the app, the more it saves.** In a demo of 26,000 files, a build after an edit to one page takes 48% of a full build's time. Before, it took 63%.
+- **A first build is no faster.** It has the hashes to make on top, and that didn't show in the times of these six.
+
+TypeScript still checks the whole app each time, and Vite bundles all of it, so those two are most of what's left of a repeated build.
+
+- **It's careful, so an app of NgModules gains less from an edit.** Change the selector of a component in a large NgModule and every component that module declares compiles again, needed or not. When more than a tenth of the app has to, the build goes back to compiling the whole program on threads, with the output cache.
+- **A file that changes while a build runs** makes that build keep nothing of this, and the next one compiles the program again.
+- **In CI it helps when the cache directory is restored,** as the output cache does. A fresh checkout gives every file a new date, so the build reads them all again to see that nothing changed.
+- **[`cache: false`](configuration#cache) turns it off** with the rest of the cache. So does everything that makes a build [compile on one thread](how-it-works#a-production-build-compiles-on-several-threads).
 
 ### Analyzing ahead of the transforms
 
@@ -335,7 +368,7 @@ Since 9 November 2026, `vite build` and Vitest keep what they compiled, and sinc
 - **The linker's output** for a library module in `node_modules`, by the file and its content.
 - **The build optimizer's output**, by the module's code and its package's `sideEffects` setting.
 
-The analyzer runs on every build either way, because the hash needs its metadata. That's the Rust part, and the cheap one. What a hit skips is the TypeScript code generation, the build optimizer and, for libraries, the linker. Where a build [compiles on several threads](how-it-works#a-production-build-compiles-on-several-threads), the entry holds the module's type-check block too, so a hit skips making that. Diagnostics are kept with the output, so a warning repeats on a hit as it would on a compile. A missing template file is never cached, since that compile has to report NG2008.
+The analyzer runs either way, because the hash needs its metadata. That's the Rust part, and the cheap one. Only a build that [knows which modules changed](how-it-works#a-repeated-build-compiles-only-what-changed) does without. What a hit skips is the TypeScript code generation, the build optimizer and, for libraries, the linker. Where a build [compiles on several threads](how-it-works#a-production-build-compiles-on-several-threads), the entry holds the module's type-check block too, so a hit skips making that. Diagnostics are kept with the output, so a warning repeats on a hit as it would on a compile. A missing template file is never cached, since that compile has to report NG2008.
 
 ### A restarted dev server
 
@@ -362,7 +395,7 @@ On the 5,000-component app a warm build after one template edit took as long as 
 
 To see what a build reused, set `DEBUG=vite-plugin-ngp`: each module is logged as `compiled`, `reused` or `unchanged`, and the build ends with the hit and miss count. `cache: false` turns it off ([Configuration](configuration#cache)).
 
-Where it's weak: a hash with a missing input would serve a wrong module with no error. The repo has a test for each kind of input, from a template edit to a new input on a used component, and the metadata the key hashes is the analyzer's whole result for the file, with only its run-specific ids and spans removed. If a build ever comes out stale, `cache: false` is the check, and the key is the bug.
+Where it's weak: a hash with a missing input would serve a wrong module with no error. The repo has a test for each kind of input, from a template edit to a new input on a used component, and the metadata the key hashes is the analyzer's whole result for the file, with only its run-specific ids and spans removed. If a build ever comes out stale, `cache: false` is the check, and the key is the bug. The hashes a repeated build compares are a second such risk. They were tested by editing three open-source apps at random, 4,174 times, and comparing what the hashes called unchanged with what the analyzer said: none was wrong.
 
 ### Sharing one directory between projects
 

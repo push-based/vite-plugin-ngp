@@ -49,6 +49,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - On Linux a build gives the compiler's memory back before Vite bundles. Together with the threads, that took [bitwarden](benchmarks-bitwarden)'s peak from 6.2 to 4.0 GB, measured in two runs. [What it saves](how-it-works#a-production-build-compiles-on-several-threads)
 - A type error in an app of more than 1,000 files now stops the build before Vite bundles anything, instead of after.
 - Linking your libraries no longer loads TypeScript, about 80 MB and a tenth of a second in each process that links. A build that emits no source maps doesn't make them for libraries either. It's a small gain: 0 to 3% of a build on five open-source apps. [Linking libraries](how-it-works#linking-libraries)
+- **A repeated build compiles only what changed.** It used to analyze your whole app to find out that most of it was in the cache already. It now keeps a hash of what each module's output follows from, and goes straight to the modules where that differs. On GitHub runners with 4 cores, a build with nothing changed takes 5 to 23% less time on five open-source apps and the same on a sixth. [A repeated build compiles only what changed](how-it-works#a-repeated-build-compiles-only-what-changed)
 - A repeated build also reuses each module's type-check block, so it no longer makes them all again. TypeScript still checks the whole app every time. [Reusing output between builds](how-it-works#reusing-output-between-builds)
 
 ### Dev server
