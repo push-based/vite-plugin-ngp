@@ -1890,6 +1890,9 @@ function angularSsrServer(root: string, option: string | undefined): string | nu
  *
  * Vite builds the environments in the order the config names them, and the server's build reads the
  * browser's. An app that sets something on `ssr` alone names that one first.
+ *
+ * Vite copies the public folder into both. Browsers get those files from the first, and `ng build`
+ * writes them there only.
  */
 function ssrEnvironments(userConfig: UserConfig, ssrEntry: string | Record<string, string>): UserConfig['environments'] {
   if (userConfig.environments) {
@@ -1901,7 +1904,13 @@ function ssrEnvironments(userConfig: UserConfig, ssrEntry: string | Record<strin
     userConfig.environments?.[name]?.build?.outDir ? {} : {outDir: path.join(outDir, folder)};
   return {
     client: {build: outDirOf('client', 'client')},
-    ssr: {build: {...outDirOf('ssr', 'server'), rolldownOptions: {input: ssrEntry}}},
+    ssr: {
+      build: {
+        ...outDirOf('ssr', 'server'),
+        copyPublicDir: userConfig.environments?.['ssr']?.build?.copyPublicDir ?? false,
+        rolldownOptions: {input: ssrEntry},
+      },
+    },
   };
 }
 
