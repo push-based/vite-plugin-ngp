@@ -81,6 +81,11 @@ export class OutputCache {
     }
   }
 
+  /** Deletes an entry, if it's there. */
+  remove(key: string): Promise<void> {
+    return fs.rm(this.file(key), {force: true}).catch(() => {});
+  }
+
   /** `put`, for whoever has something better to do than wait for it. */
   putLater(key: string, value: unknown): void {
     const written = this.put(key, value).then(() => void this.later.delete(written));
@@ -167,6 +172,11 @@ export function stableJson(value: unknown): string {
       }
       if (key === 'publicMethods' && Array.isArray(v)) {
         return CONTROL_METHODS.filter((name) => v.includes(name));
+      }
+      // An app's component without slots says so where a build's threads share an analyzer, and leaves
+      // it open anywhere else. The key has the slots of those that have any: see slotsUsedBy.
+      if (key === 'ngContentSelectors' && Array.isArray(v) && v.length === 0 && typeof this['filePath'] === 'string' && !/\.d\.[cm]?ts$/.test(this['filePath'])) {
+        return undefined;
       }
       // Not `v`, which is what the scope's `toJSON` made of it: numbers that mean nothing to
       // another run (declarations.ts).
