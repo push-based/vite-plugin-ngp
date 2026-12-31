@@ -510,7 +510,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['before', 'share', 'sess'];
+const AB = ['before', 'share', 'sess', 'blocks'];
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
 function abPrepare() {
   for (const id of AB) {
@@ -699,6 +699,11 @@ try {
         else if (metric === 'edit') {
           const ours = runnable.find((tool) => tool.id === 'ngp');
           if (ours) abPrepare();
+          // Each has started before, so that they all find a cache of their own. The cold starts left one's.
+          for (const id of ours ? AB : []) {
+            abUse(id);
+            for (let i = 0; i < 2; i++) await devStart(app, ours);
+          }
           for (const id of ours ? [...AB, ...AB] : []) {
             abUse(id);
             console.log(`AB edits ${app.id} ${id}`);
