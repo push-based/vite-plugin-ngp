@@ -2173,3 +2173,17 @@ It's faster too. Checking eight real apps from nothing took 24 to 50% less time 
 **Cost.** On an Apple M4 Max, a restart's read of the program takes 2 to 5 ms longer, and a first one 27 ms on Squidex and 58 on OpenProject. The record grows by 0.1 to 0.7 MB. The question what changed takes a few milliseconds and is asked at most four times a second while a page loads.
 
 **Revisit when** a package's version alone can say that it's the same. A linked library in the workspace has none.
+
+## 168. Start a dev server's page without waiting for a process
+
+*1 January 2027. Extends [140](#140-keep-typescript-and-compiler-cli-out-of-the-dev-server) and [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis).*
+
+**Decision.** The dev server keeps the tsconfig's resolved options in the output cache, with what the disk was asked for them: the text of each file read, and whether each file looked for was there ([tsconfig.ts](../packages/vite-plugin-ngp/src/tsconfig.ts)). The next server takes them from there while every answer is still the same. The engine makes the closure hashes of decision 159 as soon as it has read the program, without waiting for the options.
+
+**Why.** Decision 140 reads the tsconfig in a process of its own, to keep TypeScript out of the server. That took 40 ms more on an Apple M4 Max, beside other work. On a GitHub runner with 4 cores a restarted server stood idle for about 290 ms of its first 580, because everything else needed the options first, the hashes among them ([run 53049856500](https://github.com/push-based/vite-plugin-ngp/actions/runs/53049856500)). With the options at hand, large-angular-vite-demo paints 7 to 8% sooner after a restart, over 24 starts each on seven runners: 2,201 ms instead of 2,392 on one, 1,318 instead of 1,469 on another ([run 53081116109](https://github.com/push-based/vite-plugin-ngp/actions/runs/53081116109), [run 53083233136](https://github.com/push-based/vite-plugin-ngp/actions/runs/53083233136)). Six open-source apps gain up to 4%, and a cold start nothing ([run 53091500651](https://github.com/push-based/vite-plugin-ngp/actions/runs/53091500651)).
+
+It also makes the spinner of two apps come later after a restart, bitwarden's by 0.2 to 1 second and Super Productivity's by 0.7, though the apps themselves are there as soon: modules that are ready sooner crowd out the stylesheet that the spinner waits for. Making the page's stylesheets before its modules brought the spinner back, but made Super Productivity appear 0.85 seconds later ([run 53101058972](https://github.com/push-based/vite-plugin-ngp/actions/runs/53101058972)), so the plugin doesn't.
+
+**Cost.** One more small entry in the cache. The included files aren't kept, so the type check still starts the process, once the page is there. An `extends` that TypeScript follows differently with the same files would be missed, which is why the key holds TypeScript's version.
+
+**Revisit when** the analyzer hands out the options it reads from the tsconfig.
