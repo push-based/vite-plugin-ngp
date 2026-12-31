@@ -14,7 +14,8 @@ export interface Compiled<Inputs> {
   inputs: Inputs;
   /** When the compile started, by `Date.now()`. */
   at: number;
-  result: unknown;
+  /** The entry. */
+  output: object;
 }
 
 /**
@@ -77,13 +78,13 @@ export class KeepWhenQuiet<Inputs> {
     this.running = false;
   }
 
-  private async keep({inputs, at, result}: Compiled<Inputs>): Promise<void> {
+  private async keep({inputs, at, output}: Compiled<Inputs>): Promise<void> {
     const read = new Set<string>();
     const key = await this.keyOf(inputs, read);
     if (!key || !(await unchangedSince(read, at - CLOCK_SLACK_MS)) || this.closed) {
       return;
     }
-    this.cache.putLater(key, {result});
+    this.cache.putLater(key, output);
     this.cache.putLater(this.marker, {});
     await this.cache.settled();
   }

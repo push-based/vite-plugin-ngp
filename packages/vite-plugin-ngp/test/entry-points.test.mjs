@@ -81,17 +81,19 @@ async function app(t, config, files = APP) {
     fs.rmSync(root, {recursive: true});
   });
   const sources = () => fs.globSync('{src,libs}/**/*.ts', {cwd: root}).sort();
-  const outputs = async (compiler) => {
+  const outputs = async (compiler, checksFirst = false) => {
     const found = {};
+    const block = async (full) => (await compiler.typeCheckBlocks([full])).get(full);
     for (const file of sources()) {
       const full = path.join(root, file);
       const metadata = await compiler.metadata(full);
+      const before = checksFirst && (await block(full));
       found[file] = {
         // Ids are handed out in the order the engine meets files.
         metadata: JSON.parse(JSON.stringify(metadata, everything)),
         owners: metadata.classes.map((cls) => (cls.component ?? cls.directive ?? cls.pipe)?.declaringNgModule?.filePath ?? null),
         output: await compiler.transform(full, fs.readFileSync(full, 'utf8')),
-        block: (await compiler.typeCheckBlocks([full])).get(full),
+        block: checksFirst ? before : await block(full),
       };
     }
     return found;
@@ -99,7 +101,8 @@ async function app(t, config, files = APP) {
   /** `few` against a new compiler. Resolves to the NgModule file of each class, by file. */
   const check = async () => {
     const fresh = await open(undefined);
-    const [actual, expected] = [await outputs(few), await outputs(fresh)];
+    // `few` checks a module with the block its compile made, and `fresh` with one made for the check.
+    const [actual, expected] = [await outputs(few), await outputs(fresh, true)];
     fresh.close();
     assert.deepEqual(actual, expected);
     // As much analyzed as `few`, for the next edit.
