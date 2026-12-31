@@ -38,6 +38,8 @@ export interface ProgramCompiler {
   compileFromDisk(file: string, blockPath?: string): Promise<CompiledModule>;
   /** Writes the block of each file that has one to the path beside it. Resolves to the paths written. */
   writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<string[]>;
+  /** Resolves once every block, and every entry of the output cache, is on disk. Left out by one that waits for each. */
+  written?(): Promise<void>;
   /** Resolves once it has given its memory back. */
   close(): void | Promise<void>;
 }
@@ -207,6 +209,7 @@ export class AheadProgram {
     this.compiler = opening;
     const compiler = await opening;
     const blocks: string[] = [];
+    let isWritten = false;
     log?.('opened');
     const program = new Set<string>();
     let checked: string[] = [];
@@ -240,12 +243,16 @@ export class AheadProgram {
         }
       }
       log?.(`compiled ${this.modules.size} modules`);
+      await compiler.written?.();
+      isWritten = true;
       return blocks;
     } finally {
       this.closed = true;
       this.closing = Promise.resolve(compiler.close()).then(() => log?.('closed the compiler'));
-      if (kept) {
+      if (kept && isWritten) {
         this.keeping = this.keep(kept, checked, blocks);
+      } else {
+        kept?.close();
       }
     }
   }

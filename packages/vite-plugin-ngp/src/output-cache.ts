@@ -136,8 +136,12 @@ export class OutputCache {
     }
   }
 
-  putSync(key: string, value: unknown): void {
+  /** With `writeLater`, whoever that is writes the file. */
+  putSync(key: string, value: unknown, writeLater?: (file: string, text: string) => void): void {
     const file = this.file(key);
+    if (writeLater) {
+      return writeLater(file, JSON.stringify(value));
+    }
     try {
       const dir = path.dirname(file);
       if (!this.folders.has(dir)) {

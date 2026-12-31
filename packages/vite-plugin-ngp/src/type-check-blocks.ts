@@ -40,6 +40,9 @@ export function withAbsoluteImports(block: string, file: string): string {
   return text;
 }
 
+/** Writes a file. */
+export type Write = (file: string, text: string) => void;
+
 /** Writes a block, and its folder if that's not there yet. */
 export function writeBlock(blockPath: string, block: string): void {
   try {
