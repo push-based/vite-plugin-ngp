@@ -115,6 +115,11 @@ async function writeTsconfig(outDir: string, kind: string, content: object): Pro
   // it after every update.
   const hash = createHash('sha256').update(json).digest('hex').slice(0, 8);
   const file = path.join(outDir, `tsconfig.${kind}.${hash}.json`);
+  // One from an earlier run stays as it is: what the engine recorded then holds only while the
+  // tsconfigs it read are the same files (toolchain/engine/src/record.rs).
+  if ((await fs.readFile(file, 'utf8').catch(() => null)) === json) {
+    return file;
+  }
   await fs.mkdir(outDir, {recursive: true});
   // A name of its own for every write. The browser's and the server's compiler are created at
   // the same time in a dev server that renders pages, with the same entries: named by process
