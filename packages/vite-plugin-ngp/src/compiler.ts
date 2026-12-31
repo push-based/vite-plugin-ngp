@@ -19,6 +19,7 @@ import {
 } from './ngp-api.js';
 import {KeepWhenQuiet} from './keep-when-quiet.js';
 import {contentHash, type KeptOutput} from './kept-program.js';
+import {KeptSession, type KeptModule, type SessionOutput} from './kept-session.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {analyzeWhatsAsked, readProgram, type ReadingProgram} from './program-files.js';
@@ -285,10 +286,22 @@ export class NgpCompiler {
     /** Whether the cache may hold output of this compiler's. */
     private readonly looksUp: boolean,
   ) {
-    this.keeper = cache && activity && new KeepWhenQuiet(cache, activity, ({file, code, metadata}, read) => this.cacheKey(file, code, metadata, read), cache.key([cacheIdentity, 'kept']));
+    this.keeper =
+      cache &&
+      activity &&
+      new KeepWhenQuiet<Compile>(
+        cache,
+        activity,
+        async ({file, code, metadata, key}, read) => key ?? this.cacheKey(file, code, metadata, read),
+        cache.key([cacheIdentity, 'kept']),
+        (compile, key, at) => this.noteForNext(compile, key, at),
+        async () => this.session?.save(),
+      );
   }
 
-  private readonly keeper: KeepWhenQuiet<{file: string; code: string; metadata: FileMetadata}> | null;
+  private readonly keeper: KeepWhenQuiet<Compile> | null;
+  /** The modules an earlier dev server served. Null in a build, and without an engine that can tell what they follow from. */
+  private session: KeptSession | null = null;
 
   /**
    * The pass `analyzeAhead` started: resolves to the number of files it analyzed, 0 when none was
@@ -297,6 +310,7 @@ export class NgpCompiler {
   analyzedAhead: Promise<number> = Promise.resolve(0);
 
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
+    const started = Date.now();
     // Before anything else: the engine reads it while Node loads Angular's compiler.
     const program =
       options.program ??
@@ -304,14 +318,14 @@ export class NgpCompiler {
         ? readProgram(nativeBindingPath(options.toolchainDir), options.analyzerTsconfig, options.programRecord)
         : null);
     try {
-      return await NgpCompiler.open(options, program);
+      return await NgpCompiler.open(options, program, started);
     } catch (error) {
       program?.files.close();
       throw error;
     }
   }
 
-  private static async open(options: CompilerOptions, program: ReadingProgram | null): Promise<NgpCompiler> {
+  private static async open(options: CompilerOptions, program: ReadingProgram | null, started: number): Promise<NgpCompiler> {
     const {api, binding} = await loadNgp(options.toolchainDir, options.engine);
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
@@ -466,6 +480,17 @@ export class NgpCompiler {
     for (const [file, replacement] of replacements) {
       await compiler.update(file, await fs.readFile(replacement, 'utf8'), 'watcher');
     }
+    const {closures, hashFiles, isOlderThan} = analyzer;
+    if (compiler.keeper && !library && closures && hashFiles && isOlderThan) {
+      const {size, mtimeMs} = await fs.stat(nativeBindingPath(options.toolchainDir));
+      compiler.session = new KeptSession({
+        analyzer: {closures, hashFiles, isOlderThan},
+        cache: options.cache!,
+        key: options.cache!.key([cacheIdentity, 'session', options.analyzerTsconfig, size, mtimeMs, Boolean(options.preprocessInlineStyle)]),
+        preprocessInlineStyle: options.preprocessInlineStyle ?? null,
+        started,
+      });
+    }
     if (options.analyzeAhead) {
       compiler.analyzedAhead = analyzeAhead(engineAnalyzer);
     }
@@ -483,6 +508,10 @@ export class NgpCompiler {
    */
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
     const started = Date.now();
+    const kept = await this.takeKept(file, code);
+    if (kept) {
+      return kept.result;
+    }
     // Metadata that isn't prepared when it's asked for blocks Node until the file is analyzed. So wait
     // for it on the engine's threads, where a dev server's modules are analyzed side by side.
     await this.analyzer.prepareMetadata?.(file).catch(() => {});
@@ -493,6 +522,7 @@ export class NgpCompiler {
     this.compiledFrom.delete(file);
     const edit = this.edits;
     const written = await this.analyzer.getMetadataForFile(file);
+    this.session?.settle(file);
     const metadata = await this.withCompiledStyles(file, written);
     // A file edited since the server started will most likely be edited again. The next start finds
     // it changed and keeps what it is then, so a day's work leaves one entry and not one per save.
@@ -510,18 +540,115 @@ export class NgpCompiler {
     if (block !== undefined && isCurrent) {
       this.tcbs.set(file, block);
     }
-    if (!hit && reuses) {
-      if (this.keeper) {
-        this.keeper.add(file, {inputs: {file, code, metadata}, at: started, output: {result, block: isCurrent ? block : undefined}});
-      } else if (key) {
-        await this.cache!.put(key, {result});
-      }
+    if (this.keeper && reuses && (!hit || this.session)) {
+      const output = {result, block: isCurrent ? block : undefined} satisfies SessionOutput;
+      this.keeper.add(file, {inputs: {file, code, written, metadata, scopes, isClean: !result?.diagnostics.length, key: hit ? key : null}, at: started, output: hit ? null : output});
+    } else if (!hit && key) {
+      await this.cache!.put(key, {result});
     }
     if (this.analyzer.analyzeFiles && !this.oneShot) {
       this.compiledFrom.set(file, {metadata: written, clean: !result?.diagnostics.length});
     }
     const whole = result && scopes ? {...result, code: result.code + scopes} : result;
     return whole && this.reported(hit ? {...whole, cached: true} : whole, file, metadata);
+  }
+
+  /** A module as an earlier dev server served it, without analyzing it. Null when it may come out another way. */
+  private async takeKept(file: string, code: string): Promise<{result: TransformResult | null} | null> {
+    const {session} = this;
+    if (!session) {
+      return null;
+    }
+    await this.updates;
+    const edit = this.edits;
+    const taken = await session.take(file, code);
+    if (!taken || this.edits !== edit || (this.known.get(file) ?? code) !== code) {
+      return null;
+    }
+    const {module, output, styleDependencies} = taken;
+    session.serve(file);
+    this.known.set(file, code);
+    // It wasn't compiled in this session, so an edit has nothing to compare with.
+    this.compiledFrom.delete(file);
+    if (output.block !== undefined) {
+      this.tcbs.set(file, output.block);
+    }
+    if (styleDependencies.size > 0) {
+      this.styleDependencies.set(file, styleDependencies);
+    } else {
+      this.styleDependencies.delete(file);
+    }
+    this.scopeRemotely(file, module.components);
+    const {result} = output;
+    return {
+      result: result && {
+        ...result,
+        code: result.code + module.scopes,
+        cached: true,
+        templates: module.templates,
+        styleDependencies: [...new Set([...styleDependencies.values()].flat())],
+        stylesheets: [],
+      },
+    };
+  }
+
+  /** Gives the session a module that's in the output cache, for the next server. */
+  private async noteForNext({file, code, written, metadata, scopes, isClean}: Compile, key: string, at: number): Promise<void> {
+    // A diagnostic can name a place in another file, and `runtimeScopes` drops some of them by the metadata.
+    if (!this.session || !isClean) {
+      return;
+    }
+    const classes = metadata?.classes ?? [];
+    const templates = templateFilesOf(metadata);
+    const stylesheets = classes.flatMap(({component}) => (component?.styleUrls ?? []).map((url) => url.resolvedPath));
+    const module = {
+      file,
+      code: contentHash(code),
+      key,
+      templates,
+      styles: inlineStylesOf(written, metadata),
+      scopes,
+      components: ownersOf(metadata),
+      hasNgModule: classes.some((cls) => cls.ngModule),
+    };
+    await this.session.note(module, [...new Set([...templates, ...stylesheets])], at);
+  }
+
+  /**
+   * The modules served as an earlier server kept them that come out another way since an edit of
+   * `file`. The analyzer never saw them, so it can't say. The others it has seen by the time this
+   * resolves, and says so from then on.
+   */
+  private async recheck(file: string): Promise<string[]> {
+    const {session} = this;
+    const modules = (await session?.changedBy(file)) ?? [];
+    const stale: string[] = [];
+    // Its components use it, whatever it says now.
+    const isTemplate = file.endsWith('.html');
+    // The first few are asked before the rest: when the edit changed what others see of `file`, all
+    // of them come out another way, and there's nothing to win.
+    for (const some of [modules.slice(0, FIRST), modules.slice(FIRST)]) {
+      const hopeless = isTemplate || stale.length === FIRST;
+      await Promise.all(
+        some.map(async (module) => {
+          const same = !hopeless && module.file !== file && !module.hasNgModule && (await this.comesOutAs(module).catch(() => false));
+          if (!same) {
+            stale.push(module.file);
+          }
+          session!.settle(module.file);
+        }),
+      );
+    }
+    return stale;
+  }
+
+  private async comesOutAs({file, key}: KeptModule): Promise<boolean> {
+    const written = await this.askFor(file);
+    if ((await this.cacheKey(file, this.known.get(file)!, await this.withCompiledStyles(file, written))) !== key) {
+      return false;
+    }
+    this.compiledFrom.set(file, {metadata: written, clean: true});
+    return true;
   }
 
   /**
@@ -583,22 +710,9 @@ export class NgpCompiler {
     if (!this.remoteScoped || !metadata) {
       return '';
     }
-    const components: string[] = [];
-    for (const cls of metadata.classes) {
-      if (!cls.className || !cls.component) {
-        continue;
-      }
-      const owner = cls.component.declaringNgModule;
-      const key = classKey(metadata.filePath, cls.className);
-      if (owner) {
-        this.remoteScoped.add(key);
-        this.scopeSources.set(owner.filePath, metadata.filePath);
-        components.push(cls.className);
-      } else {
-        // Standalone, or declared nowhere: it keeps its own dependencies.
-        this.remoteScoped.delete(key);
-      }
-    }
+    const owners = ownersOf(metadata);
+    this.scopeRemotely(metadata.filePath, owners);
+    const components = owners.flatMap(([className, owner]) => (owner ? [className] : []));
     const modules: ModuleScope[] = [];
     for (const cls of metadata.classes) {
       const declarations = cls.ngModule?.declarations ?? [];
@@ -608,6 +722,19 @@ export class NgpCompiler {
       }
     }
     return setScopesCode(components, modules);
+  }
+
+  private scopeRemotely(file: string, components: KeptModule['components']): void {
+    for (const [className, owner] of this.remoteScoped ? components : []) {
+      const key = classKey(file, className);
+      if (owner) {
+        this.remoteScoped!.add(key);
+        this.scopeSources.set(owner, file);
+      } else {
+        // Standalone, or declared nowhere: it keeps its own dependencies.
+        this.remoteScoped!.delete(key);
+      }
+    }
   }
 
   /**
@@ -685,7 +812,7 @@ export class NgpCompiler {
    * `runtimeScopes` on or off needs no new compile.
    */
   private reported(result: TransformResult, file: string, metadata: FileMetadata): TransformResult {
-    const templates = (metadata?.classes ?? []).flatMap((cls) => (cls.component?.templateUrl ? [cls.component.templateUrl.resolvedPath] : []));
+    const templates = templateFilesOf(metadata);
     const stylesheets = this.stylesheetReads ? (metadata?.classes ?? []).flatMap((cls) => (cls.component?.styleUrls ?? []).map((url) => url.resolvedPath)) : [];
     const styleDependencies = [...new Set([...(this.styleDependencies.get(file)?.values() ?? []), ...(this.stylesheetReads?.get(file)?.values() ?? [])].flat())];
     return {
@@ -967,7 +1094,7 @@ export class NgpCompiler {
       if (created) {
         invalidated.push(...(await this.resendImporters(file)));
       }
-      return {stale: this.dropStale(file, invalidated), previous};
+      return {stale: await this.dropChanged(file, invalidated), previous};
     });
   }
 
@@ -988,8 +1115,22 @@ export class NgpCompiler {
       if (importers.length > 0) {
         this.importersOfRemoved.set(file, importers);
       }
-      return this.dropStale(file, invalidated);
+      return this.dropChanged(file, invalidated);
     });
+  }
+
+  /** `dropStale`, for the modules the analyzer never saw too. */
+  private async dropChanged(file: string, invalidated: string[]): Promise<string[]> {
+    const {session} = this;
+    if (!session) {
+      return this.dropStale(file, invalidated);
+    }
+    session.edited();
+    // `dropStale` does both, but a compile under way has to know before anything is analyzed.
+    this.edits++;
+    this.slots.clear();
+    const reported = invalidated.filter((f) => !session.isServed(vitePath(f)));
+    return this.dropStale(file, [...reported, ...(await this.recheck(file))]);
   }
 
   /**
@@ -1203,7 +1344,7 @@ export class NgpCompiler {
    */
   async hmrUpdates(tsFile: string, file: string): Promise<HmrUpdate[]> {
     await this.updates;
-    const metadata = await this.analyzer.getMetadataForFile(tsFile);
+    const metadata = await this.askFor(tsFile);
     const styleDependencies = this.styleDependencies.get(tsFile);
     const classes = (metadata?.classes ?? []).filter((cls) => {
       const template = cls.component?.templateUrl?.resolvedPath;
@@ -1225,7 +1366,7 @@ export class NgpCompiler {
       return changed && [];
     }
     await this.updates;
-    const metadata = await this.analyzer.getMetadataForFile(tsFile);
+    const metadata = await this.askFor(tsFile);
     const components = new Set((metadata?.classes ?? []).filter((cls) => cls.component).map((cls) => cls.className));
     return changed.every((name) => components.has(name)) ? this.emitUpdates(tsFile, changed) : null;
   }
@@ -1293,6 +1434,31 @@ export class NgpCompiler {
     this.keeper?.close();
     void this.analyzer.close();
   }
+}
+
+/** A module that was compiled, for the output cache to keep. */
+interface Compile {
+  file: string;
+  code: string;
+  /** The analyzer's. */
+  written: FileMetadata;
+  /** With each inline style compiled to CSS. */
+  metadata: FileMetadata;
+  /** See `remoteScopes`. */
+  scopes: string;
+  /** It has no diagnostics. */
+  isClean: boolean;
+  /** Of its entry, when the cache had one. */
+  key: string | null;
+}
+
+function templateFilesOf(metadata: FileMetadata): string[] {
+  return (metadata?.classes ?? []).flatMap(({component}) => (component?.templateUrl ? [component.templateUrl.resolvedPath] : []));
+}
+
+/** Each component, with the file of the NgModule that declares it. */
+function ownersOf(metadata: FileMetadata): KeptModule['components'] {
+  return (metadata?.classes ?? []).flatMap(({className, component}) => (className && component ? [[className, component.declaringNgModule?.filePath ?? null] as [string, string | null]] : []));
 }
 
 /** Each inline style as it's written, and a hash of what it was compiled to. */

@@ -149,6 +149,15 @@ export interface Analyzer {
    */
   prepareMetadata?(file: string): Promise<void>;
   /**
+   * Not ngp's either. For each module of the program, a hash of all that its analysis follows from,
+   * edits included: see toolchain/engine/src/closures.rs. Null when the program can't be read.
+   */
+  closures?(): Promise<ReadonlyMap<string, string> | null>;
+  /** Nor this: a hash of each file, or null when one has changed since `unlessSince`. */
+  hashFiles?(files: string[], unlessSince: number | null): Promise<string[] | null>;
+  /** Nor this: whether no file of the program has changed since then, by `Date.now()`. */
+  isOlderThan?(time: number): Promise<boolean>;
+  /**
    * Not ngp's either. Starts a scan for the packages the program loads: a function that says which
    * imports the scan goes on with from a file, or null for a file it has to read. `followsPaths` is
    * whether Vite resolves the tsconfig's `paths` as well. Resolves to null when the program can't be

@@ -39,8 +39,19 @@ interface Engine extends DeclarationsEngine {
   ProgramFiles?: new (tsconfig: string, record: string) => ProgramFiles;
   /** `imports` gives each import once, and null for a file that has to be read. */
   ProgramScan?: new (program: ProgramFiles, isVerbatim: boolean, paths: string[]) => {imports(file: string): ScannedImport[] | null};
+  /** 16 bytes for each file's content, zeros for one that isn't there. Null when one has changed since. */
+  hashFiles?(files: string[], unlessSince: number | null): Promise<Buffer | null>;
   /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
+}
+
+/** Of 16 bytes, in hexadecimal digits. */
+const HASH = 32;
+/** For what can't be told or read. */
+export const NO_HASH = '0'.repeat(HASH);
+
+export function nthHash(hashes: Buffer, i: number): string {
+  return hashes.toString('hex', (i * HASH) / 2, ((i + 1) * HASH) / 2);
 }
 
 /** The program that `readProgram` started to read. */
@@ -179,6 +190,20 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
         }
       });
     },
+    ...(binding.hashFiles && program.closures && program.isOlderThan
+      ? {
+          async closures() {
+            await ready;
+            const found = await program.closures!([], []);
+            return found && new Map(found.files.map((file, i) => [file, nthHash(found.hashes, i)] as const).filter(([, hash]) => hash !== NO_HASH));
+          },
+          async hashFiles(files: string[], unlessSince: number | null) {
+            const hashes = files.length > 0 ? await binding.hashFiles!(files, unlessSince) : Buffer.alloc(0);
+            return hashes && files.map((_, i) => nthHash(hashes, i));
+          },
+          isOlderThan: (time: number) => program.isOlderThan!(time),
+        }
+      : {}),
     async getMetadataForFile(file) {
       await ready;
       const metadata = prepared.get(file);
@@ -198,9 +223,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
         return known;
       }
       // The analyzer knows a template from analyzing its component, which nothing may have asked for.
-      for (const file of program.ownersOfTemplate(template)) {
-        await analyzer.getMetadataForFile(file);
-      }
+      await asked.analyzeFiles!(program.ownersOfTemplate(template));
       return analyzer.getTsFileForTemplate(template);
     },
     close() {
