@@ -19,7 +19,7 @@ These are the plugin's peer dependencies and its `engines` field, as its `packag
 | Vite | `^8.3.0` | 8.3.4 |
 | TypeScript | `>=6.0 <6.1` | 6.0.3 |
 | Node | `>=26.0.0` | 26 |
-| tsrs, only with [`typeChecker: 'tsrs'`](type-checking#checking-with-tsrs) | `>=0.16.0-0` | `0.16.0-ts7.1.0-dev.20260929` |
+| tsrs, only with [`typeChecker: 'tsrs'`](type-checking#checking-with-tsrs) | `>=0.16.0-0` | `7.1.0` |
 | rolldown-plugin-dts, only to [build a library](libraries) | `^0.30.0` | 0.30.5 |
 | `@angular/service-worker`, only with [`serviceWorker`](configuration#serviceworker) | exactly `22.4.0-next.2` | `22.4.0-next.2` |
 

@@ -231,7 +231,7 @@ Type-check templates and TypeScript with TypeScript 7, in a separate process. Th
 
 Which TypeScript 7 runs the check: `tsgo`, Microsoft's Go port, which the plugin installs, or `tsrs`, Oxc's Rust port, which you install yourself.
 
-**`typeChecker: 'tsrs'`** runs the same check with tsrs, a pre-1.0 Rust port of TypeScript 7, after `npm install -D tsrs`. On a 5,000-component app it reported a planted error in 1.02 s against `tsgo`'s 1.36 s; on a small app there's nothing to gain. No package for Intel Macs. See [Checking with tsrs](type-checking#checking-with-tsrs).
+**`typeChecker: 'tsrs'`** runs the same check with tsrs, a Rust port of TypeScript 7, after `npm install -D tsrs`. On a 5,000-component app it reported a planted error in 1.02 s against `tsgo`'s 1.36 s; on a small app there's nothing to gain. Take 7.1.0 or newer. See [Checking with tsrs](type-checking#checking-with-tsrs).
 
 ### `fileReplacements`
 
