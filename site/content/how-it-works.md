@@ -371,6 +371,7 @@ Since 9 November 2026, `vite build` and Vitest keep what they compiled, and sinc
 Since 31 December 2026 `vite build` also keeps what isn't a module's:
 
 - **The messages of each [translation file](i18n#the-build)**, by the file's path and content and the version of `@angular/localize`.
+- **Each chunk of a [zone.js app](migrating-from-ng-build#polyfills-and-zone-js)** with its `async` functions rewritten, by the chunk's code and the version of esbuild. These are large, so a build deletes the ones only the build before it used.
 
 The analyzer runs either way, because the hash needs its metadata. That's the Rust part, and the cheap one. Only a build that [knows which modules changed](how-it-works#a-repeated-build-compiles-only-what-changed) does without. What a hit skips is the TypeScript code generation, the build optimizer and, for libraries, the linker. Where a build [compiles on several threads](how-it-works#a-production-build-compiles-on-several-threads), the entry holds the module's type-check block too, so a hit skips making that. Diagnostics are kept with the output, so a warning repeats on a hit as it would on a compile. A missing template file is never cached, since that compile has to report NG2008.
 
