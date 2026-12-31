@@ -29,8 +29,11 @@ import type {InlineStyle, InlineStylePreprocessor, NgpCompiler} from './compiler
 /** The file extensions Vite's CSS pipeline handles. Matches Vite's own CSS_LANGS_RE. */
 const CSS_LANGS = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)/;
 const TS_MODULE = /\.[cm]?ts$/;
-/** `i0.ɵɵExternalStylesFeature(['/a.scss', '/[b].css'])`, with ngp's or oxc's quoting. */
-const FEATURE_CALL = /(?:[\w$]+\.)?ɵɵExternalStylesFeature\(\s*\[((?:[\s,]|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")*)\]\s*\)/g;
+const FEATURE = 'ɵɵExternalStylesFeature';
+/** `ɵɵExternalStylesFeature(['/a.scss', '/[b].css'])`, with ngp's or oxc's quoting. */
+const FEATURE_CALL = /ɵɵExternalStylesFeature\(\s*\[((?:[\s,]|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")*)\]\s*\)/y;
+/** The `i0.` in front of one. */
+const NAMESPACE = /[\w$]+\.$/;
 const STRING_LITERAL = /(['"])((?:\\.|(?!\1)[^\\])*)\1/g;
 /** ngp writes every character that isn't ASCII as one of these. */
 const ESCAPE = /\\(?:u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|([^]))/g;
@@ -57,7 +60,7 @@ const STYLE_UPDATE_EVENT = 'angular:stylesheet-update';
 const VIEW_ENCAPSULATION_EMULATED = 0;
 
 export interface StylesPluginContext {
-  getCompiler(consumer: 'client' | 'server'): Promise<NgpCompiler>;
+  getCompiler(consumer: 'client' | 'server'): Promise<Pick<NgpCompiler, 'encapsulations'>>;
   /** Whether component HMR is on, which also turns on style HMR. */
   hmr(): boolean;
   /**
@@ -65,6 +68,13 @@ export interface StylesPluginContext {
    * nothing would load them. Otherwise they're inlined, as in builds.
    */
   linkStyles(): boolean;
+  /** Whether anything reads this build's source maps. */
+  sourceMaps(): boolean;
+  /**
+   * `make()`, or what it returned for the same key in this build, for work the browser and server
+   * bundles both need done.
+   */
+  once<T>(key: string, make: () => T): T;
 }
 
 export function stylesPlugin(context: StylesPluginContext): Plugin {
@@ -94,26 +104,14 @@ export function stylesPlugin(context: StylesPluginContext): Plugin {
       return id === RESOLVED_CLIENT_ID ? CLIENT_CODE : undefined;
     },
 
-    // A normal-order plugin, so this runs after Vite's oxc transform for components and after
-    // `vite:css` for stylesheets, which has compiled SCSS and run PostCSS by then. `vite:css-post`
-    // hasn't wrapped the CSS in JavaScript yet, so this sees plain CSS.
+    // A normal-order plugin, so this runs after `vite:css`, which has compiled SCSS and run PostCSS
+    // by then. `vite:css-post` hasn't wrapped the CSS in JavaScript yet, so this sees plain CSS.
     transform: {
-      filter: {id: {include: [TS_MODULE, CSS_LANGS], exclude: /\/node_modules\//}},
-      async handler(code, id) {
-        const [file, query = ''] = id.split('?', 2) as [string, string?];
-        if (CSS_LANGS.test(file)) {
-          const css = scopeStylesheet(code, new URLSearchParams(query));
-          return css === null ? null : {code: css, map: null};
-        }
-        if (!code.includes('ɵɵExternalStylesFeature')) {
-          return null;
-        }
-        if (context.linkStyles()) {
-          const consumer = this.environment.config.consumer;
-          return rewriteToUrls(code, devStylesheetUrl(config, consumer), context.hmr() && consumer === 'client' ? CLIENT_ID : undefined);
-        }
-        const ngp = await context.getCompiler(this.environment.config.consumer);
-        return inlineStylesheets(code, await ngp.encapsulations(file));
+      filter: {id: {include: CSS_LANGS, exclude: /\/node_modules\//}},
+      handler(code, id) {
+        const query = id.split('?', 2)[1] ?? '';
+        const css = context.once(`scoped\0${query}\0${code}`, () => scopeStylesheet(code, new URLSearchParams(query)));
+        return css === null ? null : {code: css, map: null};
       },
     },
 
@@ -150,6 +148,33 @@ export function stylesPlugin(context: StylesPluginContext): Plugin {
       config.logger.info(`hmr update ${[...names].join(', ')}`, {timestamp: true});
       // Everything else, a global stylesheet importing the same partial for one, Vite handles.
       return modules.filter((mod) => !onlyReachesComponentStylesheets(mod));
+    },
+  };
+}
+
+/**
+ * Points each component at its stylesheets: at their URLs in the dev server, and at an import of
+ * each one's CSS in a build. A build that compiles its program ahead has done it by then, unless
+ * it has source maps.
+ */
+export function stylesheetImportsPlugin(context: StylesPluginContext): Plugin {
+  let config: ResolvedConfig;
+  return {
+    name: 'vite-plugin-ngp:stylesheet-imports',
+    configResolved(resolved) {
+      config = resolved;
+    },
+    // A normal-order plugin, so this runs after Vite's oxc transform.
+    transform: {
+      filter: {id: {include: TS_MODULE, exclude: /\/node_modules\//}, code: FEATURE},
+      async handler(code, id) {
+        const {consumer} = this.environment.config;
+        if (context.linkStyles()) {
+          return rewriteToUrls(code, devStylesheetUrl(config, consumer), context.hmr() && consumer === 'client' ? CLIENT_ID : undefined);
+        }
+        const ngp = await context.getCompiler(consumer);
+        return inlineStylesheets(code, await ngp.encapsulations(id.split('?', 1)[0]!), context.sourceMaps());
+      },
     },
   };
 }
@@ -301,7 +326,7 @@ export function rewriteToUrls(code: string, urlFor: (file: string) => string, cl
  * ɵɵdefineComponent, before anything reads `styles`, and `styles` isn't part of the component id,
  * so server and browser ids match.
  */
-export function inlineStylesheets(code: string, encapsulations: Map<string, number>) {
+export function inlineStylesheets(code: string, encapsulations: Map<string, number>, sourceMap = true) {
   const s = new MagicString(code);
   const imports: string[] = [];
   for (const call of findFeatureCalls(code)) {
@@ -316,7 +341,8 @@ export function inlineStylesheets(code: string, encapsulations: Map<string, numb
     s.overwrite(call.start, call.end, `((d) => { d.styles = [${names.join(', ')}, ...d.styles]; })`);
   }
   s.prepend(imports.join(''));
-  return {code: s.toString(), map: s.generateMap({hires: 'boundary'})};
+  // `{mappings: ''}` is Rollup's "no map, and none is missing".
+  return {code: s.toString(), map: sourceMap ? s.generateMap({hires: 'boundary'}) : {mappings: '' as const}};
 }
 
 interface FeatureCall {
@@ -333,15 +359,22 @@ function findFeatureCalls(code: string): FeatureCall[] {
     components.push({index: match.index, name: match[1]!});
   }
   const calls: FeatureCall[] = [];
-  for (const match of code.matchAll(FEATURE_CALL)) {
-    const listStart = match.index + match[0].indexOf('[') + 1;
+  // Found by name first: the whole call as one pattern tries every identifier in the module.
+  for (let at = code.indexOf(FEATURE); at !== -1; at = code.indexOf(FEATURE, at + FEATURE.length)) {
+    FEATURE_CALL.lastIndex = at;
+    const match = FEATURE_CALL.exec(code);
+    if (!match) {
+      continue;
+    }
+    const listStart = at + match[0].indexOf('[') + 1;
     const paths = [...match[1]!.matchAll(STRING_LITERAL)].map((literal) => ({
       start: listStart + literal.index,
       end: listStart + literal.index + literal[0].length,
       value: unescape(literal[2]!),
     }));
-    const owner = components.findLast((c) => c.index < match.index);
-    calls.push({start: match.index, end: match.index + match[0].length, className: owner?.name ?? null, paths});
+    const owner = components.findLast((c) => c.index < at);
+    const namespace = NAMESPACE.exec(code.slice(Math.max(0, at - 64), at))?.[0].length ?? 0;
+    calls.push({start: at - namespace, end: at + match[0].length, className: owner?.name ?? null, paths});
   }
   return calls;
 }

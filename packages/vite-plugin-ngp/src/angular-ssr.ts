@@ -111,10 +111,10 @@ const posix = (file: string) => file.split(path.sep).join('/');
  * index.html from the project. In `vite build` the entries import the manifest files, which are
  * left out of the bundle and written once the prerendered pages are known.
  */
-export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowedHosts: string[], polyfills: () => string[]): Plugin {
+export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowedHosts: string[], polyfills: () => string[]): Plugin[] {
   let config: ResolvedConfig;
   const manifestFiles = new Set([`./${APP_MANIFEST_FILE}`, `./${ENGINE_MANIFEST_FILE}`]);
-  return {
+  const entries: Plugin = {
     name: 'vite-plugin-ngp:angular-ssr',
     enforce: 'pre',
     configResolved(resolved) {
@@ -197,41 +197,52 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
         return null;
       },
     },
+  };
 
-    async buildStart() {
-      const {name, config: environment} = this.environment;
-      if (environment.build.watch && getFiles() && (name === 'ssr' || name === 'client')) {
-        const bundles = watchedBundles(path.resolve(config.root, this.environment.getTopLevelConfig().environments['client']?.build.outDir ?? config.build.outDir));
-        bundles.isBuilding.set(name, true);
-        // It reads one bundle and writes into both.
-        await bundles.writing;
-      }
-    },
+  // The next two are plugins of their own because Rolldown copies every chunk into JavaScript for
+  // each plugin with an output hook, whether or not the hook looks at it.
+  const zoneFirst: Plugin = {
+    name: 'vite-plugin-ngp:angular-ssr-zone',
+    enforce: 'pre',
+    apply: 'build',
+    applyToEnvironment: (environment) =>
+      environment.name === 'ssr' && getFiles() !== null && polyfillImports(polyfills(), config.root, 'server').includes('zone.js/node'),
 
     // Rolldown puts the chunk the two entries share, Angular included, ahead of the polyfills
     // each entry imports first. zone.js has to patch Promise before anything else loads, so it
     // goes first in each entry chunk, as the CLI's server bundle has it in a banner.
     renderChunk(code, chunk) {
-      if (!getFiles() || config.command !== 'build' || this.environment.name !== 'ssr' || !chunk.isEntry) {
-        return null;
+      return chunk.isEntry ? {code: `import 'zone.js/node';\n${code}`, map: null} : null;
+    },
+  };
+
+  const output: Plugin = {
+    name: 'vite-plugin-ngp:angular-ssr-output',
+    enforce: 'pre',
+    apply: 'build',
+    applyToEnvironment: ({name, config: {build}}) => (name === 'ssr' || (name === 'client' && Boolean(build.watch))) && getFiles() !== null,
+
+    async buildStart() {
+      if (this.environment.config.build.watch) {
+        const bundles = watchedBundles(path.resolve(config.root, this.environment.getTopLevelConfig().environments['client']?.build.outDir ?? config.build.outDir));
+        bundles.isBuilding.set(this.environment.name, true);
+        // It reads one bundle and writes into both.
+        await bundles.writing;
       }
-      const zone = polyfillImports(polyfills(), config.root, 'server').filter((p) => p === 'zone.js/node');
-      return zone.length > 0 ? {code: `import 'zone.js/node';\n${code}`, map: null} : null;
     },
 
     // After the server bundle is written: write the manifests, then prerender in a worker, which
     // loads the bundle with a fresh copy of Angular and its own globals, and write the manifest
     // again with the pages and the route tree.
     async writeBundle(output) {
-      const {name} = this.environment;
-      const isWatching = Boolean(this.environment.config.build.watch);
-      if (!getFiles() || config.command !== 'build' || !(name === 'ssr' || (isWatching && name === 'client')) || !output.dir) {
+      if (!output.dir) {
         return;
       }
+      const {name} = this.environment;
       const clientConfig = this.environment.getTopLevelConfig().environments['client'];
       const clientDir = path.resolve(config.root, clientConfig?.build.outDir ?? config.build.outDir);
       const indexFile = path.join(clientDir, 'index.html');
-      if (isWatching) {
+      if (this.environment.config.build.watch) {
         const bundles = watchedBundles(clientDir);
         if (name === 'ssr') {
           bundles.serverDir = output.dir;
@@ -257,6 +268,8 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
       await write.call(this, output.dir, clientDir, await fs.promises.readFile(indexFile, 'utf8'));
     },
   };
+
+  return [entries, zoneFirst, output];
 
   /** `shell` is the browser build's index.html, which the prerendered page of `/` replaces. */
   async function write(this: {error(message: string): never}, serverDir: string, clientDir: string, shell: string): Promise<void> {
