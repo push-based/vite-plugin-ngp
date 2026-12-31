@@ -5,6 +5,8 @@ interface PackageJson {
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
+  module?: string;
+  exports?: Record<string, {default?: unknown} | undefined>;
 }
 
 /**
@@ -129,4 +131,12 @@ function readPackageJson(file: string): PackageJson | null {
   } catch {
     return null;
   }
+}
+
+/** What a library built in the Angular Package Format runs from when it's imported from `importer`, by name alone. */
+export function mainFileOf(name: string, importer: string): string | null {
+  const dir = findPackageDir(name, path.dirname(importer));
+  const pkg = dir && readPackageJson(path.join(dir, 'package.json'));
+  const main = pkg && (pkg.exports?.['.']?.default ?? pkg.module);
+  return typeof main === 'string' ? path.join(dir!, main) : null;
 }

@@ -15,6 +15,7 @@ import {
   type NgpDiagnostic,
   type ScopeDeclaration,
   type StylesheetContext,
+  type ScannedImport,
 } from './ngp-api.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
@@ -308,7 +309,7 @@ export class NgpCompiler {
       process.platform === 'win32'
         ? withWindowsPaths(engineAnalyzer)
         : options.programRecord && binding.nativeBinding
-          ? analyzeWhatsAsked(engineAnalyzer, binding.nativeBinding, options.analyzerTsconfig, options.programRecord)
+          ? analyzeWhatsAsked(engineAnalyzer, binding.nativeBinding, options.analyzerTsconfig, options.programRecord, ngOptions)
           : engineAnalyzer;
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
@@ -444,6 +445,11 @@ export class NgpCompiler {
       compiler.analyzedAhead = analyzeAhead(engineAnalyzer);
     }
     return compiler;
+  }
+
+  /** See `Analyzer.scanImports`. Null too for an analyzer that has none. */
+  async scanImports(followsPaths: boolean): Promise<((file: string) => ScannedImport[] | null) | null> {
+    return (await this.analyzer.scanImports?.(followsPaths)) ?? null;
   }
 
   /**
