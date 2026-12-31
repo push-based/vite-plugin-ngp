@@ -269,6 +269,8 @@ test('a dev server reads what the last one compiled, and keeps nothing of a file
     await kept(1);
     return code;
   });
+  const [app0] = (await written(cacheDir)).filter((entry) => entry.value.result?.code.includes('app-root'));
+  assert.match(app0.value.block, /_tcb/, 'the next server checks the module without making this again');
   await markEntry(cacheDir, 'app-root');
   await withServer(root, async (served) => {
     const code = await served('/src/app.ts');
