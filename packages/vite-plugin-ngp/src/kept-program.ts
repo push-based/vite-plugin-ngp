@@ -16,7 +16,7 @@ import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import type {CompiledModule, ComponentStyle, InlineStylePreprocessor, TransformResult} from './compiler.js';
 import type {OutputCache} from './output-cache.js';
-import {readProgram, type ReadingProgram} from './program-files.js';
+import {NO_HASH, nthHash, readProgram, type ReadingProgram} from './program-files.js';
 
 /** What our engine exports for this (toolchain/engine/src/lib.rs). */
 interface Engine {
@@ -96,10 +96,6 @@ export interface BuiltProgram {
 }
 
 type Closures = Map<string, {closure: string; reached: boolean}>;
-
-/** In hexadecimal digits. */
-const HASH = 32;
-const NONE = '0'.repeat(HASH);
 
 /** The program of a build, as the last one left it. */
 export class KeptProgram {
@@ -226,7 +222,7 @@ export class KeptProgram {
     for (const [file, {closure, reached}] of closures) {
       const module = compiled.get(file);
       const key = !reached ? checked.has(file) && ONLY_CHECKED : (module?.key ?? (!compiled.has(file) && unchanged.has(file) && UNCHANGED));
-      if (closure !== NONE && key !== false && !this.modules.has(file)) {
+      if (closure !== NO_HASH && key !== false && !this.modules.has(file)) {
         added.push({file, closure, key});
       }
     }
@@ -260,7 +256,7 @@ export class KeptProgram {
   private async hash(files: string[], unlessSince: number | null): Promise<Map<string, string> | null> {
     const each = [...new Set(files)];
     const hashes = await this.engine.hashFiles!(each, unlessSince);
-    return hashes && new Map(each.map((file, i) => [file, nth(hashes, i)]));
+    return hashes && new Map(each.map((file, i) => [file, nthHash(hashes, i)]));
   }
 
   /** Reads the program, unless that has begun. `checked` are the files the type-check covers. */
@@ -273,14 +269,10 @@ export class KeptProgram {
     this.program = readProgram(binding, tsconfig, record);
     await this.program?.read;
     const found = await this.program?.files.closures?.([...checked], await replaced());
-    return found ? new Map(found.files.map((file, i) => [file, {closure: nth(found.hashes, i), reached: found.reached[i] === 1}])) : null;
+    return found ? new Map(found.files.map((file, i) => [file, {closure: nthHash(found.hashes, i), reached: found.reached[i] === 1}])) : null;
   }
 
   close(): void {
     this.program?.files.close();
   }
-}
-
-function nth(hashes: Buffer, i: number): string {
-  return hashes.toString('hex', (i * HASH) / 2, ((i + 1) * HASH) / 2);
 }
