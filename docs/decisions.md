@@ -2039,6 +2039,24 @@ The dev server doesn't do this. It rewrites one module at a time, and reading an
 
 **Revisit when** ngp's own cache of metadata covers the components a template uses.
 
+## 159. Serve a restarted dev server's page without an analysis
+
+*31 December 2026. Extends 148 to the dev server, and 146.*
+
+**Decision.** The dev server keeps, for each module it served, the closure hash of decision 148 next to the name of its output-cache entry ([kept-session.ts](../packages/vite-plugin-ngp/src/kept-session.ts)). The next one serves the modules whose hashes match without asking the analyzer. After an edit it makes the hashes again, analyzes the served modules whose hash changed, and invalidates those that compile from something else. The rest of the program isn't analyzed ahead of the first class edit.
+
+To make the hashes again, the engine keeps what others see of each file. It reads the edited file, goes over the import graph once and returns the hashes that changed. It takes another look at every file only when one came or went, when a template has other `<ng-content>` tags, and before anything is written to the cache.
+
+**Why.** An entry is named by the module's metadata, and in an app of NgModules the first module's metadata takes an analysis of the whole program. All of that was done to find out that nothing had changed. On GitHub runners with 4 cores, medians of 7, OpenProject's page is there in 4.4 s after a restart instead of 5.6, for 6.9 s of processor time instead of 11.6, and its server holds 1,141 MB instead of 2,073. Bitwarden's holds 1,163 MB instead of 1,700. Super Productivity gains nothing and Squidex holds 48 MB more ([run 53031732076](https://github.com/push-based/vite-plugin-ngp/actions/runs/53031732076)).
+
+Every served module of six open-source apps came out the same as without it. The test makes the same first edit with and without it, eleven kinds of them, and compares the page. Seven faults put into the code on purpose were each caught by it.
+
+Making every hash again after each edit cost a large app more than the edit: on one with 24,000 modules, a class edit took 570 ms where Analog's `fastCompile` took 478, and before this change the two were level. With the changed hashes alone, a race of the two dev servers gives 347 ms with this and 336 without, medians of 50 edits on another runner ([run 53046302452](https://github.com/push-based/vite-plugin-ngp/actions/runs/53046302452)). On that app, OpenProject and Squidex, 430 rounds of random edits gave the hashes that a full pass gives.
+
+**Cost.** The first class edit analyzes what it reaches: 0.8 s instead of 0.35 on OpenProject, on an Apple M4 Max. Analyzing the program in the background once the page is there would hide that, and cost the memory this saves in every session that only edits templates. A module that another plugin rewrites before ngp sees it can't be kept, nor can those that import it, and on Super Productivity that's half of the page. A kept entry is only as good as the hash, the same risk as 148's.
+
+**Revisit when** ngp's analyzer can restore its own state, or somebody misses the first class edit's half second more than the memory.
+
 ## 164. Ask again about components that had no NgModule
 
 *1 January 2027.*
