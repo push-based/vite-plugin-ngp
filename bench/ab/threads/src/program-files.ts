@@ -1,0 +1,112 @@
+import {createRequire} from 'node:module';
+import {Declarations, type DeclarationsEngine} from './declarations.js';
+import type {Analyzer, FileUpdateType} from './ngp-api.js';
+
+/**
+ * Which files of the program can declare an NgModule, as the native engine reads them
+ * (toolchain/engine). Paths are the engine's own.
+ */
+interface ProgramFiles {
+  /** Reads the program on threads of its own. Resolves once `entryPoints` has the answer. */
+  read(): Promise<void>;
+  /** In program order. Null while the program is being read, and for good when it can't be. */
+  entryPoints(): string[] | null;
+  /** Both take what the analyzer's own take, and return whether `entryPoints` changed. */
+  updateFileContent(updates: {filePath: string; content: string}[]): boolean;
+  invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]): boolean;
+  /** The files whose component may use the template, whether or not they've been analyzed. */
+  ownersOfTemplate(template: string): string[];
+  close(): void;
+}
+
+/** What our engine exports next to ngp's own `Analyzer`. */
+interface Engine extends DeclarationsEngine {
+  ProgramFiles?: new (tsconfig: string, record: string) => ProgramFiles;
+  /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
+  analyzeFiles(analyzer: object, files: string[]): Promise<void>;
+}
+
+/** Each is looked up on Node's thread before the engine takes over, so a page's requests come between. */
+const FILES_AT_ONCE = 200;
+
+/**
+ * `analyzer`, made to analyze what it's asked about instead of the whole program, with the same
+ * results. For a compiler that's asked about a few files: a dev server's, or Vitest's.
+ *
+ * To compile a directive or a pipe, the analyzer looks for the NgModule that declares it in every
+ * file its entry points reach, so the first one costs an analysis of the whole program, which stays
+ * in memory. Only a file that imports `NgModule` can hold one. The engine finds those without
+ * analyzing anything, and they become the entry points, in program order: the analyzer then finds
+ * the same NgModules in the same order. Nothing is analyzed before that's done.
+ *
+ * `record` is a file that keeps what was read, so the next start only looks at what changed since.
+ *
+ * Resolves the analyzer's questions as before, entry points and all, when the program can't be
+ * read, or when the engine has no `ProgramFiles`: one built by an older toolchain.
+ */
+export function analyzeWhatsAsked(analyzer: Analyzer, nativeBinding: string, tsconfig: string, record: string): Analyzer {
+  const binding = createRequire(import.meta.url)(nativeBinding) as Engine;
+  if (!binding.ProgramFiles) {
+    return analyzer;
+  }
+  const program = new binding.ProgramFiles(tsconfig, record);
+  /** Makes the current entry points the analyzer's, at once. Resolves to the files that makes stale. */
+  const setEntryPoints = async (): Promise<string[]> => {
+    const files = program.entryPoints();
+    return files ? analyzer.setEntryPoints(files) : [];
+  };
+  // Closed, it has no entry points to give, and the analyzer keeps the tsconfig's.
+  const ready = program.read().then(setEntryPoints).then(() => {}, () => program.close());
+  /** Both sides take an edit in the same tick, so no question is answered between the two. */
+  const follow = async (stale: Promise<string[]>, changed: boolean): Promise<string[]> => {
+    const more = changed ? setEntryPoints() : [];
+    return [...(await stale), ...(await more)];
+  };
+  // ngp's class around the engine's `Analyzer`, which it keeps in a field that's private to its types.
+  const engine = (analyzer as {analyzer?: object}).analyzer;
+  const declarations = binding.Declarations && engine instanceof binding.Analyzer ? new Declarations(binding as Required<Engine>) : null;
+  let closed = false;
+  const asked: Partial<Analyzer> = {
+    async analyzeFiles(files) {
+      await ready;
+      if (!(engine instanceof binding.Analyzer)) {
+        return;
+      }
+      for (let i = 0; i < files.length && !closed; i += FILES_AT_ONCE) {
+        await binding.analyzeFiles(engine, files.slice(i, i + FILES_AT_ONCE));
+      }
+    },
+    async getMetadataForFile(file) {
+      await ready;
+      return declarations ? declarations.metadata(engine!, file) : analyzer.getMetadataForFile(file);
+    },
+    updateFileContent: (updates) => follow(analyzer.updateFileContent(updates), program.updateFileContent(updates)),
+    invalidateFiles: (updates) => follow(analyzer.invalidateFiles(updates), program.invalidateFiles(updates)),
+    async getTsFileForTemplate(template) {
+      await ready;
+      const known = await analyzer.getTsFileForTemplate(template);
+      if (known?.length) {
+        return known;
+      }
+      // The analyzer knows a template from analyzing its component, which nothing may have asked for.
+      for (const file of program.ownersOfTemplate(template)) {
+        await analyzer.getMetadataForFile(file);
+      }
+      return analyzer.getTsFileForTemplate(template);
+    },
+    close() {
+      closed = true;
+      program.close();
+      analyzer.close();
+    },
+  };
+  return new Proxy(analyzer, {
+    get(target, key) {
+      if (Object.hasOwn(asked, key)) {
+        return asked[key as keyof Analyzer];
+      }
+      const member = Reflect.get(target, key, target) as unknown;
+      return typeof member === 'function' ? member.bind(target) : member;
+    },
+  });
+}
