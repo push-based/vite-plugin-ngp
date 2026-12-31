@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {EventEmitter, once} from 'node:events';
 import * as fs from 'node:fs';
 import {createRequire, isBuiltin} from 'node:module';
 import {availableParallelism} from 'node:os';
@@ -71,6 +72,7 @@ import {
   devStylesheetUrl,
   inlineStylePreprocessor,
   inlineStylesheets,
+  isComponentStylesheet,
   INLINE_STYLE_LANGUAGES,
   rewriteToUrls,
   stylesheetImportsPlugin,
@@ -338,6 +340,9 @@ interface ComponentUpdate {
   isCompiled: boolean;
 }
 
+/** In front of a component's id, which a page names, and could be `error`. */
+const FETCHED = 'fetched:';
+
 /** A change to a `.ts` file, as the watcher reported it. */
 interface TsEdit {
   at: number;
@@ -380,6 +385,9 @@ class Spans {
  * few milliseconds.
  */
 const EDIT_BATCH_MS = 50;
+
+/** How long the stylesheets made from a template wait for the page to fetch it. There may be no page. */
+const FETCH_MS = 100;
 
 /** The members the templates in ngp's output read, `''` standing for one whose name isn't in the code. */
 function membersRead(code: string): string[] {
@@ -540,6 +548,8 @@ function compilerPlugin(
    * id (`src/app/home.ts@Home`), which is what the `c` query parameter decodes to.
    */
   const componentUpdates = new Map<string, ComponentUpdate>();
+  /** Emits a component's decoded id, after `FETCHED`, when a page has fetched its update. */
+  const fetches = new EventEmitter();
   const typeCheck = options.typeCheck ?? !testing;
   const typeChecker = options.typeChecker ?? 'tsgo';
   if (typeChecker !== 'tsgo' && typeChecker !== 'tsrs') {
@@ -937,11 +947,11 @@ function compilerPlugin(
   }
 
   /**
-   * Stores update modules, invalidates `tsFile` without a reload, and tells the page. `made` is when
-   * they were asked for, by `clock`: one that took longer than a later one for the same component has
-   * the older text, and the page already has the newer.
+   * Stores update modules, invalidates `tsFile` without a reload, and tells the page. Resolves to the
+   * ones it sent. `made` is when they were asked for, by `clock`: one that took longer than a later
+   * one for the same component has the older text, and the page already has the newer.
    */
-  async function sendUpdates(environment: DevEnvironment, tsFile: string, updates: HmrUpdate[], made: number, timestamp: number, spans?: Spans) {
+  async function sendUpdates(environment: DevEnvironment, tsFile: string, updates: HmrUpdate[], made: number, timestamp: number, spans?: Spans): Promise<HmrUpdate[]> {
     // Update modules name external stylesheets by path too. The browser fetches them from a
     // middleware, past every plugin's transform, so they get their URLs here.
     const urlFor = devStylesheetUrl(config, 'client');
@@ -954,7 +964,7 @@ function compilerPlugin(
     const edit = tsEdits.get(tsFile);
     if (edit && edit.at > made && !(await isInPlace(edit))) {
       // The page reloads for that one, and these may not fit the class it then has.
-      return;
+      return [];
     }
     const sent = ready.filter(({id}) => (componentUpdates.get(id)?.made ?? 0) < made);
     for (const {id, code} of sent) {
@@ -977,6 +987,13 @@ function compilerPlugin(
       spans.lap('send');
       process.stderr.write(`vite-plugin-ngp hmr ${path.relative(config.root, tsFile)}: ${spans}\n`);
     }
+    return sent.map(({update}) => update);
+  }
+
+  /** Resolves once a page has fetched the updates, or has had the time to. */
+  async function fetched(updates: HmrUpdate[]): Promise<void> {
+    const signal = AbortSignal.timeout(FETCH_MS);
+    await Promise.all(updates.map(({id}) => once(fetches, FETCHED + decodeURIComponent(id), {signal}))).catch(() => {});
   }
 
   /**
@@ -1072,7 +1089,7 @@ function compilerPlugin(
         for (const name of updates.flatMap(({code}) => membersRead(code))) {
           onPage.add(name);
         }
-        await sendUpdates(environment, owner, updates, made, timestamp, spans);
+        await fetched(await sendUpdates(environment, owner, updates, made, timestamp, spans));
         return;
       }
     } catch (error) {
@@ -1084,7 +1101,8 @@ function compilerPlugin(
 
   /**
    * Applies a `.ts` edit in place if it only changed components' inline `template` or `styles`.
-   * Resolves to false when the edit needs a page reload.
+   * Resolves to false when the edit needs a page reload, and otherwise once `stylesheets`, which
+   * scan the file, may be made again.
    */
   async function updateInline(
     environment: DevEnvironment,
@@ -1093,6 +1111,7 @@ function compilerPlugin(
     previous: string,
     content: string,
     timestamp: number,
+    stylesheets: EnvironmentModuleNode[],
   ): Promise<boolean> {
     try {
       const made = ++clock;
@@ -1101,7 +1120,10 @@ function compilerPlugin(
         return false;
       }
       // No updates: the edit changed only trivia that no component depends on.
-      await sendUpdates(environment, file, updates, made, timestamp);
+      const sent = await sendUpdates(environment, file, updates, made, timestamp);
+      if (stylesheets.length > 0) {
+        await fetched(sent);
+      }
       return true;
     } catch (error) {
       // Vite drops errors thrown from hotUpdate silently. Say so, and reload instead.
@@ -1390,7 +1412,7 @@ function compilerPlugin(
         const isWanted = update && (!update.isCompiled || query.get('t') === String(update.timestamp));
         res.setHeader('Content-Type', 'text/javascript');
         res.setHeader('Cache-Control', 'no-cache');
-        res.end(isWanted ? update.code : '');
+        res.end(isWanted ? update.code : '', () => fetches.emit(FETCHED + id));
       });
       // A page that loads may have missed an update to a component it had fetched already.
       server.environments.client.hot.on(PENDING_EVENT, (_data, client) => {
@@ -1682,14 +1704,21 @@ function compilerPlugin(
       if (owner && hmr && this.environment.name === 'client' && !failed.has(owner)) {
         // Decided in the background: Vite runs the other environments' hotUpdate only after this
         // one returns, and the server has to see the new template before the page reloads.
+        const stylesheets = scanningStylesheets(graph, file);
         if (!repeat) {
-          void updateTemplate(this.environment, ngp, file, owner, stale, timestamp, spans);
+          // The page gets the template first: Tailwind makes a stylesheet on the thread that has to
+          // serve the template, and that can take ten times as long.
+          void updateTemplate(this.environment, ngp, file, owner, stale, timestamp, spans).then(async () => {
+            for (const mod of stylesheets.filter((sheet) => !isComponentStylesheet(sheet))) {
+              await this.environment.reloadModule(mod);
+            }
+          }).catch((error) => config.logger.error(`[vite-plugin-ngp] Updating the stylesheets that scan ${file} failed: ${String(error)}`));
         }
         // Returning [] would make Vite reload: it treats every changed .html file with no modules
         // as a page. A node for the template that Vite has never transformed stops update
         // propagation without a reload, which is what "handled" means here.
         const url = '/' + path.relative(config.root, file).split(path.sep).join('/');
-        return [await graph.ensureEntryFromUrl(url, false), ...scanningStylesheets(graph, file)];
+        return [await graph.ensureEntryFromUrl(url, false), ...stylesheets.filter(isComponentStylesheet)];
       }
 
       if (TS_MODULE.test(file) && hmr && this.environment.name === 'client') {
@@ -1701,17 +1730,18 @@ function compilerPlugin(
           reloadOnceServed(this.environment, changed, file, content);
           return changed;
         }
+        const stylesheets = scanningStylesheets(graph, file);
         const inPlace =
           previous !== undefined &&
           !failed.has(file) &&
-          (await updateInline(this.environment, ngp, file, previous, content, timestamp));
+          (await updateInline(this.environment, ngp, file, previous, content, timestamp, stylesheets));
         const edit = tsEdits.get(file);
         if (edit?.content === content) {
           edit.settle(inPlace);
         }
         if (inPlace) {
           // For a .ts file, no modules means handled.
-          return scanningStylesheets(graph, file);
+          return stylesheets;
         }
       }
 
