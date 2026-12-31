@@ -50,7 +50,7 @@ import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDA
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
 import {canShareAnalyzer} from './shared-analyzer.js';
 import {cacheScope, OutputCache} from './output-cache.js';
-import {polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
+import {polyfillImports, polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
 import {vitestSetupPlugin} from './vitest-setup.js';
 import {Tsconfig} from './tsconfig.js';
 import {
@@ -399,9 +399,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   const replacements: Replacements = {byFile: new Map(), byReplacement: new Map()};
   const compiler = compilerPlugin(options, replacements);
   const jitCompat = isVitest() && options.test?.jitCompat === true;
-  // With i18n, the plugin loads `$localize` itself in dev, and builds translate it away, so a
-  // `@angular/localize` polyfill is dropped, as the CLI drops it when it inlines translations.
-  const polyfills = (options.polyfills ?? []).filter((p) => !(options.i18n && p.startsWith('@angular/localize')));
+  const polyfills = polyfillsOf(options);
   validateAssets(options.assets);
   // Specs load no page, so there is nothing to serve the files to.
   const assets = options.assets?.length && !isVitest() ? assetsPlugin(options.assets) : null;
@@ -445,6 +443,14 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     return [...plugins.map(onlyInDevServer), libraryPlugin(options)];
   }
   return plugins;
+}
+
+/**
+ * With i18n, the plugin loads `$localize` itself in dev, and builds translate it away, so a
+ * `@angular/localize` polyfill is dropped, as the CLI drops it when it inlines translations.
+ */
+function polyfillsOf({polyfills = [], i18n}: NgpPluginOptions): string[] {
+  return polyfills.filter((p) => !(i18n && p.startsWith('@angular/localize')));
 }
 
 /**
@@ -797,6 +803,7 @@ function compilerPlugin(
         libraries ??= new Set(findAngularLibraries(root).filter((name) => !name.startsWith('@angular/')));
         return libraries.has(specifier) ? mainFileOf(specifier, importer) : null;
       },
+      polyfills: (file) => (entries.includes(file) ? polyfillImports(polyfillsOf(options), config.root, consumer) : []),
     });
   }
 

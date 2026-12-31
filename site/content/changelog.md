@@ -15,7 +15,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - The dev server of such an app starts sooner and holds less memory, because its components share one copy of what the module declares. OpenProject's start page took 7.0 s to serve cold instead of 11.6 s, with 4.6 GB instead of 6.6 GB. Apps of standalone components see little of this.
 
 - **A restarted dev server doesn't compile the same page again.** It reads ngp's output for each unchanged module from the [output cache](configuration#cache), as `vite build` and Vitest do. @@DEV@@ [A restarted dev server](how-it-works#a-restarted-dev-server)
-- **A cold start finds the packages to bundle without crawling your app.** The native engine already follows your app's imports, so Vite gets its answer from there. @@SCAN@@ Entry points that only a library's main one names, as in `@ng-bootstrap/ng-bootstrap`, are bundled from the start instead of when the page asks. [Finding the packages to bundle ahead](how-it-works#finding-the-packages-to-bundle-ahead)
+- **A cold start finds the packages to bundle without crawling your app.** The native engine already follows your app's imports, so Vite gets its answer from there. @@SCAN@@ Entry points that only a library's main one names, as in `@ng-bootstrap/ng-bootstrap`, are bundled from the start instead of when the page asks, and so are your [`polyfills`](configuration#polyfills), which used to make Vite bundle everything twice. [Finding the packages to bundle ahead](how-it-works#finding-the-packages-to-bundle-ahead)
 
 ### Builds
 

@@ -127,7 +127,7 @@ Before the first page of a cold start can load, Vite has to know which packages 
 
 The plugin has just followed the same imports, on the engine's threads, to find your NgModules. So it answers Vite's crawl from that: in place of a TypeScript file's code, Vite gets the list of its imports that lead out of the program, to a package, an alias or a file that isn't TypeScript. Vite resolves those itself, and decides what to bundle as it always does. @@SCAN@@
 
-It also names what Vite's crawl can't see. A library's main entry point is often only a list of others: `@ng-bootstrap/ng-bootstrap` re-exports `@ng-bootstrap/ng-bootstrap/nav` and the rest. Angular's compiler imports what a template uses from where it's declared, so the page asks for entry points your code never mentions, and Vite would bundle everything a second time, and may reload the page. The plugin adds the entry points a library's main one re-exports from the start.
+It also names what Vite's crawl can't see. A library's main entry point is often only a list of others: `@ng-bootstrap/ng-bootstrap` re-exports `@ng-bootstrap/ng-bootstrap/nav` and the rest. Angular's compiler imports what a template uses from where it's declared, so the page asks for entry points your code never mentions, and Vite would bundle everything a second time, and may reload the page. The plugin adds the entry points a library's main one re-exports from the start. It adds your [`polyfills`](configuration#polyfills) too: the plugin imports those itself when it serves your entry file, so your code doesn't name them either.
 
 <details>
 <summary>When Vite crawls the app itself after all</summary>
