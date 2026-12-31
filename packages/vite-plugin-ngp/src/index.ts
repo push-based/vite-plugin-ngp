@@ -860,6 +860,7 @@ function compilerPlugin(
     for (const compiler of current) {
       (await compiler.catch(() => null))?.close();
     }
+    await cache?.settled();
   }
 
   /** Stores update modules, invalidates `tsFile` without a reload, and tells the page. */
@@ -1108,9 +1109,8 @@ function compilerPlugin(
       config = resolved;
       preprocessInlineStyle =
         inlineStyleLanguage === 'css' && options.processInlineCss === false ? null : inlineStylePreprocessor(config, inlineStyleLanguage);
-      // Builds and test runs reuse output from the last run. The dev server compiles what the
-      // page asks for, and a restart is already fast, so it stays out (decision 66).
-      if (options.cache !== false && (config.command === 'build' || testing)) {
+      // Builds, test runs and dev servers reuse output from the last run (decisions 66 and 145).
+      if (options.cache !== false && (config.command === 'build' || testing || !compilesWithFullSend(options.compiler))) {
         // The `cache.dir` option, resolved from Vite's root like every other path the plugin
         // takes, or else a folder in Vite's `cacheDir`.
         const dir = cacheDirOption === undefined ? path.join(config.cacheDir, 'vite-plugin-ngp/cache') : path.resolve(config.root, cacheDirOption);
