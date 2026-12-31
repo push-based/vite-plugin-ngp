@@ -1,0 +1,5 @@
+import fs from 'node:fs'; import path from 'node:path';
+const p=JSON.parse(fs.readFileSync(process.argv[2])); const by=new Map(p.nodes.map((n)=>[n.id,n])),par=new Map(); for(const n of p.nodes)for(const c of n.children??[])par.set(c,n.id);
+const W=+(process.argv[3]??100)*1000, END=+(process.argv[4]??2600)*1000; let at=0; const b=[];
+p.samples.forEach((s,i)=>{const d=p.timeDeltas[i]??0; at+=d; if(at>END)return; const k=Math.floor(at/W); const m=b[k]??=new Map(); let who=by.get(s).callFrame.functionName; if(who!=='(idle)'){ let outer=null; for(let x=s;x;x=par.get(x)){const c=by.get(x).callFrame; if(/vite-plugin-ngp\/dist|vite\/dist|@angular|rolldown/.test(c.url)) outer=`${c.functionName||'anon'} ${path.basename(c.url)}:${c.lineNumber+1}`; if(/vite-plugin-ngp\/dist/.test(c.url)) {outer='*'+outer; break;} } who=outer??who; } m.set(who,(m.get(who)??0)+d/1000); });
+b.forEach((m,k)=>console.log(String(k*W/1000).padStart(5),[...m].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([a,v])=>`${a} ${v.toFixed(0)}`).join(' | ')));
