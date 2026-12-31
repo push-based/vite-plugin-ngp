@@ -26,6 +26,7 @@
 //          [--runs 5] [--warmup 1] [--edits 10] [--edit-warmup 2] [--max-load 4]
 //          [--out results/<name>.json]
 
+import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -472,7 +473,45 @@ async function testSeries(app, active, metric) {
 
 // ---------------------------------------------------------------------------------------------
 
+// THROWAWAY: four versions of the plugin, in turns on one machine. Each builds from scratch, then
+// once more with the cache the first build left.
+const AB = ['kept', 'trimmed'];
+function abHash(dir) {
+  const hash = createHash('sha256');
+  const files = fs.readdirSync(dir, {recursive: true, withFileTypes: true}).filter((entry) => entry.isFile());
+  for (const file of files.map((entry) => path.join(entry.parentPath, entry.name)).sort()) {
+    hash.update(path.relative(dir, file)).update(fs.readFileSync(file));
+  }
+  return `${files.length} files ${hash.digest('hex').slice(0, 8)}`;
+}
+async function abSeries(app, tool) {
+  const samples = new Map(AB.flatMap((id) => [[`${id} full`, []], [`${id} again`, []]]));
+  for (let round = 0; round < WARMUP + RUNS; round++) {
+    for (let i = 0; i < AB.length; i++) {
+      const id = AB[(i + round) % AB.length];
+      rmCaches(tool, app);
+      for (const kind of ['full', 'again']) {
+        fs.rmSync(tool.outDir(app), {recursive: true, force: true});
+        let memory;
+        const command = tool.build(app);
+        const r = await run({...command, env: {...command.env, DEBUG: 'vite-plugin-ngp', ...(id === 'kept' ? {NGP_KEEP_FREED: '1'} : {})}}, app.dir, (proc) => (memory = sampleMemory(proc.child.pid)));
+        const {peak} = memory.stop();
+        for (const line of r.output.match(/AB gave.*/g) ?? []) console.log(line);
+        if (round >= WARMUP) samples.get(`${id} ${kind}`).push({ms: r.ms, rss: peak.rss});
+        console.log(`  AB ${app.id} ${id} ${kind} #${round}: ${fmt(r.ms)} ${mb(peak.rss)} exit ${r.code} ${fs.existsSync(tool.outDir(app)) ? abHash(tool.outDir(app)) : 'no output'}`);
+        if (r.code !== 0) console.log(r.output.slice(-2000));
+      }
+    }
+  }
+  const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
+  for (const [id, list] of samples) {
+    console.log(`AB ${app.id.padEnd(20)} ${id.padEnd(14)} ${(median(list.map((s) => s.ms)) / 1000).toFixed(2)} s (${list.map((s) => (s.ms / 1000).toFixed(2)).join(' ')})  ${mb(median(list.map((s) => s.rss)))}`);
+  }
+}
+
 async function buildSeries(app, active) {
+  if (active.some((tool) => tool.id === 'ngp')) await abSeries(app, active.find((tool) => tool.id === 'ngp'));
+  active = active.filter((tool) => tool.id === 'none');
   const samples = new Map(active.map((t) => [t.id, []]));
   const failed = new Map();
   for (let round = 0; round < WARMUP + RUNS; round++) {

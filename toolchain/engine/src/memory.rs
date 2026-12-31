@@ -5,6 +5,11 @@
 /// Rolldown's own allocator. Slow with much to give back, and other threads may wait for it: not for
 /// the JavaScript thread.
 pub(crate) fn give_back() {
+    // THROWAWAY: the race's other half.
+    if std::env::var_os("NGP_KEEP_FREED").is_some() {
+        return;
+    }
+    let start = std::time::Instant::now();
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
         extern "C" {
@@ -21,4 +26,5 @@ pub(crate) fn give_back() {
         // SAFETY: a null zone means all of them, and a goal of 0 as much as there is.
         unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
     }
+    eprintln!("AB gave memory back in {} ms", start.elapsed().as_millis());
 }
