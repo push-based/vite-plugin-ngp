@@ -444,7 +444,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     linkerPlugin(compiler.api, jitCompat),
     ...optimizerPlugin(compiler.api),
     ...(polyfills.length > 0 ? [polyfillsPlugin(polyfills, () => compiler.api.entries())] : []),
-    ...(usesZone(polyfills) ? [zoneAsyncPlugin()] : []),
+    ...(usesZone(polyfills) ? [zoneAsyncPlugin(() => compiler.api.cache())] : []),
     // Specs have no entry module to put the polyfills in front of, and no `$localize` from the
     // i18n option's dev server: a setup file loads them.
     ...(isVitest() ? [vitestSetupPlugin(options.test?.polyfills === false ? [] : options.i18n ? [...polyfills, '@angular/localize/init'] : polyfills)] : []),
