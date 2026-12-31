@@ -1879,3 +1879,15 @@ Linking and optimizing on worker threads was tried first. On a 4-core runner it 
 **Cost.** Whether an import survives is worked out twice, by Oxc's transformer in Vite and by our copy of its rule. A wrong "no" means a package found late, which costs a reload and nothing else; a wrong "yes" bundles a package nobody loads. The plugin recognises the scan by the names of Vite's own plugins, which start with `vite:dep-scan`. If Vite renames them, the scan goes back to crawling. The record of the program is larger, and reading it takes about 25 ms more on 26,000 files.
 
 **Revisit when** Vite's scan resolves imports natively, or has an API for a list of them.
+
+## 147. Record where each import led, and read the program as the dev server starts
+
+*31 December 2026. Changes 138, whose record held only what each file imports.*
+
+**Decision.** The record of the program ([record.rs](../toolchain/engine/src/record.rs)) also says which file each import led to, and everything that decided it: the names each folder was asked for, folders that weren't there, links, and the tsconfigs and package.jsons that were read. A start looks at whether all of that is still the same. If it is, it takes the whole program from the record and reads again only the sources that changed, up to 200 of them. If anything else changed, it follows the imports as before. The dev server opens its compiler in `configureServer`, not at the first module. And the plugin leaves its generated tsconfig alone when it already says the same.
+
+**Why.** Every start resolved every import again, on eight threads, with the folder listings from the record. On large-angular-vite-demo, 26,000 files, that took 204 ms on a laptop, and looking at the times takes 34 ms. The page's first module waited for it. The tsconfig matters because the plugin wrote it anew on each start, and a record that depends on it was stale every time. @@OPENWHY@@
+
+**Cost.** One more way to be stale: a file or folder that decides where an import leads and isn't in the list. The list is made by the file system the resolver reads through, which notes every question it's asked, so there's no second copy of the resolver's rules. Files that come and go in a folder without a name any import asked for don't count, or a log file would cost the whole gain. Tests change a package's `exports`, a link, an extended tsconfig, and folders that appear and disappear between two starts. A dev server that's never asked for a page now reads the program too.
+
+**Revisit when** a component loses its scope after a restart and gets it back once the cache is deleted.

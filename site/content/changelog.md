@@ -16,6 +16,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - **A restarted dev server doesn't compile the same page again.** It reads ngp's output for each unchanged module from the [output cache](configuration#cache), as `vite build` and Vitest do. @@DEV@@ [A restarted dev server](how-it-works#a-restarted-dev-server)
 - **A cold start finds the packages to bundle without crawling your app.** The native engine already follows your app's imports, so Vite gets its answer from there. @@SCAN@@ Entry points that only a library's main one names, as in `@ng-bootstrap/ng-bootstrap`, are bundled from the start instead of when the page asks, and so are your [`polyfills`](configuration#polyfills), which used to make Vite bundle everything twice. [Finding the packages to bundle ahead](how-it-works#finding-the-packages-to-bundle-ahead)
+- **A restart no longer works out again where your app's imports lead.** The dev server reads what it found last time as it starts, and checks only what changed since. @@OPEN@@ [Analyzing only what the page asks for](how-it-works#analyzing-only-what-the-page-asks-for)
 
 ### Builds
 
