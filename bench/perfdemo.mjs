@@ -9,7 +9,7 @@ import {edit, restore} from './full-build/edit.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PLUGIN = path.join(ROOT, 'packages/vite-plugin-ngp');
 const DEMO = '/tmp/demo';
-const {versions, full = 1, again = 9} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
+const {versions, full = 1, again = 9, serve = 0, edits = 10} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
 const sh = (line, cwd = ROOT) => execFileSync('bash', ['-c', line], {cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit']}).trimEnd();
 const log = (text) => console.log(String(text).split('\n').map((line) => `RACE ${line}`).join('\n'));
 
@@ -38,6 +38,34 @@ function hash() {
   return `${files.length} files ${hashes.digest('hex').slice(0, 8)}`;
 }
 const samples = {};
+if (serve) {
+  const {serveAll} = await import('./full-build/serve.mjs');
+  const variants = versions.map((id) => {
+    const root = `/tmp/demo-${id}`;
+    sh(`cp -a ${DEMO} ${root}`);
+    const to = `${root}/node_modules/@push-based/vite-plugin-ngp/dist`;
+    fs.rmSync(to, {recursive: true, force: true});
+    fs.cpSync(`/tmp/dist-${id}`, to, {recursive: true});
+    const config = fs.readFileSync(path.join(import.meta.dirname, 'full-build/vite.config.serve-ngp.mts'), 'utf8').replace('ngp({ ', "ngp({ typeChecker: 'tsrs', ");
+    fs.writeFileSync(`${root}/apps/marketplace/vite.config.serve.mts`, config);
+    return {id, root, app: `${root}/apps/marketplace`, config: 'vite.config.serve.mts'};
+  });
+  const memory = (pid) => {
+    const rows = execFileSync('ps', ['-Ao', 'pid=,ppid=,rss='], {encoding: 'utf8'}).trim().split('\n').map((row) => row.trim().split(/\s+/).map(Number));
+    return Math.round(rows.reduce((sum, [id, parent, rss]) => sum + (id === pid || parent === pid ? rss : 0), 0) / 1024);
+  };
+  const all = {};
+  await serveAll({variants, rounds: serve, offset: 0, edits, memory, onSample(id, {round, cold, warm}) {
+    (all[id] ??= []).push({cold, warm});
+    log(`${round} ${id}: cold ${cold.firstMs} ms ${cold.settledMB} MB; warm ${warm.firstMs} ms ${warm.settledMB} MB; template ${warm.templateMs}; code ${warm.codeMs}; after ${warm.afterMB} MB`);
+  }});
+  const mid = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
+  for (const [id, list] of Object.entries(all)) {
+    const of = (get) => mid(list.flatMap(get));
+    log(`= ${id.padEnd(10)} cold ${of((s) => s.cold.firstMs)} ms ${of((s) => s.cold.settledMB)} MB; warm ${of((s) => s.warm.firstMs)} ms ${of((s) => s.warm.settledMB)} MB; template ${of((s) => s.warm.templateMs)} ms; code ${of((s) => s.warm.codeMs)} ms; after ${of((s) => s.warm.afterMB)} MB`);
+  }
+  process.exit(0);
+}
 async function build(version, kind, count) {
   fs.rmSync(installed, {recursive: true, force: true});
   fs.cpSync(`/tmp/dist-${version}`, installed, {recursive: true});

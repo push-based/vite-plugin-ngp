@@ -244,3 +244,38 @@ test('closures: imports are followed, and import() is not', {skip}, async (t) =>
   assert.equal(await hashFiles([file], Date.now() - 60_000), null, 'changed since');
   assert.ok(await hashFiles([file], Date.now() + 60_000));
 });
+
+test('closures: a template is read again once it changes, reported or not', {skip}, async (t) => {
+  const {root, write} = await app(t, 'closures-slots');
+  const {ProgramFiles} = createRequire(import.meta.url)(nativeBindingPath(toolchain));
+  await write('tsconfig.slots.json', JSON.stringify({extends: './tsconfig.json', files: ['src/box.ts'], include: []}));
+  await write('src/box.ts', `import {Component} from '@angular/core';\n@Component({selector: 'x-box', templateUrl: './box.html'})\nexport class Box {}\n`);
+  await write('src/box.html', '<ng-content select="a" />');
+  const open = async () => {
+    const program = new ProgramFiles(path.join(root, 'tsconfig.slots.json'), path.join(root, 'slots.program'));
+    await program.read();
+    return program;
+  };
+  const hashOf = async (program) => (await program.closures([], [])).hashes.toString('hex');
+  const fresh = async () => {
+    const program = await open();
+    const hash = await hashOf(program);
+    program.close();
+    return hash;
+  };
+  // A change within two seconds could leave the same time behind, so until then it's always read.
+  await new Promise((resolve) => setTimeout(resolve, 2100));
+  const program = await open();
+  const first = await hashOf(program);
+  assert.equal(await hashOf(program), first);
+  // As long as before.
+  await write('src/box.html', '<ng-content select="b" />');
+  const second = await hashOf(program);
+  assert.notEqual(second, first);
+  assert.equal(second, await fresh());
+  await write('src/box.html', '<ng-content select="a" />');
+  assert.equal(await hashOf(program), first);
+  await fs.rm(path.join(root, 'src/box.html'));
+  assert.match(await hashOf(program), /^0+$/, 'one that is gone');
+  program.close();
+});

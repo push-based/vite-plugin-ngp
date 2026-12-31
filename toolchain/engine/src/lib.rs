@@ -59,6 +59,8 @@ struct Followed {
     fs: Arc<CachedFs>,
     tsconfig: PathBuf,
     program: Program,
+    /// From the last closures.
+    slots: closures::Slots,
 }
 
 impl Followed {
@@ -73,7 +75,7 @@ impl Followed {
         // What a specifier leads to can change with the resolver that Angular's version brings.
         let key = format!("{}\n{}", include_str!("../../versions.env"), tsconfig.display());
         let (program, found) = Program::read(&analyzer, &tsconfig, &fs, record, key, closed)?;
-        let followed = Self { analyzer, fs, tsconfig, program };
+        let followed = Self { analyzer, fs, tsconfig, program, slots: Default::default() };
         followed.forget();
         Some((followed, found))
     }
@@ -231,7 +233,7 @@ impl ProgramFiles {
                 followed.follow(replaced.into_iter().map(Edit::Content).collect());
             }
             followed.forget();
-            let closures = followed.program.closures();
+            let closures = followed.program.closures(&mut followed.slots);
             Some(Closures {
                 files: closures.iter().map(|(path, ..)| path.to_string()).collect(),
                 hashes: to_buffer(closures.iter().map(|(_, hash, _)| *hash).collect()),

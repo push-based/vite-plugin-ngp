@@ -16,9 +16,12 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::SystemTime;
 
 use siphasher::sip128::{Hasher128, SipHasher13};
 use std::hash::Hasher;
+
+use crate::record::Stamp;
 
 /// There's something the closure can't tell, such as a `templateUrl` that isn't a plain string.
 pub const UNKNOWN: u128 = 0;
@@ -59,27 +62,26 @@ pub struct Node<'a> {
     pub may_be_declared: bool,
 }
 
-/// Each file's closure, or `UNKNOWN`.
-pub fn closures(nodes: &[Node]) -> Vec<u128> {
-    let slots = slots_of(nodes.iter().flat_map(|node| node.templates.iter().flatten()).map(PathBuf::as_path).collect());
+/// Each file's closure, or `UNKNOWN`. `known` is from the last time, and for the next.
+pub fn closures(nodes: &[Node], known: &mut Slots) -> Vec<u128> {
+    let slots = slots_of(nodes.iter().flat_map(|node| node.templates.iter().flatten()).map(PathBuf::as_path).collect(), known);
+    let paths = in_parallel(nodes, |node| hash(node.path.as_bytes()));
     // What the others see of each.
-    let outlines: Vec<u128> = nodes
-        .iter()
-        .map(|node| {
-            let mut own = Hashes::default();
-            own.add(hash(node.path.as_bytes()));
-            own.add(node.outline);
-            for (name, target) in &node.links {
-                own.add(hash(name.as_bytes()));
-                own.add(target.map_or(UNKNOWN, |target| hash(nodes[target as usize].path.as_bytes())));
-            }
-            for template in node.templates.as_ref()? {
-                own.add((*slots.get(template.as_path())?)?);
-            }
-            Some(own.finish())
-        })
-        .map(|own: Option<u128>| own.unwrap_or(UNKNOWN))
-        .collect();
+    let outlines = in_parallel(nodes, |node| {
+        let path = |file: u32| paths[file as usize];
+        let mut own = Hashes::default();
+        own.add(hash(node.path.as_bytes()));
+        own.add(node.outline);
+        for (name, target) in &node.links {
+            own.add(hash(name.as_bytes()));
+            own.add(target.map_or(UNKNOWN, path));
+        }
+        for template in node.templates.iter().flatten() {
+            let Some(Some(slots)) = slots.get(template.as_path()) else { return UNKNOWN };
+            own.add(*slots);
+        }
+        if node.templates.is_some() { own.finish() } else { UNKNOWN }
+    });
 
     let (group_of, groups) = groups(nodes);
     let targets = |file: u32| nodes[file as usize].links.iter().filter_map(|(_, target)| *target);
@@ -188,11 +190,28 @@ fn groups(nodes: &[Node]) -> (Vec<u32>, Vec<Vec<u32>>) {
     (group_of, groups)
 }
 
+/// The hash of a template's `<ng-content>` tags, with the stamp the file had. The dev server asks for
+/// the closures after every edit, and to read each template of an app again takes most of that.
+pub type Slots = HashMap<PathBuf, (Stamp, u128)>;
+
 /// A hash of the `<ng-content>` tags in each template. None for one that can't be read.
-fn slots_of(templates: Vec<&Path>) -> HashMap<&Path, Option<u128>> {
-    let read = |path: &&Path| std::fs::read_to_string(path).ok().map(|text| hash(slots(&text).join("\0").as_bytes()));
+fn slots_of<'a>(templates: Vec<&'a Path>, known: &mut Slots) -> HashMap<&'a Path, Option<u128>> {
+    let now = SystemTime::now();
+    let read = |path: &&Path| {
+        // Looked at first, so a change while it's read gives another stamp than this one.
+        let stamp = Stamp::of(path);
+        if let Some((_, slots)) = known.get(*path).filter(|(known, _)| Some(*known) == stamp) {
+            return (stamp, Some(*slots));
+        }
+        (stamp, std::fs::read_to_string(path).ok().map(|text| hash(slots(&text).join("\0").as_bytes())))
+    };
     let hashes = in_parallel(&templates, read);
-    templates.into_iter().zip(hashes).collect()
+    *known = templates
+        .iter()
+        .zip(&hashes)
+        .filter_map(|(path, (stamp, slots))| Some((path.to_path_buf(), (stamp.filter(|stamp| stamp.is_settled(now))?, (*slots)?))))
+        .collect();
+    templates.into_iter().zip(hashes.into_iter().map(|(_, slots)| slots)).collect()
 }
 
 /// From each `<ng-content` to the `>` that ends the tag, which one in quotes doesn't.

@@ -42,7 +42,7 @@ use oxc_parser::Parser;
 use oxc_resolver::FileSystem as _;
 
 use crate::cached_fs::{Asked, CachedFs, Folders};
-use crate::closures::{closures, hash, in_parallel, Node};
+use crate::closures::{closures, hash, in_parallel, Node, Slots};
 use crate::loads::Loads;
 use crate::outline::outline;
 use crate::record::{self, Linked, Load, Name, Record, Source, Stamp, NONE};
@@ -396,7 +396,7 @@ impl Program {
 
     /// Each module that isn't a package's, with its closure (closures.rs), and whether the tsconfig's
     /// files lead to it.
-    pub fn closures(&self) -> Vec<(&str, u128, bool)> {
+    pub fn closures(&self, slots: &mut Slots) -> Vec<(&str, u128, bool)> {
         let nodes: Vec<_> = self
             .files
             .iter()
@@ -420,7 +420,7 @@ impl Program {
         let mut is_reached = vec![false; self.files.len()];
         self.reach().into_iter().for_each(|id| is_reached[id as usize] = true);
         let is_ours = |path: &str| (is_module(Path::new(path)) || path.ends_with(".cts")) && !path.contains("/node_modules/");
-        let all = self.paths.iter().zip(closures(&nodes)).zip(is_reached).map(|((path, closure), reached)| (path, closure, reached));
+        let all = self.paths.iter().zip(closures(&nodes, slots)).zip(is_reached).map(|((path, closure), reached)| (path, closure, reached));
         all.filter(|(path, ..)| is_ours(path) && !path.ends_with(".d.cts")).collect()
     }
 
