@@ -50,6 +50,11 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 31 December 2026
 
+### Dev server
+
+- **In an app built from NgModules, an edit no longer compiles every component of the module again.** A method added to one component used to invalidate each component that can use it. The plugin now compiles only the files whose output can differ. On OpenProject, whose frontend works that way, a class edit went from 8.6 s to 1.1 s until the whole start page was served again, measured on a Mac. [Editing a component that an NgModule declares](how-it-works#editing-a-component-that-an-ngmodule-declares)
+- The dev server of such an app starts sooner and holds less memory, because its components share one copy of what the module declares. OpenProject's start page took 7.0 s to serve cold instead of 11.6 s, with 4.6 GB instead of 6.6 GB. Apps of standalone components see little of this.
+
 ### Performance
 
 - An i18n build reads its translation files once, and on a thread of their own while your app compiles. Before, an XLIFF 1.2 file, the format `ng extract-i18n` writes by default, was parsed twice, a JSON one went through the XML parsers first, and all of it held up the end of the build. On top of the source maps below, paperless-ngx, in 38 languages, builds in 4.5 seconds instead of 8.0 on an Apple M4 Max, as the median of three runs each, and every file comes out the same. With less than a megabyte of translation files there's no thread, because starting one takes longer than reading them. [Internationalization](i18n#the-build)
