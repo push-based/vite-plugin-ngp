@@ -92,6 +92,7 @@ const APP = {
 };
 
 let root;
+const aliases = () => ({'@extras': path.join(root, 'src/extras.ts'), '@deep': path.join(root, 'src/deep')});
 /** One dev server per `hmr` value, started when a test first asks. */
 const servers = new Map();
 let runs = 0;
@@ -105,7 +106,7 @@ async function serverWith(hmr) {
         cacheDir: path.join(root, `.vite-${hmr}`),
         configFile: false,
         logLevel: 'silent',
-        resolve: {alias: {'@extras': path.join(root, 'src/extras.ts'), '@deep': path.join(root, 'src/deep')}},
+        resolve: {alias: aliases()},
         plugins: [ngp({toolchain, typeCheck: false, hmr})],
         server: {middlewareMode: true, ws: false},
       }),
@@ -399,4 +400,23 @@ test('setScopesCode writes one list of directives and one of pipes for a module'
   assert.match(lines[3], /^  if \(Object\.getOwnPropertyDescriptor\(ɵngpType, 'ɵcmp'\)\?\.value\) ɵngpSetComponentScope\(ɵngpType, \(\) => \(console\.warn\(.*\), \[\]\), \[\]\);$/);
   assert.equal(lines[6], '  const ɵngpDirectives = () => [A];');
   assert.equal(setScopesCode([], []), '');
+});
+
+test('a restarted server gives an unchanged NgModule the scope its components have now', async () => {
+  const cacheDir = path.join(root, '.vite-restart');
+  const start = () => createServer({root, cacheDir, configFile: false, logLevel: 'silent', resolve: {alias: aliases()}, plugins: [ngp({toolchain, typeCheck: false})], server: {middlewareMode: true, ws: false}});
+  const other = path.join(root, 'src/other.module.ts');
+  const original = await fs.readFile(other, 'utf8');
+  let server = await start();
+  try {
+    // OtherModule's own scope is in its file. A's is in SharedModule's, and has what OtherModule exports.
+    assert.match(await served(server, '/src/shared.module.ts'), /CComponent/);
+    await server.close();
+    await fs.writeFile(other, original.replace('exports: [CComponent]', 'exports: []'));
+    server = await start();
+    assert.doesNotMatch(await served(server, '/src/shared.module.ts'), /CComponent/);
+  } finally {
+    await server.close();
+    await fs.writeFile(other, original);
+  }
 });
