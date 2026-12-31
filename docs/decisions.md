@@ -2003,6 +2003,18 @@ The dev server doesn't do this. It rewrites one module at a time, and reading an
 
 **Revisit when** 139 is.
 
+## 157. Send an edited template before the stylesheets that scan it
+
+*31 December 2026.*
+
+**Decision.** After a template edit, `hotUpdate` no longer hands Vite the global stylesheets that list the template as a dependency. `updateTemplate` sends the component's update, waits until a page has fetched it, 100 ms at most, and then has Vite update those stylesheets with `reloadModule` ([index.ts](../packages/vite-plugin-ngp/src/index.ts)). An inline template's edit still hands them to Vite, after the same wait: Tailwind 4.2's own `hotUpdate` reloads the page when it gets an empty list.
+
+**Why.** Vite announced the stylesheet while the component's update was still being made. The browser asked for it at once, and Tailwind then kept Node's only thread busy while the template waited. On GitHub runners with 4 cores, a template edit on Bitwarden went from 874 to 102 ms ([run 53032741666](https://github.com/push-based/vite-plugin-ngp/actions/runs/53032741666)).
+
+**Cost.** For the time Tailwind takes, an element shows a class it has no style for yet. That's only for a class nothing used before, and its style arrives about when it did before: 0.4 s after the save on Bitwarden, on an Apple M4 Max. A component's own stylesheet that imports Tailwind still goes out at once.
+
+**Revisit when** Tailwind makes its CSS on a thread of its own.
+
 ## 164. Ask again about components that had no NgModule
 
 *1 January 2027.*
