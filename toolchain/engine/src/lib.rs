@@ -291,3 +291,14 @@ impl ProgramFiles {
         }
     }
 }
+
+/// Gives the system back what the engine has freed, for a dev server that has gone quiet.
+#[napi(ts_return_type = "Promise<void>")]
+pub fn trim<'env>(env: &'env Env) -> Result<Object<'env>> {
+    let (deferred, promise) = env.create_deferred()?;
+    std::thread::spawn(move || {
+        memory::give_back();
+        deferred.resolve(|_| Ok(()));
+    });
+    Ok(promise)
+}

@@ -26,6 +26,8 @@ interface Engine extends DeclarationsEngine {
   ProgramScan?: new (program: ProgramFiles, isVerbatim: boolean, paths: string[]) => {imports(file: string): ScannedImport[] | null};
   /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
+  /** Gives the system back the memory the engine has freed. An older toolchain's has none. */
+  trim?(): Promise<void>;
 }
 
 /** Each is looked up on Node's thread before the engine takes over, so a page's requests come between. */
@@ -91,6 +93,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, nativeBinding: string, tsc
       await ready;
       return declarations ? declarations.metadata(engine!, file) : analyzer.getMetadataForFile(file);
     },
+    trim: async () => binding.trim?.(),
     updateFileContent: (updates) => follow(analyzer.updateFileContent(updates), program.updateFileContent(updates)),
     invalidateFiles: (updates) => follow(analyzer.invalidateFiles(updates), program.invalidateFiles(updates)),
     async getTsFileForTemplate(template) {

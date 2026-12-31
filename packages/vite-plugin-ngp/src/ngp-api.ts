@@ -148,6 +148,8 @@ export interface Analyzer {
    * read.
    */
   scanImports?(followsPaths: boolean): Promise<((file: string) => ScannedImport[] | null) | null>;
+  /** Not ngp's either: gives the system back the memory the engine has freed. */
+  trim?(): Promise<void>;
   /** The one threads share (shared-analyzer.ts) resolves a promise once it has given its memory back. */
   close(): void | Promise<void>;
 }
