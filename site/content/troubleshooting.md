@@ -50,6 +50,7 @@ An option has a value it doesn't take. The message names the option and quotes w
 | `test.extendedDiagnostics must be 'warning'` | `'warning'`, or nothing |
 | `cache.dir must be a path` | A string that isn't empty, relative to Vite's root or absolute |
 | `workspaceRoot must be a path` | The same |
+| `subresourceIntegrity must be true or false` | A boolean, as in angular.json |
 | `assets[...] must be an object, not "..."` | An object for each entry. angular.json's string form isn't read: a folder is `{glob: '**/*', input: 'src/assets', output: 'assets'}` and a file is `{glob: 'favicon.ico', input: 'src'}` |
 | `assets[...].glob must be a string`, `assets[...].input must be a string` | Both, on every entry: the files as a glob, and the folder the glob starts in |
 | `assets[...].glob must be made of **, *, ?, [abc] and {a,b}` | A glob with no extglob such as `!(*.md)` and no `!` in front. Leave files out with the entry's `ignore` |

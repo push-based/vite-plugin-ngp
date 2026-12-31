@@ -157,7 +157,7 @@ Every option of `@angular/build:application`, as of Angular 22.3:
 | `security.allowedHosts` | `ssr: {allowedHosts: [...]}` |
 | `appShell` | Not supported |
 | `serviceWorker` | Not supported ([#292](https://github.com/push-based/vite-plugin-ngp/issues/292)). `ngsw-config` from `@angular/service-worker` can generate the manifest from the built output, but that's untested here |
-| `subresourceIntegrity` | Not supported ([#293](https://github.com/push-based/vite-plugin-ngp/issues/293)) |
+| `subresourceIntegrity` | The plugin's [`subresourceIntegrity`](configuration#subresourceintegrity). The hashes are on the same tags, and lazy chunks get theirs from an import map, as with `ng build` |
 | `security` (`autoCsp`) | Not supported ([#294](https://github.com/push-based/vite-plugin-ngp/issues/294)) |
 
 The CLI also reads `.browserslistrc` for its syntax target. Vite doesn't: set `build.target` yourself if you support older browsers than Vite's default, which is the "widely available" Baseline.
@@ -288,7 +288,7 @@ If your production build relies on any of these, it can't move to the plugin tod
 - **`@angular/ssr` with i18n, or the app shell.** `@angular/ssr` itself works, render modes and prerendering included, for one locale ([Server rendering](server-rendering#with-angular-ssr)).
 - **Sass or Less in a template's `<style>` element.** Inline `styles`, `styleUrl` files and global styles are fine: Vite compiles those ([Inline styles](styles#inline-styles)).
 - **The service worker.** `@angular/service-worker`'s manifest isn't generated.
-- **Critical CSS inlining, subresource integrity and `autoCsp`.**
+- **Critical CSS inlining and `autoCsp`.**
 
 A library project is no longer on that list. `ng build my-lib` runs ng-packagr, and [`library: true`](configuration#library) makes `vite build` write the same package from the same `ng-package.json`. It's new and was checked on two small libraries, so build with both and compare before you publish from it: [Building a library](libraries). A library an app imports from source needs none of that; it compiles with the app.
 

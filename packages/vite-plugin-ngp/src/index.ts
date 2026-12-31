@@ -32,6 +32,7 @@ import {NgpCompiler, type ComponentStyle, type HmrUpdate, type InlineStylePrepro
 import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
 import {addEventDispatchContract, serverTemplatePlugin} from './event-dispatch.js';
 import {i18nPlugin, type I18nApi, type I18nOptions} from './i18n.js';
+import {subresourceIntegrityPlugin, validateSubresourceIntegrity} from './subresource-integrity.js';
 import {libraryPlugin, type LibraryOptions} from './library.js';
 import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
 import {link, LINKER_MARKER} from './linker.js';
@@ -144,6 +145,12 @@ export interface NgpPluginOptions {
    * taken: write `"src/favicon.ico"` as `{glob: 'favicon.ico', input: 'src'}`.
    */
   assets?: AssetPattern[];
+  /**
+   * Like angular.json's `subresourceIntegrity`: `vite build` adds a SHA-384 `integrity` hash to the
+   * built page's scripts, stylesheets and preloads, and an import map with the hashes of the chunks
+   * `import()` loads. Does nothing in the dev server or under Vitest.
+   */
+  subresourceIntegrity?: boolean;
   /**
    * Modules imported before the app, like angular.json's `polyfills`: package names or files
    * relative to Vite's root. `zone.js` also loads `zone.js/node` on the server, and makes the
@@ -359,6 +366,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   // `@angular/localize` polyfill is dropped, as the CLI drops it when it inlines translations.
   const polyfills = (options.polyfills ?? []).filter((p) => !(options.i18n && p.startsWith('@angular/localize')));
   validateAssets(options.assets);
+  validateSubresourceIntegrity(options.subresourceIntegrity);
   // Specs load no page, so there is nothing to serve the files to.
   const assets = options.assets?.length && !isVitest() ? assetsPlugin(options.assets) : null;
   const i18n = options.i18n
@@ -381,6 +389,11 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     // i18n option's dev server: a setup file loads them.
     ...(isVitest() ? [vitestSetupPlugin(options.test?.polyfills === false ? [] : options.i18n ? [...polyfills, '@angular/localize/init'] : polyfills)] : []),
     ...(i18n ? [i18n] : []),
+    // After the i18n plugin, which writes each locale's page and chunks in its generateBundle, and
+    // ahead of the server build, which reads the page.
+    ...(options.subresourceIntegrity && !isVitest()
+      ? [subresourceIntegrityPlugin(() => (i18n?.api as I18nApi | undefined)?.folders() ?? [''], (fileName) => assets?.api.copied(fileName) ?? false)]
+      : []),
     ...(options.ssr && !isVitest()
       ? [
           angularSsrPlugin(() => compiler.api.angularSsr(), ssrOptionsOf(options)?.allowedHosts ?? ['localhost'], () => polyfills),

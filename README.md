@@ -28,7 +28,7 @@ A first version on top of a prototype compiler. Each line links to the page that
 - [Component styles](https://push-based.github.io/vite-plugin-ngp/styles/) through Vite's CSS pipeline: Sass, Less and PostCSS
 - [i18n](https://push-based.github.io/vite-plugin-ngp/i18n/): extraction, and one translated folder per locale from a single build
 - [Vitest](https://push-based.github.io/vite-plugin-ngp/testing/) with TestBed
-- [`fileReplacements`, `budgets`, `polyfills` and `assets`](https://push-based.github.io/vite-plugin-ngp/migrating-from-ng-build/) from angular.json
+- [`fileReplacements`, `budgets`, `polyfills`, `assets` and `subresourceIntegrity`](https://push-based.github.io/vite-plugin-ngp/next/migrating-from-ng-build/) from angular.json
 - [Nx workspaces](https://push-based.github.io/vite-plugin-ngp/nx/), one app at a time
 - [Reuse of compiled output](https://push-based.github.io/vite-plugin-ngp/how-it-works/#reusing-output-between-builds) between builds and test runs
 - [Vite+](https://push-based.github.io/vite-plugin-ngp/vite-plus/): `vp create`, `vp migrate`, `vp dev`, `vp build`, `vp test` and `vp check`

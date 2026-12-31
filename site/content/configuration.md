@@ -24,6 +24,7 @@ description: Every option vite-plugin-ngp accepts, its default, and when to chan
 | [`fileReplacements`](configuration#filereplacements) | `{replace: string; with: string}[]`<br>Default `[]` | Swaps one source file for another, as angular.json does |
 | [`budgets`](configuration#budgets) | `Budget[]`<br>Default `[]` | Checks angular.json's size budgets after `vite build` |
 | [`assets`](configuration#assets) | `AssetPattern[]`<br>Default `[]` | Copies files into the build and serves them in dev, as angular.json's `assets` does |
+| [`subresourceIntegrity`](configuration#subresourceintegrity) | `boolean`<br>Default `false` | Adds `integrity` hashes to the built page's scripts, stylesheets and lazy chunks, as angular.json's `subresourceIntegrity` does |
 | [`polyfills`](configuration#polyfills) | `string[]`<br>Default `[]` | Imports packages or files before your app, zone.js among them |
 | [`inlineStyleLanguage`](configuration#inlinestylelanguage) | `'css' \| 'scss' \| 'sass' \| 'less'`<br>Default `'css'` | Compiles Sass or Less in components' inline `styles`, as angular.json does |
 | [`processInlineCss`](configuration#processinlinecss) | `boolean`<br>Default `true` | Runs PostCSS on plain-CSS inline `styles` and inlines their `@import`s, as the CLI does |
@@ -54,6 +55,7 @@ export default defineConfig({
       fileReplacements: [],
       budgets: [],
       assets: [],
+      subresourceIntegrity: false,
       polyfills: [],
       inlineStyleLanguage: 'css',
       processInlineCss: true,
@@ -338,6 +340,37 @@ Three limits:
 - **Not tried on Windows.** The option's tests run on Linux in CI and ran on macOS when it was written. CI's Windows job doesn't run them.
 
 Under Vitest the option does nothing, since specs load no page.
+
+### `subresourceIntegrity`
+
+- Type: `boolean`
+- Default: `false`
+
+angular.json's `subresourceIntegrity`. With `true`, `vite build` adds an `integrity` hash to the tags of the built page that load the build's files, so a browser refuses a file that changed after the build, on a CDN or on the way.
+
+```ts
+ngp({
+  subresourceIntegrity: true,
+});
+```
+
+What it writes follows `@angular/build` 22.4.0-next.1:
+
+- **`integrity="sha384-…"`** on every `<script src>`, `<link rel="stylesheet">`, `modulepreload`, `preload` and `prefetch` that loads a file of the build: the entry, the stylesheets Vite builds, and the files [`assets`](configuration#assets) copies, such as the scripts the [`convert` generator](converting-a-workspace) moves from angular.json's `scripts`. A tag that has no `crossorigin` gets `crossorigin="anonymous"`, except a module preload, which is fetched with CORS anyway. Vite's own tags already have `crossorigin`.
+- **An import map for the lazy chunks.** A chunk that `import()` loads has no tag, so the page gets `<script type="importmap">{"integrity": {...}}</script>` with the hash of every chunk no tag covers, right after `<base>`, or ahead of the page's first script or link when it has none. The browser checks a module against it when it loads one.
+- **The hashes are of the bytes written:** minified, and with [`i18n`](configuration#i18n) of each locale's translated chunks, in that locale's page. With [`ssr`](configuration#ssr) the server renders, and prerenders, from the page with the hashes in it.
+
+A file from `public/` gets no hash where your page loads it, as the CLI adds none to a tag you wrote, and a page `assets` copies is left as it is. Component stylesheets are compiled into the chunks, so the chunks' hashes cover them.
+
+What was checked: the repo's tests build an app with a lazy component, a stylesheet, a copied script and one from `public/`, and compare every hash on a tag and in the import map with the file on disk, under a `base`, per locale with `i18n`, and on prerendered pages with `ssr`. In Chromium, the built app loaded with no error; changing the lazy chunk on disk after the build made its `import()` fail, changing the stylesheet stopped it applying, and changing the entry stopped the app.
+
+Two differences from `ng build` and one limit:
+
+- **`crossOrigin` isn't read.** The CLI takes `use-credentials` from it. Here the hashed tags say `anonymous`, Vite's way, so files from another origin need `Access-Control-Allow-Origin` without credentials.
+- **A stylesheet a lazy module imports itself** (`import './x.css'`) is a file Vite adds to the page with its own code when the chunk loads, without a hash. The CLI has no such file, since a component's styles are in its code.
+- **Not tried on Windows.** The tests run on Linux in CI and ran on macOS when the option was written. CI's Windows job doesn't run them.
+
+The dev server adds nothing, and the option does nothing under Vitest or in a [library build](configuration#library).
 
 ### `polyfills`
 

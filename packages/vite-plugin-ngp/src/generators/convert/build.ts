@@ -64,6 +64,8 @@ export interface BuildSettings {
   fileReplacements: {replace: Ref; with: Ref}[];
   budgets: unknown[];
   assets: Asset[];
+  /** `subresourceIntegrity`. */
+  subresourceIntegrity: boolean;
   /** Vite's public folder. `false` where the project has a `public` folder the target doesn't copy. */
   publicDir: Ref | false;
   i18n: I18n | null;
@@ -317,9 +319,6 @@ function appSettings(host: Host, project: Project, executor: string, options: Op
   if (isSet(options['serviceWorker']) || isSet(options['ngswConfigPath'])) {
     problems.add('it builds a service worker (`serviceWorker`), and the plugin writes no manifest for one');
   }
-  if (options['subresourceIntegrity'] === true) {
-    problems.add("`subresourceIntegrity` is on, which the plugin doesn't write");
-  }
   const security = isObject(options['security']) ? options['security'] : {};
   if (isSet(security['autoCsp'])) {
     problems.add("`security.autoCsp` is on, which the plugin doesn't write");
@@ -453,6 +452,7 @@ function appSettings(host: Host, project: Project, executor: string, options: Op
     fileReplacements: replacements.map((r) => ({replace: toRef(project, r['replace'] ?? r['src']), with: toRef(project, r['with'] ?? r['replaceWith'])})),
     budgets: Array.isArray(options['budgets']) ? options['budgets'] : [],
     assets: [...all.filter((asset) => asset !== publicAsset), ...scriptAssets],
+    subresourceIntegrity: options['subresourceIntegrity'] === true,
     publicDir: publicAsset?.input ?? (host.exists(ownPublic) && !host.isFile(ownPublic) ? false : 'project:public'),
     i18n: localized,
     base: typeof options['baseHref'] === 'string' ? options['baseHref'] : null,

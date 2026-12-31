@@ -2126,7 +2126,6 @@ test('build: an option without a place in a Vite config stops the project, and n
     [{scripts: ['src/legacy.js']}, /app: `build`: its script src\/legacy\.js isn't a file of the workspace/],
     [{loader: {'.svg': 'text'}}, /`loader` says how files of an extension load/],
     [{serviceWorker: 'ngsw-config.json'}, /it builds a service worker \(`serviceWorker`\)/],
-    [{subresourceIntegrity: true}, /`subresourceIntegrity` is on/],
     [{security: {autoCsp: true}}, /`security\.autoCsp` is on/],
     [{index: false}, /`index` is off, and Vite builds an app from its index\.html/],
     [{index: {input: 'src/index.html', output: 'main.html'}}, /`index\.output` is main\.html, and Vite writes the page as index\.html/],
@@ -2184,6 +2183,19 @@ test('build: what a Vite config has no line for is named, and the project is con
     assert.match(report.lines.join('\n'), note);
     assert.ok(host.isFile('vite.config.mts'));
   }
+});
+
+test('build: `subresourceIntegrity` is the plugin\'s, in each configuration that turns it on', () => {
+  const host = ngApp({configurations: {production: {subresourceIntegrity: true}, development: {}}});
+  const report = build(host, 'angular');
+  assert.equal(report.converted, 1, report.lines.join('\n'));
+  const text = host.read('vite.config.mts');
+  assert.equal(viteConfig(text, 'production').plugins.subresourceIntegrity, true);
+  assert.equal(viteConfig(text, 'development').plugins.subresourceIntegrity, false);
+  // Off in every configuration, it isn't written at all.
+  const off = ngApp({options: {subresourceIntegrity: false}, configurations: {production: {}}});
+  build(off, 'angular');
+  assert.doesNotMatch(off.read('vite.config.mts'), /subresourceIntegrity/);
 });
 
 test('build: classic scripts are copied for the page to load, and `deployUrl` goes in front of what the build names', () => {

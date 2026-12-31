@@ -93,6 +93,7 @@ export default defineConfig(({mode}) => ({
 | `tsConfig` | The plugin's [`tsconfig`](configuration#tsconfig). Left out when it's `tsconfig.app.json` in the project's folder, which the plugin finds itself |
 | `polyfills`, `inlineStyleLanguage`, `fileReplacements`, `budgets` | The plugin's options of the same names, with paths from the project's folder |
 | `assets` | The plugin's [`assets`](configuration#assets). A string becomes the glob the builder reads it as: `"src/assets"` is `{glob: '**/*', input: 'src/assets', output: 'assets'}`. One whole folder copied to the output's root, `public` first, is Vite's `publicDir` instead |
+| `subresourceIntegrity` | The plugin's [`subresourceIntegrity`](configuration#subresourceintegrity), in each configuration that turns it on |
 | `outputPath` | `build.outDir`: `<outputPath>/browser` for the application builder, and `dist/<project>/browser` when unset. For a project in a folder of its own also `build.emptyOutDir`, which Vite wants said for an output folder outside its root |
 | `baseHref` | `base`, and `<base href="%BASE_URL%">` in the page |
 | `sourceMap`, `optimization`, `extractLicenses`, `deleteOutputPath` | `build.sourcemap`, `build.minify` and `build.cssMinify`, `build.license`, `build.emptyOutDir`. The licenses go where Vite writes them, `.vite/license.md` in the output, and not to `3rdpartylicenses.txt` |
@@ -254,7 +255,7 @@ A target that says something a Vite config can't is left exactly as it is, and n
 | A webpack builder: `@angular-devkit/build-angular:browser`, `@nx/angular:webpack-browser` | Its options are webpack's. Move it to the application builder first, with `ng update @angular/cli --name use-application-builder` |
 | `loader` | A Vite config says it with `?raw`, `?url` and `assetsInclude`, in the importing file ([#291](https://github.com/push-based/vite-plugin-ngp/issues/291)) |
 | `scripts` with `inject: false` and a `bundleName` other than the file's name, or two scripts with one file name | A script is copied under its own name, to one folder |
-| `serviceWorker`, `subresourceIntegrity`, `security.autoCsp`, `appShell` | The plugin writes none of them ([#292](https://github.com/push-based/vite-plugin-ngp/issues/292), [#293](https://github.com/push-based/vite-plugin-ngp/issues/293), [#294](https://github.com/push-based/vite-plugin-ngp/issues/294), [#295](https://github.com/push-based/vite-plugin-ngp/issues/295)) |
+| `serviceWorker`, `security.autoCsp`, `appShell` | The plugin writes none of them ([#292](https://github.com/push-based/vite-plugin-ngp/issues/292), [#294](https://github.com/push-based/vite-plugin-ngp/issues/294), [#295](https://github.com/push-based/vite-plugin-ngp/issues/295)) |
 | `outputMode: "static"`, or `prerender` without `ssr` | The plugin prerenders as part of a server build ([#295](https://github.com/push-based/vite-plugin-ngp/issues/295)) |
 | `ssr` with `localize`, `ssr.platform: "neutral"`, `prerender.routesFile`, or `ssr` without `@angular/ssr` installed | [Server rendering](server-rendering) and [Status](status) say what the plugin renders. More than one locale with `@angular/ssr` is [#296](https://github.com/push-based/vite-plugin-ngp/issues/296) |
 | `styles` with `inject: false`, `index: false`, an `index.output` other than `index.html` | Vite builds one page, `index.html`, with every stylesheet it names |
