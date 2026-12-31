@@ -183,7 +183,7 @@ Everything is still compiled again when you change the edited component's templa
 
 Those components also share their lists in memory. The same few thousand declarations used to come back from the analyzer with file after file.
 
-On [OpenProject](https://github.com/opf/openproject), whose frontend is built from NgModules, a class edit took 8.6 s until every module of the start page was served again, and now takes 1.1 s. A cold start of the dev server went from 11.6 s to 7.0 s, and from 6.6 GB of memory to 4.6 GB. Those are from one Mac, two runs each.
+On [OpenProject](https://github.com/opf/openproject), whose frontend is built from NgModules, a class edit took 8.6 s until every module of the start page was served again, and now takes 1.1 s. A cold start of the dev server went from 11.6 s to 7.0 s, and from 6.6 GB of memory to 4.6 GB. Those are from one Mac, two runs each. Since then the engine also reads each module's list on threads of its own instead of on Node's, so modules your browser asks for together are read together. On GitHub runners with 4 cores that shows openproject's start page in 6.1 s instead of 7.0 s after a restart, and in 11.9 s instead of 13.0 s with no cache. Five other open-source apps, with shorter lists, gained 3% or less ([run 53011460195](https://github.com/push-based/vite-plugin-ngp/actions/runs/53011460195)).
 
 ### What a dev server doesn't load
 
@@ -363,6 +363,12 @@ Since 9 November 2026, `vite build` and Vitest keep what they compiled, and sinc
 - **ngp's output** for one of your modules. The hash covers the ngp build (every `.js` file of its preprocessor, so a patched or rebuilt one misses), the plugin's own code, the Angular compiler's version, the folder ngp writes paths from (your tsconfig's, or `workspaceRoot`) and every compiler option except the few that only say where the tsconfig is and where `tsc` would write; the module's path and its code as Vite hands it over; the content of its external templates and stylesheets; the `<ng-content>` tags of the components a template with a control flow block may use, since 31 December 2026, which decide whether NG8011 is reported; and the analyzer's metadata for the file. That metadata carries the selector, inputs, outputs, standalone flag and host directives of every component, directive and pipe the module's templates use, and the value of every constant its decorators read. So adding an input to a child component recompiles its parents, and editing a comment in the child's file doesn't.
 - **The linker's output** for a library module in `node_modules`, by the file and its content.
 - **The build optimizer's output**, by the module's code and its package's `sideEffects` setting.
+
+Since 31 December 2026 `vite build` also keeps what isn't a module's:
+
+- **The messages of each [translation file](i18n#the-build)**, by the file's path and content and the version of `@angular/localize`.
+- **Each chunk of a [zone.js app](migrating-from-ng-build#polyfills-and-zone-js)** with its `async` functions rewritten, by the chunk's code and the version of esbuild. These are large, so a build deletes the ones only the build before it used.
+- **The minified size of each component stylesheet** an `anyComponentStyle` [budget](migrating-from-ng-build#budgets) measures, by its CSS and the version of esbuild.
 
 The analyzer runs either way, because the hash needs its metadata. That's the Rust part, and the cheap one. Only a build that [knows which modules changed](how-it-works#a-repeated-build-compiles-only-what-changed) does without. What a hit skips is the TypeScript code generation, the build optimizer and, for libraries, the linker. Where a build [compiles on several threads](how-it-works#a-production-build-compiles-on-several-threads), the entry holds the module's type-check block too, so a hit skips making that. Diagnostics are kept with the output, so a warning repeats on a hit as it would on a compile. A missing template file is never cached, since that compile has to report NG2008.
 

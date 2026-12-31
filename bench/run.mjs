@@ -127,6 +127,35 @@ const stubProxy = (app) => (app.stub ? app.stub.proxy.map((p) => ({path: p, targ
 
 // ---------------------------------------------------------------------------------------------
 
+/** Waits until the server's process has done next to nothing for 4 s, which is after its first type-check. */
+async function untilIdle(root, t0) {
+  const stat = (pid) => {
+    try {
+      const f = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /, '').split(' ');
+      return {ppid: +f[1], own: (+f[11] + +f[12]) * 10, children: (+f[13] + +f[14]) * 10, rss: +f[21] * 4096};
+    } catch {
+      return null;
+    }
+  };
+  const tree = () => {
+    const all = new Map(fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map((pid) => [+pid, stat(pid)]).filter(([, s]) => s));
+    const inside = (pid) => pid === root || (all.has(pid) && all.get(pid).ppid > 1 && inside(all.get(pid).ppid));
+    return [...all].filter(([pid]) => inside(pid));
+  };
+  let last = {cpu: -1, at: Date.now()};
+  const limit = Date.now() + 90_000;
+  for (;;) {
+    const now = tree();
+    const cpu = now.reduce((sum, [, s]) => sum + s.own, 0);
+    if (Math.abs(cpu - last.cpu) > 60) last = {cpu, at: Date.now()};
+    if (Date.now() - last.at > 4000 || Date.now() > limit) {
+      const server = now.map(([, s]) => s).sort((a, b) => b.rss - a.rss)[0];
+      return {at: last.at - t0, cpu: server.own, children: server.children, rss: server.rss};
+    }
+    await sleep(250);
+  }
+}
+
 /** One dev-server start: process spawn to first contentful paint of the rendered app. */
 async function devStart(app, tool) {
   const load = await waitForQuiet(MAX_LOAD);
@@ -142,6 +171,7 @@ async function devStart(app, tool) {
     // The page has rendered and settled: what the dev server holds now is what it holds while
     // you work, before any edit.
     const settled = await memory.sample();
+    const checked = await untilIdle(proc.child.pid, t0);
     const {peak} = memory.stop();
     const sample = {
       fcp: opened.fcpAt - t0,
@@ -152,6 +182,7 @@ async function devStart(app, tool) {
       documents: opened.documents(),
       memory: {peak: peak.rss, peakProcesses: peak.processes, settled: settled.rss, settledProcesses: settled.processes},
       load,
+      checked,
     };
     await opened.context.close();
     return {sample, errors};
@@ -479,7 +510,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['before', 'after'];
+const AB = ['before', 'blocks', 'wait'];
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
 function abPrepare() {
   for (const id of AB) {
@@ -545,13 +576,13 @@ async function abDevSeries(app, tool, metric) {
       abUse(id);
       if (metric === 'dev-cold') rmCaches(tool, app);
       const {sample, errors} = await devStart(app, tool);
-      console.log(`  AB ${app.id} ${id} ${metric} #${round}: ${sample ? `${fmt(sample.fcp)} ${mb(sample.memory.settled)}` : ''} ${errors.join(' ').slice(0, 1500)}`);
+      console.log(`  AB ${app.id} ${id} ${metric} #${round}: ${sample ? `${fmt(sample.fcp)} ${mb(sample.memory.settled)}, idle at ${fmt(sample.checked.at)} cpu ${fmt(sample.checked.cpu)} ${mb(sample.checked.rss)}` : ''} ${errors.join(' ').slice(0, 1500)}`);
       if (round >= WARMUP && sample && !errors.length) samples.get(id).push(sample);
     }
   }
   const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
   for (const [id, list] of samples) {
-    if (list.length) console.log(`AB ${app.id.padEnd(20)} ${metric} ${id.padEnd(8)} ${(median(list.map((s) => s.fcp)) / 1000).toFixed(2)} s (${list.map((s) => (s.fcp / 1000).toFixed(2)).join(' ')})  ${mb(median(list.map((s) => s.memory.settled)))} settled`);
+    if (list.length) console.log(`AB ${app.id.padEnd(20)} ${metric} ${id.padEnd(8)} ${(median(list.map((s) => s.fcp)) / 1000).toFixed(2)} s (${list.map((s) => (s.fcp / 1000).toFixed(2)).join(' ')})  ${mb(median(list.map((s) => s.memory.settled)))} settled, checked: idle at ${fmt(median(list.map((s) => s.checked.at)))} cpu ${fmt(median(list.map((s) => s.checked.cpu)))} ${mb(median(list.map((s) => s.checked.rss)))}`);
   }
 }
 
