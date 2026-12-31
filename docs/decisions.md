@@ -1903,6 +1903,18 @@ The last three spread by more than they differ. The slow middle column is Vite b
 
 **Revisit when** the cache needs pruning, or ngp can start without loading Angular's compiler, which a start that finds everything in the cache has no use for.
 
+## 147. Record where each import led, and read the program as the dev server starts
+
+*31 December 2026. Changes 138, whose record held only what each file imports.*
+
+**Decision.** The record of the program ([record.rs](../toolchain/engine/src/record.rs)) also says which file each import led to, and everything that decided it: the names each folder was asked for, folders that weren't there, links, and the tsconfigs and package.jsons that were read. A start looks at whether all of that is still the same. If it is, it takes the whole program from the record and reads again only the sources that changed, up to 200 of them. If anything else changed, it follows the imports as before. The dev server opens its compiler in `configureServer`, not at the first module. The read comes before everything else there, since it needs only the engine and runs on its threads while Node loads Angular's compiler. And the plugin leaves its generated tsconfig alone when it already says the same.
+
+**Why.** Every start resolved every import again, on eight threads, with the folder listings from the record. On large-angular-vite-demo, 26,000 files, that took 204 ms on a laptop, and looking at the times takes 34 ms. The page's first module waited for it. The tsconfig matters because the plugin wrote it anew on each start, and a record that depends on it was stale every time. All of it is small. On that app, on a laptop, the first page of a cold start came in 1,965 ms instead of 2,241. On GitHub runners with 4 cores, six open-source apps showed no difference ([run 52924521189](https://github.com/push-based/vite-plugin-ngp/actions/runs/52924521189)).
+
+**Cost.** One more way to be stale: a file or folder that decides where an import leads and isn't in the list. The list is made by the file system the resolver reads through, which notes every question it's asked, so there's no second copy of the resolver's rules. Files that come and go in a folder without a name any import asked for don't count, or a log file would cost the whole gain. Tests change a package's `exports`, a link, an extended tsconfig, and folders that appear and disappear between two starts. A dev server that's never asked for a page now reads the program too.
+
+**Revisit when** a component loses its scope after a restart and gets it back once the cache is deleted.
+
 ## 150. Let the whole-program pass finish before the analyzer hears about changed code
 
 *31 December 2026. 136 to 149 are taken by open pull requests.*
