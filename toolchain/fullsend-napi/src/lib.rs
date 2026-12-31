@@ -6,6 +6,7 @@
 //! bench/full-send only. It uses Angular's crates as they are, through their public API, plus
 //! the copied type-check steps in `tcb.rs`.
 
+mod block_imports;
 mod cached_fs;
 mod fingerprint;
 // The same as the released engine's.
@@ -469,7 +470,7 @@ impl Compiler {
         let tcb_code = output.tcb.map(|tcb| tcb.code).filter(|_| self.emit_tcb);
         let wrote_tcb = match (tcb_path, &tcb_code) {
             (Some(path), Some(code)) => {
-                self.tcb_writer.write(path.to_path_buf(), code.clone());
+                self.tcb_writer.write(path.to_path_buf(), block_imports::with_absolute_imports(code, file_path));
                 true
             }
             _ => false,
@@ -952,7 +953,7 @@ impl FullSendCompiler {
                             let block = compiler.type_check_block(&file, None).map_err(|error| error.reason.to_string())?;
                             if let Some(code) = block {
                                 written.push(path.to_string_lossy().into_owned());
-                                compiler.tcb_writer.write(path, code);
+                                compiler.tcb_writer.write(path, block_imports::with_absolute_imports(&code, &file));
                             }
                         }
                     };

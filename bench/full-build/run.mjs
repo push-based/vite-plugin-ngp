@@ -133,7 +133,13 @@ async function build(id, {keepCache = false, node = []} = {}) {
     peakMB = Math.max(peakMB, treeMemory(child.pid));
     mainPeakMB = Math.max(mainPeakMB, mainPeak(child.pid));
   }, 250);
+  // A build takes under three minutes on these runners. One that hangs would hold the job for an hour.
+  const limit = setTimeout(() => {
+    output += '\nstopped: this build took over 10 minutes';
+    child.kill('SIGKILL');
+  }, 600_000);
   const code = await new Promise((resolve) => child.on('close', resolve));
+  clearTimeout(limit);
   const seconds = (performance.now() - started) / 1000;
   clearInterval(sampler);
   const [browser, server] = bundleSeconds(output);

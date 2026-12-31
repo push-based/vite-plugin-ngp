@@ -14,6 +14,7 @@ import {
   parseTscOutput,
   type Diagnostic,
 } from './type-check-diagnostics.js';
+import {blockPathIn, withAbsoluteImports} from './type-check-blocks.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {Tsconfig} from './tsconfig.js';
 
@@ -56,10 +57,9 @@ interface WrittenBlocks {
  * Type-checks the app the way ngc would: TypeScript 7 (`tsgo`, or `tsrs` when asked) checks the
  * app's own sources together with ngp's type-check blocks, in a child process.
  *
- * The blocks are written under `outDir`, at each component's absolute path, and the check's
- * tsconfig lists them in `rootDirs` next to the filesystem root. Their relative imports, like
- * `import * as i0 from './app'`, then resolve to the app's sources, and TypeScript reports errors
- * in those sources at their real positions. Errors inside a block are mapped to the template.
+ * The blocks are written under `outDir`, and import the app's sources by absolute path
+ * (type-check-blocks.ts). TypeScript reports errors in those sources at their real positions. Errors
+ * inside a block are mapped to the template.
  */
 export class TypeChecker {
   private readonly checker: TypeCheckerKind;
@@ -151,15 +151,14 @@ export class TypeChecker {
 
   /** Where a component file's block goes. */
   blockPath(file: string): string {
-    const relative = path.relative(path.parse(file).root, file);
-    return path.join(this.tcbDir, relative.replace(/\.[cm]?ts$/, '.ngtypecheck.ts'));
+    return blockPathIn(this.tcbDir, file);
   }
 
   /** Writes blocks that changed, deletes ones that are gone, and returns what's on disk now. */
   private async writeBlocks(blocks: Map<string, string>): Promise<Map<string, string>> {
     const next = new Map<string, string>();
     for (const [file, tcb] of blocks) {
-      next.set(this.blockPath(file), tcb);
+      next.set(this.blockPath(file), withAbsoluteImports(tcb, file));
     }
     const writes: Promise<unknown>[] = [];
     for (const [block, tcb] of next) {
@@ -182,7 +181,6 @@ export class TypeChecker {
 
   private async writeConfig(blocks: string[]): Promise<void> {
     const fsRoot = path.parse(this.options.tsconfig).root;
-    const userRootDirs = ((await this.config.read()).options['rootDirs'] as string[] | undefined) ?? [];
     const config = {
       extends: this.options.tsconfig,
       compilerOptions: {
@@ -198,7 +196,6 @@ export class TypeChecker {
         ...this.buildInfo(),
         // The blocks live outside the app. With a narrower rootDir, TypeScript would reject them.
         rootDir: fsRoot,
-        rootDirs: [this.tcbDir, fsRoot, ...userRootDirs],
       },
       // `include` is inherited from the app's tsconfig, so the app's own sources are checked too.
       files: blocks.sort(),
