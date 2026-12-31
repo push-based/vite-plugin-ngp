@@ -6,6 +6,8 @@ import {Worker} from 'node:worker_threads';
 import remapping from '@jridgewell/remapping';
 import MagicString from 'magic-string';
 import type {Connect, Logger, Plugin, ResolvedConfig} from 'vite';
+import {packageVersion, type OutputCache} from './output-cache.js';
+import type {TranslationWorkerData} from './translation-worker.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {vitePath} from './windows-paths.js';
 
@@ -97,12 +99,14 @@ export interface I18nApi {
  * the prelude's imports are pre-bundled there too, in the first run rather than when the first
  * render discovers them.
  * @param isCopiedAsset Whether the `assets` option put this file in the bundle.
+ * @param getCache Where the parsed translation files are kept, once Vite's config is read.
  */
 export function i18nPlugin(
   options: I18nOptions,
   getEntries: (root: string) => string[],
   ssrDeps = false,
   isCopiedAsset: (fileName: string) => boolean = () => false,
+  getCache: () => OutputCache | null = () => null,
 ): Plugin {
   const source = typeof options.sourceLocale === 'object' ? options.sourceLocale : {code: options.sourceLocale ?? 'en-US'};
   let config: ResolvedConfig;
@@ -120,7 +124,7 @@ export function i18nPlugin(
 
   function loadLocale(locale: Locale): Promise<Translations> {
     let loaded = translations.get(locale.code);
-    loaded ??= loadTranslationFiles(locale, config.logger, parsedAhead);
+    loaded ??= loadTranslationFiles(locale, config.logger, parsedAhead, getCache());
     translations.set(locale.code, loaded);
     return loaded;
   }
@@ -173,7 +177,7 @@ export function i18nPlugin(
       if (command !== 'build' || extracting() || parsedAhead.size > 0 || sizeOf(files) < WORTH_A_THREAD) {
         return;
       }
-      parsedAhead = parseOnThread([...new Set(files)]);
+      parsedAhead = parseOnThread([...new Set(files)], getCache());
     },
 
     resolveId: {
@@ -402,10 +406,10 @@ function targetMessage(translation: ParsedTranslation): string {
  * Reads a locale's translation files with @angular/localize's parsers, trying each format the CLI
  * accepts. Later files win over earlier ones for the same message id.
  */
-async function loadTranslationFiles(locale: Locale, logger: Logger, parsed: Map<string, Promise<TranslationFile>>): Promise<Translations> {
+async function loadTranslationFiles(locale: Locale, logger: Logger, parsed: Map<string, Promise<TranslationFile>>, cache: OutputCache | null): Promise<Translations> {
   const translations: Translations = {};
   for (const file of locale.files) {
-    const result = await (parsed.get(file) ?? fs.promises.readFile(file, 'utf8').then((contents) => parseTranslationFile(file, contents)));
+    const result = await (parsed.get(file) ?? readTranslationFile(file, cache));
     for (const {type, message} of result.messages) {
       if (type === 'error') logger.error(message);
       else logger.warn(message);
@@ -419,6 +423,17 @@ async function loadTranslationFiles(locale: Locale, logger: Logger, parsed: Map<
 export interface TranslationFile {
   translations: Translations;
   messages: {type: 'error' | 'warning'; message: string}[];
+}
+
+/**
+ * A translation file, as it was parsed last time if nothing in it changed. Angular's XML parser needs
+ * about 40 ms for a file of 0.9 MB, and an app has one or more for each locale.
+ */
+export async function readTranslationFile(file: string, cache: OutputCache | null): Promise<TranslationFile> {
+  const contents = await fs.promises.readFile(file, 'utf8');
+  const parse = () => parseTranslationFile(file, contents);
+  // The path is in there because the messages name the file, and its locale is checked against it.
+  return cache ? cache.reuse(['translations', packageVersion('@angular/localize'), file, contents], parse) : parse();
 }
 
 /**
@@ -456,7 +471,7 @@ export async function parseTranslationFile(file: string, contents: string): Prom
  * Parses translation files on a thread of their own, in order. The main thread has the bundler's
  * plugins to run, and a build needs the translations only once it has bundled.
  */
-function parseOnThread(files: string[]): Map<string, Promise<TranslationFile>> {
+function parseOnThread(files: string[], cache: OutputCache | null): Map<string, Promise<TranslationFile>> {
   const waiting: {resolve(file: TranslationFile): void; reject(error: Error): void}[] = [];
   const parsed = new Map<string, Promise<TranslationFile>>();
   for (const file of files) {
@@ -466,7 +481,9 @@ function parseOnThread(files: string[]): Map<string, Promise<TranslationFile>> {
     parsed.set(file, result);
   }
   const fail = (error: Error) => waiting.splice(0).forEach(({reject}) => reject(error));
-  const worker = new Worker(new URL('./translation-worker.js', import.meta.url), {workerData: files});
+  const worker = new Worker(new URL('./translation-worker.js', import.meta.url), {
+    workerData: {files, cache: cache && {dir: cache.dir, scope: cache.scope}} satisfies TranslationWorkerData,
+  });
   worker.on('message', (result: TranslationFile | {error: Error}) => {
     const next = waiting.shift()!;
     if ('error' in result) {
