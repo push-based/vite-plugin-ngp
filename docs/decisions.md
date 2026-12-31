@@ -1991,6 +1991,18 @@ The dev server doesn't do this. It rewrites one module at a time, and reading an
 
 **Revisit when** ngp can report a template's diagnostics without making the block.
 
+## 156. Don't hold a template update for what the page's templates read before
+
+*31 December 2026. Narrows 139.*
+
+**Decision.** `readsOnly` also accepts a member that the component file's templates on the page read already (`membersOnPage`, [index.ts](../packages/vite-plugin-ngp/src/index.ts)). They're read from the module's code the browser loaded, and from each update sent since.
+
+**Why.** Decision 139 looks for a member's name in the component's own file. A member the class inherits isn't there, and neither is what a structural directive gives its template. A template that reads one waited out the 50 ms on every edit, for a class that had it all along. On GitHub runners with 4 cores, medians of 20 edits, a template edit went from 60 to 27 ms on Paperless and from 61 to 38 on Squidex ([run 53015101270](https://github.com/push-based/vite-plugin-ngp/actions/runs/53015101270)). On Kavita, OpenProject and Super Productivity the edited template had none and nothing changed.
+
+**Cost.** A save that takes a member out of a class and still reads it in the template is sent at once. That's an error with or without the wait. The first use of an inherited member still waits.
+
+**Revisit when** 139 is.
+
 ## 164. Ask again about components that had no NgModule
 
 *1 January 2027.*
