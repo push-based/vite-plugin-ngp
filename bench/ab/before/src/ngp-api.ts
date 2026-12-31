@@ -144,11 +144,6 @@ export interface Analyzer {
    */
   analyzeFiles?(files: string[]): Promise<void>;
   /**
-   * Not ngp's either. `analyzeFiles` for one file whose metadata is asked for next: the engine's
-   * threads get that ready too. The next `getMetadataForFile` takes it, unless there's an edit first.
-   */
-  prepareMetadata?(file: string): Promise<void>;
-  /**
    * Not ngp's either. Starts a scan for the packages the program loads: a function that says which
    * imports the scan goes on with from a file, or null for a file it has to read. `followsPaths` is
    * whether Vite resolves the tsconfig's `paths` as well. Resolves to null when the program can't be

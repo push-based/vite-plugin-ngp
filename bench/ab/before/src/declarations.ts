@@ -10,12 +10,7 @@ interface NumberedMetadata {
 interface EngineDeclarations {
   metadata(analyzer: object, file: string): NumberedMetadata | null;
   sharedMetadata(analyzer: object, file: string): NumberedMetadata | null;
-  hash?(analyzer: object, file: string): Promise<HashedMetadata | null>;
-  hashed(metadata: HashedMetadata): NumberedMetadata | null;
 }
-
-/** A file's metadata as the engine's threads leave it. Only the engine can read it. */
-export type HashedMetadata = object & {readonly hashed?: never};
 
 /** What our engine exports for it. Missing from one an older toolchain built. */
 export interface DeclarationsEngine {
@@ -50,29 +45,12 @@ export class Declarations {
 
   /** `analyzer.getMetadataForFile(file)`, for the engine's own `Analyzer` or its `SharedAnalyzer`. */
   metadata(analyzer: object, file: string): AnalysisResult | null {
-    return this.answer((numbered) => (analyzer instanceof this.engine.Analyzer ? numbered.metadata(analyzer, file) : numbered.sharedMetadata(analyzer, file)));
-  }
-
-  /**
-   * As much of `metadata` as the engine's threads can do, for `hashed`. Resolves to null when there's
-   * nothing to make the rest from: the file has none, or an older toolchain built the engine.
-   */
-  async hash(analyzer: object, file: string): Promise<HashedMetadata | null> {
-    return (await this.numbered.hash?.(analyzer, file)) ?? null;
-  }
-
-  /** The rest of it. Null if it was read before, or if this has started over since. */
-  hashed(metadata: HashedMetadata): AnalysisResult | null {
-    return this.answer((numbered) => numbered.hashed(metadata));
-  }
-
-  private answer(ask: (numbered: EngineDeclarations) => NumberedMetadata | null): AnalysisResult | null {
     if (this.known.length > this.most) {
       this.numbered = new this.engine.Declarations();
       this.known = [];
       this.round++;
     }
-    const answer = ask(this.numbered);
+    const answer = analyzer instanceof this.engine.Analyzer ? this.numbered.metadata(analyzer, file) : this.numbered.sharedMetadata(analyzer, file);
     if (!answer) {
       return null;
     }

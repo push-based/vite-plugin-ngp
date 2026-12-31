@@ -67,48 +67,8 @@ export function readProgram(nativeBinding: string, tsconfig: string, record: str
   return {binding: binding as ReadingProgram['binding'], files, read: files.read().catch(() => files.close())};
 }
 
-/**
- * Keeps edits apart from what the engine's threads analyze. The analyzer lets go of a request when
- * an edit comes in and starts it again after, but what the request had already started runs on, and
- * can leave its answer about the file as it was behind the edit, for good.
- *
- * So an edit waits for the requests under way, and those that come after it wait for the edit.
- */
-class Threads {
-  private readonly working = new Set<Promise<void>>();
-  /** The last of the edits that wait. */
-  private waiting: Promise<unknown> | null = null;
-
-  async work(start: () => Promise<void>): Promise<void> {
-    while (this.waiting) {
-      await this.waiting;
-    }
-    const work = start().finally(() => this.working.delete(work));
-    this.working.add(work);
-    return work;
-  }
-
-  /** Makes the edit at once when nothing is under way. */
-  edit<T>(make: () => Promise<T>): Promise<T> {
-    if (!this.waiting && this.working.size === 0) {
-      return make();
-    }
-    const made = Promise.allSettled([this.waiting, ...this.working]).then(make);
-    const waiting = made.then(
-      () => {},
-      () => {},
-    ).then(() => {
-      if (this.waiting === waiting) {
-        this.waiting = null;
-      }
-    });
-    this.waiting = waiting;
-    return made;
-  }
-}
-
-/** Few, since an edit waits for them, and so do a page's requests while Node's thread looks each up. */
-const FILES_AT_ONCE = 10;
+/** Each is looked up on Node's thread before the engine takes over, so a page's requests come between. */
+const FILES_AT_ONCE = 200;
 
 /**
  * `analyzer`, made to analyze what it's asked about instead of the whole program, with the same
@@ -127,9 +87,14 @@ const FILES_AT_ONCE = 10;
 export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, read}: ReadingProgram, options: Record<string, unknown> = {}): Analyzer {
   /** What `prepareMetadata` got, until the next edit: that can change any file's metadata. */
   const prepared = new Map<string, HashedMetadata>();
+  let edits = 0;
+  const forget = () => {
+    prepared.clear();
+    edits++;
+  };
   /** Makes the current entry points the analyzer's, at once. Resolves to the files that makes stale. */
   const setEntryPoints = async (): Promise<string[]> => {
-    prepared.clear();
+    forget();
     const files = program.entryPoints();
     return files ? analyzer.setEntryPoints(files) : [];
   };
@@ -137,11 +102,10 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
   const ready = read.then(setEntryPoints).then(() => {}, () => program.close());
   /** Both sides take an edit in the same tick, so no question is answered between the two. */
   const follow = async (stale: Promise<string[]>, changed: boolean): Promise<string[]> => {
-    prepared.clear();
+    forget();
     const more = changed ? setEntryPoints() : [];
     return [...(await stale), ...(await more)];
   };
-  const threads = new Threads();
   // ngp's class around the engine's `Analyzer`, which it keeps in a field that's private to its types.
   const engine = (analyzer as {analyzer?: object}).analyzer;
   const declarations = binding.Declarations && engine instanceof binding.Analyzer ? new Declarations(binding as Required<Engine>) : null;
@@ -153,7 +117,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
         return;
       }
       for (let i = 0; i < files.length && !closed; i += FILES_AT_ONCE) {
-        await threads.work(() => binding.analyzeFiles(engine, files.slice(i, i + FILES_AT_ONCE)));
+        await binding.analyzeFiles(engine, files.slice(i, i + FILES_AT_ONCE));
       }
     },
     async scanImports(followsPaths) {
@@ -169,15 +133,14 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       if (prepared.has(file)) {
         return;
       }
-      if (closed || !declarations) {
+      const before = edits;
+      const metadata = closed || !declarations ? null : await declarations.hash(engine!, file);
+      if (!metadata) {
         return asked.analyzeFiles!([file]);
       }
-      await threads.work(async () => {
-        const metadata = await declarations.hash(engine!, file);
-        if (metadata) {
-          prepared.set(file, metadata);
-        }
-      });
+      if (edits === before) {
+        prepared.set(file, metadata);
+      }
     },
     async getMetadataForFile(file) {
       await ready;
@@ -189,8 +152,8 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       }
       return declarations ? declarations.metadata(engine!, file) : analyzer.getMetadataForFile(file);
     },
-    updateFileContent: (updates) => threads.edit(() => follow(analyzer.updateFileContent(updates), program.updateFileContent(updates))),
-    invalidateFiles: (updates) => threads.edit(() => follow(analyzer.invalidateFiles(updates), program.invalidateFiles(updates))),
+    updateFileContent: (updates) => follow(analyzer.updateFileContent(updates), program.updateFileContent(updates)),
+    invalidateFiles: (updates) => follow(analyzer.invalidateFiles(updates), program.invalidateFiles(updates)),
     async getTsFileForTemplate(template) {
       await ready;
       const known = await analyzer.getTsFileForTemplate(template);
