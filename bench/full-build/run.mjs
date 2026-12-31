@@ -66,7 +66,8 @@ for (const [id, variant] of Object.entries(VARIANTS)) {
   config = replaceOnce(config, "'node_modules/.vite/marketplace'", `'node_modules/.vite/bench-${id}'`);
   config = replaceOnce(config, "'dist/apps/marketplace'", `'dist/bench-${id}'`);
   if (variant.browserOnly) config = replaceOnce(config, ...variant.browserOnly);
-  if (variant.options) config = replaceOnce(config, '    ngp({', `    ngp({ ${variant.options}`);
+  if (variant.options) config = replaceOnce(config, '    ngp({', `    steps(),\n    ngp({ ${variant.options}`);
+  if (variant.options) config = `import { steps } from ${JSON.stringify(path.join(import.meta.dirname, 'steps.mjs'))};\n${config}`;
   fs.writeFileSync(path.join(variant.app, `vite.config.bench-${id}.mts`), config);
 }
 
@@ -104,10 +105,13 @@ async function build(id, {keepCache = false} = {}) {
   const {root, app, dist, cache, browserOnly} = VARIANTS[id];
   fs.rmSync(dist, {recursive: true, force: true});
   if (!keepCache) fs.rmSync(cache, {recursive: true, force: true});
+  const steps = path.join(os.tmpdir(), `bench-steps-${process.pid}.jsonl`);
+  fs.rmSync(steps, {force: true});
   const started = performance.now();
   const child = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--config', `vite.config.bench-${id}.mts`], {
     cwd: app,
-    env: {...process.env, NO_COLOR: '1'},
+    // DEBUG for the compiler's own steps (steps.mjs).
+    env: {...process.env, NO_COLOR: '1', BENCH_STEPS: steps, DEBUG: 'vite-plugin-ngp'},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -128,7 +132,7 @@ async function build(id, {keepCache = false} = {}) {
     console.log(output.slice(-4000));
     throw new Error(`${id}: exit ${code}, or a bundle or the type check is missing from its output`);
   }
-  return {seconds, browser, server, checkSeconds: check ? Number(check) / 1000 : null, peakMB: Math.round(Math.max(peakMB, mainPeakMB))};
+  return {seconds, browser, server, checkSeconds: check ? Number(check) / 1000 : null, peakMB: Math.round(Math.max(peakMB, mainPeakMB)), steps: fs.existsSync(steps) ? fs.readFileSync(steps, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []};
 }
 
 /** One hash over every file a build wrote, by path and content. */
