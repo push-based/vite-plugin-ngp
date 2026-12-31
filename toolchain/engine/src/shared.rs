@@ -141,6 +141,24 @@ impl SharedAnalyzer {
         Ok(metadata)
     }
 
+    /// The template of each class in a file that has an `<ng-content>` in it, and an empty one for
+    /// any other class. Every module that uses a component asks for its slots, and its metadata as
+    /// JavaScript objects costs many times what reading the template does.
+    #[napi]
+    pub fn get_templates_with_slots(&self, file_path: String) -> Result<Vec<String>> {
+        let classes = self.metadata(file_path)?.map_or_else(Vec::new, |metadata| metadata.classes);
+        let templates = classes.into_iter().map(|class| {
+            let component = class.component?;
+            let template = component.template.or_else(|| {
+                // A missing one is reported by the component's own compile.
+                let text = std::fs::read(component.template_url?.resolved_path).ok()?;
+                Some(String::from_utf8_lossy(&text).into_owned())
+            });
+            template.filter(|template| template.contains("<ng-content"))
+        });
+        Ok(templates.map(Option::unwrap_or_default).collect())
+    }
+
     #[napi]
     pub fn get_file_content(&self, file_path: String) -> Result<String> {
         self.shared()?.analyzer.get_file_content_core(file_path).map_err(Error::from_reason)

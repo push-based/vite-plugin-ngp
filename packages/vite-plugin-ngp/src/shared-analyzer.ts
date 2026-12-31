@@ -8,6 +8,7 @@ interface SharedEngineAnalyzer {
   analyzeProgram(): void;
   analyzed(): Promise<{angular: string[]; others: string[]} | null>;
   getMetadataWithoutScopes(file: string): AnalysisResult | null;
+  getTemplatesWithSlots(file: string): string[];
   getFileContent(file: string): string;
   readResource(containingFile: string, url: string): unknown;
   canonicalPaths(paths: string[]): string[];
@@ -36,6 +37,11 @@ export interface SharedAnalyzer extends Analyzer {
    * the engine when something asks for them.
    */
   readScopesLate(file: string, metadata: AnalysisResult): AnalysisResult;
+  /**
+   * The template of each class in `file`, or an empty one where that's not a component whose template
+   * has an `<ng-content>`.
+   */
+  getTemplatesWithSlots(file: string): Promise<string[]>;
   /** Analyzes the whole program on the engine's threads, and hands out its files as they're done. */
   analyzeProgram(): AsyncIterable<ProgramFile[]>;
 }
@@ -57,6 +63,7 @@ export function openSharedAnalyzer(nativeBinding: string, from: {tsconfigPath: s
     getMetadataForFile: async (file: string) => declarations.metadata(engine, file),
     getFileContent: async (file: string) => engine.getFileContent(file),
     getMetadataWithoutScopes: async (file: string) => engine.getMetadataWithoutScopes(file) ?? null,
+    getTemplatesWithSlots: async (file: string) => engine.getTemplatesWithSlots(file),
     readScopesLate(file: string, metadata: AnalysisResult) {
       let whole: AnalysisResult | null | undefined;
       metadata.classes.forEach(({component}, index) => {

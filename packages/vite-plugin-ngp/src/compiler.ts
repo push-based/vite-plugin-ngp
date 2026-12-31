@@ -743,6 +743,7 @@ export class NgpCompiler {
       return null;
     }
     const resources: string[] = [];
+    const templates = new Map<string, string>();
     for (const cls of metadata?.classes ?? []) {
       for (const url of [cls.component?.templateUrl, ...(cls.component?.styleUrls ?? [])]) {
         if (!url) {
@@ -755,17 +756,23 @@ export class NgpCompiler {
           return null;
         }
         resources.push(url.resolvedPath, content);
+        if (url === cls.component?.templateUrl) {
+          templates.set(url.resolvedPath, content);
+        }
       }
     }
-    return this.cache.key([this.cacheIdentity, file, code, resources, await this.slotsUsedBy(metadata), stableJson(metadata)]);
+    return this.cache.key([this.cacheIdentity, file, code, resources, await this.slotsUsedBy(metadata, templates), stableJson(metadata)]);
   }
 
-  /** The `<ng-content>` tags of the app's components that a template in `metadata` may use. */
-  private async slotsUsedBy(metadata: FileMetadata): Promise<string[]> {
+  /**
+   * The `<ng-content>` tags of the app's components that a template in `metadata` may use.
+   * `templates` has the text of those in a file of their own, by path.
+   */
+  private async slotsUsedBy(metadata: FileMetadata, templates: ReadonlyMap<string, string>): Promise<string[]> {
     const used = new Set<string>();
     for (const {component} of metadata?.classes ?? []) {
       // Only a control flow block can keep content from its slot.
-      const template = component && (await this.templateOf(component));
+      const template = component?.template ?? templates.get(component?.templateUrl?.resolvedPath ?? '');
       if (!template?.includes('@')) {
         continue;
       }
@@ -789,8 +796,10 @@ export class NgpCompiler {
     if (!slots) {
       slots = (async () => {
         const {analyzer} = this;
-        const metadata = await ('getMetadataWithoutScopes' in analyzer ? (analyzer as SharedAnalyzer).getMetadataWithoutScopes(file) : analyzer.getMetadataForFile(file));
-        const templates = await Promise.all((metadata?.classes ?? []).map(({component}) => (component ? this.templateOf(component) : '')));
+        const templates =
+          'getTemplatesWithSlots' in analyzer
+            ? await (analyzer as SharedAnalyzer).getTemplatesWithSlots(file)
+            : await Promise.all(((await analyzer.getMetadataForFile(file))?.classes ?? []).map(({component}) => (component ? this.templateOf(component) : '')));
         return JSON.stringify(templates.map((template) => template.match(NG_CONTENT) ?? []));
       })();
       this.slots.set(file, slots);
