@@ -1,7 +1,6 @@
 // THROWAWAY: where the time of the large demo's cold dev server start goes.
 import {execFileSync, spawn} from 'node:child_process';
 import * as fs from 'node:fs';
-import * as http from 'node:http';
 import * as path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -19,8 +18,14 @@ const app = `${DEMO}/apps/marketplace`;
 fs.writeFileSync(`${app}/vite.config.serve.mts`, fs.readFileSync(path.join(import.meta.dirname, 'full-build/vite.config.serve-ngp.mts'), 'utf8').replace('ngp({ ', "ngp({ typeChecker: 'tsrs', "));
 const engine = sh(`find ${DEMO}/node_modules/@push-based/vite-plugin-ngp/ngp -name '*.node' | head -1`);
 log(`engine ${engine}`);
-log(sh(`T=${engine} WARM=1 node ${ROOT}/bench/devread.mjs ${app}/tsconfig.app.json 6`));
-
+const run = `T=${engine} node ${ROOT}/bench/devread.mjs ${app}/tsconfig.app.json`;
+log(sh(run)); log(sh(run));
+const report = (sort, lines) => sh(`perf report -i /tmp/read.data --stdio --no-children -g none --sort ${sort} 2>/dev/null | grep -v "^#" | grep -v "^$" | cut -c1-150 | head -${lines}`);
+log(sh(`ONLY=warm N=8 T=${engine} perf record --call-graph dwarf,16384 -F 499 -o /tmp/read.data node ${ROOT}/bench/devread.mjs ${app}/tsconfig.app.json 2>&1 | tail -10`));
+log(report('dso', 6)); log(report('dso,symbol', 60));
+log('inclusive'); log(sh(`perf report -i /tmp/read.data --stdio --children -g none --sort symbol 2>/dev/null | grep -v "^#" | grep -v "^$" | grep -i "ngp_engine\\|resolver\\|sys_" | cut -c1-150 | head -50`));
+process.exit(0);
+/*
 const agent = new http.Agent({keepAlive: true, maxSockets: 48});
 const get = (url, accept = '*/*') => new Promise((done, failed) => http.get(url, {agent, headers: {accept}}, (response) => { let body = ''; response.setEncoding('utf8'); response.on('data', (chunk) => (body += chunk)); response.on('end', () => done({code: response.statusCode, to: response.headers.location, body, type: response.headers['content-type'] ?? ''})); }).on('error', failed));
 async function start(name, {isWarm = false, wrap = [], node = []} = {}) {
@@ -51,3 +56,5 @@ fs.rmSync('/tmp/prof', {recursive: true, force: true});
 await start('warm, profiled', {isWarm: true, node: ['--cpu-prof', '--cpu-prof-dir=/tmp/prof']});
 log(sh(`for f in $(ls -S /tmp/prof/* | head -1); do node ${ROOT}/bench/devtl.mjs $f 100 4000; done`));
 log(sh(`rm -f /tmp/read.record; perf record -g -F 999 -o /tmp/read.data env T=${engine} node ${ROOT}/bench/devread.mjs ${app}/tsconfig.app.json 6 2>&1 | tail -7; perf report -i /tmp/read.data --stdio --no-children -g none --sort dso 2>/dev/null | grep -v "^#" | grep -v "^$" | head -8; perf report -i /tmp/read.data --stdio --no-children -g none --sort dso,symbol 2>/dev/null | grep -v "^#" | grep -v "^$" | head -60`));
+
+*/
