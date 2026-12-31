@@ -211,7 +211,7 @@ On [OpenProject](https://github.com/opf/openproject), whose frontend is built fr
 
 ngp needs `@angular/compiler`, but not `@angular/compiler-cli`, which brings TypeScript. The plugin has a few questions of its own that the two answer, and a dev server doesn't hold them for that:
 
-- **What your tsconfig says.** A separate process reads it and exits. The plugin asks again when that file, or one it extends, changes, and when a file is added or deleted.
+- **What your tsconfig says.** A separate process reads it and exits. The plugin asks again when that file, or one it extends, changes, and when a file is added or deleted. The compiler options are also kept in Vite's cache directory, so a restart doesn't wait for that process while those files are the same.
 - **Whether an edit to a `.ts` file can be applied in place.** Vite's parser reads both versions.
 - **Linking a library.** Angular's linker is part of compiler-cli, but has an entry of its own that needs no TypeScript.
 - **Placing a type error in a template.** This one does load both, the first time there's an error to place.
@@ -401,7 +401,7 @@ The analyzer runs either way, because the hash needs its metadata. That's the Ru
 
 The dev server compiles only what the page asks for, and after a restart it reads that from the cache. On GitHub runners with 4 cores, six open-source apps show their start page 5 to 40% sooner after a restart: paperless-ngx in 2.5 s instead of 4.2 s, openproject in 7.1 s instead of 10.6 s.
 
-It doesn't analyze that page either. An entry of the cache is named by the analyzer's result, so finding one used to take the analysis, and in an app of NgModules the first module's takes the whole program's. The dev server now also keeps what [a repeated build](how-it-works#a-repeated-build-compiles-only-what-changed) keeps: a hash of every file a module's compiled code can follow from. It makes the hashes again as it starts, and serves each module whose hash, code, templates and stylesheets are the same.
+It doesn't analyze that page either. An entry of the cache is named by the analyzer's result, so finding one used to take the analysis, and in an app of NgModules the first module's takes the whole program's. The dev server now also keeps what [a repeated build](how-it-works#a-repeated-build-compiles-only-what-changed) keeps: a hash of every file a module's compiled code can follow from. It makes the hashes again as it starts, and serves each module whose hash, code, templates and stylesheets are the same. Your tsconfig's options come from the cache too, unless a file they came from has changed, because reading them takes TypeScript.
 
 On GitHub runners with 4 cores, medians of 7 starts with the cache of the last one ([run 53031732076](https://github.com/push-based/vite-plugin-ngp/actions/runs/53031732076)):
 

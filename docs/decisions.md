@@ -2136,3 +2136,17 @@ The tests make eleven kinds of edits, each while a server runs and while none do
 **Cost.** One more kind of answer in the record, and a read of the few files that have it on each start that uses it. A source file or a folder that was just written keeps the old rule, because it holds nothing back: the source is read again and the folder listed.
 
 **Revisit when** decision 147 is.
+
+## 167. Start a dev server's page without waiting for a process
+
+*1 January 2027. Extends 140 and 159.*
+
+**Decision.** The dev server keeps the tsconfig's resolved options in the output cache, with what the disk was asked for them: the text of each file read, and whether each file looked for was there ([tsconfig.ts](../packages/vite-plugin-ngp/src/tsconfig.ts)). The next server takes them from there while every answer is still the same. The engine makes the closure hashes of decision 159 as soon as it has read the program, without waiting for the options.
+
+**Why.** Decision 140 reads the tsconfig in a process of its own, to keep TypeScript out of the server. That took 40 ms more on an Apple M4 Max, beside other work. On a GitHub runner with 4 cores a restarted server stood idle for about 290 ms of its first 580, because everything else needed the options first, the hashes among them ([run 53049856500](https://github.com/push-based/vite-plugin-ngp/actions/runs/53049856500)). With the options at hand, large-angular-vite-demo paints 7 to 8% sooner after a restart, over 24 starts each on seven runners: 2,201 ms instead of 2,392 on one, 1,318 instead of 1,469 on another ([run 53081116109](https://github.com/push-based/vite-plugin-ngp/actions/runs/53081116109), [run 53083233136](https://github.com/push-based/vite-plugin-ngp/actions/runs/53083233136)). Six open-source apps gain up to 4%, and a cold start nothing ([run 53091500651](https://github.com/push-based/vite-plugin-ngp/actions/runs/53091500651)).
+
+On its own it also made bitwarden's spinner come a second later, though the log-in page was there as soon: modules that are ready sooner crowd out the stylesheet that the spinner waits for. Decision 168 is for that.
+
+**Cost.** One more small entry in the cache. The included files aren't kept, so the type check still starts the process, once the page is there. An `extends` that TypeScript follows differently with the same files would be missed, which is why the key holds TypeScript's version.
+
+**Revisit when** the analyzer hands out the options it reads from the tsconfig.
