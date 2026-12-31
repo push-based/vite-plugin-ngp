@@ -19,6 +19,7 @@ import {
   type ScannedImport,
 } from './ngp-api.js';
 import {KeepWhenQuiet} from './keep-when-quiet.js';
+import {contentHash, type KeptOutput} from './kept-program.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {analyzeWhatsAsked, readProgram, type ReadingProgram} from './program-files.js';
@@ -82,6 +83,8 @@ export interface CompilerOptions {
    * runs. Only on the native engine, and not on Windows: see program-files.ts.
    */
   programRecord?: string;
+  /** The program that `programRecord` stands for, when something else has read it already. */
+  program?: ReadingProgram;
   /**
    * Generate a source map with each module, which is the default. Off for a build that won't emit
    * source maps: nothing reads them there, and a module's `map` is then the empty string.
@@ -183,8 +186,14 @@ export interface TransformResult {
 
 /** One module compiled from disk, and what the rest of a build asks about it. */
 export interface CompiledModule {
-  /** The content it was compiled from. Null once a build is done with the code. */
+  /** The content it was compiled from. Null once a build is done with the code, and for a kept one. */
   content: string | null;
+  /** For one an earlier build compiled, `contentHash` of that content (kept-program.ts). */
+  contentHash?: string;
+  /** Its entry in the output cache. */
+  key?: string;
+  /** Every file but the module's own that its output is known to depend on. */
+  resources?: string[];
   /** Null when ngp left it unchanged. */
   result: TransformResult | null;
   /** Whether its type-check block is on disk. */
@@ -305,9 +314,10 @@ export class NgpCompiler {
     const started = Date.now();
     // Before anything else: the engine reads it while Node loads Angular's compiler.
     const program =
-      options.programRecord && options.engine === 'native' && process.platform !== 'win32'
+      options.program ??
+      (options.programRecord && options.engine === 'native' && process.platform !== 'win32'
         ? readProgram(nativeBindingPath(options.toolchainDir), options.analyzerTsconfig, options.programRecord)
-        : null;
+        : null);
     try {
       return await NgpCompiler.open(options, program, started);
     } catch (error) {
@@ -539,23 +549,32 @@ export class NgpCompiler {
    * `blockPath`, the module's type-check block is written there.
    */
   async compileFromDisk(file: string, blockPath?: string): Promise<CompiledModule> {
-    const content = await (this.analyzer as unknown as SharedAnalyzer).getFileContent(file);
-    const metadata = await this.metadata(file);
+    const shared = this.analyzer as Partial<SharedAnalyzer>;
+    const content = await (shared.getFileContent?.(file) ?? this.known.get(file) ?? fs.readFile(file, 'utf8'));
+    const written = await this.analyzer.getMetadataForFile(file);
+    const metadata = await this.withCompiledStyles(file, written);
     const key = await this.cacheKey(file, content, metadata);
-    const hit = (key && this.cache!.getSync<{result: TransformResult | null; block?: string | null}>(key)) || null;
-    const result = hit ? hit.result : await this.compile(file, content, metadata);
+    const hit = (key && this.cache!.getSync<KeptOutput>(key)) || null;
+    const compiled = hit ? hit.result : await this.compile(file, content, metadata);
+    const result = compiled && this.reported(hit ? {...compiled, cached: true} : compiled, file, metadata);
     // The block follows from what the key has, as the output does. An entry has none when the build
     // that wrote it didn't check types.
     const block = blockPath === undefined || hit?.block !== undefined ? hit?.block : await this.takeTypeCheckBlock(file);
-    if (key && (!hit || block !== hit.block)) {
-      this.cache!.putSync(key, {result, block});
+    const [encapsulations, componentStyles] = [encapsulationsOf(metadata), this.componentStylesOf(file, metadata)];
+    if (key) {
+      const module = {content: contentHash(content), encapsulations: [...encapsulations], componentStyles, styles: inlineStylesOf(written, metadata), templates: result?.templates, styleDependencies: result?.styleDependencies};
+      // The key says nothing about a style's source, only what it became.
+      if (!hit || block !== hit.block || JSON.stringify(module) !== JSON.stringify(hit.module)) {
+        this.cache!.putSync(key, {result: compiled, block, module} satisfies KeptOutput);
+      }
     }
     return {
       content,
-      result: result && this.reported(hit ? {...result, cached: true} : result, file, metadata),
+      result,
       wroteBlock: blockPath !== undefined && writeBlock(block, blockPath),
-      encapsulations: encapsulationsOf(metadata),
-      componentStyles: this.componentStylesOf(file, metadata),
+      encapsulations,
+      componentStyles,
+      ...(key ? {key, resources: [...(result?.templates ?? []), ...componentStyles.flatMap((style) => ('file' in style ? [style.file] : [])), ...(result?.styleDependencies ?? [])]} : {}),
     };
   }
 
@@ -835,31 +854,35 @@ export class NgpCompiler {
         }
       }
     }
-    return Promise.all(
+    const slots = await Promise.all(
       [...used].sort().map(async (file) => {
-        const slots = await this.slotsOf(file);
-        for (const path of read ? [file, ...slots.templates] : []) {
+        const {tags, templates} = await this.slotsOf(file);
+        for (const path of read ? [file, ...templates] : []) {
           read!.add(path);
         }
-        return `${file}\0${slots.tags}`;
+        // The shared analyzer leaves out the components with none: see stableJson.
+        return tags ? [`${file}\0${tags}`] : [];
       }),
     );
+    return slots.flat();
   }
 
-  /** The slots in the templates of `file`'s components, and those templates' files. Each file is read once. */
+  /** The slots in the templates of `file`'s components, empty if there are none, and those templates' files. Each file is read once. */
   private slotsOf(file: string): Promise<{tags: string; templates: string[]}> {
     let slots = this.slots.get(file);
     if (!slots) {
       slots = (async () => {
         const {analyzer} = this;
         const shared = 'getTemplatesWithSlots' in analyzer;
-        const components = shared ? [] : ((await analyzer.getMetadataForFile(file))?.classes ?? []).flatMap(({component}) => component ?? []);
+        const classes = shared ? [] : ((await analyzer.getMetadataForFile(file))?.classes ?? []);
+        // One for each class, empty for any that isn't a component.
         const templates = shared
           ? await (analyzer as unknown as SharedAnalyzer).getTemplatesWithSlots(file)
-          : await Promise.all(components.map((component) => this.templateOf(component)));
+          : await Promise.all(classes.map(({component}) => (component ? this.templateOf(component) : '')));
+        const tags = templates.map(contentSlots);
         return {
-          tags: JSON.stringify(templates.map(contentSlots)),
-          templates: components.flatMap(({templateUrl}) => templateUrl?.resolvedPath ?? []),
+          tags: tags.some((found) => found.length > 0) ? JSON.stringify(tags) : '',
+          templates: classes.flatMap(({component}) => component?.templateUrl?.resolvedPath ?? []),
         };
       })();
       this.slots.set(file, slots);
@@ -1318,6 +1341,15 @@ export class NgpCompiler {
     this.keeper?.close();
     void this.analyzer.close();
   }
+}
+
+/** Each inline style as it's written, and a hash of what it was compiled to. */
+function inlineStylesOf(written: FileMetadata, compiled: FileMetadata): NonNullable<KeptOutput['module']>['styles'] {
+  return (written?.classes ?? []).flatMap(({className, component}, i) =>
+    (component?.styles ?? []).flatMap((css, index) =>
+      className && css.trim() !== '' ? [{className, index, css, compiled: contentHash(compiled!.classes[i]!.component!.styles![index]!)}] : [],
+    ),
+  );
 }
 
 function encapsulationsOf(metadata: FileMetadata): Map<string, number> {
