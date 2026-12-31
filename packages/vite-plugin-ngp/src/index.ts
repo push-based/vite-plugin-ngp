@@ -698,7 +698,7 @@ function compilerPlugin(
    * On Windows that analyzer would need the paths translated that windows-paths.ts does for ngp's.
    */
   const compilesAhead = () =>
-    (ahead ??= !options.library && analyzesAhead() && process.platform !== 'win32' && canShareAnalyzer(nativeBindingPath(resolveToolchain(options.toolchain))));
+    (ahead ??= process.env.AB_THREADS !== '0' && !options.library && analyzesAhead() && process.platform !== 'win32' && canShareAnalyzer(nativeBindingPath(resolveToolchain(options.toolchain))));
   let ahead: boolean | undefined;
 
   function startProgram(users: number): AheadProgram {
@@ -724,7 +724,7 @@ function compilerPlugin(
   }
 
   async function openProgram(): Promise<ProgramCompiler> {
-    return CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cacheScope(config.root)}, Math.min(MOST_THREADS, availableParallelism()));
+    return CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cacheScope(config.root)}, Math.min(Number(process.env.AB_THREADS ?? MOST_THREADS), availableParallelism()));
   }
 
   async function compilerOptions(consumer: Consumer, {analyzeAhead = false, cache}: {analyzeAhead?: boolean; cache?: OutputCache}): Promise<CompilerOptions> {

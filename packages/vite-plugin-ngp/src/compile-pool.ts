@@ -14,6 +14,7 @@ type Request = Extract<ToWorker, {type: 'compile' | 'blocks'}>;
 const AHEAD = 4;
 /** A thread loads Angular's compiler first, so another starts only for this many more modules. */
 const MODULES_PER_THREAD = 40;
+const QUEUED_PER_THREAD = Number(process.env.AB_PER ?? MODULES_PER_THREAD);
 
 interface Thread {
   worker: Worker;
@@ -89,7 +90,7 @@ export class CompilePool implements ProgramCompiler {
       this.asked.set(id, {resolve, reject});
       this.queue.push({message: message(id)});
       this.send();
-      if (this.threads.length < this.size && this.queue.length > this.threads.length * MODULES_PER_THREAD) {
+      if (this.threads.length < this.size && this.queue.length > this.threads.length * QUEUED_PER_THREAD) {
         this.start();
       }
     });

@@ -37,7 +37,7 @@ let idle: NodeJS.Timeout | undefined;
  * one or two cores there's no other thread to give it to.
  */
 export function onLibraryThread(request: LibraryRequest): Promise<LibraryResult> {
-  if (MAX_THREADS < 2) {
+  if (MAX_THREADS < 2 || process.env.AB_LIB === '0') {
     return Promise.resolve().then(() => here(request));
   }
   return new Promise((resolve, reject) => {

@@ -472,7 +472,44 @@ async function testSeries(app, active, metric) {
 
 // ---------------------------------------------------------------------------------------------
 
+// THROWAWAY: the plugin with and without its threads, in turns on one machine.
+const AB = {
+  none: {AB_THREADS: '0', AB_LIB: '0'},
+  libraries: {AB_THREADS: '0'},
+  compile1: {AB_THREADS: '1', AB_LIB: '0'},
+  both1: {AB_THREADS: '1'},
+  both2: {AB_THREADS: '2'},
+  both4: {AB_THREADS: '4'},
+  both4late: {AB_THREADS: '4', AB_PER: '250'},
+};
+async function abSeries(app, tool) {
+  const ids = Object.keys(AB);
+  const samples = new Map(ids.map((id) => [id, []]));
+  for (let round = 0; round < WARMUP + RUNS; round++) {
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[(i + round) % ids.length];
+      const env = {...AB[id], ...(round < WARMUP ? {DEBUG: 'vite-plugin-ngp'} : {})};
+      rmCaches(tool, app);
+      fs.rmSync(tool.outDir(app), {recursive: true, force: true});
+      Object.assign(process.env, env);
+      let memory;
+      const r = await run(tool.build(app), app.dir, (proc) => (memory = sampleMemory(proc.child.pid)));
+      const {peak} = memory.stop();
+      for (const key of Object.keys(env)) delete process.env[key];
+      const js = bundleSizes(tool.outDir(app)).total.js.raw;
+      if (round < WARMUP) console.log(r.output.split('\n').filter((line) => /vite-plugin-ngp ahead|built in|type-check/.test(line)).join('\n'));
+      else samples.get(id).push({ms: r.ms, rss: peak.rss});
+      console.log(`  AB ${app.id} ${id} #${round}: ${fmt(r.ms)} ${mb(peak.rss)} exit ${r.code} JS ${js}`);
+    }
+  }
+  const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
+  for (const [id, list] of samples) {
+    console.log(`AB ${app.id.padEnd(20)} ${id.padEnd(10)} ${(median(list.map((s) => s.ms)) / 1000).toFixed(2)} s (${list.map((s) => (s.ms / 1000).toFixed(2)).join(' ')})  ${mb(median(list.map((s) => s.rss)))}`);
+  }
+}
+
 async function buildSeries(app, active) {
+  if (active.some((tool) => tool.id === 'ngp')) await abSeries(app, active.find((tool) => tool.id === 'ngp'));
   const samples = new Map(active.map((t) => [t.id, []]));
   const failed = new Map();
   for (let round = 0; round < WARMUP + RUNS; round++) {
