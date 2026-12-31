@@ -41,7 +41,7 @@ export function start({cmd, args, env = {}}, cwd) {
   };
   child.stdout.on('data', keep);
   child.stderr.on('data', keep);
-  const exited = new Promise((resolve) => child.on('exit', (code, signal) => resolve({code, signal})));
+  const exited = new Promise((resolve) => child.on('close', (code, signal) => resolve({code, signal})));
   /** Resolves with the epoch time of the first output line matching `re` written at or after `since`. */
   const waitForLine = (re, since, timeoutMs) => {
     const hit = stamped.find((l) => l.at >= since && re.test(l.text));
@@ -86,8 +86,8 @@ export async function run(command, cwd, onStart = null) {
   const t0 = performance.now();
   const proc = start(command, cwd);
   onStart?.(proc);
-  const {code} = await proc.exited;
-  return {ms: performance.now() - t0, code, output: proc.output()};
+  const {code, signal} = await proc.exited;
+  return {ms: performance.now() - t0, code, signal, output: proc.output()};
 }
 
 /** Polls a URL until it answers 200 with HTML. Resolves with the epoch time it did. */

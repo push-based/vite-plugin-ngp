@@ -26,7 +26,7 @@
 //          [--runs 5] [--warmup 1] [--edits 10] [--edit-warmup 2] [--max-load 4]
 //          [--out results/<name>.json]
 
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -496,6 +496,40 @@ function abHash(dir) {
   }
   return `${files.length} files ${hash.digest('hex').slice(0, 8)}`;
 }
+/** Many rebuilds with nothing changed, with the whole error of one that fails, and the checker alone. */
+async function flakeProbe(app, tool) {
+  abPrepare();
+  fs.rmSync(path.join(PLUGIN, 'dist'), {recursive: true, force: true});
+  fs.cpSync(path.join(PLUGIN, 'dist-after'), path.join(PLUGIN, 'dist'), {recursive: true});
+  rmCaches(tool, app);
+  const full = await run(tool.build(app), app.dir);
+  console.log(`PROBE full ${fmt(full.ms)} exit ${full.code} ${abHash(tool.outDir(app))}`);
+  const config = 'node_modules/.vite-ngp/vite-plugin-ngp/type-check/tsconfig.json';
+  const seen = new Map();
+  const outcome = (what, r) => {
+    const key = `${what}: exit ${r.code} signal ${r.signal ?? '-'} ${createHash('sha256').update(r.output).digest('hex').slice(0, 8)}`;
+    if (!seen.has(key)) console.log(`PROBE first ${key}\n${r.output.slice(0, 5000)}\nPROBE end`);
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+  };
+  const check = {cmd: 'node', args: ['node_modules/tsrs/bin/tsrs', '-p', config, '--pretty', 'false']};
+  const hogs = [];
+  for (const load of ['alone', 'loaded']) {
+    if (load === 'loaded') for (let i = 0; i < 4; i++) hogs.push(spawn('node', ['-e', 'for(;;);'], {stdio: 'ignore'}));
+    for (let i = 0; i < RUNS; i++) outcome(`checker ${load}`, await run(check, app.dir));
+  }
+  hogs.forEach((hog) => hog.kill('SIGKILL'));
+  let failed = 0;
+  for (let i = 0; i < RUNS; i++) {
+    fs.rmSync(tool.outDir(app), {recursive: true, force: true});
+    const r = await run(tool.build(app), app.dir);
+    if (r.code !== 0) {
+      failed++;
+      console.log(`PROBE rebuild ${i} FAILED ${fmt(r.ms)} exit ${r.code}\n${r.output.slice(0, 12000)}\nPROBE end`);
+    }
+  }
+  console.log(`PROBE rebuilds ${RUNS}, failed ${failed}`);
+  for (const [key, count] of seen) console.log(`PROBE ${count} x ${key}`);
+}
 async function abSeries(app, tool) {
   abPrepare();
   const samples = new Map(AB.flatMap((id) => ['full', 'again', 'edited'].map((kind) => [`${id} ${kind}`, []])));
@@ -529,7 +563,7 @@ async function abSeries(app, tool) {
 }
 
 async function buildSeries(app, active) {
-  if (active.some((tool) => tool.id === 'ngp')) await abSeries(app, active.find((tool) => tool.id === 'ngp'));
+  if (active.some((tool) => tool.id === 'ngp')) await flakeProbe(app, active.find((tool) => tool.id === 'ngp'));
   active = active.filter((tool) => tool.id === 'none');
   const samples = new Map(active.map((t) => [t.id, []]));
   const failed = new Map();
