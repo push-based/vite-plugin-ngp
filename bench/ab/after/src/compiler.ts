@@ -1,4 +1,4 @@
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {hmrCandidates} from './hmr-candidates.js';
@@ -24,6 +24,7 @@ import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {analyzeWhatsAsked, readProgram, type ReadingProgram} from './program-files.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
 import {blankHmrInitializers} from './static-defer.js';
+import {withAbsoluteImports, writeBlock} from './type-check-blocks.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {Tsconfig} from './tsconfig.js';
 import type {ServerActivity} from './type-check.js';
@@ -526,7 +527,7 @@ export class NgpCompiler {
     return {
       content,
       result,
-      wroteBlock: blockPath !== undefined && writeBlock(block, blockPath),
+      wroteBlock: blockPath !== undefined && placeBlock(file, block, blockPath),
       encapsulations,
       componentStyles,
       ...(key ? {key, resources: [...(result?.templates ?? []), ...componentStyles.flatMap((style) => ('file' in style ? [style.file] : [])), ...(result?.styleDependencies ?? [])]} : {}),
@@ -1112,7 +1113,7 @@ export class NgpCompiler {
   async writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<string[]> {
     const written: string[] = [];
     for (const [file, blockPath] of files) {
-      if (writeBlock(await this.takeTypeCheckBlock(file), blockPath)) {
+      if (placeBlock(file, await this.takeTypeCheckBlock(file), blockPath)) {
         written.push(blockPath);
       }
     }
@@ -1326,12 +1327,11 @@ class HeldModules {
 }
 
 /** Writes a type-check block to its path, if there is one. */
-function writeBlock(block: string | null | undefined, blockPath: string): boolean {
+function placeBlock(file: string, block: string | null | undefined, blockPath: string): boolean {
   if (!block) {
     return false;
   }
-  mkdirSync(path.dirname(blockPath), {recursive: true});
-  writeFileSync(blockPath, block);
+  writeBlock(blockPath, withAbsoluteImports(block, file));
   return true;
 }
 

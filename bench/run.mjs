@@ -515,9 +515,9 @@ async function abSeries(app, tool) {
         let memory;
         const r = await run(tool.build(app), app.dir, (proc) => (memory = sampleMemory(proc.child.pid)));
         const {peak} = memory.stop();
-        if (round >= WARMUP) samples.get(`${id} ${kind}`).push({ms: r.ms, rss: peak.rss});
+        if (round >= WARMUP && r.code === 0) samples.get(`${id} ${kind}`).push({ms: r.ms, rss: peak.rss});
         console.log(`  AB ${app.id} ${id} ${kind} #${round}: ${fmt(r.ms)} ${mb(peak.rss)} exit ${r.code} ${fs.existsSync(tool.outDir(app)) ? abHash(tool.outDir(app)) : 'no output'}`);
-        if (r.code !== 0) console.log(r.output.slice(-2000));
+        if (r.code !== 0) console.log(`FAILED ${r.output.slice(0, 6000)}`);
       }
       fs.writeFileSync(template, original);
     }
