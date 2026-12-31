@@ -26,6 +26,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 31 December 2026
 
+### Performance
+
+- An i18n build reads its translation files once, and on a thread of their own while your app compiles. Before, an XLIFF 1.2 file, the format `ng extract-i18n` writes by default, was parsed twice, a JSON one went through the XML parsers first, and all of it held up the end of the build. On top of the source maps below, paperless-ngx, in 38 languages, builds in 4.5 seconds instead of 8.0 on an Apple M4 Max, as the median of three runs each, and every file comes out the same. With less than a megabyte of translation files there's no thread, because starting one takes longer than reading them. [Internationalization](i18n#the-build)
+
 ### Type-checking
 
 - If you set `typeChecker: 'tsrs'`, update tsrs to 7.1.0 or newer: `npm install -D tsrs@latest`. The preview we tested with until now could report a type error in correct code on a busy machine, now and then, and fail the build. The plugin's tests run on 7.1.0. It also has binaries for Intel Macs and Windows, which the previews didn't. [Checking with tsrs](type-checking#a-preview-of-tsrs-can-report-false-errors)
@@ -47,9 +51,9 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - A dev server holds about 70 MB less. It no longer loads TypeScript or `@angular/compiler-cli`, which it needed only to read your tsconfig, to compare a component before and after an edit, and to link libraries. A separate process reads the tsconfig and exits, Vite's parser compares the edit, and the linker loads with the first library that needs linking, so a start with no cache still holds them. Measured on a Mac, on an app of 26,000 modules whose dev server takes 2 GB. An edit that needs a page reload also stops waiting for ngp to analyze the file first. See [How it works](how-it-works#what-a-dev-server-doesnt-load)
 - **A template edit is on the page in about 23 ms, down from 67.** The plugin held every template update for 50 ms in case the same save also changed the component's class. It now holds one only when the template reads a member the class doesn't have yet. See [How it works](how-it-works#component-hmr).
 - **An edit of a component's class shows up sooner, by more than a quarter.** The type-check after it used to start while the page was still reloading, and took the cores the reload needed. It now starts when the server has gone quiet, 2.2 seconds after the edit at the latest. In the same app: 730 ms, down from 1,011. See [Type-checking](type-checking).
-
-Both were measured on GitHub's four-core runners, on an app of 26,000 modules.
 - A page no longer sends one request per component when it loads or reloads. Angular's HMR code has every component ask for an update to itself at load, and the answer was almost always empty. The page now asks once for all of them. [Component HMR](how-it-works#component-hmr)
+
+The two edit times were measured on GitHub's four-core runners, on an app of 26,000 modules.
 
 ### Performance
 
@@ -401,6 +405,7 @@ Both were measured on GitHub's four-core runners, on an app of 26,000 modules.
 ### Builds
 
 - `vite build` and Vitest now keep compiled output between runs, under Vite's `cacheDir`, and skip ngp's code generation, the linker and the build optimizer for every module whose code, templates, stylesheets and used components are unchanged. A new `cache` option, on by default, turns it off. The dev server doesn't use it. On the 5,000-component app, measured on a loaded laptop, a build without type-checking went from 48 s cold to 16 s warm. [How it works](how-it-works#reusing-output-between-builds), [Configuration](configuration)
+
 ### Linking libraries
 
 - The linker no longer runs through Babel. The plugin drives Angular's `FileLinker` over Vite's oxc parser, a port of the pair the CLI keeps private, and splices each linked definition into the module in place. On the 21 partially compiled modules of Angular's own packages it's about three times faster warm and eight times on the first module, measured in one process, not on the bench. The output is the same; a declaration's constants now sit in a pure IIFE around its definition instead of at module scope. `@babel/core` is gone from the package's dependencies. [How it works](how-it-works#linking-libraries), [Status and limits](status#where-its-weakest)
