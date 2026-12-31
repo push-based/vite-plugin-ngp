@@ -38,7 +38,7 @@ export class OutputCache {
    */
   constructor(
     readonly dir: string,
-    private readonly scope: string,
+    readonly scope: string,
   ) {}
 
   /** Whether there's an entry, without counting it as a hit or a miss. */
@@ -234,6 +234,11 @@ function pluginId(): string {
     }
   }
   return hash.digest('hex');
+}
+
+/** The version of a package this plugin uses, for the key of what that package made. */
+export function packageVersion(name: string): string {
+  return (createRequire(import.meta.url)(`${name}/package.json`) as {version: string}).version;
 }
 
 /**
