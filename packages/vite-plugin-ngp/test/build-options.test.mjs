@@ -147,6 +147,16 @@ test('budgets: warnings are logged and errors fail `vite build`', async () => {
   const measured = Number(/with a total of (\d+) bytes/.exec(banner ?? '')?.[1]);
   assert.ok(measured > 50 && measured < bannerCss / 2, `banner.css measured ${measured} bytes, the file is ${bannerCss}`);
 
+  // A repeated build measures nothing again and says the same. An edited stylesheet is measured.
+  const again = async () => {
+    const {logger, messages} = recordingLogger();
+    await build(root, {budgets: [{type: 'anyComponentStyle', maximumWarning: '50b'}]}, {logger});
+    return messages.warnings.find((w) => w.includes('src/banner.css exceeded maximum budget'));
+  };
+  assert.equal(await again(), banner);
+  await fs.appendFile(path.join(root, 'src/banner.css'), '\n.added {\n  color: red;\n}\n');
+  assert.match(await again(), new RegExp(`with a total of ${measured + '.added{color:red}'.length} bytes`));
+
   await assert.rejects(build(root, {budgets: [{type: 'initial', maximumError: '10kB'}]}, {logger}), /1 budget exceeded: bundle initial/);
   assert.ok(messages.errors.some((e) => e.includes('bundle initial exceeded maximum budget')));
 });
