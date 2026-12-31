@@ -1879,6 +1879,18 @@ The last three spread by more than they differ. The slow middle column is Vite b
 
 **Revisit when** Vite's scan resolves imports natively, or has an API for a list of them.
 
+## 146. Let a restarted dev server read the output cache
+
+*31 December 2026. Changes 66, which kept the dev server out of it.*
+
+**Decision.** The dev server keeps ngp's output for a module in the output cache and reads it on the next start, by the same key as a build. Four rules are its own. An entry's key is made and written once nothing has been asked of the server for three seconds ([keep-when-quiet.ts](../packages/vite-plugin-ngp/src/keep-when-quiet.ts)), and what isn't written when the server closes is dropped. A server looks nothing up until one with the same plugin, Angular and options has written an entry. A module that was edited since the server started isn't written. And the scope an NgModule's file sets for its components with HMR isn't in the entry: it's worked out each time and added.
+
+**Why.** [Decision 66](#66-reuse-compiled-output-between-builds-and-test-runs) left the dev server out because a restart painted in 0.57 s on a generated app. A real start page compiles more: on GitHub runners with 4 cores, one per app, the first paint after a restart took 2.54 s instead of 4.24 on paperless-ngx, 1.63 instead of 2.34 on squidex, 1.93 instead of 2.83 on kavita, 7.08 instead of 10.59 on openproject, 12.25 instead of 14.58 on super-productivity, and 6.96 instead of 7.32 on bitwarden, whose own Tailwind takes most of it ([run 52924521189](https://github.com/push-based/vite-plugin-ngp/actions/runs/52924521189), medians of 5). The first version made each key as the module was asked for and wrote the entry right after, and cold starts got slower for it, Bitwarden's from 11.8 to 14.5 s ([run 52915257536](https://github.com/push-based/vite-plugin-ngp/actions/runs/52915257536)). Hence the wait. An HMR update doesn't need the module to have been compiled in this process, since ngp makes it from the file's metadata.
+
+**Cost.** The key is still the whole risk, now with a page in front of it instead of a bundle. The scope code is the one input it lacked, and a test changes a scope between two starts. A key made seconds after the compile could also describe a template that was saved in between, so an entry is left out when a file its key reads has changed since the compile, by `ctime`. A developer's cache now holds dev entries next to the build's, because HMR code is another output. It grows by one entry for each file that changed between two starts, and still nothing prunes it.
+
+**Revisit when** the cache needs pruning, or ngp can start without loading Angular's compiler, which a start that finds everything in the cache has no use for.
+
 ## 150. Let the whole-program pass finish before the analyzer hears about changed code
 
 *31 December 2026. 136 to 149 are taken by open pull requests.*

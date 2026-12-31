@@ -9,8 +9,8 @@ import {fileURLToPath} from 'node:url';
  * Compiled output kept between runs, so `vite build` and Vitest skip ngp's code generation, the
  * linker and the build optimizer for a module whose inputs haven't changed (decision 66 in
  * docs/decisions.md). Each entry is one JSON file under `dir`, named by a hash of everything its
- * output depends on. The dev server never uses it: a restart already compiles only what the first
- * page needs, and most of its cold start is Vite's own dependency pre-bundling, which Vite caches.
+ * output depends on. A dev server uses it too, so a restart generates no code for a page it has
+ * served before (decision 146).
  *
  * Every write goes to a temporary name and is renamed into place, because the client and server
  * environments of one build transform modules at the same time, and with the `cache.dir` option
@@ -21,6 +21,8 @@ export class OutputCache {
   hits = 0;
   misses = 0;
   private counter = 0;
+  /** What `putLater` hasn't finished writing. */
+  private readonly later = new Set<Promise<void>>();
   /** Those known to exist. */
   private readonly folders = new Set<string>();
   /**
@@ -38,6 +40,14 @@ export class OutputCache {
     readonly dir: string,
     private readonly scope: string,
   ) {}
+
+  /** Whether there's an entry, without counting it as a hit or a miss. */
+  has(key: string): Promise<boolean> {
+    return fs.access(this.file(key)).then(
+      () => true,
+      () => false,
+    );
+  }
 
   /** The entry for `parts`: a hash over the scope and each part, as written or as JSON. */
   key(parts: readonly unknown[]): string {
@@ -69,6 +79,17 @@ export class OutputCache {
     } catch {
       await fs.rm(tmp, {force: true}).catch(() => {});
     }
+  }
+
+  /** `put`, for whoever has something better to do than wait for it. */
+  putLater(key: string, value: unknown): void {
+    const written = this.put(key, value).then(() => void this.later.delete(written));
+    this.later.add(written);
+  }
+
+  /** Resolves once everything `putLater` was given is on disk. */
+  async settled(): Promise<void> {
+    await Promise.all(this.later);
   }
 
   /** `compute`'s result for `parts`: read from the cache, or computed and kept for the next run. */
