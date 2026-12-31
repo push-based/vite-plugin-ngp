@@ -16,6 +16,7 @@
 // the environment's own, from the code Vite hands over, exactly as without any of this.
 
 import type {CompiledModule, ComponentStyle, NgpCompiler, TransformResult} from './compiler.js';
+import type {ProgramFile} from './ngp-api.js';
 import type {TypeCheckResult} from './type-check.js';
 
 /** The type-check of a program, from blocks its compiler has written. */
@@ -28,9 +29,23 @@ export interface ProgramCheck {
   abort(): void;
 }
 
+/** What compiles a program from disk, on threads of its own. */
+export interface ProgramCompiler {
+  /** Analyzes the whole program, and hands out its files as they're done. */
+  analyzeProgram(): AsyncIterable<ProgramFile[]>;
+  /** With `blockPath`, the module's type-check block is written there, if it has one. */
+  compileFromDisk(file: string, blockPath?: string): Promise<CompiledModule>;
+  /** Writes the block of each file that has one to the path beside it. Resolves to the paths written. */
+  writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<string[]>;
+  /** Resolves once the blocks asked for so far are on disk. The compiler can be closed before. */
+  blocksWritten(): Promise<void>;
+  /** Resolves once it has given its memory back. */
+  close(): Promise<void>;
+}
+
 export interface AheadProgramOptions {
   /** Opens a compiler over the entries' tsconfig. */
-  open(): Promise<NgpCompiler>;
+  open(): Promise<ProgramCompiler>;
   /** How many modules to compile at a time. */
   concurrency: number;
   /** A file's text as the program has it: its replacement's, or what's on disk. */
@@ -69,7 +84,7 @@ export class AheadProgram {
   private readonly modules = new Map<string, Promise<CompiledModule | null>>();
   /** The files a compile leaves as they are, once the analyzer has listed them. */
   private readonly unchanged = new Set<string>();
-  private readonly compiler: Promise<NgpCompiler>;
+  private readonly compiler: Promise<ProgramCompiler>;
   /** Resolves when the compiler and the check are done and their memory is back with the system. */
   private readonly freed: Promise<unknown>;
   /** How many environments build from it, and how many of those have each module. */
@@ -177,7 +192,7 @@ export class AheadProgram {
       log?.(`analyzed ${program.size} files, compiled ${this.modules.size} modules`);
       // Each module's block is written as it's compiled. The app's other files are only checked.
       if (check) {
-        blocks.push(...(await compiler.writeTypeCheckBlocks(checked.filter((file) => !program.has(file)), (file) => check.blockPath(file))));
+        blocks.push(...(await compiler.writeTypeCheckBlocks(checked.filter((file) => !program.has(file)).map((file) => [file, check.blockPath(file)]))));
       }
       await queue.done();
       log?.(`compiled ${this.modules.size} modules`);

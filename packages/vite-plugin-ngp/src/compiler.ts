@@ -1,3 +1,4 @@
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
@@ -18,6 +19,7 @@ import {
   type StylesheetContext,
 } from './ngp-api.js';
 import {createFullSend, fullSendId} from './full-send.js';
+import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {analyzeWhatsAsked} from './program-files.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
@@ -50,7 +52,7 @@ export interface CompilerOptions {
   /** The user's tsconfig: compiler options come from here, and rootDir when none is given. */
   tsconfig: string;
   /** What reads it, when something else reads it too. */
-  config?: Tsconfig;
+  config?: Pick<Tsconfig, 'read'>;
   /**
    * The folder ngp writes paths in compiled code relative to (`workspaceRoot`). Default: the
    * tsconfig's folder.
@@ -89,6 +91,8 @@ export interface CompilerOptions {
    * each replacement's content as the replaced file's, before it compiles anything.
    */
   fileReplacements?: Map<string, string>;
+  /** The id of an analyzer another thread opened, for this compiler to use: see compile-pool.ts. */
+  sharedAnalyzer?: number;
   /** Compiled output kept between runs. Builds and Vitest set it; the dev server doesn't. */
   cache?: OutputCache;
   /**
@@ -274,7 +278,9 @@ export class NgpCompiler {
     const enableHmr = options.enableHmr || options.staticDefer === true;
     const ngp = fullSend ? null : await loadNgp(options.toolchainDir, options.engine);
     const [engineAnalyzer, ngOptions] = await Promise.all([
-      ngp?.api.createAnalyzer(options.analyzerTsconfig, {
+      options.sharedAnalyzer !== undefined
+        ? openSharedAnalyzer(ngp!.binding.nativeBinding!, options.sharedAnalyzer)
+        : ngp?.api.createAnalyzer(options.analyzerTsconfig, {
         optimize: true,
         enableHmr,
         backend: options.engine,
@@ -384,7 +390,8 @@ export class NgpCompiler {
     }
     // Not under `staticDefer`, which compiles in HMR mode for another reason and runs no HMR.
     const remoteScoped = options.enableHmr ? hybrid.remoteScopedClasses! : null;
-    const replacements = options.fileReplacements ?? new Map<string, string>();
+    // The thread that opened a shared analyzer gave it these.
+    const replacements = (options.sharedAnalyzer === undefined && options.fileReplacements) || new Map<string, string>();
     // The ngp build, the engine, and every option that reaches ngp. `tcbConfig` is left out of
     // `hybrid` because it follows from the compiler options below. The root stays in: ngp writes
     // paths relative to it into the code. full-send adds its binding, so the two compilers never
@@ -460,11 +467,25 @@ export class NgpCompiler {
   /**
    * Compiles one module from its content on disk, or its replacement's, before Vite asks for it.
    * Resolves to everything a build reads about it later, so the compiler can be closed by then. With
-   * `blockPath`, the module's type-check block is written there. Full-send only.
+   * `blockPath`, the module's type-check block is written there.
    */
   async compileFromDisk(file: string, blockPath?: string): Promise<CompiledModule> {
     if (!this.hybrid.compileFile) {
-      throw new Error('vite-plugin-ngp: only full-send compiles a program ahead');
+      const content = await (this.analyzer as SharedAnalyzer).getFileContent(file);
+      const metadata = await this.metadata(file);
+      const key = await this.cacheKey(file, content, metadata);
+      const hit = key && this.cache!.getSync<{result: TransformResult | null}>(key);
+      const {result} = hit || (await this.compile(file, content, metadata));
+      if (key && !hit) {
+        this.cache!.putSync(key, {result});
+      }
+      return {
+        content,
+        result: result && this.reported(hit ? {...result, cached: true} : result, file, metadata),
+        wroteBlock: blockPath !== undefined && (await this.writeTypeCheckBlock(file, blockPath)),
+        encapsulations: encapsulationsOf(metadata),
+        componentStyles: this.componentStylesOf(file, metadata),
+      };
     }
     const {content, metadata: written, processed} = await this.hybrid.compileFile(file, blockPath);
     const metadata = processed ? written : await this.withCompiledStyles(file, written);
@@ -692,8 +713,10 @@ export class NgpCompiler {
         if (!url) {
           continue;
         }
-        const content = await fs.readFile(url.resolvedPath, 'utf8').catch(() => undefined);
-        if (content === undefined) {
+        let content: string;
+        try {
+          content = readFileSync(url.resolvedPath, 'utf8');
+        } catch {
           return null;
         }
         resources.push(url.resolvedPath, content);
@@ -716,7 +739,7 @@ export class NgpCompiler {
         ...(component?.styleUrls ?? []).map((url) => ({kind: 'stylesheet', ...url})),
       ];
       for (const resource of resources) {
-        if (!(await fs.access(resource.resolvedPath).then(() => true, () => false))) {
+        if (!existsSync(resource.resolvedPath)) {
           missing.push({
             filePath: file,
             category: 1, // ts.DiagnosticCategory.Error
@@ -914,13 +937,33 @@ export class NgpCompiler {
 
   /**
    * `typeCheckBlocks` for the files a build that compiles ahead has no module for: writes each block
-   * to `pathOf` its file, and resolves to the paths written.
+   * to the path beside its file, and resolves to the paths written.
    */
-  async writeTypeCheckBlocks(files: Iterable<string>, pathOf: (file: string) => string): Promise<string[]> {
-    if (!this.hybrid.writeTcbs) {
-      throw new Error('vite-plugin-ngp: only full-send writes type-check blocks itself');
+  async writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<string[]> {
+    if (this.hybrid.writeTcbs) {
+      return this.hybrid.writeTcbs(files);
     }
-    return this.hybrid.writeTcbs(Array.from(files, (file) => [file, pathOf(file)]));
+    const written: string[] = [];
+    for (const [file, blockPath] of files) {
+      if (await this.writeTypeCheckBlock(file, blockPath)) {
+        written.push(blockPath);
+      }
+    }
+    return written;
+  }
+
+  /** Writes one module's block, if it has one, and drops what ngp keeps of the module. */
+  private async writeTypeCheckBlock(file: string, blockPath: string): Promise<boolean> {
+    const block = await this.typeCheckBlock(file);
+    this.hybrid.applyInvalidations([], [file]);
+    this.typeCheckHybrid.applyInvalidations([], [file]);
+    this.compiled.delete(file);
+    if (!block) {
+      return false;
+    }
+    mkdirSync(path.dirname(blockPath), {recursive: true});
+    writeFileSync(blockPath, block);
+    return true;
   }
 
   /** Resolves once the blocks asked for so far are on disk. The compiler can be closed before. */

@@ -1,0 +1,68 @@
+import {createRequire} from 'node:module';
+import type {AnalysisResult, Analyzer, FileUpdateType, ProgramFile} from './ngp-api.js';
+
+/** The native engine's analyzer for several threads (toolchain/engine/src/shared.rs). */
+interface SharedEngineAnalyzer {
+  readonly id: number;
+  analyzeProgram(): void;
+  analyzed(): Promise<{angular: string[]; others: string[]} | null>;
+  getMetadataForFile(file: string): AnalysisResult | null;
+  getFileContent(file: string): string;
+  readResource(containingFile: string, url: string): unknown;
+  canonicalPaths(paths: string[]): string[];
+  getTsFileForTemplate(template: string): {tsFilePath: string}[] | null;
+  updateFileContent(updates: {filePath: string; content: string}[]): string[];
+  invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]): string[];
+  close(): Promise<void>;
+}
+
+interface Engine {
+  SharedAnalyzer?: {
+    new (options: {tsconfigPath: string; optimize: boolean; enableHmr: boolean}): SharedEngineAnalyzer;
+    attach(id: number): SharedEngineAnalyzer;
+  };
+}
+
+/** What ngp's `HybridCompiler` asks of an analyzer besides what the plugin does. */
+export interface SharedAnalyzer extends Analyzer {
+  /** What a thread attaches with. */
+  readonly id: number;
+  getFileContent(file: string): Promise<string>;
+  /** Analyzes the whole program on the engine's threads, and hands out its files as they're done. */
+  analyzeProgram(): AsyncIterable<ProgramFile[]>;
+}
+
+/**
+ * An analyzer that several threads can use: a new one for a tsconfig, or by its id, the one another
+ * thread made. Null for an engine without it, built by an older toolchain.
+ */
+export function openSharedAnalyzer(nativeBinding: string, from: {tsconfigPath: string; optimize: boolean; enableHmr: boolean} | number): SharedAnalyzer | null {
+  const {SharedAnalyzer: Shared} = createRequire(import.meta.url)(nativeBinding) as Engine;
+  if (!Shared) {
+    return null;
+  }
+  const engine = typeof from === 'number' ? Shared.attach(from) : new Shared(from);
+  const analyzer = {
+    id: engine.id,
+    getMetadataForFile: async (file: string) => engine.getMetadataForFile(file) ?? null,
+    getFileContent: async (file: string) => engine.getFileContent(file),
+    readResource: async (containingFile: string, url: string) => engine.readResource(containingFile, url) ?? null,
+    canonicalPaths: async (paths: string[]) => engine.canonicalPaths(paths),
+    getTsFileForTemplate: async (template: string) => engine.getTsFileForTemplate(template),
+    updateFileContent: async (updates: Parameters<Analyzer['updateFileContent']>[0]) => engine.updateFileContent(updates),
+    invalidateFiles: async (updates: Parameters<Analyzer['invalidateFiles']>[0]) => engine.invalidateFiles(updates),
+    async *analyzeProgram() {
+      engine.analyzeProgram();
+      for (let files = await engine.analyzed(); files; files = await engine.analyzed()) {
+        yield [...files.angular.map((filePath) => ({filePath})), ...files.others.map((filePath) => ({filePath, unchanged: true}))];
+      }
+    },
+    async *analyzeOptimized() {
+      for await (const files of analyzer.analyzeProgram()) {
+        yield {files};
+      }
+    },
+    close: () => engine.close(),
+  };
+  return analyzer;
+}

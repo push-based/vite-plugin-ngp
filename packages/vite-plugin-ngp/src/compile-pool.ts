@@ -1,0 +1,142 @@
+import {Worker} from 'node:worker_threads';
+import * as fs from 'node:fs/promises';
+import type {ProgramCompiler} from './build-ahead.js';
+import type {FromWorker, ToWorker, WorkerData} from './compile-worker.js';
+import type {CompiledModule, CompilerOptions} from './compiler.js';
+import {nativeBindingPath, type ProgramFile} from './ngp-api.js';
+import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
+import {vitePath} from './windows-paths.js';
+
+/** Modules a thread has at a time: the next one is there when it's done, or waits for a style. */
+const AHEAD = 4;
+/** A thread loads Angular's compiler first, so another starts only for this many more modules. */
+const MODULES_PER_THREAD = 40;
+
+interface Thread {
+  worker: Worker;
+  waiting: number;
+}
+
+/**
+ * Compiles a build's program with ngp on several threads.
+ *
+ * ngp generates its code in JavaScript, one module at a time, and that's most of a large build. The
+ * modules don't need each other's output, only the analysis, and the engine has that once for all
+ * of them (shared-analyzer.ts). So each thread has a compiler of its own over the one analyzer.
+ */
+export class CompilePool implements ProgramCompiler {
+  private readonly threads: Thread[] = [];
+  private readonly asked = new Map<number, {resolve(result: never): void; reject(error: unknown): void}>();
+  private readonly queue: {message: ToWorker & {id: number}}[] = [];
+  private count = 0;
+  private failure: unknown;
+
+  private constructor(
+    private readonly analyzer: SharedAnalyzer,
+    private readonly data: WorkerData,
+    private readonly options: CompilerOptions,
+    private readonly size: number,
+  ) {}
+
+  /** Null for an engine without an analyzer that threads can share. */
+  static async open(options: CompilerOptions, cache: WorkerData['cache'], size: number): Promise<CompilePool | null> {
+    const {config, cache: _, preprocessInlineStyle, ...rest} = options;
+    const analyzer = openSharedAnalyzer(nativeBindingPath(options.toolchainDir), {tsconfigPath: options.analyzerTsconfig, optimize: true, enableHmr: false});
+    if (!analyzer) {
+      return null;
+    }
+    for (const [file, replacement] of options.fileReplacements ?? []) {
+      await analyzer.updateFileContent([{filePath: file, content: await fs.readFile(replacement, 'utf8')}]);
+    }
+    const data: WorkerData = {analyzer: analyzer.id, options: rest, tsconfig: await config!.read(), cache, styles: Boolean(preprocessInlineStyle)};
+    const pool = new CompilePool(analyzer, data, options, size);
+    pool.start();
+    return pool;
+  }
+
+  async *analyzeProgram(): AsyncIterable<ProgramFile[]> {
+    for await (const files of this.analyzer.analyzeProgram()) {
+      yield files.map((file) => ({...file, filePath: vitePath(file.filePath)}));
+    }
+  }
+
+  compileFromDisk(file: string, blockPath?: string): Promise<CompiledModule> {
+    return this.ask((id) => ({type: 'compile', id, file, blockPath}));
+  }
+
+  async writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<string[]> {
+    const parts: Promise<string[]>[] = [];
+    for (let i = 0; i < files.length; i += MODULES_PER_THREAD) {
+      parts.push(this.ask((id) => ({type: 'blocks', id, files: files.slice(i, i + MODULES_PER_THREAD)})));
+    }
+    return (await Promise.all(parts)).flat();
+  }
+
+  /** A block is on disk when its module is done. */
+  async blocksWritten(): Promise<void> {}
+
+  /** Resolves once the threads are gone, and the analysis with them. */
+  async close(): Promise<void> {
+    this.fail(new Error('the compiler is closed'));
+    await Promise.all(this.threads.map(({worker}) => worker.terminate()));
+    await this.analyzer.close();
+  }
+
+  private ask<T>(message: (id: number) => ToWorker & {id: number}): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      if (this.failure) {
+        return reject(this.failure);
+      }
+      const id = this.count++;
+      this.asked.set(id, {resolve, reject});
+      this.queue.push({message: message(id)});
+      this.send();
+      if (this.threads.length < this.size && this.queue.length > this.threads.length * MODULES_PER_THREAD) {
+        this.start();
+      }
+    });
+  }
+
+  private send(): void {
+    for (const thread of this.threads) {
+      while (thread.waiting < AHEAD && this.queue.length > 0) {
+        thread.waiting++;
+        thread.worker.postMessage(this.queue.shift()!.message);
+      }
+    }
+  }
+
+  private start(): void {
+    const thread: Thread = {worker: new Worker(new URL('./compile-worker.js', import.meta.url), {workerData: this.data}), waiting: 0};
+    this.threads.push(thread);
+    thread.worker.on('message', async (message: FromWorker) => {
+      if (message.type === 'style') {
+        const {id, style} = message;
+        const answer = await this.options.preprocessInlineStyle!(style).then(
+          (result): ToWorker => ({type: 'style', id, result}),
+          (error): ToWorker => ({type: 'style', id, result: null, error}),
+        );
+        return thread.worker.postMessage(answer);
+      }
+      const request = this.asked.get(message.id);
+      this.asked.delete(message.id);
+      thread.waiting--;
+      this.send();
+      if (message.error !== undefined) {
+        request?.reject(message.error);
+      } else {
+        request?.resolve(message.result as never);
+      }
+    });
+    thread.worker.on('error', (error) => this.fail(error));
+  }
+
+  private fail(error: unknown): void {
+    this.failure ??= error;
+    this.queue.length = 0;
+    for (const {reject} of this.asked.values()) {
+      reject(this.failure);
+    }
+    this.asked.clear();
+  }
+}

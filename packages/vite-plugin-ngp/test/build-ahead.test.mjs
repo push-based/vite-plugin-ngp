@@ -1,8 +1,8 @@
-// A build with full-send compiles its program before Vite asks for it (src/build-ahead.ts). These
+// A build compiles its program before Vite asks for it (src/build-ahead.ts). These
 // check that the browser and server bundles share one compile, that its output is what compiling
 // each module as Vite hands it over gives, that a module another plugin changed is compiled and
 // type-checked as changed, and that a type error still stops the build before it writes anything.
-// Run `pnpm build` first; needs a full-send engine, and NGP_COMPILER=full-send.
+// Run `pnpm build` first. NGP_COMPILER=full-send runs them with that compiler.
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
@@ -10,17 +10,19 @@ import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
 import {AheadProgram, BuildCompiler} from '../dist/build-ahead.js';
+import {CompilePool} from '../dist/compile-pool.js';
 import {NgpCompiler} from '../dist/compiler.js';
 import {build, copyFixture, readOutput, recordingLogger} from './fixture.mjs';
 
-const skip = process.env.NGP_COMPILER !== 'full-send' ? 'only full-send compiles ahead' : availableParallelism() < 4 ? 'needs four cores' : false;
+const skip = availableParallelism() < 4 ? 'needs four cores' : false;
 
 /** Counts what each way of compiling a module is asked for, by file name, until the test ends. */
 function countCompiles(t) {
   const counts = {ahead: {}, asked: {}};
-  for (const [method, kind] of [['compileFromDisk', 'ahead'], ['transform', 'asked']]) {
-    const original = NgpCompiler.prototype[method];
-    t.mock.method(NgpCompiler.prototype, method, function (file, ...rest) {
+  // ngp's own threads each have an NgpCompiler, and the pool is what asks them.
+  for (const [compiler, method, kind] of [[NgpCompiler, 'compileFromDisk', 'ahead'], [CompilePool, 'compileFromDisk', 'ahead'], [NgpCompiler, 'transform', 'asked']]) {
+    const original = compiler.prototype[method];
+    t.mock.method(compiler.prototype, method, function (file, ...rest) {
       const name = path.basename(file);
       counts[kind][name] = (counts[kind][name] ?? 0) + 1;
       return original.call(this, file, ...rest);

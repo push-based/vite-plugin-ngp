@@ -27,8 +27,9 @@ import {
 import {assetsPlugin, validateAssets, type AssetPattern} from './assets.js';
 import {budgetsPlugin, type Budget} from './budgets.js';
 import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
-import {AheadProgram, ANGULAR_CODE, BuildCompiler, type SharedProgram} from './build-ahead.js';
-import {compilesWithFullSend, NgpCompiler, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
+import {AheadProgram, ANGULAR_CODE, BuildCompiler, type ProgramCompiler, type SharedProgram} from './build-ahead.js';
+import {CompilePool} from './compile-pool.js';
+import {compilesWithFullSend, NgpCompiler, type CompilerOptions, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
 import {
   loadPendingUpdates,
   PENDING_EVENT,
@@ -715,13 +716,13 @@ function compilerPlugin(
    * Whether a build compiles its program ahead (build-ahead.ts). Only full-send does: ngp generates
    * its code on this thread, so there's nothing to run ahead of it.
    */
-  const compilesAhead = () => !options.library && analyzesAhead() && compilesWithFullSend(options.compiler);
+  const compilesAhead = () => !options.library && analyzesAhead();
 
   /** It doesn't use the output cache, which reads and hashes for longer than full-send compiles. */
   function startProgram(users: number): AheadProgram {
     return new AheadProgram({
-      open: () => openCompiler('server', {}),
-      concurrency: availableParallelism() * 4,
+      open: openProgram,
+      concurrency: compilesWithFullSend(options.compiler) ? availableParallelism() * 4 : Infinity,
       read: (file) => fs.promises.readFile(replacements.byFile.get(file) ?? file, 'utf8'),
       // The styles plugin does this for every other build. Here both bundles get it done once, and
       // Rolldown never has to hand the module over again.
@@ -741,14 +742,26 @@ function compilerPlugin(
     }, users);
   }
 
-  async function openCompiler(consumer: Consumer, {analyzeAhead = false, cache}: {analyzeAhead?: boolean; cache?: OutputCache}): Promise<NgpCompiler> {
+  /** What compiles the program ahead: full-send on its own threads, ngp on a pool of them. */
+  async function openProgram(): Promise<ProgramCompiler> {
+    if (compilesWithFullSend(options.compiler)) {
+      return openCompiler('server', {});
+    }
+    const pool = await CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cacheScope(config.root)}, Number(process.env.NGP_THREADS ?? Math.min(8, availableParallelism())));
+    if (!pool) {
+      throw new Error("the engine can't compile on several threads");
+    }
+    return pool;
+  }
+
+  async function compilerOptions(consumer: Consumer, {analyzeAhead = false, cache}: {analyzeAhead?: boolean; cache?: OutputCache}): Promise<CompilerOptions> {
     const toolchainDir = resolveToolchain(options.toolchain);
     const tsconfig = getTsconfig().file;
     const analyzerTsconfig =
       options.entryOnlyTsconfig === false
         ? await writeFullTsconfig({tsconfig, engine, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')})
         : await writeEntryTsconfig({tsconfig, entries, outDir: path.join(config.cacheDir, 'vite-plugin-ngp')});
-    const created = await NgpCompiler.create({
+    return {
       toolchainDir,
       engine,
       tsconfig,
@@ -772,7 +785,11 @@ function compilerPlugin(
       staticDefer: jitCompat,
       preprocessInlineStyle: preprocessInlineStyle ?? undefined,
       ...(options.compiler ? {compiler: options.compiler} : {}),
-    });
+    };
+  }
+
+  async function openCompiler(consumer: Consumer, {analyzeAhead = false, cache}: {analyzeAhead?: boolean; cache?: OutputCache}): Promise<NgpCompiler> {
+    const created = await NgpCompiler.create(await compilerOptions(consumer, {analyzeAhead, cache}));
     if (debug && analyzeAhead) {
       void created.analyzedAhead.then((files) => process.stderr.write(`vite-plugin-ngp analyzed ${files} files ahead (${consumer})\n`));
     }
