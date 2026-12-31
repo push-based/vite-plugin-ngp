@@ -117,7 +117,7 @@ async function writeTsconfig(outDir: string, kind: string, content: object): Pro
   const file = path.join(outDir, `tsconfig.${kind}.${hash}.json`);
   // One from an earlier run stays as it is: what the engine recorded then holds only while the
   // tsconfigs it read are the same files (toolchain/engine/src/record.rs).
-  if ((await fs.readFile(file, 'utf8').catch(() => null)) === json) {
+  if ((await fs.readFile(file, 'utf8').catch(() => null)) === json && !process.env['AB_NO_OPEN']) {
     return file;
   }
   await fs.mkdir(outDir, {recursive: true});

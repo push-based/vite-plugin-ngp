@@ -134,7 +134,7 @@ async function devStart(app, tool) {
   const memory = sampleMemory(proc.child.pid);
   try {
     const answeredAt = await waitForHttp(url, proc, 600_000, app.rootTag);
-    const opened = await openApp(browser, url, app.gate, {settleMs: 2000, ignoreHttp: app.ignoreHttp});
+    const opened = await openApp(browser, url, app.gate, {settleMs: 8000, ignoreHttp: app.ignoreHttp});
     const errors = [...opened.errors];
     if (!(await gateHolds(opened.page, app.gate).catch(() => false))) errors.push('gate no longer holds once settled');
     // The page has rendered and settled: what the dev server holds now is what it holds while
@@ -161,7 +161,18 @@ async function devStart(app, tool) {
   }
 }
 
+// THROWAWAY: the plugin's dev server three ways, in turns on one machine.
+const DEV = {plain: {AB_NO_CACHE: '1', AB_NO_SCAN: '1', AB_NO_OPEN: '1'}, cached: {AB_NO_SCAN: '1', AB_NO_OPEN: '1'}, scanned: {AB_NO_OPEN: '1'}, opened: {}};
 async function devSeries(app, active, metric) {
+  const ngp = active.find((tool) => tool.id === 'ngp');
+  active = Object.entries(DEV).map(([id, env]) => ({
+    ...ngp,
+    id,
+    dev: (...args) => {
+      const command = ngp.dev(...args);
+      return {...command, env: {...command.env, ...env}};
+    },
+  }));
   const samples = new Map(active.map((t) => [t.id, []]));
   const failed = new Map();
   if (metric === 'dev-warm') {
@@ -188,6 +199,8 @@ async function devSeries(app, active, metric) {
   }
   for (const tool of active) {
     const s = samples.get(tool.id);
+    const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
+    console.log(`AB ${app.id} ${metric} ${tool.id}  ${(median(s.map((x) => x.fcp)) / 1000).toFixed(2)} s (${s.map((x) => (x.fcp / 1000).toFixed(2)).join(' ')})  settled ${mb(median(s.map((x) => x.memory.settled)))} peak ${mb(median(s.map((x) => x.memory.peak)))}`);
     record(app, tool, metric, {
       ok: !failed.has(tool.id),
       errors: failed.get(tool.id) ?? [],

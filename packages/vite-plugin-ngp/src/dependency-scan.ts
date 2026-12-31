@@ -36,7 +36,7 @@ export function dependencyScanPlugin({open, mainFile, polyfills}: DependencyScan
     name: 'vite-plugin-ngp:dependency-scan',
     buildStart({plugins}) {
       // The same plugins run when Vite bundles what it found.
-      isScan = plugins.some((plugin) => 'name' in plugin && plugin.name.startsWith('vite:dep-scan'));
+      isScan = !process.env['AB_NO_SCAN'] && plugins.some((plugin) => 'name' in plugin && plugin.name.startsWith('vite:dep-scan'));
       scan = isScan ? open().catch(() => null) : null;
       imports = [];
     },

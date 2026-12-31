@@ -1111,7 +1111,7 @@ function compilerPlugin(
       preprocessInlineStyle =
         inlineStyleLanguage === 'css' && options.processInlineCss === false ? null : inlineStylePreprocessor(config, inlineStyleLanguage);
       // Builds, test runs and dev servers reuse output from the last run (decisions 66 and 145).
-      if (options.cache !== false) {
+      if (options.cache !== false && !(serve && process.env['AB_NO_CACHE'])) {
         // The `cache.dir` option, resolved from Vite's root like every other path the plugin
         // takes, or else a folder in Vite's `cacheDir`.
         const dir = cacheDirOption === undefined ? path.join(config.cacheDir, 'vite-plugin-ngp/cache') : path.resolve(config.root, cacheDirOption);
@@ -1207,7 +1207,7 @@ function compilerPlugin(
       devServer = server;
       // Reading the program back takes the engine's threads a moment, and the first module would
       // wait for it. Until a page asks for one there's time. That module also reports a failure.
-      getCompiler('client').catch(() => {});
+      if (!process.env['AB_NO_OPEN']) getCompiler('client').catch(() => {});
       if (typeCheck) {
         const viteHmr = server.config.server.hmr;
         typeCheckOverlay = viteHmr !== false && (typeof viteHmr !== 'object' || viteHmr.overlay !== false);
