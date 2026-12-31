@@ -12,6 +12,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Fixes
 
 - In the dev server, a lazy route opened after a template edit no longer loads a second copy of the edited component. The page logged NG0912, and later edits showed on one route only, until a reload. [#281](https://github.com/push-based/vite-plugin-ngp/issues/281), [Component HMR](how-it-works#component-hmr)
+- In the dev server, a Tailwind class used for the first time in a template gets its CSS when you save, with `@tailwindcss/vite` or `@tailwindcss/postcss`. The template updated in place, but the stylesheet Tailwind builds from it didn't, so the element had the class and no style until a reload. A component's own stylesheet that imports Tailwind's utilities is updated the same way. [#282](https://github.com/push-based/vite-plugin-ngp/issues/282), [Component HMR](how-it-works#component-hmr)
 
 ## 30 December 2026
 
