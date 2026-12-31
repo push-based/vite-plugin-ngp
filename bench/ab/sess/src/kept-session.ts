@@ -69,34 +69,28 @@ export class KeptSession {
   /** The modules served as they were kept. The analyzer doesn't say when an edit changes one. */
   private readonly served = new Set<string>();
   private readonly restored: Promise<void>;
-  /** As the program was when the server started. Null until someone asks. */
-  private atStart: Promise<Closures> | null = null;
+  /** As the program was when the server started, which only an edit that comes first can change. */
+  private readonly atStart: Promise<Closures>;
   /** As it is now. Null after an edit, until someone asks. */
   private now: Promise<Closures> | null = null;
   private wasEdited = false;
   private hasNew = false;
 
   constructor(private readonly options: KeptSessionOptions) {
+    // Even with nothing kept yet. A plugin that changes a module's code makes the first edit before
+    // the first module is served, and without these nothing could be kept for the next server.
+    this.atStart = this.closures();
     this.restored = this.restore();
   }
 
   private async restore(): Promise<void> {
-    if (await this.options.cache.has(this.options.key)) {
-      // Beside each other: the engine makes the hashes on a thread of its own. With nothing kept,
-      // the first page doesn't need them, and that thread has better things to do.
-      void this.closures();
-      for (const module of await this.read()) {
-        this.modules.set(module.file, module);
-      }
+    for (const module of await this.read()) {
+      this.modules.set(module.file, module);
     }
   }
 
   private closures(): Promise<Closures> {
-    this.now ??= this.options.analyzer.closures().catch(() => null);
-    if (!this.wasEdited) {
-      this.atStart ??= this.now;
-    }
-    return this.now;
+    return (this.now ??= this.options.analyzer.closures().catch(() => null));
   }
 
   private async read(): Promise<KeptModule[]> {
