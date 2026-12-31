@@ -227,7 +227,7 @@ export class NgpCompiler {
 
   /**
    * The pass `analyzeAhead` started: resolves to the number of files it analyzed, 0 when none was
-   * started or it failed. Nothing waits for it; it's here for the debug log and the tests.
+   * started or it failed. Only `update` waits for it.
    */
   analyzedAhead: Promise<number> = Promise.resolve(0);
 
@@ -689,6 +689,9 @@ export class NgpCompiler {
       if (previous === content) {
         return {stale: [], previous};
       }
+      // The analyzer cancels a pass under way and waits for it on this thread, and ngp's pass can then
+      // wait forever: its files queue their results for a loop that stopped reading. So let it finish.
+      await this.analyzedAhead;
       // A file the analyzer may be seeing for the first time: only the watcher reports those, since
       // at startup every file is unseen and arrives from a transform. The analyzer re-resolves
       // module specifiers and re-reads the tsconfig's file list only for a file it's told was
@@ -938,7 +941,8 @@ export class NgpCompiler {
  * this a build analyzes its program one file at a time on Node's main thread, between the
  * transforms that wait for it. The pass does the same work on the engine's threads while the first
  * modules compile. Nothing waits for it: a transform whose file it hasn't reached analyzes that
- * file itself, as before, and one that has to tell the analyzer about changed content cancels it.
+ * file itself, as before. One that has to tell the analyzer about changed content waits for the end:
+ * see `update`.
  * A failure here is not the build's: the transform of the file that caused it reports it.
  */
 async function analyzeAhead(analyzer: Analyzer): Promise<number> {
