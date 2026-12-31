@@ -1209,6 +1209,9 @@ function compilerPlugin(
         return;
       }
       devServer = server;
+      // Reading the program back takes the engine's threads a moment, and the first module would
+      // wait for it. Until a page asks for one there's time. That module also reports a failure.
+      getCompiler('client').catch(() => {});
       if (typeCheck) {
         const viteHmr = server.config.server.hmr;
         typeCheckOverlay = viteHmr !== false && (typeof viteHmr !== 'object' || viteHmr.overlay !== false);
