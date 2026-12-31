@@ -10,6 +10,7 @@ import * as path from 'node:path';
 import {test} from 'node:test';
 import fsPromises from 'node:fs/promises';
 import {createRequire, SourceMap, syncBuiltinESMExports} from 'node:module';
+import {createServer} from 'vite';
 import {cacheScope, OutputCache, stableJson} from '../dist/output-cache.js';
 import {ngp} from '../dist/index.js';
 import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
@@ -230,6 +231,44 @@ test('an edited preprocessor misses, even with the same Angular commit in BUILD.
   await fs.appendFile(processor, '\n// patched\n');
   await build(root, {toolchain: ngpBuild});
   assert.doesNotMatch(await bundle(), /__ngpCacheMarker/, 'App was compiled again');
+});
+
+test('a dev server reads what the last one compiled, and keeps nothing of a file while you edit it', async () => {
+  const root = await copyFixture('ng-build-app', 'cache-dev');
+  const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
+  const app = path.join(root, 'src/app.ts');
+  /** What a server of its own serves for App, or what `use` makes of asking it. */
+  const withServer = async (use = (served) => served()) => {
+    const server = await createServer({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', plugins: [ngp({toolchain, typeCheck: false})], server: {middlewareMode: true, ws: false}});
+    try {
+      return await use(async () => (await server.environments.client.transformRequest('/src/app.ts')).code.replace(/\?v=\w+/g, ''));
+    } finally {
+      await server.close();
+    }
+  };
+  const appEntries = async () => (await entries(cacheDir)).filter((entry) => entry.value.result?.code.includes('app-root'));
+
+  const first = await withServer();
+  assert.equal((await appEntries()).length, 1, 'closing waited for the entry');
+  assert.equal(await withServer(), first);
+  await markEntry(cacheDir, 'app-root');
+  await withServer(async (served) => {
+    assert.match(await served(), /__ngpCacheMarker/);
+    // Two saves. Each is served, and neither leaves an entry.
+    const original = await fs.readFile(app, 'utf8');
+    for (const name of ['one', 'two']) {
+      await fs.writeFile(app, original.replace("status = 'loading'", `status = 'saved ${name}'`));
+      const deadline = Date.now() + 10_000;
+      while (!(await served()).includes(`saved ${name}`)) {
+        assert.ok(Date.now() < deadline, `the server still serves the file without '${name}'`);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+  });
+  assert.equal((await appEntries()).length, 1);
+  // The next start finds the file as it was left, and keeps that.
+  await withServer();
+  assert.equal((await appEntries()).length, 2);
 });
 
 test('cache: false writes nothing', async () => {

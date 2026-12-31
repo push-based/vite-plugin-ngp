@@ -423,17 +423,25 @@ export class NgpCompiler {
     const metadata = await this.withCompiledStyles(file, written);
     const key = await this.cacheKey(file, code, metadata);
     const hit = key && (await this.cache!.get<{result: TransformResult | null}>(key));
-    if (hit) {
-      return hit.result && this.reported({...hit.result, cached: true}, file, metadata);
-    }
-    const result = await this.compile(file, code, metadata);
-    if (key) {
-      await this.cache!.put(key, {result});
+    // Before the compile: ngp reads which components are remote-scoped while it compiles. They follow
+    // from other files too, so an entry doesn't have them.
+    const scopes = await this.remoteScopes(metadata);
+    const result = hit ? hit.result : await this.compile(file, code, metadata);
+    // A file edited since the server started will most likely be edited again. The next start finds
+    // it changed and keeps what it is then, so a day's work leaves one entry and not one per save.
+    if (key && !hit && !(this.remoteScoped && this.edited.has(file))) {
+      if (this.remoteScoped) {
+        // The page doesn't wait for it.
+        this.cache!.putLater(key, {result});
+      } else {
+        await this.cache!.put(key, {result});
+      }
     }
     if (this.analyzer.analyzeFiles && !this.oneShot) {
       this.compiledFrom.set(file, {metadata: written, clean: !result?.diagnostics.length});
     }
-    return result && this.reported(result, file, metadata);
+    const whole = result && scopes ? {...result, code: result.code + scopes} : result;
+    return whole && this.reported(hit ? {...whole, cached: true} : whole, file, metadata);
   }
 
   /**
@@ -463,15 +471,13 @@ export class NgpCompiler {
   }
 
   private async compile(file: string, code: string, metadata: FileMetadata): Promise<TransformResult | null> {
-    // Before the compile: ngp reads which components are remote-scoped while it compiles.
-    const scopes = await this.remoteScopes(metadata);
     const processed = await this.hybrid.processFile(file, code, metadata ?? undefined);
     if (this.oneShot) {
       this.compiled.add(file);
     }
     return processed.magicString.hasChanged()
       ? {
-          code: (this.staticDefer ? blankHmrInitializers(processed.magicString.toString(), file) : processed.magicString.toString()) + scopes,
+          code: this.staticDefer ? blankHmrInitializers(processed.magicString.toString(), file) : processed.magicString.toString(),
           map: this.sourceMaps ? processed.magicString.generateMap({hires: 'boundary', source: file, includeContent: true}).toString() : '',
           diagnostics: [...(processed.diagnostics ?? []), ...(await this.missingResources(file, metadata))],
         }
