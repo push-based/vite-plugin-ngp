@@ -186,6 +186,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Fixes
 
+- `vite build` no longer fails with type errors `ng build` doesn't report. The plugin dropped only some of the errors Angular's compiler drops in its type-check blocks. Now it drops the rest by the same rules: errors under an ignore marker around the expression, which static attributes get without `strictTemplates`, errors with no place in the template, and a private member read on `this`. ThingsBoard's build reported 80 errors before, such as `Property 'ngAcceptInputType_required' does not exist`, and none after. [Type-checking](type-checking#how-it-works)
 - `vite build` no longer fails with Lightning CSS's "Invalid empty selector" on a component stylesheet with a comment inside a `::ng-deep { }` block. Scoping left that block as a rule with no selector; the plugin now drops it. [Component styles](styles#in-builds)
 - A browser extension's pages under WXT, and any page on another origin than the dev server, now get their component stylesheets and the type-check overlay. Before, a `styleUrl` file and the overlay's script were asked for by URLs the browser resolved against the page, so they got a 404: components rendered unstyled, on the first load and again after every template edit, and type errors never showed in the page. With Vite's `server.origin` set, which WXT does for you, both now come from the dev server. [How it works](how-it-works#pages-on-another-origin)
 - With a `base` other than `/`, type errors show in Vite's overlay again. The overlay's script was added to the page without the base, so the dev server answered 404 and errors showed in the terminal only. [Type-checking](type-checking)
@@ -364,6 +365,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Builds
 
 - `vite build` and Vitest now keep compiled output between runs, under Vite's `cacheDir`, and skip ngp's code generation, the linker and the build optimizer for every module whose code, templates, stylesheets and used components are unchanged. A new `cache` option, on by default, turns it off. The dev server doesn't use it. On the 5,000-component app, measured on a loaded laptop, a build without type-checking went from 48 s cold to 16 s warm. [How it works](how-it-works#reusing-output-between-builds), [Configuration](configuration)
+
 ### Linking libraries
 
 - The linker no longer runs through Babel. The plugin drives Angular's `FileLinker` over Vite's oxc parser, a port of the pair the CLI keeps private, and splices each linked definition into the module in place. On the 21 partially compiled modules of Angular's own packages it's about three times faster warm and eight times on the first module, measured in one process, not on the bench. The output is the same; a declaration's constants now sit in a pure IIFE around its definition instead of at module scope. `@babel/core` is gone from the package's dependencies. [How it works](how-it-works#linking-libraries), [Status and limits](status#where-its-weakest)
