@@ -420,7 +420,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     stylesPlugin(compiler.api),
     stylesheetImportsPlugin(compiler.api),
     linkerPlugin(compiler.api, jitCompat),
-    optimizerPlugin(compiler.api),
+    ...optimizerPlugin(compiler.api),
     ...(polyfills.length > 0 ? [polyfillsPlugin(polyfills, () => compiler.api.entries())] : []),
     ...(usesZone(polyfills) ? [zoneAsyncPlugin()] : []),
     // Specs have no entry module to put the polyfills in front of, and no `$localize` from the
@@ -1579,12 +1579,12 @@ const LINKER_FILTER = {
 };
 
 /**
- * Links with linker.ts, loaded by the first library that needs it: it brings in compiler-cli and
- * TypeScript, 90 MB that a dev server with its dependencies pre-bundled has no use for.
+ * Links with linker.ts, loaded by the first library that needs it: it brings in Angular's linker,
+ * which a dev server with its dependencies pre-bundled has no use for.
  */
-function link(code: string, id: string, jit: boolean) {
+function link(code: string, id: string, jit: boolean, sourceMaps = true) {
   linker ??= createRequire(import.meta.url)('./linker.js') as typeof import('./linker.js');
-  return linker.link(code, id, jit);
+  return linker.link(code, id, jit, sourceMaps);
 }
 let linker: typeof import('./linker.js') | undefined;
 
@@ -1600,6 +1600,7 @@ function linkerRolldownPlugin(jit = false): RolldownPlugin {
 function linkerPlugin(api: CompilerApi, jit: boolean): Plugin {
   /** Where Vite writes its pre-bundles: `<cacheDir>/deps`, `deps_ssr`, and so on, one per environment. */
   let preBundles: string | undefined;
+  let sourceMaps = true;
   return {
     name: 'vite-plugin-ngp:linker',
     config() {
@@ -1616,6 +1617,7 @@ function linkerPlugin(api: CompilerApi, jit: boolean): Plugin {
     },
     configResolved(config) {
       preBundles = `${config.cacheDir}/deps`;
+      sourceMaps = readsSourceMaps(config);
     },
     // Production builds, and dependencies Vite serves without pre-bundling.
     transform: {
@@ -1632,7 +1634,9 @@ function linkerPlugin(api: CompilerApi, jit: boolean): Plugin {
         // and JIT mode. The text and the key are the ones the hook that links libraries as Node
         // loads them uses (link-hook.ts), so a library linked one way is found the other.
         const input = withoutSourceMapComment(code);
-        return (cache ? cache.reuse(linkerKey(cleanId(id), input, jit), () => link(input, id, jit)) : link(input, id, jit)) as never;
+        const run = () => link(input, id, jit, sourceMaps);
+        const key = linkerKey(cleanId(id), input, jit);
+        return (cache ? cache.reuse(sourceMaps ? key : [...key, 'no source map'], run) : run()) as never;
       },
     },
   };
@@ -1749,37 +1753,47 @@ function readsSourceMaps(config: ResolvedConfig): boolean {
  * pure, so Rolldown can drop what the app doesn't use. Runs after the linker for libraries, and
  * after Vite has stripped TypeScript for the app's own modules.
  */
-function optimizerPlugin(api: CompilerApi): Plugin {
+function optimizerPlugin(api: CompilerApi): Plugin[] {
   let sourceMaps = true;
-  return {
-    name: 'vite-plugin-ngp:optimizer',
-    apply: 'build',
-    configResolved(config) {
-      sourceMaps = readsSourceMaps(config);
-    },
-    config() {
-      // What the CLI passes to esbuild as `pure`.
-      return {build: {rolldownOptions: {treeshake: {manualPureFunctions: ['forwardRef']}}}};
-    },
-    transform: {
-      filter: {id: /\.[cm]?[jt]s$/, code: OPTIMIZER_CANDIDATE},
-      handler(code, id) {
-        const file = cleanId(id);
-        // Most of an app: a component, directive, pipe or NgModule ngp compiled, with nothing in
-        // it for the pass to mark. Parsing each one was the plugin's largest cost in a build.
-        if (isAppModule(id) && !COMPILED_MODULE_CANDIDATE.test(code)) {
-          return null;
-        }
-        const sideEffectFree = isSideEffectFree(file);
-        const run = () => optimize(code, id, {sideEffectFree, sourceMaps});
-        const cache = api.cache();
-        // The pass reads the code, and the file's path for whether it's Angular's own package. An
-        // entry holds the map, so one written without gets a key of its own.
-        const parts = ['optimizer', file, sideEffectFree, code];
-        return (cache ? cache.reuse(sourceMaps ? parts : [...parts, 'no source map'], run) : run()) as never;
+  const optimizeModule = (code: string, id: string) => {
+    const file = cleanId(id);
+    const sideEffectFree = isSideEffectFree(file);
+    const run = () => optimize(code, id, {sideEffectFree, sourceMaps});
+    const cache = api.cache();
+    // The pass reads the code, and the file's path for whether it's Angular's own package. An
+    // entry holds the map, so one written without gets a key of its own.
+    const parts = ['optimizer', file, sideEffectFree, code];
+    return (cache ? cache.reuse(sourceMaps ? parts : [...parts, 'no source map'], run) : run()) as never;
+  };
+  // Two plugins, for a filter each. Rolldown runs a filter itself, where a hook that has to look
+  // gets the code of every module copied to JavaScript, on the thread all plugins share.
+  return [
+    {
+      name: 'vite-plugin-ngp:optimizer',
+      apply: 'build',
+      configResolved(config) {
+        sourceMaps = readsSourceMaps(config);
+      },
+      config() {
+        // What the CLI passes to esbuild as `pure`.
+        return {build: {rolldownOptions: {treeshake: {manualPureFunctions: ['forwardRef']}}}};
+      },
+      transform: {
+        filter: {id: [/\.[cm]?js$/, /[\\/]node_modules[\\/].*\.[cm]?ts$/], code: OPTIMIZER_CANDIDATE},
+        handler: optimizeModule,
       },
     },
-  };
+    {
+      // Most of an app is a component, directive, pipe or NgModule that ngp compiled, with nothing
+      // in it for the pass to mark.
+      name: 'vite-plugin-ngp:optimizer-app',
+      apply: 'build',
+      transform: {
+        filter: {id: {include: /\.[cm]?ts$/, exclude: [/\.d\.[cm]?ts$/, /[\\/]node_modules[\\/]/]}, code: COMPILED_MODULE_CANDIDATE},
+        handler: optimizeModule,
+      },
+    },
+  ];
 }
 
 /**

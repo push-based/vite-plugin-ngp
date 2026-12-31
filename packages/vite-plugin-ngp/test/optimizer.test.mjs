@@ -8,6 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
 import {build} from 'vite';
+import {ngp} from '../dist/index.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize} from '../dist/optimizer.js';
 import {build as buildApp, copyFixture, readOutput} from './fixture.mjs';
 
@@ -134,6 +135,25 @@ test('a compiled module goes to the pass only for what ngp does not mark itself'
   assert.doesNotMatch(compiled, COMPILED_MODULE_CANDIDATE);
   assert.match(`${compiled}export const TOKEN = new InjectionToken("token");\n`, COMPILED_MODULE_CANDIDATE);
   assert.match(`${compiled}Home = __decorate([Logged()], Home);\n`, COMPILED_MODULE_CANDIDATE);
+});
+
+test('Rolldown hands the pass each module once, and an app\'s only when there is something in it', () => {
+  const matches = (list, text) => [list].flat().some((pattern) => pattern.test(text));
+  const plugins = ngp().filter((plugin) => plugin?.name?.startsWith('vite-plugin-ngp:optimizer'));
+  const takenBy = (id, code) =>
+    plugins.filter(({transform: {filter}}) => {
+      const {include = filter.id, exclude = []} = filter.id;
+      return matches(include, id) && !matches(exclude, id) && filter.code.test(code);
+    }).length;
+  const compiled = 'static ɵcmp = /*@__PURE__*/ i0.ɵɵdefineComponent({});';
+  const token = 'export const TOKEN = new InjectionToken("token");';
+  assert.equal(takenBy('/app/src/home.ts', compiled), 0);
+  assert.equal(takenBy('/app/src/home.ts', `${compiled}\n${token}`), 1);
+  for (const id of ['/app/node_modules/kit/index.mjs', '/app/node_modules/kit/index.ts', '/app/src/legacy.js', 'C:\\app\\node_modules\\kit\\index.mts']) {
+    assert.equal(takenBy(id, compiled), 1, id);
+    assert.equal(takenBy(id, token), 1, id);
+    assert.equal(takenBy(id, 'export const x = 1;'), 0, id);
+  }
 });
 
 test('an app\'s unused declarations are dropped without the pass, and an unused InjectionToken with it', async () => {
