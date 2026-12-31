@@ -1,4 +1,4 @@
-import {ConsoleLogger, LogLevel, NodeJSFileSystem, type AbsoluteFsPath} from '@angular/compiler-cli';
+import type {AbsoluteFsPath, Logger, ReadonlyFileSystem} from '@angular/compiler-cli';
 import {FileLinker, LinkerEnvironment, type DeclarationScope} from '@angular/compiler-cli/linker';
 import MagicString from 'magic-string';
 import {parseSync} from 'vite';
@@ -29,14 +29,17 @@ export {LINKER_MARKER};
 const INLINE_CONSTANTS: DeclarationScope<null, Expression> = {getConstantScopeRef: () => null};
 
 const host = new OxcAstHost();
-const fileSystem = new NodeJSFileSystem();
-const logger = new ConsoleLogger(LogLevel.warn);
+// Not Angular's own from '@angular/compiler-cli': that entry brings TypeScript with it, 100 MB and
+// 150 ms, and the linker's has neither. The linker reads files only for source maps of its own.
+const fileSystem = undefined as unknown as ReadonlyFileSystem;
+const logger: Logger = {level: 2, debug() {}, info() {}, warn: (...args) => console.warn(...args), error: (...args) => console.error(...args)};
 
 /**
  * Links one library module. Returns null when it has nothing to link. `jit` keeps what the JIT
  * compiler needs, like each NgModule's scope, as TestBed's overrides do (`test.jitCompat`).
+ * `sourceMaps` is off for a build that won't emit any.
  */
-export function link(code: string, id: string, jit = false): {code: string; map: unknown} | null {
+export function link(code: string, id: string, jit = false, sourceMaps = true): {code: string; map: unknown} | null {
   const file = id.replace(/[?#].*$/, '');
   if (!code.includes(LINKER_MARKER) || NEVER_LINKED.test(file)) {
     return null;
@@ -73,7 +76,7 @@ export function link(code: string, id: string, jit = false): {code: string; map:
   if (!source.hasChanged()) {
     return null;
   }
-  return {code: source.toString(), map: source.generateMap({hires: 'boundary', source: file, includeContent: true})};
+  return {code: source.toString(), map: sourceMaps ? source.generateMap({hires: 'boundary', source: file, includeContent: true}) : {mappings: ''}};
 }
 
 /**

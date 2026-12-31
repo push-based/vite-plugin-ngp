@@ -3,6 +3,7 @@
 // module and on Angular's own packages. Run `pnpm build` first.
 
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import * as path from 'node:path';
@@ -58,6 +59,23 @@ test('has a source map that keeps the import where it was', () => {
   assert.equal(map.sources[0], LIBRARY_FILE);
   assert.equal(map.sourcesContent[0], component);
   assert.ok(map.mappings.length > 0);
+});
+
+test('writes the same code with source maps off, and an empty map', () => {
+  const {code, map} = link(component, LIBRARY_FILE, false, false);
+  assert.equal(code, link(component, LIBRARY_FILE).code);
+  assert.deepEqual(map, {mappings: ''});
+});
+
+test('does not load TypeScript', () => {
+  // `require.cache` lists CommonJS, which TypeScript is.
+  const script = `
+    import {createRequire} from 'node:module';
+    const {link} = await import(${JSON.stringify(new URL('../dist/linker.js', import.meta.url).href)});
+    link(${JSON.stringify(component)}, ${JSON.stringify(LIBRARY_FILE)});
+    console.log(JSON.stringify(Object.keys(createRequire(import.meta.url).cache).filter((file) => /[\\\\/]typescript[\\\\/]/.test(file))));
+  `;
+  assert.deepEqual(JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], {encoding: 'utf8'})), []);
 });
 
 test('leaves a module without declarations, and Angular core itself, alone', () => {
