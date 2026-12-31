@@ -41,6 +41,14 @@ export class OutputCache {
     private readonly scope: string,
   ) {}
 
+  /** Whether there's an entry, without counting it as a hit or a miss. */
+  has(key: string): Promise<boolean> {
+    return fs.access(this.file(key)).then(
+      () => true,
+      () => false,
+    );
+  }
+
   /** The entry for `parts`: a hash over the scope and each part, as written or as JSON. */
   key(parts: readonly unknown[]): string {
     const hash = createHash('sha256').update(this.scope).update('\0');

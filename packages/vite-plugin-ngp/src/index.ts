@@ -756,6 +756,7 @@ function compilerPlugin(
       sourceMaps: readsSourceMaps(config),
       fileReplacements: replacements.byFile,
       cache,
+      activity: config.command === 'serve' && !testing ? activity : undefined,
       runtimeScopes: testing && options.test?.runtimeScopes === true,
       staticDefer: jitCompat,
       preprocessInlineStyle: preprocessInlineStyle ?? undefined,
