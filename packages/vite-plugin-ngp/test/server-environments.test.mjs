@@ -61,7 +61,7 @@ test('a pre-bundle is not linked again, wherever cacheDir puts it', async () => 
     assert.ok(include.test(preBundle) && !exclude.test(preBundle), 'the filter alone lets this pre-bundle through');
     assert.equal(linker.transform.handler.call({}, partial, preBundle), null);
 
-    const unbundled = linker.transform.handler.call({}, partial, `${root}/node_modules/ui-kit/index.js?v=6288c9a3`);
+    const unbundled = await linker.transform.handler.call({}, partial, `${root}/node_modules/ui-kit/index.js?v=6288c9a3`);
     assert.match(unbundled.code, /ɵɵdefineInjectable/);
     assert.doesNotMatch(unbundled.code, /ɵɵngDeclare/);
   } finally {
