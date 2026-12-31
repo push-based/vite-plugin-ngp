@@ -13,6 +13,18 @@
 - PR-AI @pr-ai
 - Shuaib Hasan Akib @MeAkib
 
+## 22.3.6 (2026-12-31)
+
+### 🩹 Fixes
+
+- **vite-plugin-ngp:** keep one copy of a component a lazy route imports after an hmr edit ([#283](https://github.com/push-based/vite-plugin-ngp/pull/283), [#281](https://github.com/push-based/vite-plugin-ngp/issues/281))
+- **vite-plugin-ngp:** update a stylesheet that scans a template edited in place ([#287](https://github.com/push-based/vite-plugin-ngp/pull/287), [#282](https://github.com/push-based/vite-plugin-ngp/issues/282))
+
+### ❤️ Thank You
+
+- ChristopherPHolder
+- Shuaib Hasan Akib @MeAkib
+
 ## 22.3.5 (2026-12-28)
 
 ### 🚀 Features
