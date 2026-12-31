@@ -1387,7 +1387,8 @@ function compilerPlugin(
         }
       }
 
-      return invalidateAll(graph, modulesOf(graph, [...stale, ...(owner ? [owner] : [])]), modules);
+      const affected = TS_MODULE.test(file) && !repeat ? await ngp.affected(file, stale) : stale;
+      return invalidateAll(graph, modulesOf(graph, [...affected, ...(owner ? [owner] : [])]), modules);
     },
   };
 }
