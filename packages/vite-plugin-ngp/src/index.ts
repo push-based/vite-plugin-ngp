@@ -682,6 +682,7 @@ function compilerPlugin(
       outDir: path.join(config.cacheDir, 'vite-plugin-ngp/type-check'),
       cwd: config.root,
       checker: typeChecker,
+      oneShot: isOneShot(),
     }));
   }
 
