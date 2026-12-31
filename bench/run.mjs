@@ -511,23 +511,28 @@ async function flakeProbe(app, tool) {
     if (!seen.has(key)) console.log(`PROBE first ${key}\n${r.output.slice(0, 5000)}\nPROBE end`);
     seen.set(key, (seen.get(key) ?? 0) + 1);
   };
-  const check = {cmd: 'node', args: ['node_modules/tsrs/bin/tsrs', '-p', config, '--pretty', 'false']};
+  const checkers = {pinned: 'node_modules/tsrs'};
+  for (const version of ['7.1.0', '7.1.1']) {
+    const dir = path.join(os.tmpdir(), `tsrs-${version}`);
+    fs.mkdirSync(dir, {recursive: true});
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"private":true}');
+    execFileSync('npm', ['install', `tsrs@${version}`, '--no-audit', '--no-fund'], {cwd: dir, stdio: 'inherit'});
+    checkers[version] = path.join(dir, 'node_modules/tsrs');
+  }
+  const times = {};
   const hogs = [];
   for (const load of ['alone', 'loaded']) {
     if (load === 'loaded') for (let i = 0; i < 4; i++) hogs.push(spawn('node', ['-e', 'for(;;);'], {stdio: 'ignore'}));
-    for (let i = 0; i < RUNS; i++) outcome(`checker ${load}`, await run(check, app.dir));
-  }
-  hogs.forEach((hog) => hog.kill('SIGKILL'));
-  let failed = 0;
-  for (let i = 0; i < RUNS; i++) {
-    fs.rmSync(tool.outDir(app), {recursive: true, force: true});
-    const r = await run(tool.build(app), app.dir);
-    if (r.code !== 0) {
-      failed++;
-      console.log(`PROBE rebuild ${i} FAILED ${fmt(r.ms)} exit ${r.code}\n${r.output.slice(0, 12000)}\nPROBE end`);
+    for (let i = 0; i < (load === 'alone' ? 10 : RUNS); i++) {
+      for (const [name, dir] of Object.entries(checkers)) {
+        const r = await run({cmd: 'node', args: [path.join(dir, 'bin/tsrs'), '-p', config, '--pretty', 'false']}, app.dir);
+        outcome(`${name} ${load}`, r);
+        (times[`${name} ${load}`] ??= []).push(r.ms);
+      }
     }
   }
-  console.log(`PROBE rebuilds ${RUNS}, failed ${failed}`);
+  hogs.forEach((hog) => hog.kill('SIGKILL'));
+  for (const [key, list] of Object.entries(times)) console.log(`PROBE time ${key} ${Math.round(list.sort((x, y) => x - y)[list.length >> 1])} ms`);
   for (const [key, count] of seen) console.log(`PROBE ${count} x ${key}`);
 }
 async function abSeries(app, tool) {
