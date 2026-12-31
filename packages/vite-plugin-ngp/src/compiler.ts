@@ -354,17 +354,28 @@ export class NgpCompiler {
       // ngp asks the analyzer for a file's metadata and compiles the `styles` it finds there, in a
       // module and in an HMR update alike. So the analyzer it's given answers with each inline style
       // already compiled to CSS. `compiler` exists by the time ngp asks.
-      const styledAnalyzer: Analyzer = options.preprocessInlineStyle
-        ? new Proxy(analyzer, {
-            get(target, key) {
-              if (key === 'getMetadataForFile') {
-                return (file: string) => compiler!.metadata(file);
-              }
-              const member = Reflect.get(target, key, target) as unknown;
-              return typeof member === 'function' ? member.bind(target) : member;
-            },
-          })
-        : analyzer;
+      const answering = (getMetadataForFile: Analyzer['getMetadataForFile']): Analyzer =>
+        new Proxy(analyzer, {
+          get(target, key) {
+            if (key === 'getMetadataForFile') {
+              return getMetadataForFile;
+            }
+            const member = Reflect.get(target, key, target) as unknown;
+            return typeof member === 'function' ? member.bind(target) : member;
+          },
+        });
+      // The file a compile is for comes with its metadata. What's asked for here is the components
+      // its template can use, each once, for the `<ng-content>` in their templates.
+      const shared = options.sharedAnalyzer === undefined ? null : (analyzer as SharedAnalyzer);
+      const late = async (file: string, styled: (metadata: FileMetadata) => Promise<FileMetadata>) => {
+        const metadata = await styled(await shared!.getMetadataWithoutScopes(file));
+        return metadata && shared!.readScopesLate(file, metadata);
+      };
+      const styledAnalyzer = options.preprocessInlineStyle
+        ? answering((file) => (shared ? late(file, (metadata) => compiler!.withCompiledStyles(file, metadata)) : compiler!.metadata(file)))
+        : shared
+          ? answering((file) => late(file, async (metadata) => metadata))
+          : analyzer;
       // ngp keeps, for a session of rebuilds, a fingerprint of every file's inputs and every file's
       // processed output, to reuse what an edit didn't touch. A build compiles each module once and
       // exits, so there it's a hash over every file and its dependencies, and the whole app's output
@@ -383,7 +394,7 @@ export class NgpCompiler {
       // file of the program, most of which the page never asks for. `preserveWhitespaces` dates from
       // when ngp built a block from the compile's own parse, which collapses whitespace and so put
       // every span after a collapsed run too early. It builds one from `diagNodes` now, either way.
-      typeCheckHybrid = new api.HybridCompiler(analyzer, {...hybridOptions, ...session, enableHmr: false, preserveWhitespaces: true});
+      typeCheckHybrid = new api.HybridCompiler(shared ? answering((file) => late(file, async (metadata) => metadata)) : analyzer, {...hybridOptions, ...session, enableHmr: false, preserveWhitespaces: true});
       if (options.enableHmr) {
         hybrid.remoteScopedClasses = new Set();
       }

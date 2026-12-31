@@ -7,6 +7,7 @@ interface SharedEngineAnalyzer {
   analyzeProgram(): void;
   analyzed(): Promise<{angular: string[]; others: string[]} | null>;
   getMetadataForFile(file: string): AnalysisResult | null;
+  getMetadataWithoutScopes(file: string): AnalysisResult | null;
   getFileContent(file: string): string;
   readResource(containingFile: string, url: string): unknown;
   canonicalPaths(paths: string[]): string[];
@@ -28,6 +29,13 @@ export interface SharedAnalyzer extends Analyzer {
   /** What a thread attaches with. */
   readonly id: number;
   getFileContent(file: string): Promise<string>;
+  /** `getMetadataForFile` without any component's `resolvedDeclarations`. `readScopesLate` adds them. */
+  getMetadataWithoutScopes(file: string): Promise<AnalysisResult | null>;
+  /**
+   * Gives each component of `getMetadataWithoutScopes(file)` its `resolvedDeclarations`, read from
+   * the engine when something asks for them.
+   */
+  readScopesLate(file: string, metadata: AnalysisResult): AnalysisResult;
   /** Analyzes the whole program on the engine's threads, and hands out its files as they're done. */
   analyzeProgram(): AsyncIterable<ProgramFile[]>;
 }
@@ -46,6 +54,20 @@ export function openSharedAnalyzer(nativeBinding: string, from: {tsconfigPath: s
     id: engine.id,
     getMetadataForFile: async (file: string) => engine.getMetadataForFile(file) ?? null,
     getFileContent: async (file: string) => engine.getFileContent(file),
+    getMetadataWithoutScopes: async (file: string) => engine.getMetadataWithoutScopes(file) ?? null,
+    readScopesLate(file: string, metadata: AnalysisResult) {
+      let whole: AnalysisResult | null | undefined;
+      metadata.classes.forEach(({component}, index) => {
+        if (component) {
+          Object.defineProperty(component, 'resolvedDeclarations', {
+            enumerable: true,
+            configurable: true,
+            get: () => (whole ??= engine.getMetadataForFile(file))?.classes[index]?.component?.resolvedDeclarations,
+          });
+        }
+      });
+      return metadata;
+    },
     readResource: async (containingFile: string, url: string) => engine.readResource(containingFile, url) ?? null,
     canonicalPaths: async (paths: string[]) => engine.canonicalPaths(paths),
     getTsFileForTemplate: async (template: string) => engine.getTsFileForTemplate(template),

@@ -123,6 +123,20 @@ impl SharedAnalyzer {
         self.shared()?.analyzer.get_metadata_for_file_checked(file_path).map_err(Error::from_reason)
     }
 
+    /// The same without `resolvedDeclarations`, everything a component's template can use. For a
+    /// component an NgModule declares that's the module's whole scope: a megabyte as JavaScript
+    /// objects in a large app, and most who ask about another file's component don't read it.
+    #[napi]
+    pub fn get_metadata_without_scopes(&self, file_path: String) -> Result<Option<AnalysisResult>> {
+        let mut metadata = self.get_metadata_for_file(file_path)?;
+        for class in metadata.iter_mut().flat_map(|metadata| &mut metadata.classes) {
+            if let Some(component) = &mut class.component {
+                component.resolved_declarations = None;
+            }
+        }
+        Ok(metadata)
+    }
+
     #[napi]
     pub fn get_file_content(&self, file_path: String) -> Result<String> {
         self.shared()?.analyzer.get_file_content_core(file_path).map_err(Error::from_reason)
