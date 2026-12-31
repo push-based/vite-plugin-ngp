@@ -776,9 +776,9 @@ export class NgpCompiler {
       if (!template?.includes('@')) {
         continue;
       }
-      for (const {declarationType, filePath, selector} of component?.resolvedDeclarations ?? []) {
-        // A library's component has its slots in its declarations, and so in the metadata.
-        if (declarationType !== 'component' || !filePath || filePath.endsWith('.d.ts') || used.has(filePath)) {
+      for (const {declarationType, filePath, selector, ngContentSelectors} of component?.resolvedDeclarations ?? []) {
+        // With `ngContentSelectors` its slots are in the metadata, as those of a library's component are.
+        if (declarationType !== 'component' || ngContentSelectors || !filePath || filePath.endsWith('.d.ts') || used.has(filePath)) {
           continue;
         }
         // A selector can only match a template that has one of its names in it.

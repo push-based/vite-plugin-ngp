@@ -53,7 +53,7 @@ impl Declarations {
     /// The same from an analyzer that several threads share.
     #[napi]
     pub fn shared_metadata(&mut self, analyzer: &SharedAnalyzer, file_path: String) -> Result<Option<NumberedMetadata>> {
-        self.number(analyzer.metadata(file_path)?)
+        self.number(analyzer.metadata_with_slots(file_path)?)
     }
 
     fn number(&mut self, metadata: Option<AnalysisResult>) -> Result<Option<NumberedMetadata>> {
