@@ -13,6 +13,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - A cached build no longer reports NG8011 by slots a component used to have. The warning says that content won't land in its `<ng-content>` slot because a control flow block is in the way, and it depends on the other component's template. The output cache didn't look there: after an edit to that component's slots, `vite build` and Vitest kept the old warning, or left out a new one, until the file that uses it changed too. If your tsconfig makes the check an error, a build could pass that should have failed. The first build after the update compiles the app's modules again, since every cache key is new. [Reusing output between builds](how-it-works#reusing-output-between-builds)
 
+### Performance
+
+- An i18n build reads its translation files once, and on a thread of their own while your app compiles. Before, an XLIFF 1.2 file, the format `ng extract-i18n` writes by default, was parsed twice, a JSON one went through the XML parsers first, and all of it held up the end of the build. On top of the source maps below, paperless-ngx, in 38 languages, builds in 4.5 seconds instead of 8.0 on an Apple M4 Max, as the median of three runs each, and every file comes out the same. With less than a megabyte of translation files there's no thread, because starting one takes longer than reading them. [Internationalization](i18n#the-build)
+
 ## 30 December 2026
 
 ### Dev server
@@ -21,9 +25,13 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - A dev server holds about 70 MB less. It no longer loads TypeScript or `@angular/compiler-cli`, which it needed only to read your tsconfig, to compare a component before and after an edit, and to link libraries. A separate process reads the tsconfig and exits, Vite's parser compares the edit, and the linker loads with the first library that needs linking, so a start with no cache still holds them. Measured on a Mac, on an app of 26,000 modules whose dev server takes 2 GB. An edit that needs a page reload also stops waiting for ngp to analyze the file first. See [How it works](how-it-works#what-a-dev-server-doesnt-load)
 - **A template edit is on the page in about 23 ms, down from 67.** The plugin held every template update for 50 ms in case the same save also changed the component's class. It now holds one only when the template reads a member the class doesn't have yet. See [How it works](how-it-works#component-hmr).
 - **An edit of a component's class shows up sooner, by more than a quarter.** The type-check after it used to start while the page was still reloading, and took the cores the reload needed. It now starts when the server has gone quiet, 2.2 seconds after the edit at the latest. In the same app: 730 ms, down from 1,011. See [Type-checking](type-checking).
-
-Both were measured on GitHub's four-core runners, on an app of 26,000 modules.
 - A page no longer sends one request per component when it loads or reloads. Angular's HMR code has every component ask for an update to itself at load, and the answer was almost always empty. The page now asks once for all of them. [Component HMR](how-it-works#component-hmr)
+
+The two edit times were measured on GitHub's four-core runners, on an app of 26,000 modules.
+
+### Performance
+
+- An i18n build no longer makes source maps it throws away. The plugin made one for every translated chunk in every locale, even when the build writes none. paperless-ngx, in 38 languages, built in 8.9 seconds instead of 10.4 on an Apple M4 Max, as the median of three runs each, and every file came out the same. A build with `build.sourcemap` on still makes them all. [Internationalization](i18n#the-build)
 
 ### This site
 
