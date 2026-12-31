@@ -71,8 +71,10 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
   const compiled = new Map<string, string | null>();
   /** The library's entry points by the name they're imported under, for `paths`. */
   let ownPaths: Record<string, string[]> = {};
-  /** The templates and stylesheets ngp reads, which the build watches for its modules. */
+  /** The templates and `styleUrl` files of the modules built so far, which ngp's analyzer reads. */
   const resources = new Set<string>();
+  /** What their styles read when they were compiled, such as Sass partials. */
+  const styleReads = new Set<string>();
 
   /**
    * The tsconfig's `paths`, restated as absolute paths so a config in another folder can extend
@@ -209,9 +211,15 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
         if (!result) {
           return null;
         }
-        // ngp reads these itself, so Vite doesn't know the module depends on them.
-        for (const dependency of [...(result.templates ?? []), ...(result.styleDependencies ?? [])]) {
-          resources.add(dependency);
+        // ngp reads the first two itself and the style preprocessor reads the last, so Vite doesn't
+        // know the module depends on them. Watched, `vite build --watch` builds again after an
+        // edit to one, and transforms this module again.
+        for (const resource of [...(result.templates ?? []), ...(result.stylesheets ?? [])]) {
+          resources.add(resource);
+          this.addWatchFile(resource);
+        }
+        for (const dependency of result.styleDependencies ?? []) {
+          styleReads.add(dependency);
           this.addWatchFile(dependency);
         }
         const read = readEachOnce();
@@ -228,16 +236,24 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       },
     },
 
-    // `vite build --watch` transforms the component that reads an edited template or stylesheet
-    // again, but ngp still holds the analysis of the old file. Sending the new content to ngp drops
-    // that analysis, as the dev server's hotUpdate does, before the rebuild transforms the component.
+    // `vite build --watch` transforms a component again after an edit to its template or to a
+    // stylesheet, but with the same code as before, and ngp hands back the output it has for it.
+    // So ngp hears of the edit here, as it does from the dev server's hotUpdate. Rolldown waits
+    // for this hook before it builds again.
     async watchChange(id, {event}) {
-      if (event === 'delete' || !resources.has(id)) {
+      const file = vitePath(id);
+      if (!compiler || !(resources.has(file) || styleReads.has(file))) {
         return;
       }
-      const content = await fs.promises.readFile(id, 'utf8').catch(() => null);
-      if (content !== null) {
-        await (await getCompiler()).update(id, content, 'watcher');
+      const ngp = await getCompiler();
+      // A Sass partial, say. The analyzer never reads one, so there's no content to send it.
+      if (styleReads.has(file)) {
+        await ngp.stylesheetReadChanged(file);
+      }
+      if (resources.has(file)) {
+        // Whether the file can be read decides, not the event: see hotUpdate in index.ts.
+        const content = event === 'delete' ? null : await fs.promises.readFile(file, 'utf8').catch(() => null);
+        await (content === null ? ngp.remove(file) : ngp.update(file, content, 'watcher'));
       }
     },
 

@@ -168,52 +168,103 @@ test('an app builds against the package, and its type-check reads the library’
 });
 
 /**
- * Every build the watcher finishes, in order: `next()` resolves with the next one, and the ones
- * that finished before the call are kept for it.
+ * A library's `vite build --watch`, once its first build is written. `edit(what, change, has)`
+ * makes a change and resolves with the package's bundle once a build has written one that `has`
+ * accepts. `fail(change)` makes one and resolves with the error of the build that follows.
+ * Neither waits for good: a file the build doesn't watch starts no build at all.
  */
-function watchedBuilds(watcher) {
-  const finished = [];
-  const waiting = [];
-  watcher.on('event', (event) => {
-    if (event.code !== 'END' && event.code !== 'ERROR') {
-      return;
-    }
-    const resolve = waiting.shift();
-    if (resolve) {
-      resolve(event);
-    } else {
-      finished.push(event);
-    }
-  });
-  return () => (finished.length > 0 ? Promise.resolve(finished.shift()) : new Promise((resolve) => waiting.push(resolve)));
-}
-
-test('vite build --watch writes an edited template and stylesheet', {timeout: 120_000}, async () => {
-  const root = await copyFixture('library', 'watch');
+async function watchLibrary(root, options) {
   const {logger, messages} = recordingLogger();
   // `build()` in fixture.mjs waits for the build, which in watch mode never ends; this is the same
   // builder, kept until the test closes the watcher.
-  const builder = await createBuilder({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', customLogger: logger, plugins: ngp({toolchain, library: true}), build: {watch: {}}});
+  const builder = await createBuilder({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', customLogger: logger, plugins: ngp({toolchain, library: true, ...options}), build: {watch: {}}});
   const watcher = await builder.build(builder.environments.client);
-  const next = watchedBuilds(watcher);
-  try {
-    assert.equal((await next()).code, 'END', `${messages.errors}`);
-    const dist = path.join(root, 'dist');
-    const before = await read(dist, 'fesm2022/acme-widgets.mjs');
-    assert.ok(before.includes('<em>projected</em>') && before.includes('margin:8px'), 'the first build has the fixture’s panel');
-
-    await fs.writeFile(path.join(root, 'src/lib/panel.component.html'), '<lib-card [title]="heading"><em>edited</em></lib-card>\n');
-    await fs.writeFile(path.join(root, 'src/lib/panel.component.scss'), "@use './tokens';\n\n:host {\n  display: block;\n\n  em {\n    margin: tokens.$panel-gap * 3;\n  }\n}\n");
-    const rebuilt = await next();
-    assert.equal(rebuilt.code, 'END', `${messages.errors}`);
-
-    const code = await read(dist, 'fesm2022/acme-widgets.mjs');
-    assert.ok(code.includes('<em>edited</em>'), 'the rebuilt package has the old template');
-    assert.ok(!code.includes('<em>projected</em>'), 'the rebuilt package has the old template');
-    assert.ok(code.includes('styles: [":host{display:block}:host em{margin:12px}\\n"]'), 'the rebuilt package has the old stylesheet');
-    assert.deepEqual(messages.errors, []);
-  } finally {
+  const finished = [];
+  let waiting = null;
+  watcher.on('event', (event) => {
+    if (event.code === 'END' || event.code === 'ERROR') {
+      finished.push(event);
+      waiting?.();
+    }
+  });
+  /** The next build to finish, or null when none does in ten seconds. */
+  const next = async () => {
+    if (finished.length === 0) {
+      const {promise, resolve} = Promise.withResolvers();
+      const timer = setTimeout(resolve, 10_000);
+      waiting = resolve;
+      await promise;
+      clearTimeout(timer);
+      waiting = null;
+    }
+    return finished.shift() ?? null;
+  };
+  const bundle = () => read(path.join(root, 'dist'), 'fesm2022/acme-widgets.mjs');
+  const first = await next();
+  if (first?.code !== 'END') {
     await watcher.close();
+    assert.fail(`the first build: ${first?.error ?? 'never finished'}`);
+  }
+  return {
+    messages,
+    bundle,
+    close: () => watcher.close(),
+    async edit(what, change, has) {
+      finished.length = 0;
+      await change();
+      // The watcher may report one save twice, so the first build after it needn't be the last.
+      for (let builds = 0; ; builds++) {
+        const event = await next();
+        assert.ok(event, builds === 0 ? `no build followed an edit to ${what}` : `the package has the old ${what}`);
+        assert.equal(event.code, 'END', `${event.error}`);
+        const code = await bundle();
+        if (has(code)) {
+          return code;
+        }
+      }
+    },
+    async fail(change) {
+      finished.length = 0;
+      await change();
+      const event = await next();
+      assert.equal(event?.code, 'ERROR', 'the build after the change failed');
+      return event.error;
+    },
+  };
+}
+
+test('vite build --watch writes an edited template, stylesheet and Sass partial', {timeout: 120_000}, async () => {
+  const root = await copyFixture('library', 'watch');
+  const file = (name) => path.join(root, 'src/lib', name);
+  // An inline style that reads the partial the panel's stylesheet reads.
+  const card = await fs.readFile(file('card.component.ts'), 'utf8');
+  assert.ok(card.includes('styles: `section { border: 1px solid; }`'));
+  await fs.writeFile(file('card.component.ts'), card.replace('styles: `section { border: 1px solid; }`', "styles: `@use './tokens'; section { border: tokens.$panel-gap solid; }`"));
+  const watch = await watchLibrary(root, {inlineStyleLanguage: 'scss'});
+  try {
+    const before = await watch.bundle();
+    assert.ok(before.includes('<em>projected</em>') && before.includes('margin:8px') && before.includes('border:4px solid'), 'the first build has the fixture’s panel and card');
+
+    // One file at a time: an edit to any of them has to start a build by itself.
+    const template = '<lib-card [title]="heading"><em>edited</em></lib-card>\n';
+    const edited = await watch.edit('template', () => fs.writeFile(file('panel.component.html'), template), (code) => code.includes('<em>edited</em>'));
+    assert.ok(!edited.includes('<em>projected</em>'));
+
+    const stylesheet = (await fs.readFile(file('panel.component.scss'), 'utf8')).replace('* 2', '* 3');
+    await watch.edit('stylesheet', () => fs.writeFile(file('panel.component.scss'), stylesheet), (code) => code.includes(':host em{margin:12px}'));
+
+    // Nothing but Sass reads the partial: the stylesheet and the inline style that import it.
+    const restyled = await watch.edit('Sass partial', () => fs.writeFile(file('_tokens.scss'), '$panel-gap: 10px;\n'), (code) => code.includes(':host em{margin:30px}'));
+    assert.ok(restyled.includes('border:10px solid'), 'the inline style has the old partial');
+    assert.ok(restyled.includes('<em>edited</em>'));
+    assert.deepEqual(watch.messages.errors, []);
+
+    // A deleted template fails the build as it fails `vite build`, and the build recovers.
+    const error = await watch.fail(() => fs.rm(file('panel.component.html')));
+    assert.match(`${error}`, /NG2008: Could not find template file '\.\/panel\.component\.html'/);
+    await watch.edit('template', () => fs.writeFile(file('panel.component.html'), template.replace('edited', 'restored')), (code) => code.includes('<em>restored</em>'));
+  } finally {
+    await watch.close();
   }
 });
 

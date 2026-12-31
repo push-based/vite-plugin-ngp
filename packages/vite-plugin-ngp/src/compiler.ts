@@ -150,9 +150,15 @@ export interface TransformResult {
   templates?: string[];
   /**
    * The files the module's inline styles read when they were compiled, such as Sass partials.
-   * Vite never loads them either. Empty without `preprocessInlineStyle`.
+   * Vite never loads them either. Empty without `preprocessInlineStyle`. In a library build, also
+   * what the module's `styleUrl` files read.
    */
   styleDependencies?: string[];
+  /**
+   * In a library build, the `styleUrl` files of the module's components. ngp reads them itself
+   * there, as it reads a template. Empty in an app, where each is a module of Vite's.
+   */
+  stylesheets?: string[];
 }
 
 /**
@@ -212,6 +218,11 @@ export class NgpCompiler {
      * their update modules, without `dependencies`. Null when the compiler emits no HMR code.
      */
     private readonly remoteScoped: Set<string> | null,
+    /**
+     * In a library build: the files each `styleUrl` stylesheet read when it was last compiled,
+     * such as Sass partials, by component file and stylesheet. Null in an app.
+     */
+    private readonly stylesheetReads: Map<string, Map<string, string[]>> | null,
   ) {}
 
   /**
@@ -236,6 +247,7 @@ export class NgpCompiler {
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
     const library = options.library;
+    const stylesheetReads = library ? new Map<string, Map<string, string[]>>() : null;
     const hybridOptions = {
       optimize: true,
       // Partial mode keeps `optimize`: ngp still resolves each template's dependencies and
@@ -258,6 +270,10 @@ export class NgpCompiler {
                 return null;
               }
               const {css, dependencies} = await library.stylesheet(code, context.id);
+              // ngp does nothing with `dependencies` that the plugin can ask it for, so they're
+              // kept here: a build that watches has to watch them too.
+              const owner = vitePath(context.containingFile);
+              stylesheetReads!.set(owner, (stylesheetReads!.get(owner) ?? new Map<string, string[]>()).set(vitePath(context.id), dependencies.map(vitePath)));
               return {code: css, dependencies};
             },
           }
@@ -337,6 +353,7 @@ export class NgpCompiler {
       options.sourceMaps !== false,
       options.preprocessInlineStyle ?? null,
       remoteScoped,
+      stylesheetReads,
     );
     // The analyzer follows imports on disk, so it would read the replaced file. Giving it the
     // replacement's content under the replaced file's path makes every file that imports it, and
@@ -496,11 +513,13 @@ export class NgpCompiler {
    */
   private reported(result: TransformResult, file: string, metadata: FileMetadata): TransformResult {
     const templates = (metadata?.classes ?? []).flatMap((cls) => (cls.component?.templateUrl ? [cls.component.templateUrl.resolvedPath] : []));
-    const styleDependencies = [...new Set([...(this.styleDependencies.get(file)?.values() ?? [])].flat())];
+    const stylesheets = this.stylesheetReads ? (metadata?.classes ?? []).flatMap((cls) => (cls.component?.styleUrls ?? []).map((url) => url.resolvedPath)) : [];
+    const styleDependencies = [...new Set([...(this.styleDependencies.get(file)?.values() ?? []), ...(this.stylesheetReads?.get(file)?.values() ?? [])].flat())];
     return {
       ...result,
       templates,
       styleDependencies,
+      stylesheets,
       ...(this.runtimeScopes ? {diagnostics: dropRuntimeScoped(result.diagnostics, file, metadata)} : {}),
     };
   }
@@ -551,6 +570,20 @@ export class NgpCompiler {
    */
   inlineStyleOwners(file: string): string[] {
     return [...this.styleDependencies].filter(([, classes]) => [...classes.values()].some((read) => read.includes(file))).map(([owner]) => owner);
+  }
+
+  /**
+   * In a library build: tells ngp that `file` changed, a file a `styleUrl` stylesheet read when it
+   * was compiled, as a Sass partial is read. ngp drops the output of each component that read it.
+   *
+   * An inline style needs none of this, since its CSS is in the metadata ngp compares. A `styleUrl`
+   * file's isn't, and the analyzer never reads a partial, so it has no update to report stale.
+   * ngp does keep the files `transformStylesheet` said each stylesheet read.
+   */
+  stylesheetReadChanged(file: string): Promise<void> {
+    return this.enqueue(async () => {
+      this.hybrid.applyInvalidations([{filePath: file, updateType: FileUpdateType.Changed}], [], await this.analyzer.canonicalPaths?.([file]));
+    });
   }
 
   /**

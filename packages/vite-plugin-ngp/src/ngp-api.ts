@@ -111,6 +111,8 @@ export interface Analyzer {
    */
   invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]): Promise<string[]>;
   getTsFileForTemplate(templatePath: string): Promise<{tsFilePath: string}[] | null>;
+  /** Each path as the analyzer's results spell it: with symlinks resolved, for one. */
+  canonicalPaths?(paths: string[]): Promise<string[]>;
   /**
    * Analyzes the whole program, yielding its files a chunk at a time. The native engine works
    * through it on its own threads, and a file it has analyzed is then ready for
@@ -126,8 +128,11 @@ export interface HybridCompiler {
   /**
    * Drops ngp's cached analysis and metadata for `invalidatedTsFiles`, for invalidations already
    * sent to the analyzer directly. With no `updates`, nothing is recorded for incremental emit.
+   * Each of `updates` also drops the output of the files that read it while they were processed,
+   * such as a component whose stylesheet imports it. ngp looks those up under `canonicalPaths`,
+   * the analyzer's spelling of each update's path.
    */
-  applyInvalidations(updates: readonly {filePath: string; updateType: FileUpdateType}[], invalidatedTsFiles: readonly string[]): void;
+  applyInvalidations(updates: readonly {filePath: string; updateType: FileUpdateType}[], invalidatedTsFiles: readonly string[], canonicalPaths?: readonly string[]): void;
   /** `metadata` is the analyzer's result for the file, if already fetched; ngp looks it up otherwise. */
   processFile(filePath: string, content: string, metadata?: AnalysisResult): Promise<ProcessedFile>;
   /**

@@ -105,6 +105,12 @@ Import one entry point from another by its name, `import {Card} from '@acme/widg
 
 You don't need a `paths` entry for those names. The build maps each of the library's own entry points to its source, whatever the workspace's `paths` say, so a mapping to `dist/` left from an older build is never read.
 
+## Watch mode
+
+`vite build --watch` builds again when you edit a `.ts` file, a component's template, its `styleUrl` file, or a file one of its styles imports, such as a Sass partial, and writes the edit into the package. A test edits each of the four by itself and reads the bundle. A template you delete fails that build with `NG2008`, and the next build after you put it back succeeds.
+
+Two kinds of file aren't watched. An edit to an asset starts no build, though the next build copies it. `package.json` and `ng-package.json` are read once, when the build starts: restart it after you edit one.
+
 ## Styles
 
 A component's styles ship inside its code. `styleUrl` files and inline `styles` go through Vite's CSS pipeline, so Sass, Less and PostCSS work as in an app, with [`inlineStyleLanguage`](configuration#inlinestylelanguage) for inline ones. The result is minified with esbuild, which also adds the vendor prefixes your browsers need, such as `-webkit-user-select` for Safari. The browsers are the oldest ng-packagr `22.4.0-next.0` supports by default: Chrome, Edge and Firefox 119, and Safari 17. Set Vite's `build.cssTarget` for others; a browserslist config isn't read.
@@ -141,7 +147,7 @@ The package goes to `dest` from `ng-package.json`, which is where `nx build` wit
 The build is Vite's library mode with one plugin in it. The app plugins, the linker and the build optimizer among them, are left out of `vite build`: none of what they add belongs in a package another app compiles again.
 
 1. **Entry points.** The plugin reads `ng-package.json`, finds the secondary entry points, and sets `build.lib` with one entry each, ES modules only, everything that isn't a path external, and no tree shaking, since nothing in a library is unused until an app imports it.
-2. **Compile.** Each module goes through ngp with `compilationMode: 'partial'`, one at a time like an app's. ngp reads `styleUrl` files itself and hands each to the plugin, which compiles it with Vite and minifies it.
+2. **Compile.** Each module goes through ngp with `compilationMode: 'partial'`, one at a time like an app's. ngp reads `styleUrl` files itself and hands each to the plugin, which compiles it with Vite and minifies it. Vite never loads a template, a `styleUrl` file or a Sass partial, so in watch mode the plugin adds each to the files the build watches, and tells ngp when one changes: ngp would otherwise hand back the output it has for a component whose `.ts` file is the same.
 3. **Declarations.** In partial mode ngp gives every Angular class a typed static field, such as `static ɵcmp: i0.ɵɵComponentDeclaration<Card, 'lib-card', ...>`. A consumer's compiler reads the selector, inputs and outputs from that type, so the declarations have to come from ngp's output, not from your source. TypeScript emits them from a program that reads each compiled module in place of its file, and Rolldown flattens each entry point's tree into one file with `rolldown-plugin-dts`, the package ng-packagr uses for the same step.
 4. **The package.** `package.json`, the nested ones, `.npmignore` and the assets are written with the bundles.
 
@@ -156,6 +162,7 @@ The build is Vite's library mode with one plugin in it. The app plugins, the lin
 - **ngp's partial mode is new.** It has one spec file upstream, and Angular's compliance suite doesn't run it yet. Two comparisons with ng-packagr's output, one on each library, are the evidence there is.
 - **An import cycle isn't reported.** When an NgModule-declared component's template uses a component whose file imports it back, ng-packagr stops with `NG3003`. This build writes the package, and whether it works depends on the order the two files end up in.
 - **`url()` in styles isn't inlined**, as [Styles](libraries#styles) says.
+- **`vite build --watch` doesn't watch assets, `package.json` or `ng-package.json`**, as [Watch mode](libraries#watch-mode) says.
 - **No output cache.** [`cache`](configuration#cache) doesn't apply: every library build compiles every module.
 - **`rolldown-plugin-dts` `0.30.5` is the one version run.** `0.31` asks for a newer Rolldown than Vite 8.3.4 brings, so the plugin accepts `^0.30.0` only.
 - **Not read from an app's options:** `fileReplacements`, `budgets`, `polyfills`, `assets`, `i18n`, `ssr` and `entries` do nothing in a library build. A package's assets are the ones `ng-package.json` lists.
