@@ -1095,7 +1095,7 @@ function compilerPlugin(
       preprocessInlineStyle =
         inlineStyleLanguage === 'css' && options.processInlineCss === false ? null : inlineStylePreprocessor(config, inlineStyleLanguage);
       // Builds, test runs and dev servers reuse output from the last run (decisions 66 and 145).
-      if (options.cache !== false) {
+      if (options.cache !== false && !(serve && process.env['AB_NO_CACHE'])) {
         // The `cache.dir` option, resolved from Vite's root like every other path the plugin
         // takes, or else a folder in Vite's `cacheDir`.
         const dir = cacheDirOption === undefined ? path.join(config.cacheDir, 'vite-plugin-ngp/cache') : path.resolve(config.root, cacheDirOption);
@@ -1362,7 +1362,7 @@ function compilerPlugin(
         } finally {
           compiling();
         }
-        if (serve && !testing && ngp instanceof NgpCompiler) {
+        if (serve && !testing && !process.env['AB_NO_TRIM'] && ngp instanceof NgpCompiler) {
           trimWhenIdle(ngp);
         }
         if (debug) {
