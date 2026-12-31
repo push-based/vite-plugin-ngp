@@ -22,6 +22,7 @@ import {
 } from './ngp-api.js';
 import {createFullSend, fullSendId} from './full-send.js';
 import {KeepWhenQuiet} from './keep-when-quiet.js';
+import {contentHash, type KeptOutput} from './kept-program.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {analyzeWhatsAsked, readProgram, type ReadingProgram} from './program-files.js';
@@ -85,6 +86,12 @@ export interface CompilerOptions {
    * runs. Only on the native engine, and not on Windows: see program-files.ts.
    */
   programRecord?: string;
+  /** The program that `programRecord` stands for, when something else has read it already. */
+  program?: ReadingProgram;
+  /** With full-send: where a build stores what each module came to (kept-program.ts). */
+  store?: OutputCache;
+  /** With full-send: a build that compiles a few modules of its program. */
+  few?: boolean;
   /**
    * Generate a source map with each module, which is the default. Off for a build that won't emit
    * source maps: nothing reads them there, and a module's `map` is then the empty string.
@@ -199,8 +206,14 @@ export function compilesWithFullSend(compiler: CompilerOptions['compiler']): boo
 
 /** One module compiled from disk, and what the rest of a build asks about it. */
 export interface CompiledModule {
-  /** The content it was compiled from. Null once a build is done with the code. */
+  /** The content it was compiled from. Null once a build is done with the code, and for a kept one. */
   content: string | null;
+  /** For one an earlier build compiled, `contentHash` of that content (kept-program.ts). */
+  contentHash?: string;
+  /** Its entry in the output cache. */
+  key?: string;
+  /** Every file but the module's own that its output is known to depend on. */
+  resources?: string[];
   /** Null when ngp left it unchanged. */
   result: TransformResult | null;
   /** Whether its type-check block is on disk. */
@@ -251,6 +264,12 @@ export class NgpCompiler {
    */
   private readonly scopeSources = new Map<string, string>();
 
+  /** What ngp holds of each module that `compileFromDisk` compiled. */
+  private readonly held = new HeldModules((files) => {
+    this.hybrid.applyInvalidations([], files);
+    this.typeCheckHybrid.applyInvalidations([], files);
+  });
+
   private constructor(
     private readonly analyzer: Analyzer,
     private readonly hybrid: HybridCompiler,
@@ -283,6 +302,7 @@ export class NgpCompiler {
     activity: ServerActivity | null,
     /** Whether the cache may hold output of this compiler's. */
     private readonly looksUp: boolean,
+    private readonly store: OutputCache | null,
   ) {
     this.keeper = cache && activity && new KeepWhenQuiet(cache, activity, ({file, code, metadata}, read) => this.cacheKey(file, code, metadata, read), cache.key([cacheIdentity, 'kept']));
   }
@@ -298,9 +318,10 @@ export class NgpCompiler {
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
     // Before anything else (full-send does this itself): the engine reads it while Node loads Angular's compiler.
     const program =
-      options.programRecord && !compilesWithFullSend(options.compiler) && options.engine === 'native' && process.platform !== 'win32'
+      options.program ??
+      (options.programRecord && !compilesWithFullSend(options.compiler) && options.engine === 'native' && process.platform !== 'win32'
         ? readProgram(nativeBindingPath(options.toolchainDir), options.analyzerTsconfig, options.programRecord)
-        : null;
+        : null);
     try {
       return await NgpCompiler.open(options, program);
     } catch (error) {
@@ -372,6 +393,7 @@ export class NgpCompiler {
         stylesheet: library?.stylesheet ?? null,
         sourceMaps: options.sourceMaps !== false,
         oneShot: options.oneShot === true,
+        few: options.few === true,
         cached: Boolean(options.cache),
         recordPath: options.programRecord ?? null,
       }));
@@ -477,6 +499,7 @@ export class NgpCompiler {
       // A dev server's first start, or its first with this version, finds nothing. Making the key of
       // every module to learn that takes longer than some of the compiles.
       !options.cache || !options.activity || (await options.cache.has(options.cache.key([cacheIdentity, 'kept']))),
+      options.store ?? null,
     );
     // The analyzer follows imports on disk, so it would read the replaced file. Giving it the
     // replacement's content under the replaced file's path makes every file that imports it, and
@@ -546,40 +569,61 @@ export class NgpCompiler {
    * `blockPath`, the module's type-check block is written there.
    */
   async compileFromDisk(file: string, blockPath?: string): Promise<CompiledModule> {
-    if (!this.hybrid.compileFile) {
-      const content = await (this.analyzer as SharedAnalyzer).getFileContent(file);
-      const metadata = await this.metadata(file);
-      const key = await this.cacheKey(file, content, metadata);
-      const hit = (key && this.cache!.getSync<{result: TransformResult | null; block?: string | null}>(key)) || null;
-      const {result} = hit ?? (await this.compile(file, content, metadata));
-      // The block follows from what the key has, as the output does. An entry has none when the
-      // build that wrote it didn't check types.
-      const block = blockPath === undefined || hit?.block !== undefined ? hit?.block : await this.takeTypeCheckBlock(file);
-      if (key && (!hit || block !== hit.block)) {
-        this.cache!.putSync(key, {result, block});
-      }
-      return {
-        content,
-        result: result && this.reported(hit ? {...result, cached: true} : result, file, metadata),
-        wroteBlock: blockPath !== undefined && writeBlock(block, blockPath),
-        encapsulations: encapsulationsOf(metadata),
-        componentStyles: this.componentStylesOf(file, metadata),
-      };
+    if (this.hybrid.compileFile) {
+      return this.compileWithFullSend(file, blockPath);
     }
-    const {content, metadata: written, processed} = await this.hybrid.compileFile(file, blockPath);
-    const metadata = processed ? written : await this.withCompiledStyles(file, written);
-    const {result, wroteBlock} = await this.compile(file, content, metadata, blockPath, processed);
+    const shared = this.analyzer as Partial<SharedAnalyzer>;
+    const content = await (shared.getFileContent?.(file) ?? this.known.get(file) ?? fs.readFile(file, 'utf8'));
+    const written = await this.analyzer.getMetadataForFile(file);
+    const metadata = await this.withCompiledStyles(file, written);
+    const key = await this.cacheKey(file, content, metadata);
+    const hit = (key && this.cache!.getSync<KeptOutput>(key)) || null;
+    const compiled = hit ? hit.result : (await this.compile(file, content, metadata)).result;
+    const result = compiled && this.reported(hit ? {...compiled, cached: true} : compiled, file, metadata);
+    // The block follows from what the key has, as the output does. An entry has none when the build
+    // that wrote it didn't check types.
+    const block = blockPath === undefined || hit?.block !== undefined ? hit?.block : await this.takeTypeCheckBlock(file);
+    const [encapsulations, componentStyles] = [encapsulationsOf(metadata), this.componentStylesOf(file, metadata)];
+    if (key) {
+      const module = {content: contentHash(content), encapsulations: [...encapsulations], componentStyles, styles: inlineStylesOf(written, metadata), templates: result?.templates, styleDependencies: result?.styleDependencies};
+      // The key says nothing about a style's source, only what it became.
+      if (!hit || block !== hit.block || JSON.stringify(module) !== JSON.stringify(hit.module)) {
+        this.cache!.putSync(key, {result: compiled, block, module} satisfies KeptOutput);
+      }
+    }
     return {
       content,
-      result: result && this.reported(result, file, metadata),
-      wroteBlock,
-      encapsulations: encapsulationsOf(metadata),
-      componentStyles: this.componentStylesOf(file, metadata),
+      result,
+      wroteBlock: blockPath !== undefined && writeBlock(block, blockPath),
+      encapsulations,
+      componentStyles,
+      ...(key ? {key, resources: resourcesOf(result, componentStyles)} : {}),
     };
   }
 
+  /**
+   * It compiles faster than the cache's key is made, so nothing is looked up. What a module came to
+   * is only stored for the next build's kept program, under a hash of it.
+   */
+  private async compileWithFullSend(file: string, blockPath?: string): Promise<CompiledModule> {
+    const {content, metadata: written, processed} = await this.hybrid.compileFile!(file, blockPath);
+    const metadata = processed ? written : await this.withCompiledStyles(file, written);
+    const {result: compiled, wroteBlock} = await this.compile(file, content, metadata, blockPath, processed);
+    const result = compiled && this.reported(compiled, file, metadata);
+    const [encapsulations, componentStyles] = [encapsulationsOf(metadata), this.componentStylesOf(file, metadata)];
+    const module = {content, result, wroteBlock, encapsulations, componentStyles};
+    if (!this.store) {
+      return module;
+    }
+    const key = this.store.putByContent({
+      result: compiled,
+      module: {content: contentHash(content), encapsulations: [...encapsulations], componentStyles, styles: inlineStylesOf(written, metadata), templates: result?.templates, styleDependencies: result?.styleDependencies},
+    } satisfies KeptOutput);
+    return {...module, key, resources: resourcesOf(result, componentStyles)};
+  }
+
   private async compile(file: string, code: string, metadata: FileMetadata, blockPath?: string, done?: ProcessedFile | null): Promise<{result: TransformResult | null; wroteBlock: boolean}> {
-    const processed = done ?? (await this.hybrid.processFile(file, code, metadata ?? undefined, blockPath));
+    const processed = done ?? (await this.held.use(() => this.hybrid.processFile(file, code, metadata ?? undefined, blockPath)));
     if (this.oneShot) {
       this.compiled.add(file);
     }
@@ -839,31 +883,35 @@ export class NgpCompiler {
         }
       }
     }
-    return Promise.all(
+    const slots = await Promise.all(
       [...used].sort().map(async (file) => {
-        const slots = await this.slotsOf(file);
-        for (const path of read ? [file, ...slots.templates] : []) {
+        const {tags, templates} = await this.slotsOf(file);
+        for (const path of read ? [file, ...templates] : []) {
           read!.add(path);
         }
-        return `${file}\0${slots.tags}`;
+        // The shared analyzer leaves out the components with none: see stableJson.
+        return tags ? [`${file}\0${tags}`] : [];
       }),
     );
+    return slots.flat();
   }
 
-  /** The `<ng-content>` tags in the templates of `file`'s components, and those templates' files. Each file is read once. */
+  /** The `<ng-content>` tags in the templates of `file`'s components, empty if there are none, and those templates' files. Each file is read once. */
   private slotsOf(file: string): Promise<{tags: string; templates: string[]}> {
     let slots = this.slots.get(file);
     if (!slots) {
       slots = (async () => {
         const {analyzer} = this;
         const shared = 'getTemplatesWithSlots' in analyzer;
-        const components = shared ? [] : ((await analyzer.getMetadataForFile(file))?.classes ?? []).flatMap(({component}) => component ?? []);
+        const classes = shared ? [] : ((await analyzer.getMetadataForFile(file))?.classes ?? []);
+        // One for each class, empty for any that isn't a component.
         const templates = shared
-          ? await (analyzer as SharedAnalyzer).getTemplatesWithSlots(file)
-          : await Promise.all(components.map((component) => this.templateOf(component)));
+          ? await (analyzer as unknown as SharedAnalyzer).getTemplatesWithSlots(file)
+          : await Promise.all(classes.map(({component}) => (component ? this.templateOf(component) : '')));
+        const tags = templates.map((template) => template.match(NG_CONTENT) ?? []);
         return {
-          tags: JSON.stringify(templates.map((template) => template.match(NG_CONTENT) ?? [])),
-          templates: components.flatMap(({templateUrl}) => templateUrl?.resolvedPath ?? []),
+          tags: tags.some((found) => found.length > 0) ? JSON.stringify(tags) : '',
+          templates: classes.flatMap(({component}) => component?.templateUrl?.resolvedPath ?? []),
         };
       })();
       this.slots.set(file, slots);
@@ -1170,10 +1218,9 @@ export class NgpCompiler {
 
   /** One module's block, if it has one. Drops what ngp keeps of the module. */
   private async takeTypeCheckBlock(file: string): Promise<string | null> {
-    const block = await this.typeCheckBlock(file);
-    this.hybrid.applyInvalidations([], [file]);
-    this.typeCheckHybrid.applyInvalidations([], [file]);
+    const block = await this.held.use(() => this.typeCheckBlock(file));
     this.compiled.delete(file);
+    this.held.drop(file);
     return block;
   }
 
@@ -1319,6 +1366,20 @@ export class NgpCompiler {
   }
 }
 
+/** Every file but the module's own that its output is known to depend on. */
+function resourcesOf(result: TransformResult | null, styles: ComponentStyle[]): string[] {
+  return [...(result?.templates ?? []), ...styles.flatMap((style) => ('file' in style ? [style.file] : [])), ...(result?.styleDependencies ?? [])];
+}
+
+/** Each inline style as it's written, and a hash of what it was compiled to. */
+function inlineStylesOf(written: FileMetadata, compiled: FileMetadata): NonNullable<KeptOutput['module']>['styles'] {
+  return (written?.classes ?? []).flatMap(({className, component}, i) =>
+    (component?.styles ?? []).flatMap((css, index) =>
+      className && css.trim() !== '' ? [{className, index, css, compiled: contentHash(compiled!.classes[i]!.component!.styles![index]!)}] : [],
+    ),
+  );
+}
+
 function encapsulationsOf(metadata: FileMetadata): Map<string, number> {
   const result = new Map<string, number>();
   for (const cls of metadata?.classes ?? []) {
@@ -1349,6 +1410,49 @@ async function analyzeAhead(analyzer: Analyzer): Promise<number> {
     return 0;
   }
   return files;
+}
+
+/** How many modules ngp holds on to before it forgets them. */
+const MOST_HELD = 32;
+
+/**
+ * Makes ngp forget modules, but never while it compiles one. It reads the templates of the
+ * components a module uses first and looks them up later, and one that's gone by then has no slots:
+ * the module loses its warning about content that misses one (NG8011).
+ */
+class HeldModules {
+  private readonly dropped: string[] = [];
+  private readonly waiting: (() => void)[] = [];
+  private users = 0;
+
+  constructor(private readonly forget: (files: string[]) => void) {}
+
+  /** Runs `work`, which reads them. */
+  async use<T>(work: () => Promise<T>): Promise<T> {
+    while (this.dropped.length >= MOST_HELD) {
+      await new Promise<void>((resolve) => this.waiting.push(resolve));
+    }
+    this.users++;
+    try {
+      return await work();
+    } finally {
+      this.users--;
+      this.forgetDropped();
+    }
+  }
+
+  /** Nothing compiles this one again. */
+  drop(file: string): void {
+    this.dropped.push(file);
+    this.forgetDropped();
+  }
+
+  private forgetDropped(): void {
+    if (this.users === 0 && this.dropped.length >= MOST_HELD) {
+      this.forget(this.dropped.splice(0));
+      this.waiting.splice(0).forEach((resume) => resume());
+    }
+  }
 }
 
 /** Writes a type-check block to its path, if there is one. */

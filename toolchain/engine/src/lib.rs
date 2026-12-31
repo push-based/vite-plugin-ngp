@@ -5,8 +5,10 @@
 //! same tsconfig and edits, which is never asked for an analysis and so holds next to nothing.
 
 mod cached_fs;
+mod closures;
 mod loads;
 mod memory;
+mod outline;
 mod program;
 mod record;
 mod scopes;
@@ -16,10 +18,11 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::stream::FuturesUnordered;
 use futures::{FutureExt, StreamExt};
-use napi::bindgen_prelude::Object;
+use napi::bindgen_prelude::{Buffer, Object, ToNapiValue};
 use napi::{Env, Error, Result};
 use napi_derive::napi;
 use ng_analyze::compiler::analyzer::get_global_pool;
@@ -27,6 +30,7 @@ use ng_analyze::{Analyzer, AnalyzerOptions, FileInvalidation, FileUpdate, FileUp
 
 use crate::cached_fs::CachedFs;
 use crate::program::{Change, Closed, Found, Program, Scan};
+use crate::record::Stamp;
 
 /// Something the plugin told its analyzer.
 enum Edit {
@@ -214,6 +218,38 @@ impl ProgramFiles {
         }
     }
 
+    /// Reads `extra` and what they lead to, then resolves to each module's closure (closures.rs).
+    /// `replaced` are files with another text than the disk's. Null when the program can't be read.
+    #[napi(ts_return_type = "Promise<Closures | null>")]
+    pub fn closures<'env>(&self, env: &'env Env, extra: Vec<String>, replaced: Vec<FileUpdate>) -> Result<Object<'env>> {
+        let shared = self.shared.clone();
+        in_background(env, move || {
+            let State::Read(followed) = &mut *shared.state.lock().unwrap() else { return None };
+            followed.program.include(&followed.analyzer, &extra);
+            // Afterwards: only a file it knows takes a new text.
+            if !replaced.is_empty() {
+                followed.follow(replaced.into_iter().map(Edit::Content).collect());
+            }
+            followed.forget();
+            let closures = followed.program.closures();
+            Some(Closures {
+                files: closures.iter().map(|(path, ..)| path.to_string()).collect(),
+                hashes: to_buffer(closures.iter().map(|(_, hash, _)| *hash).collect()),
+                reached: closures.iter().map(|(.., is_reached)| u8::from(*is_reached)).collect::<Vec<_>>().into(),
+            })
+        })
+    }
+
+    /// Whether no file of the program has changed since `time`, in milliseconds since 1970.
+    #[napi(ts_return_type = "Promise<boolean>")]
+    pub fn is_older_than<'env>(&self, env: &'env Env, time: f64) -> Result<Object<'env>> {
+        let shared = self.shared.clone();
+        in_background(env, move || match &*shared.state.lock().unwrap() {
+            State::Read(followed) => followed.program.is_older_than(since_1970(time)),
+            _ => false,
+        })
+    }
+
     /// Stops reading, and drops everything. The record isn't written afterwards: whoever closes this
     /// may delete the folder next.
     #[napi]
@@ -222,6 +258,52 @@ impl ProgramFiles {
         *self.shared.record.lock().unwrap() = None;
         *self.shared.state.lock().unwrap() = State::Unknown;
     }
+}
+
+/// Hashes have 16 bytes each. One of zeros is no hash.
+#[napi(object)]
+pub struct Closures {
+    pub files: Vec<String>,
+    pub hashes: Buffer,
+    /// 1 for each file the tsconfig's lead to, else 0.
+    pub reached: Buffer,
+}
+
+/// The hash of each file's content: zeros for one that can't be read. Null when one has changed since
+/// `unless_since`, in milliseconds since 1970.
+#[napi(ts_return_type = "Promise<Buffer | null>")]
+pub fn hash_files<'env>(env: &'env Env, files: Vec<String>, unless_since: Option<f64>) -> Result<Object<'env>> {
+    in_background(env, move || {
+        let hashes = closures::in_parallel(&files, |file| {
+            let path = Path::new(file);
+            let hash = std::fs::read(path).map_or(closures::UNKNOWN, |content| closures::hash(&content));
+            // Looked at afterwards, so a change while it was read counts too.
+            let changed = || Stamp::of(path).is_some_and(|stamp| !stamp.is_older_than(since_1970(unless_since.unwrap_or_default())));
+            (!(unless_since.is_some() && changed())).then_some(hash)
+        });
+        hashes.into_iter().collect::<Option<Vec<_>>>().map(to_buffer)
+    })
+}
+
+fn to_buffer(hashes: Vec<u128>) -> Buffer {
+    hashes.into_iter().flat_map(u128::to_le_bytes).collect::<Vec<_>>().into()
+}
+
+fn since_1970(milliseconds: f64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs_f64(milliseconds.max(0.0) / 1000.0)
+}
+
+/// A promise for what `work` returns on a thread of its own. Rejects when that panics.
+fn in_background<'env, T: ToNapiValue + Send + 'static>(
+    env: &'env Env,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<Object<'env>> {
+    let (deferred, promise) = env.create_deferred()?;
+    std::thread::spawn(move || match catch_unwind(AssertUnwindSafe(work)) {
+        Ok(result) => deferred.resolve(move |_| Ok(result)),
+        Err(_) => deferred.reject(Error::from_reason("reading the program panicked")),
+    });
+    Ok(promise)
 }
 
 /// An import, and the file it's in.

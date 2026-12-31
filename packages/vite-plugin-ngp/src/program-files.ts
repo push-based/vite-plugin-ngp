@@ -16,7 +16,22 @@ interface ProgramFiles {
   invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]): boolean;
   /** The files whose component may use the template, whether or not they've been analyzed. */
   ownersOfTemplate(template: string): string[];
+  /**
+   * For each of the app's modules, a hash of all that its analysis follows from. Reads `extra` too,
+   * and takes `replaced` as edits. Null when the program can't be read. See kept-program.ts.
+   */
+  closures?(extra: string[], replaced: {filePath: string; content: string}[]): Promise<Closures | null>;
+  /** Whether no file of the program has changed since then, in milliseconds since 1970. */
+  isOlderThan?(time: number): Promise<boolean>;
   close(): void;
+}
+
+interface Closures {
+  files: string[];
+  /** 16 bytes for each. Zeros for one that can't be told. */
+  hashes: Buffer;
+  /** 1 for each file the tsconfig's lead to, 0 for one that only `extra` does. */
+  reached: Buffer;
 }
 
 /** What our engine exports next to ngp's own `Analyzer`. */

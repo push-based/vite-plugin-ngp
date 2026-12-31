@@ -81,6 +81,11 @@ export class OutputCache {
     }
   }
 
+  /** Deletes an entry, if it's there. */
+  remove(key: string): Promise<void> {
+    return fs.rm(this.file(key), {force: true}).catch(() => {});
+  }
+
   /** `put`, for whoever has something better to do than wait for it. */
   putLater(key: string, value: unknown): void {
     const written = this.put(key, value).then(() => void this.later.delete(written));
@@ -145,6 +150,25 @@ export class OutputCache {
     }
   }
 
+  /** Stores a value under a hash of it, which it returns. `settled` waits for the write. */
+  putByContent(value: unknown): string {
+    const text = JSON.stringify(value);
+    const key = this.key([text]);
+    const file = this.file(key);
+    const written = (async () => {
+      const dir = path.dirname(file);
+      if (!this.folders.has(dir)) {
+        await fs.mkdir(dir, {recursive: true});
+        this.folders.add(dir);
+      }
+      await fs.writeFile(file, text);
+    })()
+      .catch(() => fs.rm(file, {force: true}).catch(() => {}))
+      .then(() => void this.later.delete(written));
+    this.later.add(written);
+    return key;
+  }
+
   private file(key: string): string {
     return path.join(this.dir, key.slice(0, 2), `${key.slice(2)}.json`);
   }
@@ -167,6 +191,11 @@ export function stableJson(value: unknown): string {
       }
       if (key === 'publicMethods' && Array.isArray(v)) {
         return CONTROL_METHODS.filter((name) => v.includes(name));
+      }
+      // An app's component without slots says so where a build's threads share an analyzer, and leaves
+      // it open anywhere else. The key has the slots of those that have any: see slotsUsedBy.
+      if (key === 'ngContentSelectors' && Array.isArray(v) && v.length === 0 && typeof this['filePath'] === 'string' && !/\.d\.[cm]?ts$/.test(this['filePath'])) {
+        return undefined;
       }
       // Not `v`, which is what the scope's `toJSON` made of it: numbers that mean nothing to
       // another run (declarations.ts).

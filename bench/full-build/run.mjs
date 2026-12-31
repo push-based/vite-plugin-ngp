@@ -33,7 +33,7 @@ const {values: args} = parseArgs({
     rounds: {type: 'string', default: '3'},
     offset: {type: 'string', default: '0'},
     out: {type: 'string'},
-    only: {type: 'string', default: 'analog,ngp,ngp-beside-check,full-send-tsrs'},
+    only: {type: 'string', default: 'analog,ngp,full-send-tsrs'},
     edits: {type: 'string', default: '10'},
     builds: {type: 'string'},
     tune: {type: 'boolean', default: false},
@@ -47,8 +47,6 @@ const VARIANTS = {
   'full-send': {root: args.next, options: "compiler: 'full-send', "},
   'full-send-tsrs': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", compared: true},
   'full-send-unchecked': {root: args.next, options: "compiler: 'full-send', typeCheck: false, ", check: false, serves: true},
-  // The bundle starts once the compiler is closed, while the types are still being checked.
-  'ngp-beside-check': {root: args.next, options: "typeChecker: 'tsrs', ", env: {NGP_BESIDE_CHECK: '1'}},
   'ngp-unthreaded': {root: args.next, options: "typeChecker: 'tsrs', ", compared: true, env: {NGP_THREADS: '0'}},
   // With other numbers of threads (--tune).
   ...Object.fromEntries(

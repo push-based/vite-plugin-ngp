@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import {createRequire, isBuiltin} from 'node:module';
 import {availableParallelism} from 'node:os';
@@ -30,7 +31,7 @@ import {dependencyScanPlugin} from './dependency-scan.js';
 import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
 import {AheadProgram, ANGULAR_CODE, BuildCompiler, type ProgramCompiler, type SharedProgram} from './build-ahead.js';
 import {CompilePool} from './compile-pool.js';
-import {compilesWithFullSend, NgpCompiler, type CompilerOptions, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
+import {compilesWithFullSend, NgpCompiler, withoutLocation, type CompilerOptions, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
 import {
   loadPendingUpdates,
   PENDING_EVENT,
@@ -41,15 +42,16 @@ import {
 } from './component-updates.js';
 import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
 import {addEventDispatchContract, serverTemplatePlugin} from './event-dispatch.js';
-import {fullSendEncapsulateStyle} from './full-send.js';
+import {fullSendEncapsulateStyle, fullSendId} from './full-send.js';
 import {i18nPlugin, type I18nApi, type I18nOptions} from './i18n.js';
 import type {LibraryOptions} from './library.js';
 import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
 import {LINKER_MARKER, linkerKey, withoutSourceMapComment} from './linker-filter.js';
 import type {LinkHookOptions} from './link-hook.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
-import {resolveToolchain, type Engine} from './ngp-api.js';
-import {cacheScope, OutputCache} from './output-cache.js';
+import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
+import {KeptProgram} from './kept-program.js';
+import {cacheScope, OutputCache, stableJson, toolchainId} from './output-cache.js';
 import {polyfillImports, polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
 import {vitestSetupPlugin} from './vitest-setup.js';
 import {Tsconfig} from './tsconfig.js';
@@ -732,6 +734,13 @@ function compilerPlugin(
     return new AheadProgram({
       open: openProgram,
       concurrency: compilesWithFullSend(options.compiler) ? availableParallelism() * 4 : Infinity,
+      ...(cache && entries.length > 0 ? {kept: () => openKept(cache!)} : {}),
+      openFew: async (kept) =>
+        NgpCompiler.create(
+          compilesWithFullSend(options.compiler)
+            ? {...(await compilerOptions('server', {})), few: true, store: cache ?? undefined}
+            : {...(await compilerOptions('server', {cache: cache ?? undefined})), program: kept.program ?? undefined},
+        ),
       read: (file) => fs.promises.readFile(replacements.byFile.get(file) ?? file, 'utf8'),
       // The styles plugin does this for every other build. Here both bundles get it done once, and
       // Rolldown never has to hand the module over again.
@@ -751,10 +760,36 @@ function compilerPlugin(
     }, users);
   }
 
+  /** What the last build kept of this one's program: see kept-program.ts. */
+  async function openKept(output: OutputCache): Promise<KeptProgram> {
+    const {cache: _, activity: _a, config: _c, preprocessInlineStyle: preprocess, fileReplacements = new Map<string, string>(), ...rest} = await compilerOptions('server', {});
+    const binding = nativeBindingPath(rest.toolchainDir);
+    return new KeptProgram({
+      binding,
+      tsconfig: rest.analyzerTsconfig,
+      record: programRecord(rest.analyzerTsconfig),
+      cache: output,
+      async identity() {
+        const {options: ngOptions} = await getTsconfig().read();
+        const engine = createHash('sha256').update(await fs.promises.readFile(binding)).digest('hex');
+        // What a function here does can still change: `KeptProgram.read` compares the CSS as well.
+        const css = JSON.stringify(config.css?.preprocessorOptions, (_key, value: unknown) => (typeof value === 'function' ? String(value) : value));
+        const compiler = compilesWithFullSend(options.compiler) ? await fullSendId(rest.toolchainDir) : 'hybrid';
+        return output.key([await toolchainId(rest.toolchainDir), engine, compiler, rest, [...fileReplacements], stableJson(withoutLocation(ngOptions)), typeCheck, Boolean(preprocess), inlineStyleLanguage, css]);
+      },
+      replaced: () => Promise.all([...fileReplacements].map(async ([filePath, replacement]) => ({filePath, content: await fs.promises.readFile(replacement, 'utf8')}))),
+      blockPath: (file) => getChecker().blockPath(file),
+      preprocessInlineStyle: preprocess ?? null,
+    });
+  }
+
+  /** The file where the engine keeps what it read of a program. */
+  const programRecord = (analyzerTsconfig: string) => path.join(config.cacheDir, 'vite-plugin-ngp', `${path.basename(analyzerTsconfig, '.json')}.program`);
+
   /** What compiles the program ahead: full-send on its own threads, ngp on a pool of them. */
   async function openProgram(): Promise<ProgramCompiler> {
     if (compilesWithFullSend(options.compiler)) {
-      return openCompiler('server', {});
+      return NgpCompiler.create({...(await compilerOptions('server', {})), store: cache ?? undefined});
     }
     const pool = await CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cacheScope(config.root)}, Number(process.env.NGP_THREADS ?? Math.min(8, Math.floor(availableParallelism() / 2))));
     if (!pool) {
@@ -780,9 +815,10 @@ function compilerPlugin(
       // A page or a spec asks for part of the program. A build asks for all of it, and without
       // entries there's no program: each file the analyzer is asked about is on its own.
       programRecord:
-        compilesWithFullSend(options.compiler) ||
-        ((config.command === 'serve' || testing) && (entries.length > 0 || options.entryOnlyTsconfig === false))
-          ? path.join(config.cacheDir, 'vite-plugin-ngp', `${path.basename(analyzerTsconfig, '.json')}.program`)
+        compilesWithFullSend(options.compiler)
+          ? programRecord(`${analyzerTsconfig}.full-send`)
+          : (config.command === 'serve' || testing) && (entries.length > 0 || options.entryOnlyTsconfig === false)
+          ? programRecord(analyzerTsconfig)
           : undefined,
       enableHmr: hmr && consumer === 'client',
       oneShot: isOneShot(),
@@ -1318,7 +1354,7 @@ function compilerPlugin(
       const {users} = (shared ??= {program: null, users: 1});
       startedProgram = !shared.program;
       const program = (shared.program ??= startProgram(users));
-      build = new BuildCompiler(program, () => openCompiler('server', {}));
+      build = new BuildCompiler(program, () => openCompiler('server', compilesWithFullSend(options.compiler) ? {} : {cache: cache ?? undefined}));
     },
 
     // The type-check starts once every module is transformed, and runs while Rolldown renders and

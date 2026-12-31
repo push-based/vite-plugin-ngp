@@ -90,6 +90,8 @@ export interface FullSendContext {
   sourceMaps: boolean;
   /** Each module is compiled once, so its type-check block is kept for the check that follows. */
   oneShot: boolean;
+  /** A build that needs a few modules, and the rest of the program only as far as those lead to it. */
+  few: boolean;
   /**
    * There is an output cache. Its key covers a file's whole analysis, of which the engine only
    * hands over what the plugin reads: with this it adds a hash of the rest.
@@ -155,8 +157,8 @@ export async function createFullSend(
     emitTcb: context.oneShot,
     fingerprint: context.cached,
     // A dev server or Vitest compiles the modules it's asked for, often a small part of the program.
-    fewFiles: !context.oneShot,
-    recordPath: context.oneShot ? null : context.recordPath,
+    fewFiles: !context.oneShot || context.few,
+    recordPath: context.oneShot && !context.few ? null : context.recordPath,
   };
   const main = new FullSendCompiler(JSON.stringify(request));
 

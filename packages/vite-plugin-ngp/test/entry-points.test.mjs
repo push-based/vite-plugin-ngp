@@ -279,8 +279,8 @@ test('starts from the record of the last run, and sees what changed since', {ski
   const recorded = async () => {
     for (let i = 0; i < 200 && !fs.existsSync(record); i++) await sleep(20);
     const bytes = fs.readFileSync(record);
-    const header = 'ngp-program-3\n'.length;
-    assert.equal(bytes.toString('utf8', 0, header), 'ngp-program-3\n');
+    const header = 'ngp-program-4\n'.length;
+    assert.equal(bytes.toString('utf8', 0, header), 'ngp-program-4\n');
     const lists = header + 4;
     const at = lists + 4 + bytes.readUInt32LE(lists) * 4;
     const text = (from) => bytes.toString('utf8', from + 4, from + 4 + bytes.readUInt32LE(from));
@@ -427,11 +427,11 @@ test('an engine without ProgramFiles, or a program that is closed first, leaves 
   assert.equal(await asked.getMetadataForFile('a.ts'), 'a.ts');
 });
 
-test('the dev server reads the program this way, and a build does not', {skip}, async () => {
+test('the dev server reads the program this way, and a build only to keep it', {skip}, async () => {
   const root = await copyFixture('ng-build-app', 'entry-points');
   after(() => fs.rmSync(root, {recursive: true, force: true}));
   const records = () => fs.globSync('.vite/vite-plugin-ngp/*.program', {cwd: root});
-  await build(root, {typeCheck: false});
+  await build(root, {typeCheck: false, cache: false});
   assert.deepEqual(records(), []);
   /** Which file the record is once a server has started, answered a request and closed. */
   const serve = async () => {
