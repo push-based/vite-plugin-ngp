@@ -140,7 +140,7 @@ export interface Analyzer {
    * `getMetadataForFile` doesn't have to do it on Node's. Safe beside edits and everything else.
    */
   analyzeFiles?(files: string[]): Promise<void>;
-  /** Full-send only: gives the system back what its threads hold and don't use. */
+  /** Not ngp's either: gives the system back what the engine's threads hold and don't use. */
   trim?(): Promise<void>;
   /** Full-send resolves a promise once it has given its memory back. */
   close(): void | Promise<void>;
