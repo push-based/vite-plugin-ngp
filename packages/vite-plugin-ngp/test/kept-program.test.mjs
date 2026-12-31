@@ -244,3 +244,91 @@ test('closures: imports are followed, and import() is not', {skip}, async (t) =>
   assert.equal(await hashFiles([file], Date.now() - 60_000), null, 'changed since');
   assert.ok(await hashFiles([file], Date.now() + 60_000));
 });
+
+test('closures: a template is read again once it changes, reported or not', {skip}, async (t) => {
+  const {root, write} = await app(t, 'closures-slots');
+  const {ProgramFiles} = createRequire(import.meta.url)(nativeBindingPath(toolchain));
+  await write('tsconfig.slots.json', JSON.stringify({extends: './tsconfig.json', files: ['src/box.ts'], include: []}));
+  await write('src/box.ts', `import {Component} from '@angular/core';\n@Component({selector: 'x-box', templateUrl: './box.html'})\nexport class Box {}\n`);
+  await write('src/box.html', '<ng-content select="a" />');
+  const open = async () => {
+    const program = new ProgramFiles(path.join(root, 'tsconfig.slots.json'), path.join(root, 'slots.program'));
+    await program.read();
+    return program;
+  };
+  const hashOf = async (program) => (await program.closures([], [])).hashes.toString('hex');
+  const fresh = async () => {
+    const program = await open();
+    const hash = await hashOf(program);
+    program.close();
+    return hash;
+  };
+  // A change within two seconds could leave the same time behind, so until then it's always read.
+  await new Promise((resolve) => setTimeout(resolve, 2100));
+  const program = await open();
+  const first = await hashOf(program);
+  assert.equal(await hashOf(program), first);
+  // As long as before.
+  await write('src/box.html', '<ng-content select="b" />');
+  const second = await hashOf(program);
+  assert.notEqual(second, first);
+  assert.equal(second, await fresh());
+  await write('src/box.html', '<ng-content select="a" />');
+  assert.equal(await hashOf(program), first);
+  await fs.rm(path.join(root, 'src/box.html'));
+  assert.match(await hashOf(program), /^0+$/, 'one that is gone');
+  program.close();
+});
+
+test('closures: after an edit, those that are another come out as from scratch', {skip}, async (t) => {
+  const {root, write} = await app(t, 'closures-edits');
+  const {ProgramFiles} = createRequire(import.meta.url)(nativeBindingPath(toolchain));
+  await write('tsconfig.edits.json', JSON.stringify({extends: './tsconfig.json', files: ['src/page.ts'], include: []}));
+  const page = (body, more = '') => `import {Component} from '@angular/core';\nimport {Box} from './box';\n${more}@Component({selector: 'x-page', imports: [Box], template: ''})\nexport class Page {\n  go() { ${body} }\n}\n`;
+  const box = (body, url = './box.html') => `import {Component} from '@angular/core';\n@Component({selector: 'x-box', templateUrl: '${url}'})\nexport class Box {\n  go() { ${body} }\n}\n`;
+  const files = {'src/page.ts': page('one();'), 'src/box.ts': box('one();'), 'src/box.html': '<p><ng-content /></p>', 'src/other.html': '<p></p>', 'src/late.ts': 'export const late = 1;\n'};
+  for (const [file, text] of Object.entries(files)) {
+    await write(file, text);
+  }
+  const open = async () => {
+    const program = new ProgramFiles(path.join(root, 'tsconfig.edits.json'), path.join(root, 'edits.program'));
+    await program.read();
+    return program;
+  };
+  const asMap = ({files, hashes}) => new Map(files.map((file, i) => [path.basename(file), hashes.toString('hex', i * 16, i * 16 + 16)]));
+  const program = await open();
+  assert.equal(await program.changedClosures(), null, 'before any were made');
+  // A template's tags are only known once its last change is two seconds old.
+  await new Promise((resolve) => setTimeout(resolve, 2100));
+  let all = asMap(await program.closures([], []));
+  /** What the program says of an edit, checked against one that's read from scratch. */
+  const edit = async (file, content) => {
+    await write(file, content);
+    program.updateFileContent([{filePath: path.join(root, file), content}]);
+    const changed = await program.changedClosures();
+    const now = changed ? new Map([...all, ...asMap(changed)]) : asMap(await program.closures([], []));
+    const fresh = await open();
+    assert.deepEqual(now, asMap(await fresh.closures([], [])), `${file}: ${content}`);
+    fresh.close();
+    all = changed ? all : now;
+    return changed && [...asMap(changed).keys()].sort();
+  };
+  assert.deepEqual((await program.changedClosures()).files, []);
+  assert.deepEqual(await edit('src/box.ts', box('two();')), ['box.ts'], 'a body');
+  assert.deepEqual(await edit('src/page.ts', page('two();')), ['box.ts', 'page.ts'], 'another, and still the first');
+  assert.deepEqual(await edit('src/box.ts', box('one();')), ['page.ts'], 'back again');
+  assert.deepEqual(await edit('src/box.html', '<b><ng-content /></b>'), ['page.ts'], 'a template with the same slots');
+  assert.equal(await edit('src/box.html', '<b><ng-content select="b" /></b>'), null, 'another slot');
+  assert.deepEqual(await edit('src/box.ts', box('one();', './other.html')), ['box.ts', 'page.ts'], 'another template');
+  assert.deepEqual(await edit('src/box.ts', box('one();', './none.html')), ['box.ts', 'page.ts'], 'one that is not there');
+  assert.equal(await edit('src/none.html', '<ng-content />'), null, 'and now it is');
+  assert.deepEqual(await edit('src/box.ts', box('one();', './other.html')), ['box.ts', 'page.ts']);
+  assert.deepEqual(await edit('src/box.ts', box('return 1;', './other.html')), ['box.ts', 'page.ts'], 'what others can read');
+  assert.deepEqual(await edit('src/box.ts', box('return 1;', './other.html') + '// more\n'), ['box.ts', 'page.ts']);
+  assert.equal(await edit('src/page.ts', page('two();', `import './late';\n`)), null, 'another import');
+  assert.deepEqual(await edit('src/page.ts', page('one();', `import './late';\n`)), ['page.ts']);
+  await fs.rm(path.join(root, 'src/late.ts'));
+  program.invalidateFiles([{filePath: path.join(root, 'src/late.ts'), updateType: 1}]);
+  assert.equal(await program.changedClosures(), null, 'a file that is gone');
+  program.close();
+});

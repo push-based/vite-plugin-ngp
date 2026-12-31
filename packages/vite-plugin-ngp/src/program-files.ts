@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module';
 import {Declarations, type DeclarationsEngine, type HashedMetadata} from './declarations.js';
-import type {AnalysisResult, Analyzer, FileUpdateType, ScannedImport} from './ngp-api.js';
+import type {AnalysisResult, Analyzer, Closures as Hashes, FileUpdateType, ScannedImport} from './ngp-api.js';
 
 /**
  * Which files of the program can declare an NgModule, as the native engine reads them
@@ -21,6 +21,11 @@ interface ProgramFiles {
    * and takes `replaced` as edits. Null when the program can't be read. See kept-program.ts.
    */
   closures?(extra: string[], replaced: {filePath: string; content: string}[]): Promise<Closures | null>;
+  /**
+   * Those that are another than in the last `closures`, by the edits since. Null when that takes
+   * another look at every file: one came or went, or a template has other `<ng-content>` tags.
+   */
+  changedClosures?(): Promise<Pick<Closures, 'files' | 'hashes'> | null>;
   /** Whether no file of the program has changed since then, in milliseconds since 1970. */
   isOlderThan?(time: number): Promise<boolean>;
   close(): void;
@@ -39,8 +44,32 @@ interface Engine extends DeclarationsEngine {
   ProgramFiles?: new (tsconfig: string, record: string) => ProgramFiles;
   /** `imports` gives each import once, and null for a file that has to be read. */
   ProgramScan?: new (program: ProgramFiles, isVerbatim: boolean, paths: string[]) => {imports(file: string): ScannedImport[] | null};
+  /** 16 bytes for each file's content, zeros for one that isn't there. Null when one has changed since. */
+  hashFiles?(files: string[], unlessSince: number | null): Promise<Buffer | null>;
   /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
+}
+
+/** Of 16 bytes, in hexadecimal digits. */
+const HASH = 32;
+/** For what can't be told or read. */
+export const NO_HASH = '0'.repeat(HASH);
+
+export function nthHash(hashes: Buffer, i: number): string {
+  return hashes.toString('hex', (i * HASH) / 2, ((i + 1) * HASH) / 2);
+}
+
+function hashesOf({files, hashes}: Pick<Closures, 'files' | 'hashes'>): Map<string, string> {
+  return new Map(files.map((file, i) => [file, nthHash(hashes, i)]));
+}
+
+/** What `first` has of each file, else `then`. */
+function lookUp(first: Map<string, string>, then: Map<string, string>): Hashes {
+  const get = (file: string) => {
+    const hash = first.get(file) ?? then.get(file);
+    return hash === NO_HASH ? undefined : hash;
+  };
+  return {get, has: (file) => get(file) !== undefined};
 }
 
 /** The program that `readProgram` started to read. */
@@ -149,6 +178,8 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
     return [...(await stale), ...(await more)];
   };
   const threads = new Threads();
+  /** The last closures of the whole program. */
+  let closures: Promise<Map<string, string> | null> = Promise.resolve(null);
   // ngp's class around the engine's `Analyzer`, which it keeps in a field that's private to its types.
   const engine = (analyzer as {analyzer?: object}).analyzer;
   const declarations = binding.Declarations && engine instanceof binding.Analyzer ? new Declarations(binding as Required<Engine>) : null;
@@ -195,6 +226,24 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       }
       await request;
     },
+    ...(binding.hashFiles && program.closures && program.isOlderThan
+      ? {
+          async closures(isThorough = false) {
+            await ready;
+            const changed = isThorough ? null : await program.changedClosures?.();
+            if (!changed) {
+              closures = program.closures!([], []).then((found) => found && hashesOf(found));
+            }
+            const all = await closures;
+            return all && lookUp(changed ? hashesOf(changed) : new Map(), all);
+          },
+          async hashFiles(files: string[], unlessSince: number | null) {
+            const hashes = files.length > 0 ? await binding.hashFiles!(files, unlessSince) : Buffer.alloc(0);
+            return hashes && files.map((_, i) => nthHash(hashes, i));
+          },
+          isOlderThan: (time: number) => program.isOlderThan!(time),
+        }
+      : {}),
     async getMetadataForFile(file) {
       await ready;
       if (!declarations) {
@@ -219,9 +268,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
         return known;
       }
       // The analyzer knows a template from analyzing its component, which nothing may have asked for.
-      for (const file of program.ownersOfTemplate(template)) {
-        await analyzer.getMetadataForFile(file);
-      }
+      await asked.analyzeFiles!(program.ownersOfTemplate(template));
       return analyzer.getTsFileForTemplate(template);
     },
     close() {
