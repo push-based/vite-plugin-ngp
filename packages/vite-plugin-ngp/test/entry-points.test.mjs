@@ -412,13 +412,17 @@ test('reads the program again when an import could lead elsewhere', {skip, concu
   );
 });
 
-test('an engine without ProgramFiles analyzes the whole program, as before', {skip}, async (t) => {
-  const {root} = await app(t, {files: ['src/main.ts']});
-  const {analyzeWhatsAsked} = await import('../dist/program-files.js');
-  const older = path.join(root, 'older.cjs');
+test('an engine without ProgramFiles, or a program that is closed first, leaves the analyzer as it was', {skip}, async (t) => {
+  const {root, record} = await app(t, {files: ['src/main.ts']});
+  const {analyzeWhatsAsked, readProgram} = await import('../dist/program-files.js');
+  const [older, tsconfig] = [path.join(root, 'older.cjs'), path.join(root, 'tsconfig.json')];
   fs.writeFileSync(older, 'module.exports = {};');
-  const analyzer = {};
-  assert.equal(analyzeWhatsAsked(analyzer, older, path.join(root, 'tsconfig.json'), path.join(root, 'x')), analyzer);
+  assert.equal(readProgram(older, tsconfig, record), null);
+
+  const program = readProgram(nativeBindingPath(toolchain), tsconfig, record);
+  program.files.close();
+  const asked = analyzeWhatsAsked({setEntryPoints: () => assert.fail(), getMetadataForFile: async (file) => file}, program);
+  assert.equal(await asked.getMetadataForFile('a.ts'), 'a.ts');
 });
 
 test('the dev server reads the program this way, and a build does not', {skip}, async () => {
