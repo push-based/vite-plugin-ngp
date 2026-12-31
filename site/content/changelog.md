@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 31 December 2026
 
+### Type-checking
+
+- If you set `typeChecker: 'tsrs'`, update tsrs to 7.1.0 or newer: `npm install -D tsrs@latest`. The preview we tested with until now could report a type error in correct code on a busy machine, now and then, and fail the build. The plugin's tests run on 7.1.0. It also has binaries for Intel Macs and Windows, which the previews didn't. [Checking with tsrs](type-checking#a-preview-of-tsrs-can-report-false-errors)
+
 ### Fixes
 
 - In the dev server, a lazy route opened after a template edit no longer loads a second copy of the edited component. The page logged NG0912, and later edits showed on one route only, until a reload. [#281](https://github.com/push-based/vite-plugin-ngp/issues/281), [Component HMR](how-it-works#component-hmr)
