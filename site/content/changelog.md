@@ -13,6 +13,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 - A cached build no longer reports NG8011 by slots a component used to have. The warning says that content won't land in its `<ng-content>` slot because a control flow block is in the way, and it depends on the other component's template. The output cache didn't look there: after an edit to that component's slots, `vite build` and Vitest kept the old warning, or left out a new one, until the file that uses it changed too. If your tsconfig makes the check an error, a build could pass that should have failed. The first build after the update compiles the app's modules again, since every cache key is new. [Reusing output between builds](how-it-works#reusing-output-between-builds)
 
+### Fixes
+
+- In the dev server, a lazy route opened after a template edit no longer loads a second copy of the edited component. The page logged NG0912, and later edits showed on one route only, until a reload. [#281](https://github.com/push-based/vite-plugin-ngp/issues/281), [Component HMR](how-it-works#component-hmr)
+
 ## 30 December 2026
 
 ### This site
