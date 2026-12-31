@@ -63,7 +63,7 @@ export class KeptBlocks {
       if (!kept) {
         break;
       }
-      const candidates = kept.filter(({file, closure}) => files.has(file) && closures.get(file) === closure);
+      const candidates = kept.filter(({file, closure}) => closures.get(file) === closure);
       const hashes = await analyzer.hashFiles(candidates.flatMap(({templates}) => templates.map(([path]) => path)), null);
       let at = 0;
       for (const block of candidates) {
@@ -78,11 +78,11 @@ export class KeptBlocks {
     if (!session.isCurrent(now)) {
       return [];
     }
-    for (const block of same) {
-      this.held.set(block.file, block);
-      this.stored.add(block.file);
-    }
-    return same.map(({file, templates, block}) => ({file, block, templates: templates.map(([path]) => path)}));
+    // Those of the page came with its modules, and the next server has them here all the same.
+    same.forEach(({file}) => this.stored.add(file));
+    const taken = same.filter(({file}) => files.has(file));
+    taken.forEach((block) => this.held.set(block.file, block));
+    return taken.map(({file, templates, block}) => ({file, block, templates: templates.map(([path]) => path)}));
   }
 
   /** The files whose blocks are in use as they were kept, and that an edit of `file` may have changed. */
