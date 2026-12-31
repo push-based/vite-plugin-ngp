@@ -1903,6 +1903,20 @@ The last three spread by more than they differ. The slow middle column is Vite b
 
 **Revisit when** a component loses its scope after a restart and gets it back once the cache is deleted.
 
+## 148. Keep what each module of a build followed from
+
+*31 December 2026. Adds to 66, whose key needs a module's analysis.*
+
+**Decision.** A build on threads keeps, for each module, a hash of every file its compiled output can follow from, and the next build compiles only the modules whose hash differs ([kept-program.ts](../packages/vite-plugin-ngp/src/kept-program.ts)). The engine makes the hash from the imports it reads anyway ([closures.rs](../toolchain/engine/src/closures.rs)). Of an imported file it takes an outline, not the text: comments, layout, function bodies, templates and styles are left out ([outline.rs](../toolchain/engine/src/outline.rs)).
+
+**Why.** A repeated build with every module in the output cache still analyzed the whole program and made every key, to learn that nothing had changed. On large-angular-vite-demo, 26,000 files, that was 17.5 of 43 seconds on a GitHub runner with 4 cores. With this decision a build after an edit to one page of it takes 48% of a full build's time, where it took 63%. Six open-source apps gain less, 2 to 23% with nothing changed ([run 52935737889](https://github.com/push-based/vite-plugin-ngp/actions/runs/52935737889)).
+
+The first version hashed the whole text of imported files. In OpenProject, whose files import each other in large cycles, any edit then changed hundreds of modules. With outlines, an edit to a comment, a method's body or a style changes one or two.
+
+**Cost.** This is a second list of what a compile depends on, next to the output cache's key, and a hole in it is worse: stale code, without an error, until something else changes. So the rules err on the side of compiling. What the analyzer evaluates in another file is kept in the outline: bodies that are one `return`, and constructors, where it looks for signals. A `templateUrl` that isn't a plain string gives the module no hash at all. An NgModule's file counts for every class that may be declared somewhere, whether or not this module declares it. To look for holes, a script made random edits to OpenProject, Squidex and Paperless and compared each module's metadata before and after: in 4,174 edits, no module changed while its hash stayed. Another compared 39 whole builds after edits with clean ones, and they were identical. If Angular's analyzer starts reading something new from other files, the outline has to follow; the tests cover what it reads today.
+
+**Revisit when** the analyzer changes what it takes from an imported file (`evaluator/foreign.rs`, `analyzer/signal_facts.rs`), or when Angular's own incremental build has an answer to the same question.
+
 ## 150. Let the whole-program pass finish before the analyzer hears about changed code
 
 *31 December 2026. 136 to 149 are taken by open pull requests.*
