@@ -1470,7 +1470,8 @@ function compilerPlugin(
         if (repeat) {
           // For a .ts file, no modules means handled. Unless a transform brought the edit before this
           // report: the page has the file itself as it is now, and what depends on it as it was.
-          const changed = invalidateAll(graph, modulesOf(graph, stale), []) ?? [];
+          const affected = stale.length > 0 ? await ngp.affected(file, stale) : [];
+          const changed = invalidateAll(graph, modulesOf(graph, affected), []) ?? [];
           reloadOnceServed(this.environment, changed, file, content);
           return changed;
         }
@@ -1488,7 +1489,8 @@ function compilerPlugin(
         }
       }
 
-      const changed = invalidateAll(graph, modulesOf(graph, [...stale, ...(owner ? [owner] : [])]), modules);
+      const affected = TS_MODULE.test(file) && !repeat ? await ngp.affected(file, stale) : stale;
+      const changed = invalidateAll(graph, modulesOf(graph, [...affected, ...(owner ? [owner] : [])]), modules);
       if (hmr && this.environment.name === 'client') {
         reloadOnceServed(this.environment, changed ?? modules, file, content);
       }
