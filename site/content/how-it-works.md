@@ -300,7 +300,7 @@ The pass trusts what the CLI trusts: that no top-level code in Angular's package
 
 Building the 5,000-component app spends most of its time transforming modules: 14.6 of 16.6 seconds without type-checking, and most of that is ngp's code generation, which is Angular's template compiler in TypeScript ([Performance](performance#production-builds)). Every build paid it in full, and in an Nx workspace every app build paid it again for every library file.
 
-Since 9 November 2026, `vite build` and Vitest keep what they compiled, under Vite's `cacheDir`, at `node_modules/.vite/vite-plugin-ngp/cache` by default, or in the directory `cache: {dir}` names. Three things are kept, one entry per module, each named by a hash of what its output depends on:
+Since 9 November 2026, `vite build` and Vitest keep what they compiled, and since 31 December 2026 the dev server does too, under Vite's `cacheDir`, at `node_modules/.vite/vite-plugin-ngp/cache` by default, or in the directory `cache: {dir}` names. Three things are kept, one entry per module, each named by a hash of what its output depends on:
 
 - **ngp's output** for one of your modules. The hash covers the ngp build (every `.js` file of its preprocessor, so a patched or rebuilt one misses), the plugin's own code, the Angular compiler's version, the folder ngp writes paths from (your tsconfig's, or `workspaceRoot`) and every compiler option except the few that only say where the tsconfig is and where `tsc` would write; the module's path and its code as Vite hands it over; the content of its external templates and stylesheets; the `<ng-content>` tags of the components a template with a control flow block may use, since 31 December 2026, which decide whether NG8011 is reported; and the analyzer's metadata for the file. That metadata carries the selector, inputs, outputs, standalone flag and host directives of every component, directive and pipe the module's templates use, and the value of every constant its decorators read. So adding an input to a child component recompiles its parents, and editing a comment in the child's file doesn't.
 - **The linker's output** for a library module in `node_modules`, by the file and its content.
@@ -308,9 +308,18 @@ Since 9 November 2026, `vite build` and Vitest keep what they compiled, under Vi
 
 The analyzer runs on every build either way, because the hash needs its metadata. That's the Rust part, and the cheap one. What a hit skips is the TypeScript code generation, the build optimizer and, for libraries, the linker. Where a build [compiles on several threads](how-it-works#a-production-build-compiles-on-several-threads), the entry holds the module's type-check block too, so a hit skips making that. Diagnostics are kept with the output, so a warning repeats on a hit as it would on a compile. A missing template file is never cached, since that compile has to report NG2008.
 
-The dev server doesn't use the cache. It compiles only what the page asks for, and a restart on the 5,000-component app already paints in 0.57 seconds, most of it Vite's own dependency pre-bundling, which Vite caches itself.
+### A restarted dev server
 
-What it saves, measured on 9 November 2026 on an M4 Max laptop that was running other work at the time, so the cold figures are two to three times the Performance page's and vary by up to 40% between runs. Each row is the median of 3 builds in one session, cold with the cache deleted first, warm straight after, so only the two columns of one row compare. They were taken with the Babel linker the plugin used until that day, so the cold column includes it:
+The dev server compiles only what the page asks for, and after a restart it reads that from the cache. @@DEV@@
+
+Two things differ from a build:
+
+- **A file you edit is served, but not kept, until the next start.** Otherwise every save would leave an entry. The next start finds the file changed, compiles it once and keeps that.
+- **What an NgModule gives its components is never kept.** With HMR, the module's file carries it, and it follows from other files too. The plugin works it out on every start and adds it to what the cache has.
+
+### What it saves
+
+In a build, measured on 9 November 2026 on an M4 Max laptop that was running other work at the time, so the cold figures are two to three times the Performance page's and vary by up to 40% between runs. Each row is the median of 3 builds in one session, cold with the cache deleted first, warm straight after, so only the two columns of one row compare. They were taken with the Babel linker the plugin used until that day, so the cold column includes it:
 
 | App | Cold | Warm, nothing changed |
 |---|---:|---:|

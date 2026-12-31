@@ -1855,3 +1855,15 @@ Linking and optimizing on worker threads was tried first. On a 4-core runner it 
 **Cost.** The linker gets `undefined` for its file system. If Angular starts reading files with `sourceMapping` off, linking throws, and the linker's tests catch it. Entries without a map have a cache key of their own, so a build with maps and one without link a library once each.
 
 **Revisit when** `@angular/compiler-cli/linker` exports a logger, or the linker takes neither.
+
+## 145. Let a restarted dev server read the output cache
+
+*31 December 2026. Changes 66, which kept the dev server out of it.*
+
+**Decision.** The dev server keeps ngp's output for a module in the output cache and reads it on the next start, by the same key as a build. Three rules are its own. Nothing waits for an entry to be written, except closing the server. A module that was edited since the server started isn't written. And the scope an NgModule's file sets for its components with HMR isn't in the entry: it's worked out each time and added.
+
+**Why.** [Decision 66](#66-reuse-compiled-output-between-builds-and-test-runs) left the dev server out because a restart painted in 0.57 s on a generated app. A real start page compiles more: @@DEVWHY@@ An HMR update doesn't need the module to have been compiled in this process, since ngp makes it from the file's metadata.
+
+**Cost.** The key is still the whole risk, now with a page in front of it instead of a bundle. The scope code is the one input it lacked, and a test changes a scope between two starts. A developer's cache now holds dev entries next to the build's, because HMR code is another output. It grows by one entry for each file that changed between two starts, and still nothing prunes it.
+
+**Revisit when** the cache needs pruning, or ngp can start without loading Angular's compiler, which a start that finds everything in the cache has no use for.
