@@ -5,6 +5,7 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
+import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
 import fsPromises from 'node:fs/promises';
@@ -12,6 +13,8 @@ import {createRequire, SourceMap, syncBuiltinESMExports} from 'node:module';
 import {cacheScope, OutputCache, stableJson} from '../dist/output-cache.js';
 import {ngp} from '../dist/index.js';
 import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
+
+const compilesOnThreads = availableParallelism() >= 4 && process.platform !== 'win32';
 
 /** A statement Rolldown keeps, so a cached module that carries it shows in the bundle. */
 const MARKER = '\nglobalThis.__ngpCacheMarker = "from-cache";\n';
@@ -88,6 +91,32 @@ test('builds read the cache, and miss when a template, a used input or the code 
   await fs.writeFile(banner, bannerSource.replace("import {Component} from '@angular/core';", "import {Component, Input} from '@angular/core';").replace('export class Banner {}', 'export class Banner {\n  @Input() tone = \'\';\n}'));
   await build(root, {});
   assert.doesNotMatch(await bundle(), /__ngpCacheMarker/, 'App was compiled again');
+});
+
+test('a module read from the cache is still type-checked, with the block that was cached with it', {skip: compilesOnThreads ? false : 'the block is cached only where a build compiles on threads'}, async () => {
+  const root = await copyFixture('ng-build-app', 'cache-blocks');
+  // It reads members of the App this replaces.
+  await fs.rm(path.join(root, 'src/main.server.ts'));
+  const write = (file, text) => fs.writeFile(path.join(root, 'src', file), text);
+  const card = (type) => `import {Component, Input} from '@angular/core';\n@Component({selector: 'app-card', template: ''})\nexport class Card {\n  @Input() size!: ${type};\n}\n`;
+  await write('app.ts', `import {Component} from '@angular/core';
+import {Card} from './card';
+@Component({selector: 'app-root', imports: [Card], template: '<app-card size="large" />'})
+export class App {}
+`);
+  await write('card.ts', card('string'));
+  const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
+  // The first build doesn't check, so its entries have no block. The second adds them.
+  await build(root, {typeCheck: false});
+  const blocks = async () => (await entries(cacheDir)).map(({value}) => value.block).filter(Boolean);
+  assert.equal((await blocks()).length, 0);
+  await build(root, {});
+  assert.ok((await blocks()).some((block) => block.includes('app-root') || block.includes('App')));
+  // Card's input is another type now. App is the same module with the same block, and wrong.
+  await write('card.ts', card('number'));
+  await assert.rejects(build(root, {}), /Type 'string' is not assignable to type 'number'/);
+  await write('card.ts', card('string'));
+  await build(root, {});
 });
 
 test('a build warns about content that misses its slot by the slots the component has now', async () => {
