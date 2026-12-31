@@ -26,6 +26,8 @@
 //          [--runs 5] [--warmup 1] [--edits 10] [--edit-warmup 2] [--max-load 4]
 //          [--out results/<name>.json]
 
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -125,6 +127,35 @@ const stubProxy = (app) => (app.stub ? app.stub.proxy.map((p) => ({path: p, targ
 
 // ---------------------------------------------------------------------------------------------
 
+/** Waits until the server's process has done next to nothing for 4 s, which is after its first type-check. */
+async function untilIdle(root, t0) {
+  const stat = (pid) => {
+    try {
+      const f = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /, '').split(' ');
+      return {ppid: +f[1], own: (+f[11] + +f[12]) * 10, children: (+f[13] + +f[14]) * 10, rss: +f[21] * 4096};
+    } catch {
+      return null;
+    }
+  };
+  const tree = () => {
+    const all = new Map(fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map((pid) => [+pid, stat(pid)]).filter(([, s]) => s));
+    const inside = (pid) => pid === root || (all.has(pid) && all.get(pid).ppid > 1 && inside(all.get(pid).ppid));
+    return [...all].filter(([pid]) => inside(pid));
+  };
+  let last = {cpu: -1, at: Date.now()};
+  const limit = Date.now() + 90_000;
+  for (;;) {
+    const now = tree();
+    const cpu = now.reduce((sum, [, s]) => sum + s.own, 0);
+    if (Math.abs(cpu - last.cpu) > 60) last = {cpu, at: Date.now()};
+    if (Date.now() - last.at > 4000 || Date.now() > limit) {
+      const server = now.map(([, s]) => s).sort((a, b) => b.rss - a.rss)[0];
+      return {at: last.at - t0, cpu: server.own, children: server.children, rss: server.rss};
+    }
+    await sleep(250);
+  }
+}
+
 /** One dev-server start: process spawn to first contentful paint of the rendered app. */
 async function devStart(app, tool) {
   const load = await waitForQuiet(MAX_LOAD);
@@ -140,6 +171,7 @@ async function devStart(app, tool) {
     // The page has rendered and settled: what the dev server holds now is what it holds while
     // you work, before any edit.
     const settled = await memory.sample();
+    const checked = await untilIdle(proc.child.pid, t0);
     const {peak} = memory.stop();
     const sample = {
       fcp: opened.fcpAt - t0,
@@ -150,6 +182,7 @@ async function devStart(app, tool) {
       documents: opened.documents(),
       memory: {peak: peak.rss, peakProcesses: peak.processes, settled: settled.rss, settledProcesses: settled.processes},
       load,
+      checked,
     };
     await opened.context.close();
     return {sample, errors};
@@ -162,6 +195,9 @@ async function devStart(app, tool) {
 }
 
 async function devSeries(app, active, metric) {
+  const ours = active.find((tool) => tool.id === 'ngp');
+  if (ours) await abDevSeries(app, ours, metric);
+  active = [];
   const samples = new Map(active.map((t) => [t.id, []]));
   const failed = new Map();
   if (metric === 'dev-warm') {
@@ -472,7 +508,87 @@ async function testSeries(app, active, metric) {
 
 // ---------------------------------------------------------------------------------------------
 
+// THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
+// with nothing changed, then with one template changed.
+const AB = ['before', 'after'];
+const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
+function abPrepare() {
+  for (const id of AB) {
+    fs.rmSync(path.join(PLUGIN, 'src'), {recursive: true});
+    fs.cpSync(path.join(import.meta.dirname, 'ab', id, 'src'), path.join(PLUGIN, 'src'), {recursive: true});
+    fs.rmSync(path.join(PLUGIN, 'dist'), {recursive: true, force: true});
+    execFileSync('pnpm', ['exec', 'tsc', '-p', 'tsconfig.json'], {cwd: PLUGIN, stdio: 'inherit'});
+    fs.rmSync(path.join(PLUGIN, `dist-${id}`), {recursive: true, force: true});
+    fs.renameSync(path.join(PLUGIN, 'dist'), path.join(PLUGIN, `dist-${id}`));
+  }
+}
+function abHash(dir) {
+  const hash = createHash('sha256');
+  const files = fs.readdirSync(dir, {recursive: true, withFileTypes: true}).filter((entry) => entry.isFile());
+  for (const file of files.map((entry) => path.join(entry.parentPath, entry.name)).sort()) {
+    hash.update(path.relative(dir, file)).update(fs.readFileSync(file));
+  }
+  return `${files.length} files ${hash.digest('hex').slice(0, 8)}`;
+}
+async function abSeries(app, tool) {
+  abPrepare();
+  const samples = new Map(AB.flatMap((id) => ['full', 'again', 'edited'].map((kind) => [`${id} ${kind}`, []])));
+  for (let round = 0; round < WARMUP + RUNS; round++) {
+    for (let i = 0; i < AB.length; i++) {
+      const id = AB[(i + round) % AB.length];
+      fs.rmSync(path.join(PLUGIN, 'dist'), {recursive: true, force: true});
+      fs.cpSync(path.join(PLUGIN, `dist-${id}`), path.join(PLUGIN, 'dist'), {recursive: true});
+      rmCaches(tool, app);
+      const template = path.join(app.dir, app.template);
+      const original = fs.readFileSync(template, 'utf8');
+      for (const kind of ['full', 'again', 'edited']) {
+        if (kind === 'edited') fs.writeFileSync(template, `${original}
+<p>bench-mark-${round}</p>
+`);
+        fs.rmSync(tool.outDir(app), {recursive: true, force: true});
+        let memory;
+        const r = await run(tool.build(app), app.dir, (proc) => (memory = sampleMemory(proc.child.pid)));
+        const {peak} = memory.stop();
+        if (round >= WARMUP && r.code === 0) samples.get(`${id} ${kind}`).push({ms: r.ms, rss: peak.rss});
+        console.log(`  AB ${app.id} ${id} ${kind} #${round}: ${fmt(r.ms)} ${mb(peak.rss)} exit ${r.code} ${fs.existsSync(tool.outDir(app)) ? abHash(tool.outDir(app)) : 'no output'}`);
+        if (r.code !== 0) console.log(`FAILED ${r.output.slice(0, 6000)}`);
+      }
+      fs.writeFileSync(template, original);
+    }
+  }
+  const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
+  for (const [id, list] of samples) {
+    console.log(`AB ${app.id.padEnd(20)} ${id.padEnd(14)} ${(median(list.map((s) => s.ms)) / 1000).toFixed(2)} s (${list.map((s) => (s.ms / 1000).toFixed(2)).join(' ')})  ${mb(median(list.map((s) => s.rss)))}`);
+  }
+}
+
+const abUse = (id) => {
+  fs.rmSync(path.join(PLUGIN, 'dist'), {recursive: true, force: true});
+  fs.cpSync(path.join(PLUGIN, `dist-${id}`), path.join(PLUGIN, 'dist'), {recursive: true});
+};
+async function abDevSeries(app, tool, metric) {
+  abPrepare();
+  const samples = new Map(AB.map((id) => [id, []]));
+  // Each version keeps a cache of its own, so a restart finds what its last start left.
+  for (let round = metric === 'dev-warm' ? -1 : 0; round < WARMUP + RUNS; round++) {
+    for (let i = 0; i < AB.length; i++) {
+      const id = AB[(i + round + AB.length) % AB.length];
+      abUse(id);
+      if (metric === 'dev-cold') rmCaches(tool, app);
+      const {sample, errors} = await devStart(app, tool);
+      console.log(`  AB ${app.id} ${id} ${metric} #${round}: ${sample ? `${fmt(sample.fcp)} ${mb(sample.memory.settled)}, idle at ${fmt(sample.checked.at)} cpu ${fmt(sample.checked.cpu)} ${mb(sample.checked.rss)}` : ''} ${errors.join(' ').slice(0, 1500)}`);
+      if (round >= WARMUP && sample && !errors.length) samples.get(id).push(sample);
+    }
+  }
+  const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
+  for (const [id, list] of samples) {
+    if (list.length) console.log(`AB ${app.id.padEnd(20)} ${metric} ${id.padEnd(8)} ${(median(list.map((s) => s.fcp)) / 1000).toFixed(2)} s (${list.map((s) => (s.fcp / 1000).toFixed(2)).join(' ')})  ${mb(median(list.map((s) => s.memory.settled)))} settled, checked: idle at ${fmt(median(list.map((s) => s.checked.at)))} cpu ${fmt(median(list.map((s) => s.checked.cpu)))} ${mb(median(list.map((s) => s.checked.rss)))}`);
+  }
+}
+
 async function buildSeries(app, active) {
+  if (active.some((tool) => tool.id === 'ngp')) await abSeries(app, active.find((tool) => tool.id === 'ngp'));
+  active = active.filter((tool) => tool.id === 'none');
   const samples = new Map(active.map((t) => [t.id, []]));
   const failed = new Map();
   for (let round = 0; round < WARMUP + RUNS; round++) {
@@ -580,7 +696,15 @@ try {
           return false;
         });
         if (metric === 'dev-cold' || metric === 'dev-warm') await devSeries(app, runnable, metric);
-        else if (metric === 'edit') for (const tool of runnable) await editSeries(app, tool);
+        else if (metric === 'edit') {
+          const ours = runnable.find((tool) => tool.id === 'ngp');
+          if (ours) abPrepare();
+          for (const id of ours ? [...AB, ...AB] : []) {
+            abUse(id);
+            console.log(`AB edits ${app.id} ${id}`);
+            await editSeries(app, ours);
+          }
+        }
         else if (metric === 'build') await buildSeries(app, runnable);
         else if (metric === 'typecheck') for (const tool of runnable) await typecheckSeries(app, tool);
         else if (metric.startsWith('test-')) await testSeries(app, runnable, metric);
