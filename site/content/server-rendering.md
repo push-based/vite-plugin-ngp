@@ -86,6 +86,8 @@ To keep the server somewhere else, name it: `ssr: {server: 'server/main.ts'}`. W
 | `dist/server/angular-app-manifest.mjs` | The route tree, and the HTML each page renders into |
 | `dist/server/angular-app-engine-manifest.mjs` | The base path and the allowed hosts |
 
+The files in your `public` folder go to `dist/client` only, as with the CLI, whose server reads them from there too. For a server that reads them from its own folder, set `environments: {ssr: {build: {copyPublicDir: true}}}` in your Vite config.
+
 Then the build prerenders. It loads the server bundle in a worker thread, finds the routes as the CLI does, calling `getPrerenderParams` for parameterized ones, and renders every `Prerender` route. Each page goes to `dist/client/<route>/index.html` and into the manifest, from which the engine serves it with an `ETag`. A route that fails to render fails the build, and so does a `Prerender` route with parameters but no `getPrerenderParams`, as in `ng build`. A parameter value `getPrerenderParams` didn't list is rendered on request, unless the route's `fallback` says otherwise.
 
 **Allowed hosts.** `AngularNodeAppEngine` answers a `Host` it doesn't know with 400, to stop server-side request forgery. The build allows `localhost`. List the hosts your server answers for in `ssr: {allowedHosts: ['example.com']}`, which takes the place of angular.json's `security.allowedHosts`, or in `NG_ALLOWED_HOSTS` when the server starts.
