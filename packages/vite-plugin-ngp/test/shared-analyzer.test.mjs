@@ -107,6 +107,8 @@ async function numbered(t, label, most) {
     edit: (name, content) => analyzer.updateFileContent([{filePath: file(name), content}]),
     plain: (name) => analyzer.getMetadataForFile(file(name)),
     metadata: (name) => declarations.metadata(analyzer, file(name)),
+    hash: (name) => declarations.hash(analyzer, file(name)),
+    hashed: (metadata) => declarations.hashed(metadata),
   };
 }
 
@@ -123,6 +125,30 @@ test('files get one object for a declaration that is equal, and the metadata the
   assert.ok(first.length >= 2);
   first.forEach((declaration, index) => assert.equal(declaration, again[index]));
   assert.equal(metadata('no-such-file.ts'), plain('no-such-file.ts') ?? null);
+});
+
+test('metadata hashed on the engine’s threads is the same, and can be read once', async (t) => {
+  const {plain, metadata, hash, hashed, edit} = await numbered(t, 'declarations-hashed');
+  const names = ['page.ts', 'card.ts', 'app.ts', 'card.module.ts', 'page.ts'];
+  const waiting = await Promise.all(names.map(hash));
+  // Before any of those is read, so this one hands out what they have too.
+  const first = scopeOf(metadata('page.ts'));
+  const answers = waiting.map(hashed);
+  answers.forEach((answer, index) => assert.equal(written(answer), written(plain(names[index])), names[index]));
+  scopeOf(answers[0]).forEach((declaration, index) => assert.equal(declaration, first[index]));
+  assert.equal(hashed(waiting[0]), null);
+  assert.equal(await hash('no-such-file.ts'), null);
+
+  edit('card.ts', MODULE_APP['src/card.ts'].replace('app-card', 'app-panel'));
+  assert.equal(written(hashed(await hash('page.ts'))), written(plain('page.ts')));
+});
+
+test('metadata hashed before the declarations were let go of is asked for again', async (t) => {
+  const {plain, metadata, hash, hashed} = await numbered(t, 'declarations-hashed-most', 1);
+  const waiting = await hash('page.ts');
+  metadata('card.ts');
+  assert.equal(hashed(waiting), null);
+  assert.equal(written(hashed(await hash('page.ts'))), written(plain('page.ts')));
 });
 
 test('the JSON of a scope changes when a declaration in it does', async (t) => {
