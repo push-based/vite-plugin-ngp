@@ -111,10 +111,10 @@ importers:
         version: 5.3.0
       rolldown-plugin-dts:
         specifier: 0.30.5
-        version: 0.30.5(rolldown@1.2.14)(tsrs@0.16.0-ts7.1.0-dev.20260929)(typescript@6.0.3)
+        version: 0.30.5(rolldown@1.2.14)(tsrs@7.1.0)(typescript@6.0.3)
       tsrs:
-        specifier: 0.16.0-ts7.1.0-dev.20260929
-        version: 0.16.0-ts7.1.0-dev.20260929
+        specifier: 7.1.0
+        version: 7.1.0
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -1775,35 +1775,53 @@ packages:
     resolution: {integrity: sha512-fCTuZK4QBa+39Oz9l4OGfJfz+GpwCp3AqO7Zch3to99xHPgstVsRFpeQ8LNd2o1Gv8raL2mCFwiaHh7bFSp5DQ==}
     engines: {node: '>=22'}
 
-  '@tsrs/darwin-arm64@0.16.0-ts7.1.0-dev.20260929':
-    resolution: {integrity: sha512-9e7ZeELv0Fq06PL7xr0w7jeU45cd2UcDAejH3uloTPD37Vm6h099u/hAj90CPbY88ky15eXCiKE5hJzqvSvCBA==}
+  '@tsrs/darwin-arm64@7.1.0':
+    resolution: {integrity: sha512-n+Wyajwi6dKXjlyUS7Qh3LVUbJTgUEi1y6C+/s0hMt+zzq/E5F0gtqC8WhUHbxhJeYFR7XFD3TzZVO/hC6n3Qg==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@tsrs/linux-arm64-gnu@0.16.0-ts7.1.0-dev.20260929':
-    resolution: {integrity: sha512-+pWQ4gnuIVeDJsUYKxwRuSF9smST209Srto2B0LrCwnomgbMHENB7hzN+kAOe+HGWvmss9sjoQiwNHME3C9nNA==}
+  '@tsrs/darwin-x64@7.1.0':
+    resolution: {integrity: sha512-wN2Rc18yxrbfIg6GEultdmr7pGNlQYFUElk/5vpqJ0lhfjgb0oUhKHlucjLkDlhP85KoNuU6ZhSBTAyi5qQB4g==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@tsrs/linux-arm64-gnu@7.1.0':
+    resolution: {integrity: sha512-/Ej76GLto1RIHJsQIKnkCqis0aIVi6BK0Y5WE+ZOAXCTlHiOOZFoQJP4BelIF5hM3wcO430xw/SkemjiuILPJw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [linux]
 
-  '@tsrs/linux-arm64-musl@0.16.0-ts7.1.0-dev.20260929':
-    resolution: {integrity: sha512-T2whHu5XbgEAnre71GVHBavdypwZu4tD/vEZDWTctfKrQ2LDbtt5QTbWhxN1SOkNS9i8EqWYaRUKQEDPjFntZg==}
+  '@tsrs/linux-arm64-musl@7.1.0':
+    resolution: {integrity: sha512-ZK48+7ARSUJUQyEXZIPZb0lEYJa8sBkKOMzQybIxZg64yjFTvGomKb66n8dOJ+lywCm74J7SpJ3YxeZ5JTdqxA==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [linux]
 
-  '@tsrs/linux-x64-gnu@0.16.0-ts7.1.0-dev.20260929':
-    resolution: {integrity: sha512-hPsRzR/oG4+wQwiCFSLM7Vct70yO1C4mHjDebEUAqyzyVlhRzZsqJVDpy+xYVyB1eebDD9VJ+c5UEzA2PuKDiw==}
+  '@tsrs/linux-x64-gnu@7.1.0':
+    resolution: {integrity: sha512-V7kG7ZCcySzxBL5pGMbUhJjCkKvWqWLsnLijMHaaXMxTRl233RS2uezDWQEQPfn+fBtPSXDMCDmifLVh9G0Tvg==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [linux]
 
-  '@tsrs/linux-x64-musl@0.16.0-ts7.1.0-dev.20260929':
-    resolution: {integrity: sha512-oW49ztnYwI0uOc/Yf8PCcXqAaVlkbvYJByLcz3u1cT2I7R8D649jDdegHWrqDfPPCa9yM7Q7WdNKstZIaQCjeg==}
+  '@tsrs/linux-x64-musl@7.1.0':
+    resolution: {integrity: sha512-dWMDccdQ+/IRiwZ11dveCcTPSxAD+p97y8cYwa8gzolhITRUonSZeiHSZV5mTaCZ80yimL3BWWPjnAyMctFTrA==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [linux]
+
+  '@tsrs/win32-arm64@7.1.0':
+    resolution: {integrity: sha512-FNWE/8OiAMT/319tn12G2hPGETL9oVcJcK7E6KZg2JcQIntRaqrlhWgcSB3TRlYNN2WVqcTZPzKT3LCF/qfYPg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@tsrs/win32-x64@7.1.0':
+    resolution: {integrity: sha512-t8CVwCVu05ytGwcYdUv488VlPK/bOIiyO/6M/HCXVrW6vB/g8Yu2V82tpiqDzrOwb3C3BcCkEHTcIUFJfvgnKQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [win32]
 
   '@tybys/wasm-util@0.9.0':
     resolution: {integrity: sha512-6+7nlbMVX/PVDCwaIQ8nTOPveOcFLSt8GcXdx8hD0bt39uWxYT88uXzqTd4fTvqta7oeUJqudepapKNt2DYJFw==}
@@ -3462,8 +3480,8 @@ packages:
   tslib@2.8.1:
     resolution: {integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==}
 
-  tsrs@0.16.0-ts7.1.0-dev.20260929:
-    resolution: {integrity: sha512-/SfYc9iIH353Fj1evYYtiRWbz+/+ieYhlHuu2A3iDvA2DLjzlV1vKMzyh2eXuACPNsmFI2hc3w9EPPx6B+E8OA==}
+  tsrs@7.1.0:
+    resolution: {integrity: sha512-6jCusprYTL125HEU/mbIkbNgGSz7WUCS5Hc6hWdRMffyNhJLOp/C0g83wl6To6woL+zIc7PKpHbMWSkQU+1DFA==}
     engines: {node: '>=16.20.0'}
     hasBin: true
 
@@ -5277,19 +5295,28 @@ snapshots:
 
   '@simple-libs/stream-utils@2.0.0': {}
 
-  '@tsrs/darwin-arm64@0.16.0-ts7.1.0-dev.20260929':
+  '@tsrs/darwin-arm64@7.1.0':
     optional: true
 
-  '@tsrs/linux-arm64-gnu@0.16.0-ts7.1.0-dev.20260929':
+  '@tsrs/darwin-x64@7.1.0':
     optional: true
 
-  '@tsrs/linux-arm64-musl@0.16.0-ts7.1.0-dev.20260929':
+  '@tsrs/linux-arm64-gnu@7.1.0':
     optional: true
 
-  '@tsrs/linux-x64-gnu@0.16.0-ts7.1.0-dev.20260929':
+  '@tsrs/linux-arm64-musl@7.1.0':
     optional: true
 
-  '@tsrs/linux-x64-musl@0.16.0-ts7.1.0-dev.20260929':
+  '@tsrs/linux-x64-gnu@7.1.0':
+    optional: true
+
+  '@tsrs/linux-x64-musl@7.1.0':
+    optional: true
+
+  '@tsrs/win32-arm64@7.1.0':
+    optional: true
+
+  '@tsrs/win32-x64@7.1.0':
     optional: true
 
   '@tybys/wasm-util@0.9.0':
@@ -6723,7 +6750,7 @@ snapshots:
       onetime: 5.1.2
       signal-exit: 3.0.7
 
-  rolldown-plugin-dts@0.30.5(rolldown@1.2.14)(tsrs@0.16.0-ts7.1.0-dev.20260929)(typescript@6.0.3):
+  rolldown-plugin-dts@0.30.5(rolldown@1.2.14)(tsrs@7.1.0)(typescript@6.0.3):
     dependencies:
       dts-resolver: 3.0.0
       get-tsconfig: 5.0.0-beta.7
@@ -6731,7 +6758,7 @@ snapshots:
       rolldown: 1.2.14
       yuku: 0.30.2
     optionalDependencies:
-      tsrs: 0.16.0-ts7.1.0-dev.20260929
+      tsrs: 7.1.0
       typescript: 6.0.3
     transitivePeerDependencies:
       - '@yuku-toolchain/wasm'
@@ -6996,13 +7023,16 @@ snapshots:
 
   tslib@2.8.1: {}
 
-  tsrs@0.16.0-ts7.1.0-dev.20260929:
+  tsrs@7.1.0:
     optionalDependencies:
-      '@tsrs/darwin-arm64': 0.16.0-ts7.1.0-dev.20260929
-      '@tsrs/linux-arm64-gnu': 0.16.0-ts7.1.0-dev.20260929
-      '@tsrs/linux-arm64-musl': 0.16.0-ts7.1.0-dev.20260929
-      '@tsrs/linux-x64-gnu': 0.16.0-ts7.1.0-dev.20260929
-      '@tsrs/linux-x64-musl': 0.16.0-ts7.1.0-dev.20260929
+      '@tsrs/darwin-arm64': 7.1.0
+      '@tsrs/darwin-x64': 7.1.0
+      '@tsrs/linux-arm64-gnu': 7.1.0
+      '@tsrs/linux-arm64-musl': 7.1.0
+      '@tsrs/linux-x64-gnu': 7.1.0
+      '@tsrs/linux-x64-musl': 7.1.0
+      '@tsrs/win32-arm64': 7.1.0
+      '@tsrs/win32-x64': 7.1.0
 
   type-is@2.1.0:
     dependencies:

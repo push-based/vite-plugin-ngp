@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 31 December 2026
 
+### Type-checking
+
+- If you set `typeChecker: 'tsrs'`, update tsrs to 7.1.0 or newer: `npm install -D tsrs@latest`. The preview we tested with until now could report a type error in correct code on a busy machine, now and then, and fail the build. The plugin's tests run on 7.1.0. It also has binaries for Intel Macs and Windows, which the previews didn't. [Checking with tsrs](type-checking#a-preview-of-tsrs-can-report-false-errors)
+
 ### Fixes
 
 - `vite build` no longer hangs when another plugin changes a TypeScript file's code before this plugin compiles it. In an app of more than about a hundred files the build could stop for good, with no error and no processor use: on OpenProject's frontend, 11 of 40 builds on GitHub's runners did. It's in 22.3.1 to 22.3.6, and in 22.4.0-next.2.1 to 22.4.0-next.2.7. [How it works](how-it-works)
