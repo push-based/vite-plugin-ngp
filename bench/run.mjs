@@ -185,6 +185,8 @@ async function devStart(app, tool) {
       checked,
     };
     await opened.context.close();
+    for (const line of proc.output().split('\n')) if (line.includes('DBG')) console.log(`    ${line.slice(line.indexOf('DBG'))}`);
+    console.log(`    DBG documents ${sample.documents} first paint ${sample.firstPaint} processes ${settled.processes}`);
     return {sample, errors};
   } catch (e) {
     return {sample: null, errors: [`${e.message}\n${proc.output().slice(-3000)}`]};
@@ -510,7 +512,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['before', 'after'];
+const AB = ['before', 'raced', 'lazy'];
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
 function abPrepare() {
   for (const id of AB) {

@@ -83,13 +83,15 @@ class Threads {
     while (this.waiting) {
       await this.waiting;
     }
-    const work = start().finally(() => this.working.delete(work));
+    D.req++; D.now++; D.most = Math.max(D.most, D.now);
+    const work = start().finally(() => (D.now--, this.working.delete(work)));
     this.working.add(work);
     return work;
   }
 
   /** Makes the edit at once when nothing is under way. */
   edit<T>(make: () => Promise<T>): Promise<T> {
+    D.edits++;
     if (!this.waiting && this.working.size === 0) {
       return make();
     }
@@ -106,6 +108,17 @@ class Threads {
     return made;
   }
 }
+
+const D: any = ((globalThis as any).__d ??= {req: 0, now: 0, most: 0, entry: 0, edits: 0, closures: 0});
+const T0 = performance.now();
+let lastLine = '';
+setInterval(() => {
+  const m = process.memoryUsage();
+  const mb = (n: number) => Math.round(n / 1e6);
+  const line = `rss ${mb(m.rss)} heap ${mb(m.heapUsed)}/${mb(m.heapTotal)} ext ${mb(m.external)} ${JSON.stringify(D)}`;
+  if (line !== lastLine) process.stderr.write(`DBG ${((performance.now() - T0) / 1000).toFixed(1)} ${line}\n`);
+  lastLine = line;
+}, 1000).unref();
 
 /** Few, since an edit waits for them, and so do a page's requests while Node's thread looks each up. */
 const FILES_AT_ONCE = 10;
@@ -129,7 +142,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
   const prepared = new Map<string, HashedMetadata>();
   /** Makes the current entry points the analyzer's, at once. Resolves to the files that makes stale. */
   const setEntryPoints = async (): Promise<string[]> => {
-    prepared.clear();
+    prepared.clear(); D.entry++;
     const files = program.entryPoints();
     return files ? analyzer.setEntryPoints(files) : [];
   };
