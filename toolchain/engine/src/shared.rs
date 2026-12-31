@@ -246,6 +246,7 @@ impl SharedAnalyzer {
         let (deferred, promise) = env.create_deferred()?;
         std::thread::spawn(move || {
             drop(shared);
+            crate::memory::give_back();
             deferred.resolve(|_| Ok(()));
         });
         Ok(promise)

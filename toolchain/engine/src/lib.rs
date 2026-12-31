@@ -5,6 +5,7 @@
 //! same tsconfig and edits, which is never asked for an analysis and so holds next to nothing.
 
 mod cached_fs;
+mod memory;
 mod program;
 mod record;
 mod scopes;
