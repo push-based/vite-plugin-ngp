@@ -491,11 +491,10 @@ async function abSeries(app, tool) {
       const env = {...AB[id], ...(round < WARMUP ? {DEBUG: 'vite-plugin-ngp'} : {})};
       rmCaches(tool, app);
       fs.rmSync(tool.outDir(app), {recursive: true, force: true});
-      Object.assign(process.env, env);
+      const command = tool.build(app);
       let memory;
-      const r = await run(tool.build(app), app.dir, (proc) => (memory = sampleMemory(proc.child.pid)));
+      const r = await run({...command, env: {...command.env, ...env}}, app.dir, (proc) => (memory = sampleMemory(proc.child.pid)));
       const {peak} = memory.stop();
-      for (const key of Object.keys(env)) delete process.env[key];
       const js = bundleSizes(tool.outDir(app)).total.js.raw;
       if (round < WARMUP) console.log(r.output.split('\n').filter((line) => /vite-plugin-ngp ahead|built in|type-check/.test(line)).join('\n'));
       else samples.get(id).push({ms: r.ms, rss: peak.rss});
