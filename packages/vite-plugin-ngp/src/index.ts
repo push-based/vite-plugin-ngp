@@ -49,6 +49,7 @@ import type {LibraryOptions} from './library.js';
 import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
 import {LINKER_MARKER, linkerKey, withoutSourceMapComment} from './linker-filter.js';
 import type {LinkHookOptions} from './link-hook.js';
+import {keptPageStyles} from './kept-page-styles.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
 import {fetchInvalidated, importForPage, serverEditsPlugin} from './server-edits.js';
@@ -291,6 +292,10 @@ interface CompilerApi extends StylesPluginContext {
   entries(): string[];
   /** The output cache, in builds and under Vitest with the `cache` option on. Null otherwise. */
   cache(): OutputCache | null;
+  /** A dev server's requests and compiles. */
+  activity: ServerActivity;
+  /** What another plugin does to a file follows from this, as far as it can be told. */
+  setup(): string;
   /** A dev server's: see start-threads.ts. */
   startThreads: StartThreads;
   /** Has this environment's build take its modules from the program others use too. */
@@ -464,6 +469,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     ...(assets ? [assets] : []),
     stylesPlugin(compiler.api),
     stylesheetImportsPlugin(compiler.api),
+    ...(isVitest() ? [] : [keptPageStyles({cache: compiler.api.cache, activity: compiler.api.activity, identity: compiler.api.setup})]),
     bundledDevPlugin(compiler.api, compiler.api.linked),
     linkerPlugin(compiler.api, jitCompat),
     ...optimizerPlugin(compiler.api),
@@ -1344,6 +1350,8 @@ function compilerPlugin(
       },
       entries: () => entries,
       cache: () => cache,
+      activity,
+      setup,
       startThreads,
       async componentStyles(file) {
         const build = builds.get('client') ?? builds.get('server');
@@ -1564,6 +1572,9 @@ function compilerPlugin(
           abort: () => checker?.abort(),
           overlay: typeCheckOverlay,
         });
+      } else {
+        // What waits for a quiet server has to know of the requests all the same.
+        server.middlewares.use(activity.middleware);
       }
       // Runs after Vite's own middlewares, once its SPA fallback has rewritten a page request to
       // /index.html, and before Vite would serve that file as it is.
