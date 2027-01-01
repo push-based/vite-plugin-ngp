@@ -2162,3 +2162,15 @@ It also makes the spinner of two apps come later after a restart, bitwarden's by
 **Cost.** One more small entry in the cache. The included files aren't kept, so the type check still starts the process, once the page is there. An `extends` that TypeScript follows differently with the same files would be missed, which is why the key holds TypeScript's version.
 
 **Revisit when** the analyzer hands out the options it reads from the tsconfig.
+
+## 169. Put a component's stylesheet URLs in with the compile
+
+*1 January 2027. Changes one part of [32](#32-send-stylesheets-through-vites-css-pipeline-as-links-in-dev-and-inlined-in-builds).*
+
+**Decision.** In the dev server, the transform that compiles a component also replaces the stylesheet paths that ngp prints with their URLs, and moves the columns of ngp's source map by what that changed ([`rewriteToUrls`](../packages/vite-plugin-ngp/src/styles.ts)). Decision 32 did it in a transform of its own, after Vite's oxc step. Builds and Vitest still do.
+
+**Why.** A transform of its own needs a source map of its own. For each component of a page, the plugin made one that maps every word, and Vite combined it with the ones before. ngp prints the paths itself, so nothing has to run in between. On GitHub runners with 4 cores, a restarted server shows kavita's app 5% sooner, paperless-ngx's 8%, and the other four within 2%. A cold start of five of them is 1 to 4% sooner, and bitwarden is level in both ([run 53105899340](https://github.com/push-based/vite-plugin-ngp/actions/runs/53105899340)).
+
+**Cost.** The plugin reads and writes the column numbers in a source map itself, in about 90 lines. The [test](../packages/vite-plugin-ngp/test/stylesheet-map.test.mjs) compares the result with what `magic-string` and `@jridgewell/remapping` make of the same change. A plugin that transforms TypeScript between ngp and oxc now sees URLs and not paths.
+
+**Revisit when** ngp takes the URLs as an input.
