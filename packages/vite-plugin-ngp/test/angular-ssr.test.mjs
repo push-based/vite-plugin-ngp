@@ -429,7 +429,12 @@ test('the files the kept routes came from are the same after an edit to a page',
     assert.equal((await page(base, '/user/1')).text, 'user 1');
     await replaceIn(user, '>user {{', '>person {{');
     await pageSays(base, '/user/1', 'person 1');
-    await delay(4000);
+    // They're kept once the server is idle. A save that the watcher reports again, as it can on a busy
+    // machine, leaves that to the next page.
+    for (let tries = 0; tries < 5 && !(await keptRoutes(root)); tries++) {
+      await page(base, '/user/1');
+      await delay(4000);
+    }
   } finally {
     await server.close();
   }

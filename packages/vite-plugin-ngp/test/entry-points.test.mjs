@@ -77,7 +77,8 @@ async function app(t, config, files = APP) {
   t.after(() => {
     few.close();
     whole.close();
-    fs.rmSync(root, {recursive: true});
+    // The engine may be writing its record.
+    fs.rmSync(root, {recursive: true, maxRetries: 5, retryDelay: 50});
   });
   const sources = () => fs.globSync('{src,libs}/**/*.ts', {cwd: root}).map(path.normalize).sort();
   const outputs = async (compiler, checksFirst = false) => {
