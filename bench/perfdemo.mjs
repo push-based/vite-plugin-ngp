@@ -199,7 +199,7 @@ if (watch) {
       const from = output.length;
       for (let length = from, at = performance.now(), end = 0; ; await sleep(20)) {
         if (output.length !== length) { length = output.length; at = performance.now(); if (/built in/.test(output.slice(from))) end ||= at; }
-        if (child.exitCode !== null || /error/i.test(output.slice(from)) || performance.now() - t > 300_000) { log(output.slice(-3000)); process.exit(1); }
+        if (child.exitCode !== null || /Build failed|error during/i.test(output.slice(from)) || performance.now() - t > 300_000) { log(output.slice(-3000)); process.exit(1); }
         if (end && performance.now() - at > 5000) return (end - t) / 1000;
       }
     };

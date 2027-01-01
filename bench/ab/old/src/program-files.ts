@@ -254,6 +254,11 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
   const threads = new Threads();
   /** The last closures of the whole program. */
   let closures = first ?? Promise.resolve(null);
+  /**
+   * The last question about them. One waits for the other: the engine says what changed since the
+   * closures it made last, and its threads can make them in another order than they were asked for.
+   */
+  let question: Promise<unknown> = closures;
   // ngp's class around the engine's `Analyzer`, which it keeps in a field that's private to its types.
   const engine = (analyzer as {analyzer?: object}).analyzer;
   const isShared = binding.SharedAnalyzer !== undefined && engine instanceof binding.SharedAnalyzer;
@@ -308,12 +313,16 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       ? {
           async closures(isThorough = false) {
             await ready;
-            const changed = isThorough ? null : await program.changedClosures?.();
-            if (!changed) {
-              closures = closuresOf(program);
-            }
-            const all = await closures;
-            return all && lookUp(changed ? hashesOf(changed) : new Map(), all);
+            const answer = question.then(async () => {
+              const changed = isThorough ? null : await program.changedClosures?.();
+              if (!changed) {
+                closures = closuresOf(program);
+              }
+              const all = await closures;
+              return all && lookUp(changed ? hashesOf(changed) : new Map(), all);
+            });
+            question = answer.catch(() => {});
+            return answer;
           },
           async hashFiles(files: string[], unlessSince: number | null) {
             const hashes = files.length > 0 ? await binding.hashFiles!(files, unlessSince) : Buffer.alloc(0);
