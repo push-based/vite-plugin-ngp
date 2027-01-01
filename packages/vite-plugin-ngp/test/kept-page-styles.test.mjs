@@ -108,9 +108,10 @@ function newApp(name) {
   return app;
 }
 
-/** Whether a cache entry has both stylesheets in it. */
+/** Whether a cache entry has both stylesheets in it. Vite moves its `deps` folders while it bundles packages. */
 function stored(dir) {
-  const files = fs.existsSync(dir) ? fs.readdirSync(dir, {recursive: true, withFileTypes: true}) : [];
+  const folders = fs.existsSync(dir) ? fs.readdirSync(dir, {withFileTypes: true}).filter((entry) => entry.isDirectory() && !entry.name.startsWith('deps')) : [];
+  const files = folders.flatMap(({name}) => fs.readdirSync(path.join(dir, name), {recursive: true, withFileTypes: true}));
   return files.some((entry) => {
     const content = entry.name.endsWith('.json') && entry.isFile() ? fs.readFileSync(path.join(entry.parentPath, entry.name), 'utf8') : '';
     return content.includes('"url":"/src/page.css?direct"') && content.includes('"url":"/src/imported.css"');
