@@ -2428,3 +2428,17 @@ A file's stamp in the program's record has its number on the disk and the time a
 **Checked.** The plugin's whole test suite ran on `windows-latest` for the first time ([run](https://github.com/push-based/vite-plugin-ngp/actions/runs/53212735687)). Of 752 tests, 692 passed, and the failures said nothing against the plugin or the engine. Most were tests that compared paths with `\` to paths with `/`, or read Vite's cache while it moved. They were changed and pass there now ([1](https://github.com/push-based/vite-plugin-ngp/actions/runs/53214924851), [2](https://github.com/push-based/vite-plugin-ngp/actions/runs/53216319690)). Reading them turned up one bug no test covers: a library's template on another drive than the app wasn't watched. 26 failures stay: 11 need the wasm engine, one a browser, ten compare what `ngp-generate` prints, and four of `convert`'s stop at a line ending or an absolute import path.
 
 **Revisit when** ngp's engine reads paths in Vite's spelling, which makes the translation unnecessary, or when Windows on arm64 gets an engine.
+
+## 186. Make only the closures again that an edit can change
+
+*2 January 2027. Adds to decisions [148](#148-keep-what-each-module-of-a-build-followed-from) and [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis).*
+
+**Decision.** The engine keeps the graph that the closures were made from, with what it worked out for each group of files that import each other. After an edit it starts at the edited file's group and goes on only to the groups whose answer differs ([closures.rs](../toolchain/engine/src/closures.rs)): up to what imports it, then down from any NgModule among those to the files it may declare. An edit that changes what a file imports, whether it names NgModule, or whether it can be declared has everything made again, as before.
+
+**Why.** After a restart, every edit that others can see, such as another value of a field, waits for the closures before the page is told to reload. In large-angular-vite-demo, with 26,000 files, that was most of the plugin's share of a class edit, and all of the difference to Analog's `fastCompile`, which tells the page without analyzing the edit first. On GitHub runners with 4 cores the page is now told 5 ms after the save instead of 31, and the edit shows after 486 ms instead of 509, sooner on each of five runners (medians of 150 edits, [run](https://github.com/push-based/vite-plugin-ngp/actions/runs/53216316473)). Analog's took 486 ms in the same run.
+
+**Cost.** The graph and its groups stay in memory. An edit to a file that most of the app imports takes as long as it did.
+
+**Checked.** A test makes 120 random edits to 24 files with cycles and NgModules, and compares each answer with one made from scratch. It fails when the graph isn't made again for a new import, and when a module's change isn't passed down.
+
+**Revisit when** a changed import is common enough in a class edit to matter.
