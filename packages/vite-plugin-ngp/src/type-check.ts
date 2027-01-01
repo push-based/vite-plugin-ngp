@@ -5,6 +5,7 @@ import {createRequire} from 'node:module';
 import * as path from 'node:path';
 import {readConfiguration} from '@angular/compiler-cli';
 import type {ViteDevServer} from 'vite';
+import {readSelection} from './entry-tsconfig.js';
 import {
   codeFrame,
   formatDiagnostic,
@@ -153,7 +154,9 @@ export class TypeChecker {
 
   private async writeConfig(blocks: string[]): Promise<void> {
     const fsRoot = path.parse(this.options.tsconfig).root;
-    const userRootDirs = (readConfiguration(this.options.tsconfig).options.rootDirs as string[] | undefined) ?? [];
+    const {options} = readConfiguration(this.options.tsconfig);
+    // A mistake in the tsconfig is the checker's to report: its own config extends that one.
+    const {files, include, exclude, paths} = readSelection(this.options.tsconfig);
     const config = {
       extends: this.options.tsconfig,
       compilerOptions: {
@@ -172,10 +175,15 @@ export class TypeChecker {
         tsBuildInfoFile: path.join(this.options.outDir, `tsconfig.${this.checker}.tsbuildinfo`),
         // The blocks live outside the app. With a narrower rootDir, TypeScript would reject them.
         rootDir: fsRoot,
-        rootDirs: [this.tcbDir, fsRoot, ...userRootDirs],
+        rootDirs: [this.tcbDir, fsRoot, ...((options.rootDirs as string[] | undefined) ?? [])],
+        ...paths,
       },
-      // `include` is inherited from the app's tsconfig, so the app's own sources are checked too.
-      files: blocks.sort(),
+      // The app's own sources are checked too. Its lists are restated, not inherited: the blocks would
+      // replace its `files`, an app with neither list would lose its default `include`, and a
+      // `${configDir}` in one would mean this config's folder.
+      files: [...files, ...blocks.sort()],
+      include,
+      exclude,
     };
     await fs.mkdir(this.options.outDir, {recursive: true});
     await fs.writeFile(this.configFile, JSON.stringify(config, null, 2) + '\n');

@@ -1774,3 +1774,15 @@ The config says almost nothing, because the library build reads `ng-package.json
 **Cost.** One question to the analyzer per such component and edit. There are none in an app that compiles. Under Vitest, a component that only a TestBed declares counts as one, and its answer is there already unless the edit changed it.
 
 **Revisit when** ngp reports them itself: take `nowDeclared` out and run the test in remote-scopes.test.mjs.
+
+## 183. Restate what the app's tsconfig selects in every tsconfig the plugin writes
+
+*1 January 2027. 166 to 182 are taken by an open pull request.*
+
+**Decision.** The type check's tsconfig, the one a library build is checked with and the analyzer's get `files`, `include` and `exclude` as absolute paths, the way TypeScript resolves them from the app's tsconfig (`readSelection`, [entry-tsconfig.ts](../packages/vite-plugin-ngp/src/entry-tsconfig.ts)). They also get `typeRoots`, and `paths` when one of its targets is absolute, which is how TypeScript hands out a `${configDir}`. This extends what the fix for #177 did for `entryOnlyTsconfig: false`. Only the analyzer's `files` differ: with `entryOnlyTsconfig` they're still the entries alone.
+
+**Why.** Each generated config extends the app's, and inheriting isn't the same as being in its place. Its own `files`, the type-check blocks, replaced the app's. So with `"files": ["src/main.ts"]`, as the Angular CLI and Nx wrote for years, a type error in `main.ts` passed `vite build`. The default `include` of an app with neither list isn't inherited at all. And `${configDir}` means the folder of the last config in the chain, which is Vite's cache directory for a generated one. There, an alias led nowhere, so its component failed with NG8001.
+
+**Cost.** Apps in these three cases can get type errors they didn't see before. TypeScript parses the tsconfig once more per check, without searching the disk for `include`. `paths` with an absolute target are written out in full. A `${configDir}` in an option the plugin doesn't know of would still go wrong; `rootDirs` is covered in the check alone.
+
+**Revisit when** Angular's or TypeScript's CLI can take extra files next to a tsconfig.

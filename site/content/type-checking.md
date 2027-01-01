@@ -33,7 +33,7 @@ The same things `ng build` checks:
 - Your TypeScript, with your tsconfig's options, including `strict` and `noUnusedLocals`.
 - Every component's template, with your `strictTemplates` setting: bindings, inputs, outputs, pipes, control flow and host bindings.
 
-It checks every `.ts` file your tsconfig includes, not just the pages you've opened. An error in a lazy route you haven't visited still shows up.
+It checks every `.ts` file your tsconfig selects, through `files` or `include` and in the configs it extends, and what those import. That's not just the pages you've opened. An error in a lazy route you haven't visited still shows up.
 
 Turn it off with [`typeCheck: false`](configuration). It's also off by default when Vitest runs the plugin.
 

@@ -33,6 +33,13 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - A library build with `sass-embedded` exits. It wrote the whole package and then hung when a component with Sass was imported only for its type: that component was compiled after Vite had closed its Sass compiler, which started another that nothing closed. [Building a library](libraries#styles)
 - `vite build --watch` of a library builds again when you edit a file that's only imported for its types. Nothing watched it, so the package kept the old declaration until the next save of another file. [Watch mode](libraries#watch-mode)
 - On Windows, an app with `ssr` no longer fails now and then with `EPERM: operation not permitted, rename` as it starts. The browser's and the server's compiler write the same generated tsconfig, and Windows refuses the second while the first is at it. [Server rendering](server-rendering)
+- The type check covers everything your tsconfig selects. It missed files in three cases, so **you may see type errors that were there all along**:
+  - With your entry under `files`, such as `"files": ["src/main.ts"]` in older Angular CLI and Nx apps, `main.ts` and what only it imports went unchecked. So did declarations listed there. Files with a component were always checked.
+  - With neither `files` nor `include`, only the files with a component and what they import were checked.
+  - With `${configDir}` in the `files` or `include` of a config you extend, the same.
+
+  [What it checks](type-checking#what-it-checks)
+- A path alias with `${configDir}`, such as `"@app/*": ["${configDir}/src/*"]` in a config you extend, works. A component imported through one failed with NG8001, and the type check couldn't find its module. [What it checks](type-checking#what-it-checks)
 
 ## 31 December 2026
 
