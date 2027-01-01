@@ -102,6 +102,8 @@ export interface CompilerOptions {
   sharedAnalyzer?: number;
   /** Compiled output kept between runs. */
   cache?: OutputCache;
+  /** What a module's code follows from before this plugin has it: the app's other plugins. */
+  setup?: string;
   /** A dev server's requests and compiles. New output is then stored when there are none: see `KeepWhenQuiet`. */
   activity?: ServerActivity;
   /** Compile on these until the first page is there, if nothing is kept: see start-threads.ts. */
@@ -321,7 +323,7 @@ export class NgpCompiler {
             async ({file, code, metadata, key}, read) => key ?? this.cacheKey(file, code, metadata, read),
             [cache.key([cacheIdentity, 'kept']), startKey],
             (compile, key, at) => this.noteForNext(compile, key, at),
-            async () => this.session?.save(),
+            async () => this.session?.save(this.rewritten),
           )
         : null;
   }
@@ -329,6 +331,11 @@ export class NgpCompiler {
   private readonly keeper: KeepWhenQuiet<Compile> | null;
   /** The modules an earlier dev server served. Null in a build, and without an engine that can tell what they follow from. */
   private session: KeptSession | null = null;
+  /**
+   * The code of each module that came otherwise than its file has it, or than the last server had it.
+   * Null for one that was edited since: it may have been made of either version.
+   */
+  private readonly rewritten = new Map<string, string | null>();
   /** The type-check blocks it had. Null with `session`. */
   private blocks: KeptBlocks | null = null;
   /** The external templates of each file in `tcbs`. */
@@ -538,17 +545,27 @@ export class NgpCompiler {
     for (const [file, replacement] of replacements) {
       await compiler.update(file, await fs.readFile(replacement, 'utf8'), 'watcher');
     }
-    // Not before: those edits would end them.
-    compiler.threads = threads;
     const {closures, hashFiles, changedSince} = analyzer;
     // The hashes are of the files on disk, and only a source is hashed as it was replaced.
     const replacesResource = [...replacements.keys()].some(isResource);
-    if (compiler.keeper && !library && !replacesResource && closures && hashFiles && changedSince) {
+    const keepsSession = compiler.keeper && !library && !replacesResource && closures && hashFiles && changedSince;
+    const rewrittenKey = options.cache?.key([cacheIdentity, 'rewritten', options.analyzerTsconfig, options.setup ?? null]) ?? '';
+    if (keepsSession) {
+      const rewritten = (await KeptSession.rewritten(options.cache!, rewrittenKey)).filter(({file}) => !replacements.has(file));
+      if (rewritten.length > 0) {
+        rewritten.forEach(({file, code}) => compiler.known.set(file, code));
+        await analyzer.updateFileContent(rewritten.map(({file, code}) => ({filePath: file, content: code})));
+      }
+    }
+    // Not before: those edits would end them.
+    compiler.threads = threads;
+    if (keepsSession) {
       const {size, mtimeMs} = await fs.stat(nativeBindingPath(options.toolchainDir));
       compiler.session = new KeptSession({
         analyzer: {closures, hashFiles, changedSince},
         cache: options.cache!,
         key: options.cache!.key([cacheIdentity, 'session', options.analyzerTsconfig, size, mtimeMs, Boolean(options.preprocessInlineStyle)]),
+        rewrittenKey,
         preprocessInlineStyle: options.preprocessInlineStyle ?? null,
         started,
       });
@@ -1201,6 +1218,7 @@ export class NgpCompiler {
     if (origin === 'watcher') {
       this.endThreads();
       this.edited.set(file, performance.now());
+      this.rewritten.set(file, null);
     }
     return this.enqueue(async () => {
       const content = await pending;
@@ -1227,6 +1245,9 @@ export class NgpCompiler {
       this.known.set(file, content);
       if (previous === content) {
         return {stale: origin === 'watcher' ? this.withUntold(file, []) : [], previous};
+      }
+      if (origin === 'transform' && !this.edited.has(file)) {
+        this.rewritten.set(file, content);
       }
       // The analyzer cancels a pass under way and waits for it on this thread, and ngp's pass can then
       // wait forever: its files queue their results for a loop that stopped reading. So let it finish.

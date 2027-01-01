@@ -880,6 +880,11 @@ function compilerPlugin(
     return CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cache.scope}, Math.min(MOST_THREADS, Math.floor(availableParallelism() / 2)));
   }
 
+  /** The plugins' names, and when the config and the files it imports last changed. */
+  function setup(): string {
+    return stableJson([config.plugins.map(({name}) => name), config.configFileDependencies.map((file) => fs.statSync(file, {throwIfNoEntry: false})?.mtimeMs)]);
+  }
+
   async function compilerOptions(consumer: Consumer, {analyzeAhead = false, cache}: {analyzeAhead?: boolean; cache?: OutputCache}): Promise<CompilerOptions> {
     const toolchainDir = resolveToolchain(options.toolchain);
     const tsconfig = getTsconfig().file;
@@ -906,6 +911,7 @@ function compilerPlugin(
       sourceMaps: readsSourceMaps(config),
       fileReplacements: replacements.byFile,
       cache,
+      setup: setup(),
       activity: config.command === 'serve' && !testing ? activity : undefined,
       // The browser's only. An app that renders on the server hasn't been measured.
       startThreads: config.command === 'serve' && !testing && consumer === 'client' ? startThreads : undefined,
