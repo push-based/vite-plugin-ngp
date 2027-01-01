@@ -170,6 +170,8 @@ export interface LibraryPlan {
   usualMode: string;
   /** By configuration of the build target, its `tsConfig`. */
   byMode: Map<string, Ref | null>;
+  /** What ng-package.json says, for the compiler it takes. The plugin reads it there itself. */
+  inlineStyleLanguage: string;
   loadPaths: Ref[];
   tsconfigPaths: boolean;
   decoratorMetadata: boolean;
@@ -755,6 +757,7 @@ export function planLibrary(host: Host, project: Project, target: Target, instal
     usual,
     usualMode,
     byMode,
+    inlineStyleLanguage: ngPackage?.inlineStyleLanguage ?? 'css',
     // The plugin reads `inlineStyleLanguage` from the file and not the include paths, which go to Vite.
     loadPaths: strings(ngPackage?.lib?.styleIncludePaths).map((dir) => toRef(project, path.join(path.dirname(file), dir))),
     tsconfigPaths: tsconfigFile !== undefined && compilerOption(host, tsconfigFile, 'paths') !== undefined,
