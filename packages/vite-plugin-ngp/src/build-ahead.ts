@@ -16,7 +16,7 @@
 // the environment's own, from the code Vite hands over, exactly as without any of this.
 
 import {contentHash, type KeptProgram} from './kept-program.js';
-import type {CompiledModule, ComponentStyle, NgpCompiler, TransformResult} from './compiler.js';
+import type {CheckedFile, CompiledModule, ComponentStyle, NgpCompiler, TransformResult} from './compiler.js';
 import type {ProgramFile} from './ngp-api.js';
 import type {TypeCheckResult} from './type-check.js';
 
@@ -37,8 +37,8 @@ export interface ProgramCompiler {
   analyzeProgram(): AsyncIterable<ProgramFile[]>;
   /** With `blockPath`, the module's type-check block is written there, if it has one. */
   compileFromDisk(file: string, blockPath?: string): Promise<CompiledModule>;
-  /** Writes the block of each file that has one to the path beside it. Resolves to the paths written. */
-  writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<string[]>;
+  /** Writes the block of each file that has one to the path beside it. */
+  writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<CheckedFile[]>;
   /** Resolves once it has given its memory back. */
   close(): void | Promise<void>;
 }
@@ -97,6 +97,8 @@ export class AheadProgram {
   private readonly modules = new Map<string, Promise<CompiledModule | null>>();
   /** The files a compile leaves as they are, once the analyzer has listed them. */
   private readonly unchanged = new Set<string>();
+  /** The app's other files, which are only type-checked. */
+  private onlyChecked: CheckedFile[] = [];
   private compiler: Promise<Pick<ProgramCompiler, 'compileFromDisk'>> | null = null;
   /** With the modules that come out as they did in the last build. */
   private kept: KeptProgram | null = null;
@@ -236,7 +238,7 @@ export class AheadProgram {
       log?.(`analyzed ${program.size} files, compiled ${this.modules.size} modules`);
       // Each module's block is written as it's compiled. The app's other files are only checked.
       if (check) {
-        blocks.push(...(await compiler.writeTypeCheckBlocks(checked.filter((file) => !program.has(file)).map((file) => [file, check.blockPath(file)]))));
+        blocks.push(...(await this.checkOnly(compiler, checked.filter((file) => !program.has(file)), check)));
       }
       for (const [file, module] of this.modules) {
         if ((await module)?.wroteBlock) {
@@ -269,7 +271,7 @@ export class AheadProgram {
     this.handOut();
     try {
       if (check && unchecked.length > 0) {
-        blocks.push(...(await (await compiler!).writeTypeCheckBlocks(unchecked.map((file) => [file, check.blockPath(file)]))));
+        blocks.push(...(await this.checkOnly(await compiler!, unchecked, check)));
       }
       for (const [i, module] of (await Promise.all(compiled)).entries()) {
         if (module?.wroteBlock) {
@@ -286,6 +288,12 @@ export class AheadProgram {
     }
   }
 
+  /** Writes the type-check blocks of files that nothing else compiles. Resolves to the blocks' paths. */
+  private async checkOnly(compiler: Pick<ProgramCompiler, 'writeTypeCheckBlocks'>, files: string[], check: ProgramCheck): Promise<string[]> {
+    this.onlyChecked = await compiler.writeTypeCheckBlocks(files.map((file) => [file, check.blockPath(file)]));
+    return this.onlyChecked.flatMap(({block}) => block ?? []);
+  }
+
   /** Keeps the program for the next build. What goes wrong there isn't this one's concern. */
   private async keep(kept: KeptProgram, checked: string[], blocks: string[]): Promise<void> {
     // Without what Vite has begun to ask for: modules that come out the same, or that stay as they are.
@@ -294,7 +302,7 @@ export class AheadProgram {
     if (!this.options.keeps) {
       return kept.close();
     }
-    await kept.save({checked, compiled, unchanged: this.unchanged, blocks}).catch((error) => this.options.log?.(`could not keep the program: ${error}`));
+    await kept.save({checked, compiled, unchanged: this.unchanged, onlyChecked: this.onlyChecked, blocks}).catch((error) => this.options.log?.(`could not keep the program: ${error}`));
     kept.close();
     this.options.log?.('kept the program');
   }

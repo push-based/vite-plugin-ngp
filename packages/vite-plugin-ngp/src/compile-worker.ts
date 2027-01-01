@@ -3,7 +3,7 @@
 
 import {parentPort, workerData} from 'node:worker_threads';
 import type {Linked} from './linker.js';
-import {NgpCompiler, type ApartModule, type CompiledModule, type CompilerOptions, type InlineStyle} from './compiler.js';
+import {NgpCompiler, type ApartModule, type CheckedFile, type CompiledModule, type CompilerOptions, type InlineStyle} from './compiler.js';
 import {OutputCache} from './output-cache.js';
 import type {TsconfigContents} from './tsconfig.js';
 
@@ -31,7 +31,7 @@ export type ToWorker =
 export type FromWorker =
   /** It has loaded Angular's compiler. */
   | {type: 'ready'}
-  | {type: 'done'; id: number; result: CompiledModule | ApartModule | {linked: Linked | null} | string[] | null; error?: unknown}
+  | {type: 'done'; id: number; result: CompiledModule | ApartModule | {linked: Linked | null} | CheckedFile[] | null; error?: unknown}
   | {type: 'style'; id: number; style: InlineStyle};
 
 const {analyzer, options, cache, styles} = workerData as WorkerData;
