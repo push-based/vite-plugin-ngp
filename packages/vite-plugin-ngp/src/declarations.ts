@@ -10,7 +10,10 @@ interface NumberedMetadata {
 interface EngineDeclarations {
   metadata(analyzer: object, file: string): NumberedMetadata | null;
   sharedMetadata(analyzer: object, file: string): NumberedMetadata | null;
+  /** `metadata`, from an analyzer that threads share. */
+  metadataOfShared?(analyzer: object, file: string): NumberedMetadata | null;
   hash?(analyzer: object, file: string): Promise<HashedMetadata | null>;
+  hashShared?(analyzer: object, file: string): Promise<HashedMetadata | null>;
   hashed(metadata: HashedMetadata): NumberedMetadata | null;
 }
 
@@ -53,12 +56,17 @@ export class Declarations {
     return this.answer((numbered) => (analyzer instanceof this.engine.Analyzer ? numbered.metadata(analyzer, file) : numbered.sharedMetadata(analyzer, file)));
   }
 
+  /** `metadata`, as the engine's own `Analyzer` has it, whichever of the two is asked. */
+  plain(analyzer: object, file: string): AnalysisResult | null {
+    return this.answer((numbered) => (analyzer instanceof this.engine.Analyzer ? numbered.metadata(analyzer, file) : numbered.metadataOfShared!(analyzer, file)));
+  }
+
   /**
    * As much of `metadata` as the engine's threads can do, for `hashed`. Resolves to null when there's
    * nothing to make the rest from: the file has none, or an older toolchain built the engine.
    */
   async hash(analyzer: object, file: string): Promise<HashedMetadata | null> {
-    return (await this.numbered.hash?.(analyzer, file)) ?? null;
+    return (await (analyzer instanceof this.engine.Analyzer ? this.numbered.hash?.(analyzer, file) : this.numbered.hashShared!(analyzer, file))) ?? null;
   }
 
   /** The rest of it. Null if it was read before, or if this has started over since. */
