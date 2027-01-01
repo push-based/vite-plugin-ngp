@@ -837,12 +837,9 @@ function compilerPlugin(
    */
   const analyzesAhead = () => isOneShot() && engine === 'native' && options.entryOnlyTsconfig !== false && availableParallelism() >= 4;
 
-  /**
-   * Whether a build compiles its program ahead (build-ahead.ts), on threads that share one analyzer.
-   * On Windows that analyzer would need the paths translated that windows-paths.ts does for ngp's.
-   */
+  /** Whether a build compiles its program ahead (build-ahead.ts), on threads that share one analyzer. */
   const compilesAhead = () =>
-    (ahead ??= !options.library && analyzesAhead() && process.platform !== 'win32' && canShareAnalyzer(nativeBindingPath(resolveToolchain(options.toolchain))));
+    (ahead ??= !options.library && analyzesAhead() && canShareAnalyzer(nativeBindingPath(resolveToolchain(options.toolchain))));
   let ahead: boolean | undefined;
 
   /**
@@ -1504,8 +1501,7 @@ function compilerPlugin(
         const dir = cacheDirOption === undefined ? path.join(config.cacheDir, 'vite-plugin-ngp/cache') : path.resolve(config.root, cacheDirOption);
         // Entries are 256 folders of JSON files. In the root, or in a folder the root is inside,
         // such as the workspace root, they'd land among the sources.
-        const rootFromDir = path.relative(dir, path.resolve(config.root));
-        if (cacheDirOption !== undefined && !(rootFromDir.startsWith('..') || path.isAbsolute(rootFromDir))) {
+        if (cacheDirOption !== undefined && !isOutside(dir, config.root)) {
           throw new Error(`[vite-plugin-ngp] cache.dir is ${dir}, which holds Vite's root. Name a folder for the cache alone, such as node_modules/.cache/vite-plugin-ngp` + seeTroubleshooting('cache-dir-holds-root'));
         }
         cache = new OutputCache(dir, cacheScope(config.root));
@@ -1846,7 +1842,7 @@ function compilerPlugin(
           analyzed.delete(file);
         }
         for (const resource of [...(result.templates ?? []), ...(hmr ? dependencies : [])]) {
-          if (watcher && !watchedResources.has(resource) && path.relative(config.root, resource).startsWith('..')) {
+          if (watcher && !watchedResources.has(resource) && isOutside(config.root, resource)) {
             watchedResources.add(resource);
             watcher.add(resource);
           }
@@ -2388,6 +2384,12 @@ function isVitest(): boolean {
 
 function cleanId(id: string): string {
   return id.replace(/[?#].*$/, '');
+}
+
+/** From one drive of Windows to another there's no relative path. */
+function isOutside(folder: string, file: string): boolean {
+  const relative = path.relative(folder, file);
+  return relative.startsWith('..') || path.isAbsolute(relative);
 }
 
 /**

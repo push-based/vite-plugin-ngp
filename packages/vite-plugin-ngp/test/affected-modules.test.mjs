@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import {createRequire} from 'node:module';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {NgpCompiler} from '../dist/compiler.js';
 import {CONTROL_METHODS} from '../dist/output-cache.js';
@@ -15,7 +15,6 @@ import {toolchain} from './fixture.mjs';
 // Inside the repo, so that the app finds Angular in the repo's node_modules.
 const tmp = path.join(import.meta.dirname, '.tmp');
 fs.mkdirSync(tmp, {recursive: true});
-const skip = process.platform === 'win32' && 'the dev server compiles every stale file again on Windows';
 
 const component = (name, meta, body = '', extra = '') =>
   `import {Component, Input, Output, EventEmitter} from '@angular/core';\n${extra}@Component({selector: 'app-${name.toLowerCase()}', standalone: false, ${meta}})\nexport class ${name} {\n${body}}\n`;
@@ -106,7 +105,7 @@ async function app(t) {
   return edit;
 }
 
-test('an edit nobody else can see leaves the other components of the NgModule alone', {skip}, async (t) => {
+test('an edit nobody else can see leaves the other components of the NgModule alone', async (t) => {
   const edit = await app(t);
   const rest = ['card.module.ts', 'wrong.ts'];
   const only = (affected, what) => assert.deepEqual(affected.filter((file) => !rest.includes(file)), [], what);
@@ -116,7 +115,7 @@ test('an edit nobody else can see leaves the other components of the NgModule al
   only(await edit('src/card.ts', CARD), 'and back');
 });
 
-test('an edit others can see compiles them again', {skip}, async (t) => {
+test('an edit others can see compiles them again', async (t) => {
   const edit = await app(t);
   const page = (affected, what) => assert.ok(affected.includes('page.ts'), what);
   page(await edit('src/card.ts', CARD.replace('app-card', 'app-panel')), 'a selector');
@@ -135,14 +134,14 @@ test('an edit others can see compiles them again', {skip}, async (t) => {
   await edit('src/card.module.ts', APP['src/card.module.ts'].replace('Aside, Wrong', 'Wrong, Aside'));
 });
 
-test('a second edit of the same file is compared with the first', {skip}, async (t) => {
+test('a second edit of the same file is compared with the first', async (t) => {
   const edit = await app(t);
   await edit('src/card.ts', CARD.replace('app-card', 'app-panel'));
   assert.deepEqual((await edit('src/card.ts', `// Moved\n${CARD.replace('app-card', 'app-panel')}`)).includes('aside.ts'), false);
   assert.ok((await edit('src/card.ts', CARD)).includes('page.ts'));
 });
 
-test('an edit reaches what another edit that nobody reported yet has made stale', {skip}, async (t) => {
+test('an edit reaches what another edit that nobody reported yet has made stale', async (t) => {
   const edit = await app(t);
   await edit.unreported('src/tools.ts', `${APP['src/tools.ts']}// One\n`);
   assert.ok((await edit('src/card.ts', CARD.replace('app-card', 'app-panel'))).includes('page.ts'));

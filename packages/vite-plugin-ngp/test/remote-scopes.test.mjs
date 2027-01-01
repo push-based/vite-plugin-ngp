@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {after, before, test} from 'node:test';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {createServer, parseSync} from 'vite';

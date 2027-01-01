@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
@@ -90,14 +90,15 @@ async function start(options = () => ({})) {
 
 /** Edits the button's template, and resolves to the id its component listens for and the ids sent. */
 async function editTemplate({server, button, sent, tsconfigChanges}) {
-  const compiled = await server.environments.client.transformRequest(`/@fs${button}`);
+  const compiled = await server.environments.client.transformRequest(path.join('/@fs', button));
   // The HMR initializer: `const id = "<encoded id>"`, then a listener for `d.id === id`.
   const listened = /const id = "([^"]+)";\s*function Button_HmrLoad/.exec(compiled.code)?.[1];
   assert.ok(listened, `no HMR initializer in the compiled component:\n${compiled.code}`);
   // Vite only watches its root. The plugin adds the template of a component compiled from outside.
   const lib = path.dirname(button);
-  await until(() => server.watcher.getWatched()[lib]?.includes('button.html'));
-  assert.ok(server.watcher.getWatched()[lib]?.includes('button.html'), 'the template outside the root is watched');
+  const isWatched = () => Object.entries(server.watcher.getWatched()).some(([dir, names]) => path.normalize(dir) === lib && names.includes('button.html'));
+  await until(isWatched);
+  assert.ok(isWatched(), 'the template outside the root is watched');
 
   sent.length = 0;
   tsconfigChanges.length = 0;
@@ -106,7 +107,7 @@ async function editTemplate({server, button, sent, tsconfigChanges}) {
   const template = path.join(lib, 'button.html');
   const reported = [];
   const onChange = (file) => {
-    if (file === template) {
+    if (path.normalize(file) === template) {
       reported.push(file);
     }
   };

@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {createServer} from 'vite';

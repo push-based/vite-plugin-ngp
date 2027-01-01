@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createRequire} from 'node:module';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
@@ -23,7 +23,7 @@ async function modulesSeen(filter) {
   });
   // A module the output cache served is logged as `reused`: it was asked for all the same, so it
   // counts as compiled here, and the test reads the same with a warm cache as with a cold one.
-  return [...stderr.matchAll(/^vite-plugin-ngp (compiled|reused|unchanged) (\S+)/gm)].map((m) => `${m[1] === 'reused' ? 'compiled' : m[1]} ${m[2]}`).sort();
+  return [...stderr.matchAll(/^vite-plugin-ngp (compiled|reused|unchanged) (\S+)/gm)].map((m) => `${m[1] === 'reused' ? 'compiled' : m[1]} ${m[2].replaceAll('\\', '/')}`).sort();
 }
 
 test('a run filtered to one spec compiles only what that spec imports', async () => {
