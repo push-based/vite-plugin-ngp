@@ -11,6 +11,7 @@ mod memory;
 mod outline;
 mod program;
 mod record;
+mod resolutions;
 mod scopes;
 mod shared;
 
@@ -269,7 +270,7 @@ impl ProgramFiles {
         let shared = self.shared.clone();
         in_background(env, move || {
             shared.ask_whole(|followed| {
-                followed.program.include(&followed.analyzer, &extra);
+                followed.program.include(&followed.analyzer, &followed.fs, &extra);
                 // Afterwards: only a file it knows takes a new text.
                 if !replaced.is_empty() {
                     followed.follow(replaced.into_iter().map(Edit::Content).collect());

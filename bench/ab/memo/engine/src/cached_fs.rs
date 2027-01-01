@@ -10,7 +10,7 @@
 //! With a record of an earlier run's listings (record.rs), a folder that hasn't changed isn't listed.
 //! For the next record it notes what it asked the disk.
 
-use std::collections::{hash_map::Entry, HashMap, HashSet};
+use std::collections::hash_map::{Entry, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Result};
 use std::path::{Component, Path, PathBuf};
@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::SystemTime;
 
 use oxc_resolver::FileMetadata;
+use foldhash::HashSet;
 use ng_analyze::physical_fs::{DirEntry, NativeFs, PhysicalFs};
 
 use crate::record::{
@@ -34,7 +35,7 @@ pub struct Folder {
 }
 
 enum Names {
-    Listed(HashMap<OsString, Kind>),
+    Listed(foldhash::HashMap<OsString, Kind>),
     Recorded(Arc<Record>, Listing),
 }
 
@@ -78,7 +79,8 @@ impl Folder {
     }
 }
 
-pub type Folders = HashMap<PathBuf, Option<Arc<Folder>>>;
+/// By path. A `Path` is hashed part by part, which takes longer than the rest of finding it.
+pub type Folders = foldhash::HashMap<OsString, Option<Arc<Folder>>>;
 
 #[derive(Default)]
 pub struct CachedFs {
@@ -157,7 +159,7 @@ impl CachedFs {
     }
 
     fn folder(&self, path: &Path) -> Option<Arc<Folder>> {
-        if let Some(folder) = self.folders.read().unwrap().get(path) {
+        if let Some(folder) = self.folders.read().unwrap().get(path.as_os_str()) {
             return folder.clone();
         }
         let asked = self.asked.lock().unwrap().is_some().then(Mutex::default);
@@ -172,7 +174,7 @@ impl CachedFs {
             Ok(Folder { real: self.real_folder(path)?, stamp, names: Names::Listed(entries), asked })
         };
         let folder = list().ok().map(Arc::new);
-        self.folders.write().unwrap().insert(path.to_path_buf(), folder.clone());
+        self.folders.write().unwrap().insert(path.into(), folder.clone());
         folder
     }
 
@@ -202,8 +204,22 @@ impl CachedFs {
         }
     }
 
+    /// Whether nothing is at `path`, by the listing of its folder alone.
+    pub fn lacks(&self, path: &Path) -> bool {
+        self.look_up(path).is_err()
+    }
+
+    /// Whether `folder` is its own real path.
+    pub fn is_plain(&self, folder: &Path) -> bool {
+        self.folder(folder).is_some_and(|known| known.real == folder)
+    }
+
     /// The folder of `path`, and its name there.
     fn named<'a>(&self, path: &'a Path) -> Option<(Arc<Folder>, &'a OsStr)> {
+        #[cfg(unix)]
+        if let Some((folder, name)) = split(path) {
+            return Some((self.folder(folder)?, name));
+        }
         // `file_name` looks past a trailing `/.`, and a `..` depends on where links lead.
         if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
             return None;
@@ -214,6 +230,17 @@ impl CachedFs {
         }
         Some((self.folder(path.parent()?)?, name))
     }
+}
+
+/// A path's folder and its name there, where nothing but the last `/` has to be found to tell.
+#[cfg(unix)]
+fn split(path: &Path) -> Option<(&Path, &OsStr)> {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = path.as_os_str().as_bytes();
+    let at = memchr::memrchr(b'/', bytes)?;
+    let (folder, name) = (&bytes[..at], &bytes[at + 1..]);
+    let is_plain = folder.first() == Some(&b'/') && !folder.ends_with(b"/") && !name.is_empty() && name != b"." && memchr::memmem::find(bytes, b"..").is_none();
+    is_plain.then(|| (Path::new(OsStr::from_bytes(folder)), OsStr::from_bytes(name)))
 }
 
 impl PhysicalFs for CachedFs {
