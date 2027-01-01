@@ -73,8 +73,7 @@ export class KeptSession {
   /** The modules served as they were kept. The analyzer doesn't say when an edit changes one. */
   private readonly served = new Set<string>();
   private readonly restored: Promise<void>;
-  /** As the program was when the server started, which only an edit that comes first can change. */
-  readonly atStart: Promise<Closures | null>;
+  private start: Promise<Closures | null> | null = null;
   /** As it is now. Null after an edit, until someone asks. */
   private now: Promise<Closures | null> | null = null;
   private checked: Promise<Closures | null> | null = null;
@@ -85,10 +84,17 @@ export class KeptSession {
   private noted = new Set<string>();
 
   constructor(private readonly options: KeptSessionOptions) {
-    // Even with nothing kept yet. A plugin that changes a module's code makes the first edit before
-    // the first module is served, and without these nothing could be kept for the next server.
-    this.atStart = this.closures();
     this.restored = this.restore();
+  }
+
+  /**
+   * As the program was when the server started. Every edit waits for it: a plugin that changes a
+   * module's code makes one before the first module is served, and without these nothing could be
+   * kept for the next server. Where no edit comes first, they're made once a module needs them. In a
+   * first start that's when the page is done, which would share the processors with them.
+   */
+  get atStart(): Promise<Closures | null> {
+    return (this.start ??= this.closures());
   }
 
   private async restore(): Promise<void> {

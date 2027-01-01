@@ -171,6 +171,26 @@ test('a first server keeps its page although a plugin changes the first module',
   }
 });
 
+test('a first server reads no library and makes no hashes until its page is there', {skip}, async () => {
+  const record = at('first/app.program');
+  const compiler = await open({cache: new OutputCache(at('first'), 'test'), programRecord: record, activity: new ServerActivity(1000)});
+  let asked = 0;
+  const {analyzer} = compiler.session.options;
+  compiler.session.options.analyzer = {...analyzer, closures: (...args) => (asked++, analyzer.closures(...args))};
+  try {
+    const page = await new Page(compiler).load();
+    await page.contents();
+    assert.deepEqual([asked, fs.existsSync(record)], [0, false]);
+    await keep(compiler);
+    assert.ok(asked > 0);
+    await sleep(200);
+    assert.ok(fs.existsSync(record), 'for the next one');
+  } finally {
+    compiler.close();
+    fs.rmSync(at('first'), {recursive: true});
+  }
+});
+
 test('what is kept after an edit is only what the edit cannot have changed', {skip}, async () => {
   const compiler = await openServer();
   const page = await new Page(compiler).load();
