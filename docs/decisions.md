@@ -2089,6 +2089,18 @@ The tests make eleven kinds of edits, each while a server runs and while none do
 
 **Revisit when** an app that renders on the server is measured: the `ssr` environment still compiles on the server's thread. Also if the linker becomes part of ngp's engine, which would leave too little for a thread.
 
+## 163. Keep where a chunk has its messages
+
+*1 January 2027. Adds to 151 and 152.*
+
+**Decision.** `scanChunk` parses a finished chunk and returns the place of each `$localize` message, each read of `$localize.locale` and the prelude's placeholder, as plain JSON. The i18n plugin keeps that in the output cache by the chunk's code and Vite's version, and at the end of a build `LastUsedEntries` deletes what only the build before used. `translateChunk` joins the translated code from those places itself. MagicString does it again only for a chunk that has a source map.
+
+**Why.** In a repeated build of paperless-ngx, with 37 translation files, the parse was the largest step left that nothing had changed for. On a GitHub runner with 4 cores that build went from 4.57 to 3.43 s, one after a template edit from 5.16 to 4.90, and a full one from 9.14 to 8.84, where only the joining helps. Medians of 7, with the same files in all of them ([run 53066242153](https://github.com/push-based/vite-plugin-ngp/actions/runs/53066242153)).
+
+**Cost.** Code that replaces part of a message's substitutions has to do it in order, inner message first, which MagicString's `slice` did for us. A test has a message in a message, with the translation swapping the two.
+
+**Revisit when** the translation moves out of JavaScript, or Rolldown can hand out a chunk's syntax tree.
+
 ## 164. Ask again about components that had no NgModule
 
 *1 January 2027.*
