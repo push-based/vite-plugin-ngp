@@ -105,14 +105,15 @@ export class KeptBlocks {
 
   /** Writes `blocks` once the server is quiet, if there are any the next one doesn't have yet. */
   async keep(blocks: ReadonlyMap<string, string | null>, templatesOf: ReadonlyMap<string, string[]>, wasEdited: (file: string) => boolean): Promise<void> {
-    if (this.isWaiting) {
+    // As a rule after a restart, and then the server is done.
+    if (this.isWaiting || [...blocks.keys()].every((file) => this.stored.has(file))) {
       return;
     }
     this.isWaiting = true;
     await this.options.activity.whenIdle(MAX_WAIT_MS, QUIET_MS);
     this.isWaiting = false;
     const {session, analyzer, cache, key, started} = this.options;
-    const now = session.closures();
+    const now = session.checkedClosures();
     const [atStart, closures] = await Promise.all([session.atStart, now]);
     if (this.closed || !session.isCurrent(now) || !(await session.isTrusted())) {
       return;

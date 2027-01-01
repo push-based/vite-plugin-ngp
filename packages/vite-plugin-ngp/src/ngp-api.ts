@@ -112,6 +112,9 @@ export interface ScannedImport {
   importer: string;
 }
 
+/** A hash for each file that has one, by its path. */
+export type Closures = Pick<ReadonlyMap<string, string>, 'get' | 'has'>;
+
 export interface Analyzer {
   getMetadataForFile(filePath: string): Promise<AnalysisResult | null>;
   /** Tells the analyzer a file changed. Resolves to every file whose analysis is now stale. */
@@ -143,6 +146,8 @@ export interface Analyzer {
    * `getMetadataForFile` doesn't have to do it on Node's. Safe beside edits and everything else.
    */
   analyzeFiles?(files: string[]): Promise<void>;
+  /** Not ngp's either. Holds edits back while `work` asks the analyzer things from another thread. */
+  whileUnedited?(work: () => Promise<void>): Promise<void>;
   /**
    * Not ngp's either. `analyzeFiles` for one file whose metadata is asked for next: the engine's
    * threads get that ready too. The next `getMetadataForFile` takes it, unless there's an edit first.
@@ -151,8 +156,11 @@ export interface Analyzer {
   /**
    * Not ngp's either. For each module of the program, a hash of all that its analysis follows from,
    * edits included: see toolchain/engine/src/closures.rs. Null when the program can't be read.
+   *
+   * After an edit it only makes those again that can be another. With `isThorough` it looks at every
+   * template too, for a change nobody reported.
    */
-  closures?(): Promise<ReadonlyMap<string, string> | null>;
+  closures?(isThorough?: boolean): Promise<Closures | null>;
   /** Nor this: a hash of each file, or null when one has changed since `unlessSince`. */
   hashFiles?(files: string[], unlessSince: number | null): Promise<string[] | null>;
   /** Nor this: whether no file of the program has changed since then, by `Date.now()`. */
