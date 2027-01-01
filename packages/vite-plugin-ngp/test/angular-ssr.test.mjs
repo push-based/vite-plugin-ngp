@@ -9,7 +9,7 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
-import {createServer} from 'vite';
+import {createServer, normalizePath} from 'vite';
 import {ngp} from '../dist/index.js';
 import {build, copyFixture, toolchain} from './fixture.mjs';
 
@@ -56,18 +56,19 @@ async function assertRoutes(base) {
 }
 
 /** Starts a dev server on a free port and resolves to its URL. */
-async function devServer(root, label) {
+async function devServer(root, {plugins = [], ...config} = {}) {
   const server = await createServer({
     root,
     cacheDir: path.join(root, '.vite'),
     configFile: false,
     logLevel: 'silent',
     server: {port: 0, host: '127.0.0.1', ws: false},
-    plugins: ngp({toolchain, ssr: true, typeCheck: false}),
+    plugins: [ngp({toolchain, ssr: true, typeCheck: false}), ...plugins],
+    ...config,
   });
   await server.listen();
   const {port} = server.httpServer.address();
-  return {server, base: `http://127.0.0.1:${port}/`, label};
+  return {server, base: `http://127.0.0.1:${port}/`};
 }
 
 test('the dev server renders through server.ts, with every render mode, and after an edit', async () => {
@@ -88,6 +89,169 @@ test('the dev server renders through server.ts, with every render mode, and afte
       text = (await page(base, '/about')).text;
     }
     assert.equal(text, 'about, edited', 'the next render shows the edit');
+  } finally {
+    await server.close();
+  }
+});
+
+/** Moves the fixture's /user/:id behind `loadChildren`, and that page behind `loadComponent`. */
+async function withLazyRoutes(root) {
+  const app = path.join(root, 'src/app');
+  const routes = path.join(app, 'app.routes.ts');
+  await fs.writeFile(
+    routes,
+    (await fs.readFile(routes, 'utf8'))
+      .replace(/@Component\(\{selector: 'app-user'[\s\S]+?\n\}\n/, '')
+      .replace("{path: 'user/:id', component: User}", "{path: 'user', loadChildren: () => import('./user.routes').then((m) => m.userRoutes)}"),
+  );
+  await fs.writeFile(
+    path.join(app, 'user.routes.ts'),
+    `import type {Routes} from '@angular/router';\nexport const userRoutes: Routes = [{path: ':id', loadComponent: () => import('./user').then((m) => m.User)}];\n`,
+  );
+  await fs.writeFile(
+    path.join(app, 'user.ts'),
+    `import {Component, input} from '@angular/core';
+@Component({selector: 'app-user', template: '<p id="page">user {{ id() }}</p><button (click)="clicks = clicks + 1">{{ clicks }}</button>'})
+export class User {
+  readonly id = input('');
+  clicks = 0;
+}
+`,
+  );
+}
+
+/** The app's files that were transformed for the server, each as often as it was. */
+function serverTransforms() {
+  const files = [];
+  return {
+    files,
+    plugin: {
+      name: 'test:server-transforms',
+      transform(_code, id) {
+        if (this.environment.name === 'ssr' && id.includes('/src/')) files.push(path.basename(id));
+      },
+    },
+  };
+}
+
+test('the dev server transforms what the server entry and its lazy routes import before Angular asks', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-ahead');
+  await withLazyRoutes(root);
+  const {files, plugin} = serverTransforms();
+  const {server, base} = await devServer(root, {plugins: [plugin]});
+  try {
+    // Only the entry is asked for, and nothing runs.
+    await server.environments.ssr.transformRequest('/src/main.server.ts');
+    for (let i = 0; i < 100 && !files.includes('user.routes.ts'); i++) await delay(50);
+    assert.ok(files.includes('app.routes.ts'), 'a static import, two modules down');
+    assert.ok(files.includes('user.routes.ts'), 'the file behind loadChildren');
+    await delay(200);
+    assert.ok(!files.includes('user.ts'), 'the page behind loadComponent waits until it is rendered');
+    await assertRoutes(base);
+    assert.deepEqual(files.toSorted(), [...new Set(files)].toSorted(), 'no module is transformed twice');
+  } finally {
+    await server.close();
+  }
+});
+
+test('the dev server transforms nothing ahead for the server when the config says so', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-not-ahead');
+  await withLazyRoutes(root);
+  const {files, plugin} = serverTransforms();
+  const {server, base} = await devServer(root, {plugins: [plugin], environments: {ssr: {dev: {preTransformRequests: false}}}});
+  try {
+    await server.environments.ssr.transformRequest('/src/main.server.ts');
+    await server.environments.ssr.transformRequest('/src/app/app.routes.ts');
+    await delay(500);
+    assert.deepEqual(files, ['main.server.ts', 'app.routes.ts']);
+    await assertRoutes(base);
+  } finally {
+    await server.close();
+  }
+});
+
+async function replaceIn(file, from, to) {
+  const source = await fs.readFile(file, 'utf8');
+  const edited = source.replace(from, to);
+  assert.notEqual(edited, source, `${file} has ${from}`);
+  await fs.writeFile(file, edited);
+}
+
+/** Edits a file, and waits until the server environment has handled it. */
+async function editedOnServer(server, file, edit) {
+  const [mod] = server.environments.ssr.moduleGraph.getModulesByFile(normalizePath(file));
+  const since = mod.lastHMRTimestamp;
+  await edit();
+  for (let i = 0; i < 100 && mod.lastHMRTimestamp === since; i++) await delay(20);
+  assert.notEqual(mod.lastHMRTimestamp, since, 'the edit is handled');
+}
+
+test('a page shows an edit that was transformed before the page asked', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-ahead-edit');
+  await withLazyRoutes(root);
+  const user = path.join(root, 'src/app/user.ts');
+  const template = path.join(root, 'src/app/user.html');
+  await replaceIn(user, /template: '(.*)'/, "templateUrl: './user.html'");
+  await fs.writeFile(template, '<p id="page">user {{ id() }}</p>');
+  const {server, base} = await devServer(root);
+  const {ssr} = server.environments;
+  try {
+    assert.equal((await page(base, '/user/1')).text, 'user 1');
+    await editedOnServer(server, user, () => fs.writeFile(template, '<p id="page">person {{ id() }}</p>'));
+    const all = [...ssr.moduleGraph.idToModuleMap.values()].filter((m) => m.file?.includes('/src/'));
+    await Promise.all(all.map((m) => ssr.transformRequest(m.url)));
+    assert.equal((await page(base, '/user/1')).text, 'person 1');
+  } finally {
+    await server.close();
+  }
+});
+
+test('a page shows an edit made while the file was being transformed', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-late-edit');
+  await withLazyRoutes(root);
+  const user = path.join(root, 'src/app/user.ts');
+  const started = Promise.withResolvers();
+  const edited = Promise.withResolvers();
+  let times = 0;
+  const slow = {
+    name: 'test:slow-transform',
+    async transform(_code, id) {
+      if (this.environment.name === 'ssr' && id === normalizePath(user) && times++ === 0) {
+        started.resolve();
+        await edited.promise;
+      }
+    },
+  };
+  const {server, base} = await devServer(root, {plugins: [slow]});
+  try {
+    const first = page(base, '/user/1');
+    await started.promise;
+    await editedOnServer(server, user, () => replaceIn(user, '>user {{', '>person {{'));
+    edited.resolve();
+    assert.equal((await first).text, 'person 1');
+    assert.equal((await page(base, '/user/1')).text, 'person 1');
+  } finally {
+    edited.resolve();
+    await server.close();
+  }
+});
+
+test('a page renders with a plugin that invalidates a module whenever it is transformed', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-invalidating');
+  let times = 0;
+  const invalidating = {
+    name: 'test:invalidating',
+    async transform(_code, id) {
+      if (this.environment.name !== 'ssr' || !id.endsWith('/src/server.ts')) return;
+      times++;
+      await delay(5);
+      this.environment.moduleGraph.invalidateModule(this.environment.moduleGraph.getModuleById(id));
+    },
+  };
+  const {server, base} = await devServer(root, {plugins: [invalidating]});
+  try {
+    assert.equal((await page(base, '/')).text, 'home');
+    assert.ok(times < 20, `transformed ${times} times`);
   } finally {
     await server.close();
   }
