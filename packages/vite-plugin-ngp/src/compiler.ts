@@ -239,6 +239,11 @@ export class NgpCompiler {
     private readonly stylesheetReads: Map<string, Map<string, string[]>> | null,
   ) {}
 
+  /** Counts the edits, for what was made meanwhile. */
+  private edits = 0;
+  /** When an edit last dropped what's known of a file, by `edits`. */
+  private readonly droppedAt = new Map<string, number>();
+
   /**
    * The pass `analyzeAhead` started: resolves to the number of files it analyzed, 0 when none was
    * started or it failed. Only `update` waits for it.
@@ -390,6 +395,7 @@ export class NgpCompiler {
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
     await this.update(file, code, 'transform', readAt);
     this.untold.delete(file);
+    const edit = this.edits;
     const metadata = await this.metadata(file);
     this.undeclared[isUndeclared(metadata) ? 'add' : 'delete'](file);
     const key = await this.cacheKey(file, code, metadata);
@@ -401,7 +407,16 @@ export class NgpCompiler {
     }
     // Before the compile: ngp reads which components are remote-scoped while it compiles.
     const scopes = await this.remoteScopes(metadata);
+    // ngp keeps a file's parsed template for as long as the code is the same. Made of metadata from
+    // before an edit that has come in since, it would be there for every later compile.
+    const isOutdated = () => (this.droppedAt.get(file) ?? 0) > edit && this.known.get(file) === code;
+    if (isOutdated()) {
+      return this.transform(file, code, readAt);
+    }
     const processed = await this.hybrid.processFile(file, code, metadata ?? undefined);
+    if (isOutdated()) {
+      this.hybrid.applyInvalidations([], [file]);
+    }
     if (this.oneShot) {
       this.compiled.add(file);
     }
@@ -880,9 +895,11 @@ export class NgpCompiler {
     this.slots.clear();
     const stale = invalidated.filter((f) => f.endsWith('.ts')).map(vitePath);
     const dropped = [...stale, file];
+    this.edits++;
     this.hybrid.applyInvalidations([], dropped);
     this.typeCheckHybrid.applyInvalidations([], dropped);
     for (const f of dropped) {
+      this.droppedAt.set(f, this.edits);
       this.tcbs.delete(f);
       this.compiled.delete(f);
     }
@@ -911,8 +928,11 @@ export class NgpCompiler {
       let tcb = this.tcbs.get(file);
       if (tcb === undefined) {
         await new Promise((resolve) => setImmediate(resolve));
+        const edit = this.edits;
         tcb = await (this.compiled.has(file) ? this.hybrid : this.typeCheckHybrid).getTcbForFile(file);
-        this.tcbs.set(file, tcb);
+        if (edit === this.edits) {
+          this.tcbs.set(file, tcb);
+        }
       }
       if (tcb) {
         blocks.set(file, tcb);
