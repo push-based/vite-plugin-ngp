@@ -574,6 +574,19 @@ async function abSeries(app, tool) {
 }
 
 // `js` runs the app without sass-embedded, and `native` with one npm installed here, binary included.
+// Vite looks for `sass-embedded` from the app, and then from its own folder, where the bench has it.
+const sassBesideVite = (app) => {
+  const found = [];
+  for (const start of [path.join(app.dir, 'node_modules/vite'), path.join(import.meta.dirname, 'node_modules/vite')]) {
+    if (!fs.existsSync(start)) continue;
+    for (let dir = fs.realpathSync(start); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+      for (const own of [path.join(dir, 'node_modules/sass-embedded'), path.join(dir, 'sass-embedded')]) {
+        if (fs.existsSync(path.join(own, 'package.json')) && !own.startsWith(path.join(app.dir, 'node_modules/sass-embedded')) && !found.includes(own)) found.push(own);
+      }
+    }
+  }
+  return found;
+};
 function abSass(id, app) {
   const modules = path.join(app.dir, 'node_modules');
   const [own, away] = [path.join(modules, 'sass-embedded'), path.join(modules, '.sass-embedded-away')];
@@ -582,6 +595,10 @@ function abSass(id, app) {
     fs.renameSync(own, away);
   }
   fs.rmSync(own, {force: true});
+  for (const beside of sassBesideVite(app)) {
+    console.log(`  AB SASS ${app.id} beside vite: ${beside}`);
+    fs.renameSync(beside, path.join(path.dirname(beside), '.sass-embedded-away'));
+  }
   const version = JSON.parse(fs.readFileSync(path.join(modules, 'sass/package.json'), 'utf8')).version;
   if (id === 'native') {
     const home = path.join(os.tmpdir(), `native-sass-${version}`);
