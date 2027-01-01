@@ -9,7 +9,7 @@ import {edit, restore} from './full-build/edit.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PLUGIN = path.join(ROOT, 'packages/vite-plugin-ngp');
 const DEMO = '/tmp/demo';
-const {versions, full = 1, again = 9, serve = 0, edits = 10} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
+const {versions, full = 1, again = 9, serve = 0, edits = 10, native = false} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
 const sh = (line, cwd = ROOT) => execFileSync('bash', ['-c', line], {cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit']}).trimEnd();
 const log = (text) => console.log(String(text).split('\n').map((line) => `RACE ${line}`).join('\n'));
 
@@ -66,6 +66,7 @@ if (serve) {
   }
   process.exit(0);
 }
+let last;
 async function build(version, kind, count, flags = []) {
   fs.rmSync(installed, {recursive: true, force: true});
   fs.cpSync(`/tmp/dist-${version}`, installed, {recursive: true});
@@ -75,6 +76,7 @@ async function build(version, kind, count, flags = []) {
   fs.rmSync(steps, {force: true});
   sh('sync; sleep 2');
   const started = performance.now();
+  const t0 = Number(process.hrtime.bigint()) / 1e9;
   const child = spawn(process.execPath, [...flags, `${DEMO}/node_modules/vite/bin/vite.js`, 'build', '-c', `vite.config.${version}.mts`], {cwd: app, env: {...process.env, NODE_OPTIONS: '--max-old-space-size=20480', BENCH_STEPS: steps, DEBUG: 'vite-plugin-ngp'}, stdio: ['ignore', 'pipe', 'pipe']});
   let output = '';
   child.stdout.on('data', (chunk) => (output += chunk));
@@ -86,6 +88,7 @@ async function build(version, kind, count, flags = []) {
   const s = (performance.now() - started) / 1000;
   const marks = fs.readFileSync(steps, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   const cpu = marks.at(-1).cpu;
+  last = {t0, marks};
   log(`${version} ${kind}: ${s.toFixed(2)} s, ${cpu.toFixed(1)} s of processor time, ${mb.toFixed(0)} MB, exit ${code}, ${hash()}`);
   if (code) { log(output.slice(-3000)); process.exit(1); }
   if (count) (samples[`${kind} ${version}`] ??= []).push({s, cpu, mb, marks});
@@ -94,6 +97,28 @@ for (let round = 0; round < full; round++) for (const version of round % 2 ? [..
 for (let round = 0; round <= again; round++) {
   edit(DEMO, {template: round, code: round});
   for (const version of round % 2 ? [...versions].reverse() : versions) await build(version, 'again', round > 0);
+}
+if (native) {
+  // Where the processor goes, by phase, over every thread: perf of the whole machine, which runs nothing else.
+  sh('sudo apt-get update -qq && sudo apt-get install -y -qq linux-tools-common linux-tools-$(uname -r) strace >/dev/null 2>&1; sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0');
+  for (const [i, kind] of ['full', 'again'].entries()) {
+    edit(DEMO, {template: 90 + i, code: 90 + i});
+    const perf = spawn('sudo', ['perf', 'record', '-q', '-a', '-F', '199', '-k', 'CLOCK_MONOTONIC', '-o', '/tmp/perf.data'], {stdio: 'inherit'});
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await build(versions[0], kind, false, ['--perf-basic-prof-only-functions']);
+    sh('sudo pkill -INT perf; sleep 4; sudo chmod a+r /tmp/perf.data; sudo chown root /tmp/perf-*.map || true');
+    const {t0, marks} = last;
+    const at = (name) => t0 + marks.find(({step}) => step.startsWith(name)).at;
+    const phases = {'until the types are checked': [t0, at('checked the types')], 'the rest of the client': [at('checked the types'), at('client done')], 'ssr bundles': [at('ssr starts'), at('ssr bundled')], 'ssr renders and writes': [at('ssr bundled'), at('ssr done')]};
+    for (const [phase, [from, to]] of Object.entries(phases)) {
+      const report = (sort, n) => sh(`sudo perf report -i /tmp/perf.data --stdio --no-children --time ${from.toFixed(6)},${to.toFixed(6)} --sort ${sort} 2>/dev/null | grep -v '^#' | grep -v '^$' | grep -v swapper | head -${n}`);
+      log(`== ${kind}, ${phase}: ${(to - from).toFixed(1)} s`);
+      log(report('comm,dso', 16));
+      log(report('dso,symbol', 45));
+    }
+  }
+  sh(`rm -rf ${DEMO}/dist; cd ${app} && strace -f -c -o /tmp/strace.txt ${process.execPath} ${DEMO}/node_modules/vite/bin/vite.js build -c vite.config.${versions[0]}.mts > /dev/null 2>&1 || true`);
+  log(sh('head -24 /tmp/strace.txt'));
 }
 restore();
 const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];

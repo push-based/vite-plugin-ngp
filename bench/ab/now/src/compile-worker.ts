@@ -1,17 +1,19 @@
-// One thread of a CompilePool: an NgpCompiler over the analyzer the pool opened.
+// One thread of a CompilePool or of a dev server's StartThreads: an NgpCompiler over the analyzer
+// that those opened.
 
 import {parentPort, workerData} from 'node:worker_threads';
-import {NgpCompiler, type CompiledModule, type CompilerOptions, type InlineStyle} from './compiler.js';
+import type {Linked} from './linker.js';
+import {NgpCompiler, type ApartModule, type CompiledModule, type CompilerOptions, type InlineStyle} from './compiler.js';
 import {OutputCache} from './output-cache.js';
 import type {TsconfigContents} from './tsconfig.js';
 
-/** What a pool starts each thread with. */
+/** What each thread starts with. */
 export interface WorkerData {
   /** The analyzer to attach to. */
   analyzer: number;
   options: Omit<CompilerOptions, 'cache' | 'config' | 'preprocessInlineStyle'>;
   cache: {dir: string; scope: string} | null;
-  /** Whether inline styles are compiled first, which the pool's own thread does: Vite is there. */
+  /** Whether inline styles are compiled first, which the thread that started this one does: Vite is there. */
   styles: boolean;
 }
 
@@ -19,11 +21,17 @@ export type ToWorker =
   /** The first one: a thread starts before the tsconfig is read, and loads Angular's compiler. */
   | {type: 'tsconfig'; contents: TsconfigContents}
   | {type: 'compile'; id: number; file: string; blockPath?: string}
+  | {type: 'module'; id: number; file: string; code: string}
+  | {type: 'link'; id: number; file: string; code: string; jit: boolean}
+  /** An edit made these stale. */
+  | {type: 'drop'; files: string[]}
   | {type: 'blocks'; id: number; files: [file: string, path: string][]}
   | {type: 'style'; id: number; result: {css: string; dependencies: string[]} | null; error?: unknown};
 
 export type FromWorker =
-  | {type: 'done'; id: number; result: CompiledModule | string[] | null; error?: unknown}
+  /** It has loaded Angular's compiler. */
+  | {type: 'ready'}
+  | {type: 'done'; id: number; result: CompiledModule | ApartModule | {linked: Linked | null} | string[] | null; error?: unknown}
   | {type: 'style'; id: number; style: InlineStyle};
 
 const {analyzer, options, cache, styles} = workerData as WorkerData;
@@ -50,11 +58,17 @@ const compiler = NgpCompiler.create({
     : {}),
 });
 // Each request reports it.
-compiler.catch(() => {});
+compiler.then(
+  () => port.postMessage({type: 'ready'} satisfies FromWorker),
+  () => {},
+);
 
 port.on('message', async (message: ToWorker) => {
   if (message.type === 'tsconfig') {
     return configure(message.contents);
+  }
+  if (message.type === 'drop') {
+    return void compiler.then((ngp) => ngp.dropApart(message.files), () => {});
   }
   if (message.type === 'style') {
     const {resolve, reject} = asked.get(message.id)!;
@@ -63,10 +77,24 @@ port.on('message', async (message: ToWorker) => {
   }
   const {id} = message;
   try {
-    const ngp = await compiler;
-    const result = message.type === 'compile' ? await ngp.compileFromDisk(message.file, message.blockPath) : await ngp.writeTypeCheckBlocks(message.files);
-    port.postMessage({type: 'done', id, result} satisfies FromWorker);
+    port.postMessage({type: 'done', id, result: await answer(message)} satisfies FromWorker);
   } catch (error) {
     port.postMessage({type: 'done', id, result: null, error: error instanceof Error ? error : String(error)} satisfies FromWorker);
   }
 });
+
+async function answer(message: Extract<ToWorker, {type: 'compile' | 'module' | 'link' | 'blocks'}>) {
+  if (message.type === 'link') {
+    const {link} = await import('./linker.js');
+    return {linked: link(message.code, message.file, message.jit)};
+  }
+  const ngp = await compiler;
+  switch (message.type) {
+    case 'compile':
+      return ngp.compileFromDisk(message.file, message.blockPath);
+    case 'module':
+      return ngp.compileApart(message.file, message.code);
+    case 'blocks':
+      return ngp.writeTypeCheckBlocks(message.files);
+  }
+}

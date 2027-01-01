@@ -3,9 +3,9 @@ import type {OutputCache} from './output-cache.js';
 import type {ServerActivity} from './type-check.js';
 
 /** How long nothing has to be asked of the server before it stores what it compiled. */
-const QUIET_MS = 3000;
+export const QUIET_MS = 3000;
 /** A page that holds a request open, for server-sent events, would keep it waiting forever. */
-const MAX_WAIT_MS = 60_000;
+export const MAX_WAIT_MS = 60_000;
 /** A file system's clock may be a few milliseconds behind Node's. */
 const CLOCK_SLACK_MS = 100;
 
@@ -14,8 +14,8 @@ export interface Compiled<Inputs> {
   inputs: Inputs;
   /** When the compile started, by `Date.now()`. */
   at: number;
-  /** The entry. */
-  output: object;
+  /** The entry. Null when the cache has it. */
+  output: object | null;
 }
 
 /**
@@ -37,7 +37,11 @@ export class KeepWhenQuiet<Inputs> {
     private readonly activity: ServerActivity,
     private readonly keyOf: (inputs: Inputs, read: Set<string>) => Promise<string | null>,
     /** Written once entries are, so that the next server knows to look for them. */
-    private readonly marker: string,
+    private readonly markers: readonly string[],
+    /** Hears of each entry the cache has, with a time before the compile that no file it was made from changed since. */
+    private readonly kept: (inputs: Inputs, key: string, at: number) => Promise<void> = async () => {},
+    /** Once every entry is written. */
+    private readonly done: () => Promise<void> = async () => {},
     private readonly quietMs = QUIET_MS,
   ) {}
 
@@ -74,6 +78,9 @@ export class KeepWhenQuiet<Inputs> {
         this.pending.delete(file);
         await this.keep(compiled).catch(() => {});
       }
+      if (this.pending.size === 0 && !this.closed) {
+        await this.done().catch(() => {});
+      }
     }
     this.running = false;
   }
@@ -81,12 +88,16 @@ export class KeepWhenQuiet<Inputs> {
   private async keep({inputs, at, output}: Compiled<Inputs>): Promise<void> {
     const read = new Set<string>();
     const key = await this.keyOf(inputs, read);
-    if (!key || !(await unchangedSince(read, at - CLOCK_SLACK_MS)) || this.closed) {
+    const since = at - CLOCK_SLACK_MS;
+    if (!key || !(await unchangedSince(read, since)) || this.closed) {
       return;
     }
-    this.cache.putLater(key, output);
-    this.cache.putLater(this.marker, {});
-    await this.cache.settled();
+    if (output) {
+      this.cache.putLater(key, output);
+      this.markers.forEach((marker) => this.cache.putLater(marker, {}));
+      await this.cache.settled();
+    }
+    await this.kept(inputs, key, since);
   }
 }
 
