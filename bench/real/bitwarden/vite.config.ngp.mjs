@@ -30,13 +30,6 @@ import {ngp} from '@push-based/vite-plugin-ngp';
 //   The dev server runs on HTTP, not webpack's HTTPS with dev-server.shared.pem; see bitwarden.json.
 // - TerserPlugin's global_defs (ngDevMode, ngI18nClosureMode) are what the plugin sets in a build.
 // - emitDecoratorMetadata is off for Vite's per-file transform; see the `oxc` option below.
-// - `hmr: false` works around a plugin bug. With HMR on, ngp lists every component in a
-//   component's NgModule scope in its `dependencies`, used or not, and imports each one's file.
-//   Two components in one NgModule's scope then import each other, and the first to load reads
-//   the other's class before it's defined: "Cannot access 'ProductSwitcherContentComponent'
-//   before initialization", and the app doesn't start. With it off, ngp lists only what a
-//   template uses, as ngc does. A template edit then reloads the page, as it does under webpack's
-//   dev server, which runs with `hot: false`.
 // - `typeChecker: 'tsgo'`, where the bench's other apps check with tsrs. tsrs
 //   0.16.0-ts7.1.0-dev.20260929 reports TS7022 on `groupComponent` in
 //   libs/components/src/toggle-group/toggle.component.ts, which fails the build. tsgo
@@ -226,8 +219,6 @@ export default defineConfig(({command, mode}) => {
         tsconfig: 'apps/web/tsconfig.build.json',
         entries: ['apps/web/src/main.ts'],
         polyfills: ['apps/web/src/polyfills.ts'],
-        // Works around a plugin bug; see the header.
-        hmr: false,
       }),
     ],
   };
