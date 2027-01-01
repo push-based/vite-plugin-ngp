@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {test} from 'node:test';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {createBuilder} from 'vite';
 import {ngp} from '../dist/index.js';
 import {assetFiles, packageFiles, readLibrary} from '../dist/library-package.js';
@@ -218,7 +219,7 @@ async function watchLibrary(root, options) {
         assert.ok(event, builds === 0 ? `no build followed an edit to ${what}` : `the package has the old ${what}`);
         assert.equal(event.code, 'END', `${event.error}`);
         const code = await bundle();
-        if (has(code)) {
+        if (await has(code)) {
           return code;
         }
       }
@@ -263,6 +264,26 @@ test('vite build --watch writes an edited template, stylesheet and Sass partial'
     const error = await watch.fail(() => fs.rm(file('panel.component.html')));
     assert.match(`${error}`, /NG2008: Could not find template file '\.\/panel\.component\.html'/);
     await watch.edit('template', () => fs.writeFile(file('panel.component.html'), template.replace('edited', 'restored')), (code) => code.includes('<em>restored</em>'));
+  } finally {
+    await watch.close();
+  }
+});
+
+test('vite build --watch writes an edited declaration', {timeout: 120_000}, async () => {
+  const root = await copyFixture('library', 'watch-types');
+  const file = (name) => path.join(root, 'src/lib', name);
+  const types = () => read(path.join(root, 'dist'), 'types/acme-widgets.d.ts');
+  const watch = await watchLibrary(root);
+  try {
+    const service = await fs.readFile(file('counter.service.ts'), 'utf8');
+    await watch.edit('service', () => fs.writeFile(file('counter.service.ts'), service.replace('signal(3);', "signal(3);\n  readonly unit = signal('kg');")), (code) => code.includes('kg'));
+    assert.match(await types(), /readonly unit: i0\.WritableSignal<string>;/);
+    // A second report of that save would start a build that reads the next one too.
+    await sleep(1000);
+    // Only its type is imported, so the bundle never loads the file.
+    const model = await fs.readFile(file('card.model.ts'), 'utf8');
+    await watch.edit('model', () => fs.writeFile(file('card.model.ts'), `${model}\n`.replace('{', '{\n  subtitle?: string;')), async () => (await types()).includes('subtitle?: string;'));
+    assert.deepEqual(watch.messages.errors, []);
   } finally {
     await watch.close();
   }
