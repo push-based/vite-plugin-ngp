@@ -253,7 +253,16 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
     name: 'vite-plugin-ngp:angular-ssr-output',
     enforce: 'pre',
     apply: 'build',
-    applyToEnvironment: (environment) => environment.name === 'ssr' && getFiles() !== null,
+    applyToEnvironment: ({name, config: {build}}) => (name === 'ssr' || (name === 'client' && Boolean(build.watch))) && getFiles() !== null,
+
+    async buildStart() {
+      if (this.environment.config.build.watch) {
+        const bundles = watchedBundles(path.resolve(config.root, this.environment.getTopLevelConfig().environments['client']?.build.outDir ?? config.build.outDir));
+        bundles.isBuilding.set(this.environment.name, true);
+        // It reads one bundle and writes into both.
+        await bundles.writing;
+      }
+    },
 
     // After the server bundle is written: write the manifests, then prerender in a worker, which
     // loads the bundle with a fresh copy of Angular and its own globals, and write the manifest
@@ -262,49 +271,100 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
       if (!output.dir) {
         return;
       }
-      const serverDir = output.dir;
+      const {name} = this.environment;
       const clientConfig = this.environment.getTopLevelConfig().environments['client'];
       const clientDir = path.resolve(config.root, clientConfig?.build.outDir ?? config.build.outDir);
       const indexFile = path.join(clientDir, 'index.html');
+      if (this.environment.config.build.watch) {
+        const bundles = watchedBundles(clientDir);
+        if (name === 'ssr') {
+          bundles.serverDir = output.dir;
+        } else {
+          bundles.shell = await fs.promises.readFile(indexFile, 'utf8').catch(() => null);
+        }
+        bundles.isBuilding.set(name, false);
+        const {isBuilding, serverDir, shell} = bundles;
+        // A server bundle that's watched by itself has the browser's from an earlier build.
+        if (isBuilding.has('client')) {
+          // The other one does it once it's written, or repaired.
+          if (![...isBuilding.values()].includes(true) && serverDir !== null && shell !== null) {
+            const writing = write.call(this, serverDir, clientDir, shell);
+            bundles.writing = writing.catch(() => {});
+            await writing;
+          }
+          return;
+        }
+      }
       if (!fs.existsSync(indexFile)) {
         this.error(`[vite-plugin-ngp] ${indexFile} is missing: the browser build has to run before the server build` + seeTroubleshooting('browser-build-first'));
       }
-      const baseHref = baseHrefOf(config.base);
-      const shell = await fs.promises.readFile(indexFile, 'utf8');
-      // Only the document Angular renders into gets the event dispatch contract. A `Client` route
-      // is answered with the other one, which has nothing to replay.
-      const assets = new Map([
-        ['index.server.html', addEventDispatchContract(shell, config.root, config.html?.cspNonce)],
-        ['index.csr.html', shell],
-      ]);
-      await fs.promises.writeFile(
-        path.join(serverDir, ENGINE_MANIFEST_FILE),
-        `export default ${engineManifest(basePathOf(baseHref), allowedHosts, `() => import('./main.server.js')`)};\n`,
-      );
-      await writeAppManifest(serverDir, baseHref, assets, undefined);
-
-      const started = performance.now();
-      const result = await prerender(path.join(serverDir, 'main.server.js'));
-      if (result.errors.length > 0) {
-        this.error(`[vite-plugin-ngp] prerendering failed:\n${result.errors.map((e) => `- ${e}`).join('\n')}` + seeTroubleshooting('prerendering-failed'));
-      }
-      const written: string[] = [];
-      for (const {route, html} of result.pages) {
-        const page = pagePath(route, baseHref);
-        assets.set(page, html);
-        await fs.promises.mkdir(path.dirname(path.join(clientDir, page)), {recursive: true});
-        await fs.promises.writeFile(path.join(clientDir, page), html);
-        written.push(page);
-      }
-      await writeAppManifest(serverDir, baseHref, assets, result.routes);
-      if (written.length > 0) {
-        config.logger.info(
-          `[vite-plugin-ngp] prerendered ${written.length} ${written.length === 1 ? 'route' : 'routes'} in ${Math.round(performance.now() - started)} ms`,
-        );
-      }
+      await write.call(this, output.dir, clientDir, await fs.promises.readFile(indexFile, 'utf8'));
     },
   };
+
   return [entries, routesAhead, zoneFirst, output];
+
+  /** `shell` is the browser build's index.html, which the prerendered page of `/` replaces. */
+  async function write(this: {error(message: string): never}, serverDir: string, clientDir: string, shell: string): Promise<void> {
+    const baseHref = baseHrefOf(config.base);
+    // Only the document Angular renders into gets the event dispatch contract. A `Client` route
+    // is answered with the other one, which has nothing to replay.
+    const assets = new Map([
+      ['index.server.html', addEventDispatchContract(shell, config.root, config.html?.cspNonce)],
+      ['index.csr.html', shell],
+    ]);
+    await fs.promises.writeFile(
+      path.join(serverDir, ENGINE_MANIFEST_FILE),
+      `export default ${engineManifest(basePathOf(baseHref), allowedHosts, `() => import('./main.server.js')`)};\n`,
+    );
+    await writeAppManifest(serverDir, baseHref, assets, undefined);
+
+    const started = performance.now();
+    const result = await prerender(path.join(serverDir, 'main.server.js'));
+    if (result.errors.length > 0) {
+      this.error(`[vite-plugin-ngp] prerendering failed:\n${result.errors.map((e) => `- ${e}`).join('\n')}` + seeTroubleshooting('prerendering-failed'));
+    }
+    const written: string[] = [];
+    for (const {route, html} of result.pages) {
+      const page = pagePath(route, baseHref);
+      assets.set(page, html);
+      await fs.promises.mkdir(path.dirname(path.join(clientDir, page)), {recursive: true});
+      await fs.promises.writeFile(path.join(clientDir, page), html);
+      written.push(page);
+    }
+    await writeAppManifest(serverDir, baseHref, assets, result.routes);
+    if (written.length > 0) {
+      config.logger.info(
+        `[vite-plugin-ngp] prerendered ${written.length} ${written.length === 1 ? 'route' : 'routes'} in ${Math.round(performance.now() - started)} ms`,
+      );
+    }
+  }
+}
+
+/**
+ * The two bundles of a `vite build --watch`, which builds both at once. The pages and manifests need
+ * both, so they're written once neither is being built.
+ */
+interface WatchedBundles {
+  /** By environment, once its first build has started. */
+  isBuilding: Map<string, boolean>;
+  serverDir: string | null;
+  /** The browser build's index.html, as Vite wrote it. */
+  shell: string | null;
+  /** Never rejects. */
+  writing: Promise<void>;
+}
+
+/** By the browser build's folder: each environment has a plugin of its own. */
+const watched = new Map<string, WatchedBundles>();
+
+function watchedBundles(clientDir: string): WatchedBundles {
+  let bundles = watched.get(clientDir);
+  if (!bundles) {
+    bundles = {isBuilding: new Map(), serverDir: null, shell: null, writing: Promise.resolve()};
+    watched.set(clientDir, bundles);
+  }
+  return bundles;
 }
 
 /** `loadChildren: () => import('./admin.routes')`, as the router's docs and schematics write it. */

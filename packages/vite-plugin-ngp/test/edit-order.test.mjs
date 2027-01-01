@@ -184,6 +184,24 @@ test('an edit during the first compile of a module reloads the page', async (t) 
   assert.deepEqual(versions(await page.get('app.ts')), ['v1']);
 });
 
+test('a template saved while its component waits for its styles is compiled', async (t) => {
+  let hold;
+  let entered;
+  const page = await serve(t, {'app.ts': component('App', 'app-root', `templateUrl: './app.html', styles: 'i { width: 1px; }'`), 'app.html': '<i>v0</i>'}, postcss(() => (entered?.(), hold)));
+  await page.get('main.ts');
+  const inside = new Promise((resolve) => (entered = resolve));
+  let go;
+  hold = new Promise((resolve) => (go = resolve));
+  const first = page.get('app.ts');
+  await inside;
+  await page.edit('app.html', '<i>v1</i>');
+  await sleep(300);
+  go();
+  await first;
+  page.server.environments.client.moduleGraph.invalidateAll();
+  assert.deepEqual(versions(await page.get('app.ts')), ['v1']);
+});
+
 test('a page gets its update after another page has loaded the component', async (t) => {
   const page = await serve(t, {'app.ts': component('App', 'app-root', `templateUrl: './app.html'`), 'app.html': '<p>v0</p>'});
   await page.get('main.ts');

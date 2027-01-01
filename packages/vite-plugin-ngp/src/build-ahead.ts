@@ -26,7 +26,8 @@ export interface ProgramCheck {
   files(): Iterable<string> | Promise<Iterable<string>>;
   /** Where a component file's block goes. */
   blockPath(file: string): string;
-  run(blocks: string[]): Promise<TypeCheckResult>;
+  /** None for a build that doesn't report types. It keeps the blocks for the next one all the same. */
+  run?(blocks: string[]): Promise<TypeCheckResult>;
   abort(): void;
 }
 
@@ -51,6 +52,8 @@ export interface AheadProgramOptions {
   concurrency: number;
   /** What the last build kept of the program. None with the cache off. */
   kept?(): Promise<KeptProgram>;
+  /** Whether to keep it for the next one too. */
+  keeps?: boolean;
   /** Opens a compiler for a few modules of a program that `kept` has read. */
   openFew?(program: KeptProgram): Promise<Pick<ProgramCompiler, 'compileFromDisk' | 'writeTypeCheckBlocks' | 'blocksWritten' | 'close'>>;
   /** A file's text as the program has it: its replacement's, or what's on disk. */
@@ -111,7 +114,7 @@ export class AheadProgram {
   private closing: Promise<void> | undefined;
   /** Resolves when every module is compiled and the compiler is closed. Never rejects. */
   readonly done: Promise<void>;
-  /** The program's type-check, or null with `typeCheck` off. */
+  /** The program's type-check, or null when it has none. */
   readonly checked: Promise<TypeCheckResult> | null;
   private readonly made = new Map<string, unknown>();
   /** Resolves when the program is kept for the next build. Never rejects. */
@@ -129,7 +132,8 @@ export class AheadProgram {
       () => this.closing,
       () => this.closing,
     );
-    this.checked = options.check && blocks.then((b) => options.check!.run(b));
+    const run = options.check?.run;
+    this.checked = run ? blocks.then(run) : null;
     // What it found is reported at the end of the build, if it gets that far.
     const checked = this.checked?.then(
       () => options.log?.('checked the types'),
@@ -298,6 +302,9 @@ export class AheadProgram {
     // Without what Vite has begun to ask for: modules that come out the same, or that stay as they are.
     const modules = [...this.modules].filter(([file]) => !kept.has(file) && !this.unchanged.has(file));
     const compiled = await Promise.all(modules.map(async ([file, module]) => [file, await module] as [string, CompiledModule | null]));
+    if (!this.options.keeps) {
+      return kept.close();
+    }
     await kept.save({checked, compiled, unchanged: this.unchanged, blocks}).catch((error) => this.options.log?.(`could not keep the program: ${error}`));
     kept.close();
     this.options.log?.('kept the program');
@@ -383,6 +390,8 @@ export class BuildCompiler {
     readonly program: AheadProgram,
     /** Opens a compiler for the modules that differ from the program's. */
     private readonly open: () => Promise<NgpCompiler>,
+    /** Whether this environment's build is the one that started the program. */
+    readonly startedProgram: boolean,
   ) {}
 
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
