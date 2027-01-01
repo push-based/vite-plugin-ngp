@@ -1,0 +1,254 @@
+// Vite's bundled dev mode (`experimental.bundledDev`): Rolldown bundles the app, the page loads
+// chunks from memory, and edits come through Rolldown's own `hotUpdate`. A template or stylesheet
+// edit has to update in place as it does without the mode, and any other edit has to end up in the
+// bundle the page reloads. Run `pnpm build` first; needs an ngp toolchain build.
+
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import {after, before, test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {createServer} from 'vite';
+
+import {ngp} from '../dist/index.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = path.resolve(here, '../../..');
+const toolchain = process.env.NGP_TOOLCHAIN ?? path.join(repo, 'toolchain/out');
+const SETTLE_MS = 400;
+
+const FILES = {
+  'index.html': '<!doctype html><html><head><title>app</title></head><body><app-root></app-root><script type="module" src="/src/main.ts"></script></body></html>\n',
+  'tsconfig.json': JSON.stringify({
+    compilerOptions: {strict: true, target: 'ES2022', module: 'preserve', experimentalDecorators: true, skipLibCheck: true},
+    include: ['src/**/*.ts'],
+  }),
+  'src/main.ts': "import {bootstrapApplication} from '@angular/platform-browser';\nimport {App} from './app';\n\nbootstrapApplication(App);\n",
+  'src/app.ts': `import {Component} from '@angular/core';
+import {Inline} from './inline';
+
+@Component({selector: 'app-root', imports: [Inline], templateUrl: './app.html', styleUrl: './app.scss'})
+export class App {
+  protected readonly label = 'label-one';
+}
+`,
+  'src/app.html': '<p>text-one {{ label }}</p><app-inline />\n',
+  'src/app.scss': "@use './partial' as p;\np { color: p.$color; background: url('./dot.png'); }\n",
+  'src/_partial.scss': '$color: rgb(1, 1, 1);\n',
+  'src/inline.ts': `import {Component} from '@angular/core';
+
+@Component({selector: 'app-inline', template: '<b>inline-one</b>', styles: "@use './inline-partial' as p; b { color: p.$color; }"})
+export class Inline {}
+`,
+  'src/_inline-partial.scss': '$color: rgb(2, 2, 2);\n',
+  // Nothing imports it yet, as nothing has loaded the component of a route nobody opened.
+  'src/late.ts': "import {Component} from '@angular/core';\n\n@Component({selector: 'app-late', templateUrl: './late.html'})\nexport class Late {}\n",
+  'src/late.html': '<i>late-one</i>\n',
+};
+
+async function until(condition, timeout = 10_000) {
+  const deadline = Date.now() + timeout;
+  while (!(await condition())) {
+    if (Date.now() > deadline) {
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return true;
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+
+/** An app in the mode, with a page's connection to its server: `sent` is what the page has been sent. */
+async function start(config = {}) {
+  // Inside the repo, so Angular resolves from the root node_modules.
+  const root = await fs.mkdtemp(path.join(here, '.hmr-bundled-'));
+  await fs.mkdir(path.join(root, 'src'));
+  for (const [file, content] of Object.entries(FILES)) {
+    await fs.writeFile(path.join(root, file), content);
+  }
+  // Too large for Vite to inline.
+  await fs.writeFile(path.join(root, 'src/dot.png'), Buffer.alloc(9000, 1));
+  const server = await createServer({
+    root,
+    cacheDir: path.join(root, '.vite'),
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [ngp({toolchain, typeCheck: false, inlineStyleLanguage: 'scss'}), ...(config.plugins ?? [])],
+    server: {port: 0, host: '127.0.0.1'},
+    experimental: {bundledDev: true},
+    environments: config.environments,
+  });
+  await server.listen();
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  const get = async (url) => {
+    const response = await fetch(new URL(url, origin), {headers: {accept: url === '/' ? 'text/html' : '*/*'}});
+    return {status: response.status, type: response.headers.get('content-type') ?? '', text: await response.text()};
+  };
+  /** The code a page that loads now gets: the scripts of the document, and what they import. */
+  const page = async () => {
+    const document = (await get('/')).text;
+    const scripts = [...document.matchAll(/src="([^"]+\/assets\/[^"]+|\/assets\/[^"]+)"/g)].map((match) => match[1]);
+    return (await Promise.all(scripts.map(async (script) => (await get(script)).text))).join('\n');
+  };
+  assert.ok(await until(async () => (await page()).includes('text-one')), 'the first bundle is there');
+  const sent = [];
+  const socket = new WebSocket(`${origin.replace('http', 'ws')}/?token=${server.config.webSocketToken}`, 'vite-hmr');
+  socket.addEventListener('message', ({data}) => sent.push(JSON.parse(data)));
+  await new Promise((resolve) => socket.addEventListener('open', resolve, {once: true}));
+  socket.send(JSON.stringify({type: 'custom', event: 'vite:client-connected', data: {clientId: 'page'}}));
+  await until(() => ['app.html', 'late.html'].every((file) => server.watcher.getWatched()[path.join(root, 'src')]?.includes(file)));
+  await settle();
+  return {
+    root,
+    server,
+    sent,
+    get,
+    page,
+    updates: () => sent.filter(({event}) => event === 'angular:component-update').map(({data}) => decodeURIComponent(data.id)),
+    /** The components a page that loads now is told to update. */
+    async told() {
+      const other = new WebSocket(`${origin.replace('http', 'ws')}/?token=${server.config.webSocketToken}`, 'vite-hmr');
+      const messages = [];
+      other.addEventListener('message', ({data}) => messages.push(JSON.parse(data)));
+      await new Promise((resolve) => other.addEventListener('open', resolve, {once: true}));
+      other.send(JSON.stringify({type: 'custom', event: 'ngp:pending-updates'}));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      other.close();
+      return messages.filter(({event}) => event === 'angular:component-update').map(({data}) => decodeURIComponent(data.id));
+    },
+    /** Whether the page was told of a module it has to replace, which ends in a reload for a component. */
+    replaced: () => sent.filter(({type}) => type === 'bundled-dev-update' || type === 'full-reload'),
+    async edit(file, from, to) {
+      const name = path.join(root, 'src', file);
+      const content = await fs.readFile(name, 'utf8');
+      assert.ok(content.includes(from), `${file} has ${from}`);
+      await fs.writeFile(name, content.replace(from, to));
+    },
+    async close() {
+      socket.close();
+      await server.close();
+      await fs.rm(root, {recursive: true, force: true});
+    },
+  };
+}
+
+let app;
+/** What a plugin written for Vite's `hotUpdate` was called with. */
+const calls = [];
+before(async () => {
+  app = await start({plugins: [{name: 'for-vite', hotUpdate: ({server}) => void calls.push(server)}]});
+});
+after(() => app?.close());
+
+test('a template edit updates the component in place', async () => {
+  app.sent.length = 0;
+  await app.edit('app.html', 'text-one', 'text-two');
+  assert.ok(await until(() => app.updates().length > 0));
+  await settle();
+  assert.deepEqual(app.updates(), ['src/app.ts@App']);
+  assert.deepEqual(app.replaced(), []);
+  const update = await app.get(`/assets/@ng/component?c=${encodeURIComponent('src/app.ts@App')}&t=1`);
+  assert.match(update.text, /text-two/);
+});
+
+test('a page that loads after the edit is told of it again', async () => {
+  assert.ok((await app.told()).includes('src/app.ts@App'));
+});
+
+test('an inline template edit, and one to a partial of an inline style, update in place', async () => {
+  for (const [file, from, to] of [['inline.ts', 'inline-one', 'inline-two'], ['_inline-partial.scss', '(2, 2, 2)', '(3, 3, 3)']]) {
+    app.sent.length = 0;
+    await app.edit(file, from, to);
+    assert.ok(await until(() => app.updates().length > 0), file);
+    await settle();
+    // A watcher can report one save twice.
+    assert.deepEqual([...new Set(app.updates())], ['src/inline.ts@Inline'], file);
+    assert.deepEqual(app.replaced(), [], file);
+  }
+});
+
+test('a component stylesheet is served scoped, and an edit to a partial changes it', async () => {
+  // Vite may answer with its waiting page first.
+  let name;
+  assert.ok(await until(async () => (name = /app\.ngp-[0-9a-f]{8}\.scss/.exec(await app.page())?.[0])));
+  const url = `/some/route/${name}?ngcomp=ng-c123456&e=0`;
+  const first = await app.get(url);
+  assert.equal(first.status, 200);
+  assert.match(first.type, /^text\/css/);
+  assert.match(first.text, /p\[_ngcontent-ng-c123456\][^}]*color: rgb\(1, 1, 1\)/);
+  const asset = /url\(["']?([^"')]+)/.exec(first.text)[1];
+  assert.equal((await app.get(asset)).status, 200, asset);
+  // For a component without emulated encapsulation.
+  assert.doesNotMatch((await app.get(url.replace('ng-c123456', ''))).text, /_ngcontent/);
+
+  // Vite reloads the page for the bundle it made while that one waited.
+  await settle();
+  app.sent.length = 0;
+  await app.edit('_partial.scss', '(1, 1, 1)', '(4, 4, 4)');
+  assert.ok(await until(async () => (await app.get(url)).text.includes('rgb(4, 4, 4)')));
+  await settle();
+  assert.ok(!app.sent.some(({type}) => type === 'full-reload'));
+  assert.ok(!app.replaced().some(({changedIds}) => changedIds?.some((id) => id.endsWith('app.ts'))));
+});
+
+test('a class edit is in the next bundle, with the template edited before it', async () => {
+  app.sent.length = 0;
+  await app.edit('app.ts', 'label-one', 'label-two');
+  assert.ok(await until(async () => /label-two/.test(await app.page()) && /text-two/.test(await app.page())));
+  assert.deepEqual(app.updates(), []);
+  assert.ok(app.replaced().length > 0);
+});
+
+// The watcher reports the two together or apart, as it likes. Apart, a template that comes after its
+// class updates in place, and is in no bundle, so this asks for all that a page that loads now gets.
+for (const [gap, how] of [[0, 'together with'], [700, 'apart from']]) {
+  test(`a template saved ${how} its class reaches the page with it`, async () => {
+    for (const [first, second] of [['app.html', 'app.ts'], ['app.ts', 'app.html']]) {
+      app.sent.length = 0;
+      const member = `added${first.replace('.', '')}${gap}`;
+      const edits = {'app.html': ['{{ label }}', `{{ label }}{{ ${member} }}`], 'app.ts': ['  protected readonly label', `  protected readonly ${member} = 1;\n  protected readonly label`]};
+      await app.edit(first, ...edits[first]);
+      await new Promise((resolve) => setTimeout(resolve, gap));
+      await app.edit(second, ...edits[second]);
+      const reads = new RegExp(`ctx\\.${member}`);
+      const arrived = async () => {
+        const code = await app.page();
+        const inPlace = async () => (await app.told()).includes('src/app.ts@App') && reads.test((await app.get(`/assets/@ng/component?c=${encodeURIComponent('src/app.ts@App')}&t=2`)).text);
+        return code.includes(`${member} = 1`) && (reads.test(code) || (await inPlace()));
+      };
+      assert.ok(await until(arrived), first);
+      assert.ok(await until(() => app.replaced().length > 0), first);
+    }
+  });
+}
+
+test('a component edited before anything imports it arrives with the edit', async () => {
+  await app.edit('late.html', 'late-one', 'late-two');
+  await settle();
+  await app.edit('app.ts', "import {Inline} from './inline';", "import {Inline} from './inline';\nimport {Late} from './late';");
+  await app.edit('app.ts', 'imports: [Inline]', 'imports: [Inline, Late]');
+  await app.edit('app.html', '<app-inline />', '<app-inline /><app-late />');
+  assert.ok(await until(async () => (await app.page()).includes('late-two')));
+});
+
+test("a plugin written for Vite's hotUpdate isn't called by Rolldown", () => {
+  assert.deepEqual(calls, []);
+});
+
+test('without the hook of Rolldown, a template edit is in the next bundle', async () => {
+  const other = await start({environments: {client: {build: {rolldownOptions: {experimental: {devMode: {hotUpdate: false}}}}}}});
+  try {
+    await other.edit('app.html', 'text-one', 'text-two');
+    assert.ok(await until(async () => (await other.page()).includes('text-two')));
+    assert.deepEqual(other.updates(), []);
+  } finally {
+    await other.close();
+  }
+});
+
+test('ssr says that it does not work in the mode', async () => {
+  await assert.rejects(
+    createServer({root: app.root, configFile: false, logLevel: 'silent', plugins: [ngp({toolchain, ssr: {entry: 'src/main.ts'}})], experimental: {bundledDev: true}}),
+    /ssr doesn't work in Vite's bundled dev mode yet/,
+  );
+});
