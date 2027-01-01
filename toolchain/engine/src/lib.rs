@@ -16,6 +16,7 @@ mod program;
 mod record;
 mod scopes;
 mod shared;
+mod slots;
 #[cfg(windows)]
 mod windows;
 
