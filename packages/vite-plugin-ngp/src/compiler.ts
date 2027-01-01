@@ -197,6 +197,15 @@ export interface ApartModule {
   block: string | null;
 }
 
+/** A file that's type-checked and not compiled. */
+export interface CheckedFile {
+  file: string;
+  /** Its components' external templates. */
+  templates: string[];
+  /** Where its type-check block was written, or null when it has none. */
+  block: string | null;
+}
+
 /** One module compiled from disk, and what the rest of a build asks about it. */
 export interface CompiledModule {
   /** The content it was compiled from. Null once a build is done with the code, and for a kept one. */
@@ -1529,16 +1538,15 @@ export class NgpCompiler {
 
   /**
    * `typeCheckBlocks` for the files a build that compiles ahead has no module for: writes each block
-   * to the path beside its file, and resolves to the paths written.
+   * to the path beside its file.
    */
-  async writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<string[]> {
-    const written: string[] = [];
+  async writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<CheckedFile[]> {
+    const checked: CheckedFile[] = [];
     for (const [file, blockPath] of files) {
-      if (writeBlock(await this.takeTypeCheckBlock(file), blockPath)) {
-        written.push(blockPath);
-      }
+      const templates = templateFilesOf(await this.analyzer.getMetadataForFile(file));
+      checked.push({file, templates, block: writeBlock(await this.takeTypeCheckBlock(file), blockPath) ? blockPath : null});
     }
-    return written;
+    return checked;
   }
 
   /** One module's block, if it has one. Drops what ngp keeps of the module. */

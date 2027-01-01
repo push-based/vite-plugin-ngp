@@ -14,7 +14,7 @@
 
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
-import type {CompiledModule, ComponentStyle, InlineStylePreprocessor, TransformResult} from './compiler.js';
+import type {CheckedFile, CompiledModule, ComponentStyle, InlineStylePreprocessor, TransformResult} from './compiler.js';
 import type {OutputCache} from './output-cache.js';
 import {NO_HASH, nthHash, readProgram, type ReadingProgram} from './program-files.js';
 
@@ -91,6 +91,8 @@ export interface BuiltProgram {
   compiled: Iterable<[file: string, module: CompiledModule | null]>;
   /** The files the compiler leaves as they are. */
   unchanged: Iterable<string>;
+  /** The files that were type-checked and not compiled. */
+  onlyChecked: Iterable<CheckedFile>;
   /** The type-check blocks on disk. */
   blocks: Iterable<string>;
 }
@@ -218,6 +220,7 @@ export class KeptProgram {
       return;
     }
     const [compiled, unchanged, blocks] = [new Map(built.compiled), new Set(built.unchanged), new Set(built.blocks)];
+    const onlyChecked = new Map([...built.onlyChecked].map(({file, templates}) => [file, templates]));
     const added: Omit<KeptModule, 'block' | 'resources'>[] = [];
     for (const [file, {closure, reached}] of closures) {
       const module = compiled.get(file);
@@ -230,7 +233,7 @@ export class KeptProgram {
       return;
     }
     const hasBlock = ({file}: {file: string}) => blocks.has(blockPath(file));
-    const resourcesOf = ({file}: {file: string}) => compiled.get(file)?.resources ?? [];
+    const resourcesOf = ({file}: {file: string}) => compiled.get(file)?.resources ?? onlyChecked.get(file) ?? [];
     const [resourceHashes, blockHashes, changed] = await Promise.all([
       this.hash(added.flatMap(resourcesOf), this.started),
       this.hash(added.filter(hasBlock).map(({file}) => blockPath(file)), null),
