@@ -114,6 +114,10 @@ export class App {}
   assert.equal(await warns(), false, 'no slot any more, in a template of its own');
   await write('card.html', `<section>${slot}</section><ng-content />`);
   assert.equal(await warns(), true, 'a new slot there');
+  await write('card.html', `<section><!--${slot}--></section><ng-content />`);
+  assert.equal(await warns(), false, 'the slot in a comment');
+  await write('card.html', `<section>${slot}</section><ng-content />`);
+  assert.equal(await warns(), true, 'the slot out of it');
 });
 
 test('a build that emits no source maps generates none, and one that emits them still maps to the source, from the same cache', async () => {
