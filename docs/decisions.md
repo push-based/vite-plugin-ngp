@@ -2359,3 +2359,19 @@ It also failed a library for another one's code: a class TypeScript can't write 
 **Cost.** It's a guess that the plugin does again what it did. When the module itself is asked for, its real code arrives, and if that's different, the server compiles what follows from it again. But the page may have loaded a module that imports it by then, and it gets the new one only after the next edit of a class or the next start. It takes a plugin whose output follows from something else than the file, the config and its name, such as an environment variable, and a module that reads a value from it at compile time. A first start has the same gap: the analyzer reads the file before the plugin's code arrives.
 
 **Revisit when** Vite keeps the output of its plugins between starts.
+
+## 181. Answer with the page's last stylesheets, and check them afterwards
+
+*1 January 2027.*
+
+**Decision.** A restarted dev server answers a request for one of the page's own stylesheets with what the last server sent, if every file it came from and every folder those are in is the same ([kept-page-styles.ts](../packages/vite-plugin-ngp/src/kept-page-styles.ts)). Vite compiles it once the page has been quiet for a second, and the page takes the new one over HMR if it differs. It uses only Vite's public API: a middleware, the `load` and `watchChange` hooks, `transformRequest` and `reloadModule`.
+
+**Why.** A page paints nothing before its `<link>`s are there, and Tailwind 3 holds Node's thread for seconds while the browser also waits for modules. With decisions 159 and 168 that was most of what was left of a restart. On GitHub runners with 4 cores, medians of 7 restarts, Bitwarden paints in 0.55 s instead of 6.43 and renders in 7.0 s instead of 11.2. OpenProject paints in 0.55 s instead of 5.17, Super Productivity in 0.53 instead of 6.23, and five more apps 7 to 29% sooner. Processor time rises by 0 to 3%, and memory is level or lower in all but two apps: Bitwarden holds 1,358 MB once its page has settled instead of 1,159, and Super Productivity 1,628 instead of 1,531, while peaks are lower or level in all ([run 53179371057](https://github.com/push-based/vite-plugin-ngp/actions/runs/53179371057)).
+
+This goes beyond Angular: these stylesheets never pass through ngp. It's here because people compare the dev server as a whole, and Vite has no cache for it.
+
+We also measured how far the same idea goes for JavaScript. With all 3,256 module responses of Bitwarden's start page played back from a file, so that Vite did nothing for them, the page rendered in 2.70 s instead of 2.74 on a laptop, medians of 3. The browser is what takes the time there, so modules still go through Vite.
+
+**Cost.** For a few seconds the page can show styles that are out of date for a reason no file shows, such as another version of a PostCSS plugin. Without Vite's HMR nobody would correct that, so it's off then. The compile now comes just after the page appears, and with Tailwind 3 an edit in that moment waits for it.
+
+**Revisit when** Vite keeps transformed modules between starts.

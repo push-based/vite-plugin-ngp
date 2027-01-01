@@ -164,6 +164,30 @@ When you save a stylesheet, or a Sass partial it uses, the plugin reloads that s
 
 With [Vite's bundled dev mode](how-it-works#bundled-dev-mode), Vite compiles each component stylesheet into its bundle, and the plugin serves it from there under the same name. Editing one works the same.
 
+### The page's own stylesheets after a restart {#page-stylesheets}
+
+A `<link rel="stylesheet">` in your `index.html`, or an `import './styles.css'` in your code, goes to Vite without this plugin. The browser paints nothing until the `<link>`s are there, and with Tailwind 3 or a large Sass theme that can take longer than the rest of the page: Tailwind reads your whole app for class names, on the one thread that also answers the browser.
+
+Since 1 January 2027 a restarted dev server answers with what the last one compiled. It keeps the time and size of every file a stylesheet came from, and of their folders, so that a new template Tailwind would read counts too. If any of them changed, Vite compiles the stylesheet before it answers, as it always did.
+
+On GitHub runners with 4 cores, medians of 7 restarts ([run 53179371057](https://github.com/push-based/vite-plugin-ngp/actions/runs/53179371057)):
+
+| App | First paint | Rendered |
+|---|---|---|
+| bitwarden | 6.43 → 0.55 s | 11.19 → 7.00 s |
+| super-productivity | 6.23 → 0.53 s | 7.45 → 7.04 s |
+| openproject | 5.17 → 0.55 s | 5.50 → 4.63 s |
+| squidex | 2.47 → 1.76 s | 3.45 → 2.85 s |
+| kavita | 2.20 → 1.75 s | 2.63 → 2.17 s |
+| ghostfolio | 1.99 → 1.61 s | 2.17 → 1.84 s |
+| ever-gauzy | 10.52 → 9.72 s | 9.06 → 8.26 s |
+| paperless-ngx | 1.75 → 1.62 s | 1.76 → 1.64 s |
+
+- **The first paint of bitwarden, super-productivity and openproject is their loading screen.** It used to wait for the stylesheet. "Rendered" is when the app itself is there.
+- **Vite still compiles each stylesheet,** once nothing has been asked of the server for a second, or as soon as you save a file. An edit in the first moments waits for that.
+- **If the new one differs, the page takes it in place.** That's what happens after an update of a PostCSS plugin, which no file of yours shows. Until then you see the old styles, for a few seconds at most.
+- **Off without Vite's HMR.** With `server.hmr: false` the page couldn't take a correction, so nothing is served from the last start. The same goes for `cache: false` and for [Vite's bundled dev mode](how-it-works#bundled-dev-mode). With `css.devSourcemap` on, a stylesheet with a source map isn't kept.
+
 ### Pages on another origin {#pages-on-another-origin}
 
 The browser resolves that name against the page, which is right when the dev server serves the page. A browser extension's popup doesn't work that way: [WXT](https://wxt.dev) serves it from `chrome-extension://<id>/` and loads its scripts from the dev server, and so does any page a backend of yours serves with a `<script>` pointing at Vite. There the name resolves to a host that doesn't have the file, and the component renders unstyled.
