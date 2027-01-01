@@ -165,8 +165,11 @@ export interface Analyzer {
   closures?(isThorough?: boolean): Promise<Closures | null>;
   /** Nor this: a hash of each file, or null when one has changed since `unlessSince`. */
   hashFiles?(files: string[], unlessSince: number | null): Promise<string[] | null>;
-  /** Nor this: whether no file of the program has changed since then, by `Date.now()`. */
-  isOlderThan?(time: number): Promise<boolean>;
+  /**
+   * Nor this: the program's files that have changed since then, by `Date.now()`, whether or not the
+   * analyzer heard of it. Null when the program can't be read.
+   */
+  changedSince?(time: number): Promise<string[] | null>;
   /**
    * Not ngp's either. Starts a scan for the packages the program loads: a function that says which
    * imports the scan goes on with from a file, or null for a file it has to read. `followsPaths` is
