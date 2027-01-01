@@ -9,7 +9,7 @@ import {edit, restore} from './full-build/edit.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PLUGIN = path.join(ROOT, 'packages/vite-plugin-ngp');
 const DEMO = '/tmp/demo';
-const {versions, full = 1, again = 9, read = 0, serve = 0, edits = 10, native = false, starts = 0, profile = true, ssr = false, watch = 0, server = false} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
+const {versions, full = 1, again = 9, read = 0, serve = 0, edits = 10, native = false, starts = 0, profile = true, ssr = false, watch = 0, server = false, libraries = [], libraryRuns = 7} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
 const sh = (line, cwd = ROOT) => execFileSync('bash', ['-c', line], {cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit']}).trimEnd();
 const log = (text) => console.log(String(text).split('\n').map((line) => `RACE ${line}`).join('\n'));
 
@@ -143,6 +143,38 @@ if (serve || starts) {
   for (const [id, list] of Object.entries(all)) {
     const of = (get) => mid(list.flatMap(get));
     log(`= ${id.padEnd(10)} cold ${of((s) => s.cold.firstMs)} ms ${of((s) => s.cold.settledMB)} MB; warm ${of((s) => s.warm.firstMs)} ms ${of((s) => s.warm.settledMB)} MB; template ${of((s) => s.warm.templateMs)} ms; code ${of((s) => s.warm.codeMs)} ms; after ${of((s) => s.warm.afterMB)} MB`);
+  }
+  process.exit(0);
+}
+if (libraries.length) {
+  // `vite build` of one library at a time, in turns. Nothing is kept between two builds.
+  sh(`cd ${DEMO} && npm install --no-save --force --no-audit --no-fund rolldown-plugin-dts@0.30.5`);
+  const mid = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
+  for (const name of libraries) {
+    const root = `${DEMO}/libs/${name}`;
+    fs.writeFileSync(`${root}/vite.config.race.mts`, `import {ngp} from '@push-based/vite-plugin-ngp';\nexport default {root: import.meta.dirname, cacheDir: '${DEMO}/node_modules/.vite/lib', plugins: [ngp({library: true, tsconfig: 'tsconfig.lib.json', inlineStyleLanguage: 'scss', typeChecker: 'tsrs'})]};\n`);
+    const times = {};
+    for (let i = 0; i <= libraryRuns; i++) for (const version of i % 2 ? [...versions].reverse() : versions) {
+      fs.rmSync(installed, {recursive: true, force: true});
+      fs.cpSync(`/tmp/dist-${version}`, installed, {recursive: true});
+      engineOf(DEMO, version);
+      fs.rmSync(`${DEMO}/dist`, {recursive: true, force: true});
+      fs.rmSync(`${DEMO}/node_modules/.vite/lib`, {recursive: true, force: true});
+      sh('sync; sleep 1');
+      const from = performance.now();
+      const child = spawn(process.execPath, [`${DEMO}/node_modules/vite/bin/vite.js`, 'build', '-c', 'vite.config.race.mts', '--outDir', `${DEMO}/dist`], {cwd: root, env: {...process.env, NO_COLOR: '1'}, stdio: ['ignore', 'pipe', 'pipe']});
+      let output = '';
+      child.stdout.on('data', (chunk) => (output += chunk));
+      child.stderr.on('data', (chunk) => (output += chunk));
+      let mb = 0;
+      const sampler = setInterval(() => (mb = Math.max(mb, peak(child.pid))), 50);
+      const code = await new Promise((resolve) => child.on('close', resolve));
+      clearInterval(sampler);
+      if (code) { log(output.slice(-3000)); process.exit(1); }
+      if (i) (times[version] ??= []).push({s: (performance.now() - from) / 1000, mb});
+      else log(`${name} ${version}: ${hash()}`);
+    }
+    for (const [version, runs] of Object.entries(times)) log(`= ${name.padEnd(14)} ${version.padEnd(6)} ${mid(runs.map((x) => x.s)).toFixed(2)} s (${runs.map((x) => x.s.toFixed(1)).join(' ')}), ${mid(runs.map((x) => x.mb)).toFixed(0)} MB`);
   }
   process.exit(0);
 }

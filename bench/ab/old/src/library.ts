@@ -67,6 +67,8 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
   let compiler: Promise<NgpCompiler> | null = null;
   let checker: TypeChecker | null = null;
   let check: Promise<TypeCheckResult> | null = null;
+  /** What `emitDeclarations` resolved to for the bundle being written. */
+  let declarations: Map<string, string> | null = null;
   /** ngp's output for each module of the bundle, as TypeScript, or null where it changed nothing. */
   const compiled = new Map<string, string | null>();
   /** The library's entry points by the name they're imported under, for `paths`. */
@@ -257,35 +259,47 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       }
     },
 
-    // Type errors fail the build. The check starts once every module is transformed, and runs
-    // beside the declarations.
-    buildEnd(error) {
-      if ((options.typeCheck ?? true) && !error) {
+    async buildEnd(error) {
+      if (error) {
+        return;
+      }
+      // Type errors fail the build. The check starts once every module is transformed, and runs
+      // beside the declarations.
+      if (options.typeCheck ?? true) {
         check = runTypeCheck();
         check.catch(() => {});
       }
-    },
-
-    async generateBundle() {
+      // This compiles the components the bundle imports only for their types, styles included, so
+      // it can't wait for generateBundle. Vite closes its Sass compiler in its own buildEnd, which
+      // Rolldown runs after this one. A style compiled later starts another that nothing closes,
+      // and with sass-embedded, which is a process, `vite build` would never exit.
       const ngp = await getCompiler();
-      const declarations = await emitDeclarations({
+      declarations = await emitDeclarations({
         tsconfig,
         entries: library.entryPoints.map((entry) => vitePath(entry.entryFile)),
         paths: ownPaths,
         compiled,
-        compile: async (file, code) => (await ngp.transform(file, code))?.code ?? null,
+        compile: async (file, code) => {
+          // Rolldown never loaded it, so it doesn't watch it either.
+          this.addWatchFile(file);
+          return (await ngp.transform(file, code))?.code ?? null;
+        },
       });
+    },
+
+    async generateBundle() {
       for (const entry of library.entryPoints) {
         const bundle = await bundleDeclarations({
           entry: declarationPath(vitePath(entry.entryFile)),
           name: entry.flatModuleFile,
-          declarations,
+          declarations: declarations!,
           warn: (message) => this.warn(message),
         });
         for (const [name, source] of bundle) {
           this.emitFile({type: 'asset', fileName: path.posix.join(path.posix.dirname(bundleFiles(entry).types), name), source});
         }
       }
+      declarations = null;
       const {files, warnings} = packageFiles(library);
       for (const warning of warnings) {
         this.warn(warning);
