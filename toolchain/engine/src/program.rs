@@ -170,6 +170,8 @@ pub struct Program {
     roots: Vec<u32>,
     entry_points: Vec<u32>,
     contexts: Contexts,
+    /// Set until `complete`: a library's files that an import leads to aren't read.
+    is_partial: bool,
 }
 
 /// What `closures` found, and what edits have made of it since.
@@ -187,6 +189,13 @@ struct Contexts {
     before: Vec<(u128, u128)>,
     /// Of every template.
     slots: Slots,
+}
+
+/// What `read` leaves for `complete`.
+pub struct Rest {
+    key: String,
+    recorded: Arc<Record>,
+    stamps: Vec<(u32, Option<Stamp>)>,
 }
 
 /// What the walk read, for the record.
@@ -294,29 +303,42 @@ impl Program {
         fs: &CachedFs,
         record: Option<&Path>,
         key: String,
+        is_partial: bool,
         closed: &Closed,
-    ) -> Option<(Self, Option<Found>)> {
+    ) -> Option<(Self, Option<Rest>)> {
         let recorded = Arc::new(record.map(Record::load).unwrap_or_default());
         fs.trust(recorded.clone());
         if let Some(program) = Self::restore(analyzer, tsconfig, &recorded, &key, closed) {
             fs.take();
             return (!closed.load(Ordering::Relaxed)).then_some((program, None));
         }
-        let mut program = Self::default();
-        let read = program.read_roots(analyzer, tsconfig).map(|roots| {
-            program.roots = roots.clone();
-            program.walk(analyzer.engine().host().as_ref(), roots, From::Disk { recorded: &recorded }, closed)
-        });
-        let known = fs.take();
-        let stamps = read?;
+        let mut program = Self { is_partial, ..Self::default() };
+        let roots = program.read_roots(analyzer, tsconfig)?;
+        program.roots = roots.clone();
+        let stamps = program.walk(analyzer.engine().host().as_ref(), roots, From::Disk { recorded: &recorded }, closed);
         if closed.load(Ordering::Relaxed) {
             return None;
         }
-        program.gather();
+        if is_partial {
+            program.gather();
+        }
         program.entry_points = program.find_entry_points();
-        let known = known.filter(|_| record.is_some());
-        let found = known.map(|(folders, asked)| Found { key, program: program.clone(), folders, asked, stamps });
-        Some((program, found))
+        Some((program, Some(Rest { key, recorded, stamps })))
+    }
+
+    /// Reads what a library's files say, for the closures. Returns what to record: nothing once an
+    /// edit has made `fs` forget what it was asked.
+    pub fn complete(&mut self, analyzer: &Analyzer, fs: &CachedFs, rest: Rest, closed: &Closed) -> Option<Found> {
+        self.is_partial = false;
+        let unread = (0..).zip(&self.files).filter(|(_, file)| !file.read).map(|(id, _)| id).collect();
+        let Rest { key, recorded, mut stamps } = rest;
+        stamps.extend(self.walk(analyzer.engine().host().as_ref(), unread, From::Disk { recorded: &recorded }, closed));
+        let known = fs.take();
+        if closed.load(Ordering::Relaxed) {
+            return None;
+        }
+        self.gather();
+        known.map(|(folders, asked)| Found { key, program: self.clone(), folders, asked, stamps })
     }
 
     /// The program as it was recorded, with the sources read again that have changed. None when
@@ -381,7 +403,9 @@ impl Program {
     /// None for a file that isn't in the program, or that only Vite can scan.
     pub fn scan(&self, file: &str, scan: &mut Scan) -> Option<Vec<(&str, &Path)>> {
         let start = self.paths.find(file)?;
-        if self.files[start as usize].is_for_vite {
+        // What isn't read yet is no module.
+        let is_for_vite = |file: &File| !file.read || file.is_for_vite;
+        if is_for_vite(&self.files[start as usize]) {
             return None;
         }
         let mut found = Vec::new();
@@ -396,7 +420,7 @@ impl Program {
                     continue;
                 }
                 let text = self.names.get(name.place());
-                if *target != NONE && !self.files[*target as usize].is_for_vite && scan.follows(text, self.path(*target)) {
+                if *target != NONE && !is_for_vite(&self.files[*target as usize]) && scan.follows(text, self.path(*target)) {
                     next.push(*target);
                     continue;
                 }
@@ -537,7 +561,9 @@ impl Program {
         }
         let before: Vec<_> = again.iter().map(|&id| (id, std::mem::take(&mut self.files[id as usize]))).collect();
         // Those, and a new root, or a file that an import now leads to.
-        let unread = (0..self.files.len() as u32).filter(|&id| !self.files[id as usize].read).collect();
+        // A library's declarations wait for `complete`.
+        let is_due = |id: u32| !self.files[id as usize].read && !(self.is_partial && !is_source(self.path(id)));
+        let unread = (0..self.files.len() as u32).filter(|&id| is_due(id)).collect();
         self.walk(host.as_ref(), unread, From::Host, &Closed::new(false));
         if appeared.is_empty() {
             let shape = |file: &File| (file.outline, file.templates.clone(), file.names_ng_module, file.may_be_declared);
@@ -628,7 +654,8 @@ impl Program {
         }
     }
 
-    /// Reads `start` and every file they lead to that hasn't been read. Returns each with its stamp,
+    /// Reads `start` and every file they lead to that hasn't been read, apart from a library's while
+    /// the program is partial. Returns each with its stamp,
     /// if that says what was read.
     fn walk(&mut self, host: &dyn AnalysisHost, start: Vec<u32>, from: From, closed: &Closed) -> Vec<(u32, Option<Stamp>)> {
         struct State<'a> {
@@ -693,7 +720,10 @@ impl Program {
                     let name = Name::new(state.program.names.place(name).0, *load, *is_lazy);
                     let target = target.map_or(NONE, |path| state.program.id(&path));
                     links.push(Link { name, target });
-                    if target != NONE && !std::mem::replace(&mut state.program.files[target as usize].read, true) {
+                    if target == NONE || (state.program.is_partial && !is_source(state.program.path(target))) {
+                        continue;
+                    }
+                    if !std::mem::replace(&mut state.program.files[target as usize].read, true) {
                         let path = state.program.path(target).to_path_buf();
                         state.queue.push_back((target, path));
                     }
