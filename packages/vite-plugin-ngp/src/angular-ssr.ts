@@ -177,7 +177,10 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
             return [
               set,
               `import { readFile } from 'node:fs/promises';`,
-              `const index = { hash: '', size: 0, text: () => readFile(${index}, 'utf8') };`,
+              // Angular reads the routes from the page's <base> before Vite transforms the page, and Vite's
+              // names for its variables, such as %BASE_URL%, aren't ones it can read.
+              `const env = ${JSON.stringify(config.env)};`,
+              `const index = { hash: '', size: 0, text: async () => (await readFile(${index}, 'utf8')).replace(/%(\\S+?)%/g, (text, name) => String(env[name] ?? text)) };`,
               `const server = { ...index, text: async () => ${JSON.stringify(SERVER_TEMPLATE_MARK)} + (await index.text()) };`,
               `ɵsetAngularAppManifest({`,
               `  baseHref: ${JSON.stringify(baseHrefOf(config.base))},`,
