@@ -20,7 +20,8 @@ export const component = (name, more, body = '', imports = '') =>
 export const APP = {
   'src/main.ts': `import {Shell} from './shell';\nexport const app = Shell;\n`,
   'src/shell.ts': component('Shell', `imports: [ListModule, Card], templateUrl: './shell.html'`, '', `import {Card} from './card';\nimport {ListModule} from './list.module';\n`),
-  'src/shell.html': `<x-card [size]="1">@if (true) {<b>in</b>}</x-card><x-list />\n`,
+  // With a warning, which follows from the slot in another component's template.
+  'src/shell.html': `<x-card [size]="1">@if (true) {<b>in</b><b>to</b>}</x-card><x-list />\n`,
   // Standalone, with a slot, and a style that reads another file.
   'src/card.ts': component('Card', `templateUrl: './card.html', styles: ['@use palette;']`, ` @Input() size = 0; `),
   'src/card.html': `<i>{{ size }}</i><ng-content select="b" />\n`,
