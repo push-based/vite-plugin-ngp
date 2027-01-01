@@ -255,6 +255,30 @@ test('translation files over a megabyte are parsed on a thread, with the same ou
   await fs.rm(root, {recursive: true});
 });
 
+test('a translation that is saved while the build runs is in the chunk its name is for', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-i18n-'));
+  await fs.writeFile(path.join(root, 'index.html'), '<html><head></head><body><script type="module" src="/main.ts"></script></body></html>');
+  await fs.writeFile(path.join(root, 'main.ts'), 'console.log($localize`:@@hi:Hello`);');
+  const translation = (text) => fs.writeFile(path.join(root, 'messages.de.json'), JSON.stringify({locale: 'de', translations: {hi: text, unused: 'x'.repeat(1_100_000)}}));
+  const built = async (plugin) => {
+    const {output} = await build({root, configFile: false, logLevel: 'silent', build: {write: false}, plugins: [i18nPlugin({locales: {de: 'messages.de.json'}}, () => [path.join(root, 'main.ts')]), plugin]});
+    return new Map(output.filter(({fileName}) => fileName.endsWith('.js')).map((file) => [file.fileName, String(file.source ?? file.code)]));
+  };
+  await translation('Alt');
+  const during = await built({
+    name: 'saves',
+    async renderStart() {
+      // The thread has parsed it by then.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await translation('Neu');
+    },
+  });
+  const after = await built();
+  assert.match([...during.values()].join(), /Neu/);
+  assert.deepEqual(during, after);
+  await fs.rm(root, {recursive: true});
+});
+
 test('a translation file is parsed again only once it has changed', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-i18n-'));
   const file = path.join(root, 'messages.de.xlf');
