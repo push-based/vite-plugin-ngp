@@ -23,9 +23,9 @@ When the browser asks for a `.ts` file, Vite hands its code to the plugin's `tra
 
 Files without Angular decorators come back unchanged. One compiler lives as long as the dev server, so nothing is analyzed twice.
 
-A build that runs once is the exception. For the next rebuild, ngp fingerprints every file's inputs and keeps every file's output, so it can reuse what an edit didn't touch. `vite build` compiles each module once and exits, so the plugin turns that off there, with ngp's `incremental: false`. The dev server, `vite build --watch` and Vitest keep it. On a GitHub runner, the 5,000-component generated app built in 46.9 s and peaked at 5.78 GB with it off, against 52.0 s and 6.11 GB for 0.4.7, and in 39.3 s and 4.09 GB against 40.3 s and 4.30 GB with `typeCheck: false` (medians of 3 builds each in [one run](https://github.com/push-based/vite-plugin-ngp/actions/runs/48828547694); [decision 104](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#104-turn-ngps-incremental-compilation-off-in-a-build-that-runs-once)).
+A build is the exception. For the next rebuild, ngp fingerprints every file's inputs and keeps every file's output, so it can reuse what an edit didn't touch. `vite build` compiles each module once and closes its compiler, so the plugin turns that off there, with ngp's `incremental: false`. The dev server and Vitest keep it. On a GitHub runner, the 5,000-component generated app built in 46.9 s and peaked at 5.78 GB with it off, against 52.0 s and 6.11 GB for 0.4.7, and in 39.3 s and 4.09 GB against 40.3 s and 4.30 GB with `typeCheck: false` (medians of 3 builds each in [one run](https://github.com/push-based/vite-plugin-ngp/actions/runs/48828547694); [decision 104](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#104-turn-ngps-incremental-compilation-off-in-a-build-that-runs-once)).
 
-`vite build --watch` builds again when you save a component's `.ts` file, its template, its `styleUrl` file, or a file one of its styles reads, such as a Sass partial.
+`vite build --watch` builds again when you save a component's `.ts` file, its template, its `styleUrl` file, or a file one of its styles reads, such as a Sass partial. Each of those builds [compiles only what changed](how-it-works#a-repeated-build-compiles-only-what-changed).
 
 ### A production build compiles on several threads
 
@@ -63,7 +63,7 @@ Your output is the same. A module that another plugin changed before this one se
 
 - **On Windows, and with [`engine: 'wasm'`](configuration#engine).**
 - **On a machine with fewer than four cores.** Nobody has measured it there.
-- **With [`entryOnlyTsconfig: false`](configuration#entryonlytsconfig), `vite build --watch`, and in a library build.**
+- **With [`entryOnlyTsconfig: false`](configuration#entryonlytsconfig), and in a library build.**
 
 </details>
 
@@ -92,6 +92,8 @@ Medians of 5 builds, and of 4 for openproject with nothing changed: tsrs stopped
 
 - **The larger the app, the more it saves.** In a demo of 26,000 files, a build after an edit to one page takes 48% of a full build's time. Before, it took 63%.
 - **A first build is no faster.** It has the hashes to make on top, and that didn't show in the times of these six.
+
+`vite build --watch` works the same way since 1 January 2027. Each save starts a build that takes the unchanged modules from the one before. On a GitHub runner with 4 cores, a demo of 26,000 files builds again in 14 s instead of 61 after an edit to one page's template or class, and its first build takes 49 s instead of 97 (medians of 10 saves of each kind and of 2 first builds, [run 53147831279](https://github.com/push-based/vite-plugin-ngp/actions/runs/53147831279)). Between builds it holds 2.1 GB instead of 7.6. With `ssr`, the browser and server bundles rebuild separately, and only the browser's build checks types.
 
 TypeScript still checks the whole app each time, and Vite bundles all of it, so those two are most of what's left of a repeated build.
 
