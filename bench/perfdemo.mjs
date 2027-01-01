@@ -109,12 +109,33 @@ if (native) {
     sh('sudo pkill -INT perf; sleep 4; sudo chmod a+r /tmp/perf.data; sudo chown root /tmp/perf-*.map || true');
     const {t0, marks} = last;
     const at = (name) => t0 + marks.find(({step}) => step.startsWith(name)).at;
-    const phases = {'until the types are checked': [t0, at('checked the types')], 'the rest of the client': [at('checked the types'), at('client done')], 'ssr bundles': [at('ssr starts'), at('ssr bundled')], 'ssr renders and writes': [at('ssr bundled'), at('ssr done')]};
-    for (const [phase, [from, to]] of Object.entries(phases)) {
-      const report = (sort, n) => sh(`sudo perf report -i /tmp/perf.data --stdio --no-children --time ${from.toFixed(6)},${to.toFixed(6)} --sort ${sort} 2>/dev/null | grep -v '^#' | grep -v '^$' | grep -v swapper | head -${n}`);
-      log(`== ${kind}, ${phase}: ${(to - from).toFixed(1)} s`);
-      log(report('comm,dso', 16));
-      log(report('dso,symbol', 45));
+    for (const {step, at: when, cpu} of marks) log(`${kind} ${when.toFixed(1).padStart(5)} ${cpu.toFixed(1).padStart(6)} ${step}`);
+    // Every sample, by second and thread name: 4 CPUs at 199 Hz are 796 samples a second.
+    sh(`sudo perf script -i /tmp/perf.data -F comm,pid,tid,time,ip,sym,dso 2>/dev/null > /tmp/perf.txt`);
+    const seconds = [];
+    const symbols = {};
+    const {createInterface} = await import('node:readline');
+    let comm, second;
+    for await (const line of createInterface({input: fs.createReadStream('/tmp/perf.txt')})) {
+      const head = /^\s*(.+?)\s+(\d+)\/(\d+)\s+(\d+\.\d+):\s*(.*)$/.exec(line);
+      if (!head) continue;
+      comm = head[1];
+      second = Math.floor(Number(head[4]) - t0);
+      if (second < 0) continue;
+      const symbol = head[5].replace(/^\s*[0-9a-f]+\s+/, '');
+      const name = comm === 'swapper' ? 'idle' : /^(WorkerThread|node-V8Worker|node-MainThread|tsrs|checker|ng-analyze|rolldown|DartWorker|dart|esbuild|libuv|tokio)/.exec(comm)?.[1] ?? 'other';
+      (seconds[second] ??= {})[name] = ((seconds[second] ??= {})[name] ?? 0) + 1;
+      const key = symbol.replace(/\(.*\/([^/]+)\)$/, '($1)').replace(/0x[0-9a-f]+/, '');
+      ((symbols[name] ??= {})[key] = (symbols[name][key] ?? 0) + 1);
+    }
+    const names = ['idle', 'WorkerThread', 'node-V8Worker', 'node-MainThread', 'ng-analyze', 'tsrs', 'checker', 'rolldown', 'DartWorker', 'dart', 'esbuild', 'libuv', 'tokio', 'other'];
+    log(`== ${kind}: processors in use, by second`);
+    log('   s ' + names.map((name) => name.slice(0, 8).padStart(9)).join(''));
+    for (const [i, of] of seconds.entries()) if (of && i < marks.at(-1).at + 1) log(String(i).padStart(4) + ' ' + names.map((name) => ((of[name] ?? 0) / 199).toFixed(2).padStart(9)).join(''));
+    for (const name of ['node-V8Worker', 'WorkerThread', 'node-MainThread', 'rolldown', 'tsrs', 'checker', 'ng-analyze']) {
+      const all = Object.values(symbols[name] ?? {}).reduce((sum, n) => sum + n, 0);
+      log(`-- ${kind}, ${name}: ${(all / 199).toFixed(1)} s`);
+      log(Object.entries(symbols[name] ?? {}).sort((x, y) => y[1] - x[1]).slice(0, 40).map(([symbol, n]) => `${(n / 199).toFixed(2).padStart(6)} ${symbol.slice(0, 150)}`).join('\n'));
     }
   }
   sh(`rm -rf ${DEMO}/dist; cd ${app} && strace -f -c -o /tmp/strace.txt ${process.execPath} ${DEMO}/node_modules/vite/bin/vite.js build -c vite.config.${versions[0]}.mts > /dev/null 2>&1 || true`);
