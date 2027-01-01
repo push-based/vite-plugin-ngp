@@ -410,8 +410,8 @@ test('starts from the record of the last run, and sees what changed since', {ski
   const recorded = async () => {
     for (let i = 0; i < 200 && !fs.existsSync(record); i++) await sleep(20);
     const bytes = fs.readFileSync(record);
-    const header = 'ngp-program-6\n'.length;
-    assert.equal(bytes.toString('utf8', 0, header), 'ngp-program-6\n');
+    const header = 'ngp-program-7\n'.length;
+    assert.equal(bytes.toString('utf8', 0, header), 'ngp-program-7\n');
     const lists = header + 4;
     const at = lists + 4 + bytes.readUInt32LE(lists) * 4;
     const text = (from) => bytes.toString('utf8', from + 4, from + 4 + bytes.readUInt32LE(from));
