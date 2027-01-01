@@ -126,7 +126,7 @@ Writing a template of the first page, until the new element is in the DOM. Each 
 
 - **64 to 123 ms, in place, on the six apps where the plugin's HMR works.** The page keeps its state: one component's update is regenerated and nothing else. The CLIs take 0.9 to 3.1 seconds.
 - **`ng serve` reloads the page on Super Productivity and Kavita**, losing whatever state it had. That comes from the apps' own settings, which the bench keeps.
-- **DSpace and Bitwarden have no row.** DSpace's webpack takes 13 seconds and reloads, and on both apps the plugin's side waits on a fix ([What isn't on this page](benchmarks#what-isnt-on-this-page)).
+- **DSpace and Bitwarden have no row.** DSpace's webpack takes 13 seconds and reloads, and the plugin's side waited on a fix on both when this was measured ([What isn't on this page](benchmarks#what-isnt-on-this-page)).
 
 <details>
 <summary>Why <code>ng serve</code> reloads on those two apps</summary>
@@ -298,7 +298,7 @@ A row where either side failed, couldn't run, or ran only through a workaround f
 | Not here | Why |
 |---|---|
 | DSpace's template edits | **Waiting on a plugin fix**, [#186](https://github.com/push-based/vite-plugin-ngp/pull/186), which isn't released |
-| Bitwarden's template edits | **Waiting on a plugin fix.** The plugin's HMR breaks on Bitwarden's NgModule scopes, which add import cycles that fail at module evaluation, so the bench runs it with HMR off. Every edit then reloads the page, 4.1 seconds against webpack's reload at 8.0, which measures a workaround, not the plugin's edit path. The fix for [#198](https://github.com/push-based/vite-plugin-ngp/issues/198) isn't released, and Bitwarden hasn't been run with it ([Status](status#where-its-weakest)) |
+| Bitwarden's template edits | **Waiting on the next run.** This one had the plugin's HMR off, to work around [#198](https://github.com/push-based/vite-plugin-ngp/issues/198), so every edit reloaded the page. 22.3.0 fixed that. A trial on 1 January 2027 with HMR on took 120 ms, in place, against webpack's reload at 9.1 seconds ([run 53162613737](https://github.com/push-based/vite-plugin-ngp/actions/runs/53162613737)), and the bench has run it that way since |
 | Ever Gauzy's dev server, edits and specs | **The app's own tool doesn't fit on a runner.** Nx's dev server peaks at 21 to 25 GB and its Jest run near 30 GB, and a runner has 16 |
 | Bitwarden's specs | **The app's own runner is flaky.** Jest failed one of its 15,953 tests now and then, in two of six cold runs and in the warm series, so its series never completes. That was on 8 and 9 December; the run of 15 December left the specs out |
 | Kavita's specs | **Nothing to measure.** Its UI has no spec files |

@@ -72,7 +72,7 @@ The [patch](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/o
 2. **`spot.scss` imports its fonts by the path its load path resolves**, so Vite rebases the `url()`s in the imported file.
 3. **One `import type`** for Moment's type, which a per-file compiler otherwise keeps as a value import because decorator metadata names it.
 4. **Template code ngc accepts and the plugin's type-check doesn't.** Four members that templates read become `protected` instead of `private` (TS2341). Three templates that alias an object literal with `@if ({...}; as context)` use a `@let` instead (TS2872). One input with a `transform` becomes a setter (TS2339 on `ngAcceptInputType_*`).
-5. **One cast** TypeScript 7 needs and TypeScript 6 doesn't.
+5. **Three casts** TypeScript 7 needs and TypeScript 6 doesn't. Two of them it needs or not by the order it reads the files in. [TypeScript 7 is stricter](migrating-from-ng-build#typescript-7-is-stricter)
 6. **One spec casts a matcher argument**, twice. Without it `ng test` fails to build any spec at all on the pinned versions; the plugin's side passes either way.
 
 ## How its own tool runs
