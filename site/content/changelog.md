@@ -11,6 +11,15 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Fixes
 
+- The dev server's page ends up with your last save when saves and requests overlap. Six cases went wrong, each of them until you reloaded or saved again:
+  - Two quick edits of an inline template or style could arrive in the wrong order, and the page showed the first.
+  - With the app open in two tabs, the first tab to reload could take an update away from the other.
+  - An edit to a file while the page was loading it for the first time didn't reach the page.
+  - When the browser asked for an edited file before the watcher had reported the save, what depends on that file stayed as it was.
+  - A file changed after the server started, and before the page first asked for it, could be compiled right, and the components that use it against its old inputs.
+  - A page that failed to compile because of another file stayed broken after you repaired that file.
+
+  [Component HMR](how-it-works#component-hmr)
 - A component stylesheet is found whatever its path. Angular's compiler writes a character that isn't ASCII as an escape, `\u00E9` for `é`, and the plugin read it back wrong: after a template edit in a folder like `/josé/`, the component lost its `styleUrl` styles until a reload. And a file with square brackets in its name, `[slug].css`, was left out of `vite build`, with no error. [Component styles](styles)
 - `vite build --watch` of an app with [`i18n`](i18n) builds again when you change a translation file, with the new text. The change used to start no build, and the next one still wrote the old translation. `missingTranslation: 'error'` now fails every build a message is missing from, where it failed the first one only. [Internationalization](i18n)
 

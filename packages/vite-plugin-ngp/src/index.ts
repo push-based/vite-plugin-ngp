@@ -305,6 +305,17 @@ interface VitestPluginContext {
   defineCacheKeyGenerator(generator: (context: {id: string}) => string | false | undefined): void;
 }
 
+/** What a component was sent for an edit. */
+interface ComponentUpdate {
+  code: string;
+  /** When it was asked for, by `clock`. */
+  made: number;
+  /** As the page was told. It asks for the update by it. */
+  timestamp: number;
+  /** The component has been compiled since, for a page that then has the edit. */
+  isCompiled: boolean;
+}
+
 /** A change to a `.ts` file, as the watcher reported it. */
 interface TsEdit {
   at: number;
@@ -446,7 +457,7 @@ function compilerPlugin(
    * Latest update module per component, served at `/@ng/component?c=<id>`. Keyed by the decoded
    * id (`src/app/home.ts@Home`), which is what the `c` query parameter decodes to.
    */
-  const componentUpdates = new Map<string, string>();
+  const componentUpdates = new Map<string, ComponentUpdate>();
   const typeCheck = options.typeCheck ?? !testing;
   const typeChecker = options.typeChecker ?? 'tsgo';
   if (typeChecker !== 'tsgo' && typeChecker !== 'tsrs') {
@@ -503,6 +514,12 @@ function compilerPlugin(
    * same save can wait for the answer.
    */
   const tsEdits = new Map<string, TsEdit>();
+  /**
+   * The browser's modules between Vite's read and the end of their compile, and what an edit in the
+   * meantime made of them: its text, or whether something it depends on changed. Vite sends nothing
+   * for a module it hasn't analyzed yet.
+   */
+  const unserved = new Map<string, {text?: string; isStale: boolean}>();
   /** When Vite read each module, by environment and id, from load until its transform. */
   const readAt = new Map<string, number>();
   /** Template updates waiting for the watcher to report a `.ts` change. */
@@ -574,9 +591,13 @@ function compilerPlugin(
     if (!edit || edit.at < (loads.get(tsFile)?.at ?? 0)) {
       return 'current';
     }
-    // A hotUpdate that never ran, or threw, counts as a reload.
+    return (await isInPlace(edit)) ? 'current' : 'reloading';
+  }
+
+  /** Whether the browser got the edit without a reload. A hotUpdate that never ran, or threw, counts as one. */
+  function isInPlace(edit: TsEdit): Promise<boolean> {
     const timeout = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2000).unref());
-    return (await Promise.race([edit.inPlace, timeout])) ? 'current' : 'reloading';
+    return Promise.race([edit.inPlace, timeout]);
   }
 
   /** One check over every file the tsconfig includes, plus any other the compiler has compiled. */
@@ -680,14 +701,29 @@ function compilerPlugin(
     }
   }
 
-  /** Stores update modules, invalidates `tsFile` without a reload, and tells the page. */
-  async function sendUpdates(environment: DevEnvironment, tsFile: string, updates: HmrUpdate[], timestamp: number, spans?: Spans) {
+  /**
+   * Stores update modules, invalidates `tsFile` without a reload, and tells the page. `made` is when
+   * they were asked for, by `clock`: one that took longer than a later one for the same component has
+   * the older text, and the page already has the newer.
+   */
+  async function sendUpdates(environment: DevEnvironment, tsFile: string, updates: HmrUpdate[], made: number, timestamp: number, spans?: Spans) {
     // Update modules name external stylesheets by path too. The browser fetches them from a
     // middleware, past every plugin's transform, so they get their URLs here.
     const urlFor = devStylesheetUrl(config, 'client');
-    for (const update of updates) {
-      const js = await transformWithOxc(rewriteToUrls(update.code, urlFor).code, `${tsFile}.hmr.ts`, {lang: 'ts'});
-      componentUpdates.set(decodeURIComponent(update.id), js.code);
+    const ready = await Promise.all(
+      updates.map(async (update) => {
+        const js = await transformWithOxc(rewriteToUrls(update.code, urlFor).code, `${tsFile}.hmr.ts`, {lang: 'ts'});
+        return {update, id: decodeURIComponent(update.id), code: js.code};
+      }),
+    );
+    const edit = tsEdits.get(tsFile);
+    if (edit && edit.at > made && !(await isInPlace(edit))) {
+      // The page reloads for that one, and these may not fit the class it then has.
+      return;
+    }
+    const sent = ready.filter(({id}) => (componentUpdates.get(id)?.made ?? 0) < made);
+    for (const {id, code} of sent) {
+      componentUpdates.set(id, {code, made, timestamp, isCompiled: false});
     }
     spans?.lap('transform');
     // Invalidate without reloading, so the next full load compiles the new code. Not as an HMR
@@ -698,13 +734,36 @@ function compilerPlugin(
     for (const mod of graph.getModulesByFile(tsFile) ?? []) {
       graph.invalidateModule(mod);
     }
-    for (const update of updates) {
+    for (const {update, id} of sent) {
       environment.hot.send({type: 'custom', event: 'angular:component-update', data: {id: update.id, timestamp}});
-      config.logger.info(`hmr update ${decodeURIComponent(update.id)}`, {timestamp: true});
+      config.logger.info(`hmr update ${id}`, {timestamp: true});
     }
     if (spans) {
       spans.lap('send');
       process.stderr.write(`vite-plugin-ngp hmr ${path.relative(config.root, tsFile)}: ${spans}\n`);
+    }
+  }
+
+  /**
+   * Vite reloads the page for an edit to a module it has analyzed. It sends nothing for one that's
+   * still on its way to the page for the first time, which then arrives as it was before the edit, or
+   * for one that never compiled, which the edit may have repaired.
+   */
+  function reloadOnceServed(environment: DevEnvironment, modules: EnvironmentModuleNode[], file: string, content: string): void {
+    if (modules.some((mod) => mod.isSelfAccepting !== undefined)) {
+      return;
+    }
+    for (const mod of modules) {
+      const state = mod.file && unserved.get(mod.file);
+      if (state && mod.file === file) {
+        state.text = content;
+      } else if (state) {
+        state.isStale = true;
+      } else if (mod.file && loads.has(mod.file)) {
+        // It failed, or Vite is about to analyze it.
+        environment.hot.send({type: 'full-reload'});
+        return;
+      }
     }
   }
 
@@ -757,10 +816,11 @@ function compilerPlugin(
       if (page === 'unknown') {
         throw new Error(`${path.basename(owner)} changed on disk, and the watcher never reported it`);
       }
+      const made = ++clock;
       const updates = await ngp.hmrUpdates(owner, file);
       spans?.lap('emit');
       if (updates.length > 0) {
-        await sendUpdates(environment, owner, updates, timestamp, spans);
+        await sendUpdates(environment, owner, updates, made, timestamp, spans);
         return;
       }
     } catch (error) {
@@ -783,12 +843,13 @@ function compilerPlugin(
     timestamp: number,
   ): Promise<boolean> {
     try {
+      const made = ++clock;
       const updates = await ngp.inlineHmrUpdates(file, previous, content);
       if (!updates) {
         return false;
       }
       // No updates: the edit changed only trivia that no component depends on.
-      await sendUpdates(environment, file, updates, timestamp);
+      await sendUpdates(environment, file, updates, made, timestamp);
       return true;
     } catch (error) {
       // Vite drops errors thrown from hotUpdate silently. Say so, and reload instead.
@@ -1031,10 +1092,14 @@ function compilerPlugin(
         if (!req.url?.includes('/@ng/component')) {
           return next();
         }
-        const id = new URL(req.url, 'http://localhost').searchParams.get('c');
+        const query = new URL(req.url, 'http://localhost').searchParams;
+        const id = query.get('c');
+        const update = id === null ? undefined : componentUpdates.get(id);
+        // A page that loaded the component since has it. One that was told of it before may ask late.
+        const isWanted = update && (!update.isCompiled || query.get('t') === String(update.timestamp));
         res.setHeader('Content-Type', 'text/javascript');
         res.setHeader('Cache-Control', 'no-cache');
-        res.end((id && componentUpdates.get(id)) ?? '');
+        res.end(isWanted ? update.code : '');
       });
       // Angular's runtime sends this when it can't apply an update.
       server.environments.client.hot.on('angular:invalidate', (data: {id?: string; message?: string}) => {
@@ -1098,6 +1163,9 @@ function compilerPlugin(
         // Vite reads the file after every load hook returns nothing. transform tells the compiler
         // when, so code read before a watcher edit can't undo it.
         readAt.set(`${this.environment.name}\0${id}`, performance.now());
+        if (hmr && this.environment.name === 'client') {
+          unserved.set(cleanId(id), {isStale: false});
+        }
         return null;
       },
     },
@@ -1136,6 +1204,14 @@ function compilerPlugin(
           result = await ngp.transform(file, code, at);
         } finally {
           compiling();
+          if (this.environment.mode === 'dev' && this.environment.name === 'client') {
+            const state = unserved.get(file);
+            if (state?.isStale || (state?.text ?? code) !== code) {
+              // The page gets it as it was before the edit, and has to ask again.
+              this.environment.hot.send({type: 'full-reload'});
+            }
+            unserved.delete(file);
+          }
         }
         if (debug) {
           const ms = (performance.now() - start).toFixed(1);
@@ -1148,9 +1224,10 @@ function compilerPlugin(
         // yet (#258).
         if (this.environment.config.consumer === 'client') {
           const prefix = decodeURIComponent(ngp.componentId(file, ''));
-          for (const componentId of componentUpdates.keys()) {
+          for (const [componentId, update] of componentUpdates) {
             if (componentId.startsWith(prefix)) {
-              componentUpdates.delete(componentId);
+              // Not deleted: another page may have been told of it and not have fetched it yet.
+              update.isCompiled = true;
             }
           }
         }
@@ -1310,8 +1387,11 @@ function compilerPlugin(
 
       if (TS_MODULE.test(file) && hmr && this.environment.name === 'client') {
         if (repeat) {
-          // For a .ts file, no modules means handled.
-          return [];
+          // For a .ts file, no modules means handled. Unless a transform brought the edit before this
+          // report: the page has the file itself as it is now, and what depends on it as it was.
+          const changed = invalidateAll(graph, modulesOf(graph, stale), []) ?? [];
+          reloadOnceServed(this.environment, changed, file, content);
+          return changed;
         }
         const inPlace =
           previous !== undefined &&
@@ -1327,7 +1407,11 @@ function compilerPlugin(
         }
       }
 
-      return invalidateAll(graph, modulesOf(graph, [...stale, ...(owner ? [owner] : [])]), modules);
+      const changed = invalidateAll(graph, modulesOf(graph, [...stale, ...(owner ? [owner] : [])]), modules);
+      if (hmr && this.environment.name === 'client') {
+        reloadOnceServed(this.environment, changed ?? modules, file, content);
+      }
+      return changed;
     },
   };
 }
