@@ -146,6 +146,8 @@ export interface Analyzer {
    * `getMetadataForFile` doesn't have to do it on Node's. Safe beside edits and everything else.
    */
   analyzeFiles?(files: string[]): Promise<void>;
+  /** Not ngp's either. Holds edits back while `work` asks the analyzer things from another thread. */
+  whileUnedited?(work: () => Promise<void>): Promise<void>;
   /**
    * Not ngp's either. `analyzeFiles` for one file whose metadata is asked for next: the engine's
    * threads get that ready too. The next `getMetadataForFile` takes it, unless there's an edit first.

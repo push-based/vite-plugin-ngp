@@ -52,6 +52,7 @@ import type {LinkHookOptions} from './link-hook.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
 import {canShareAnalyzer} from './shared-analyzer.js';
+import {StartThreads} from './start-threads.js';
 import {KeptProgram} from './kept-program.js';
 import {cacheScope, OutputCache, stableJson, toolchainId} from './output-cache.js';
 import {polyfillImports, polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
@@ -288,6 +289,8 @@ interface CompilerApi extends StylesPluginContext {
   entries(): string[];
   /** The output cache, in builds and under Vitest with the `cache` option on. Null otherwise. */
   cache(): OutputCache | null;
+  /** A dev server's: see start-threads.ts. */
+  startThreads: StartThreads;
   /** Has this environment's build take its modules from the program others use too. */
   shareProgram(shared: SharedProgram): void;
   /** Whether a build's type-check runs while Rolldown renders the chunks. One compiled ahead is done by then. */
@@ -590,6 +593,8 @@ function compilerPlugin(
   const watchedResources = new Set<string>();
   /** Requests and compiles in flight: the first type-check waits until there are none. */
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
+  /** Started by the browser's compiler, and only if nothing is kept from an earlier server. */
+  const startThreads = new StartThreads();
   let typeCheckOverlay = false;
   let buildCheck: Promise<TypeCheckResult | null> | null = null;
   /**
@@ -848,6 +853,8 @@ function compilerPlugin(
       fileReplacements: replacements.byFile,
       cache,
       activity: config.command === 'serve' && !testing ? activity : undefined,
+      // The browser's only. An app that renders on the server hasn't been measured.
+      startThreads: config.command === 'serve' && !testing && consumer === 'client' ? startThreads : undefined,
       runtimeScopes: testing && options.test?.runtimeScopes === true,
       staticDefer: jitCompat,
       preprocessInlineStyle: preprocessInlineStyle ?? undefined,
@@ -1151,6 +1158,7 @@ function compilerPlugin(
       },
       entries: () => entries,
       cache: () => cache,
+      startThreads,
       async componentStyles(file) {
         if (build) {
           return build.componentStyles(file);
@@ -1241,8 +1249,8 @@ function compilerPlugin(
           ? {
               optimizeDeps:
                 ssrEntry && name === 'ssr'
-                  ? serverOptimizeDeps(noExternal, angularSsr, dependencyScan('server'))
-                  : {rolldownOptions: {plugins: [linkerRolldownPlugin()]}},
+                  ? serverOptimizeDeps(noExternal, angularSsr, dependencyScan('server'), linkerRolldownPlugin(startThreads))
+                  : {rolldownOptions: {plugins: [linkerRolldownPlugin(startThreads)]}},
             }
           : {}),
       };
@@ -1796,8 +1804,17 @@ function link(code: string, id: string, jit: boolean, sourceMaps = true) {
 let linker: typeof import('./linker.js') | undefined;
 
 /** The linker as a Rolldown plugin, for Vite's dependency pre-bundling. */
-function linkerRolldownPlugin(jit = false): RolldownPlugin {
-  return {name: 'vite-plugin-ngp:linker', transform: {filter: LINKER_FILTER, handler: (code: string, id: string) => link(code, id, jit) as never}};
+function linkerRolldownPlugin(threads: StartThreads, jit = false): RolldownPlugin {
+  return {
+    name: 'vite-plugin-ngp:linker',
+    transform: {
+      filter: LINKER_FILTER,
+      async handler(code: string, id: string) {
+        const apart = await threads.link(code, id, jit);
+        return (apart ? apart.linked : link(code, id, jit)) as never;
+      },
+    },
+  };
 }
 
 /**
@@ -1818,7 +1835,7 @@ function linkerPlugin(api: CompilerApi, jit: boolean): Plugin {
       // keeps a pre-bundle linked one way from being reused for the other.
       return {
         optimizeDeps: {
-          rolldownOptions: {plugins: [linkerRolldownPlugin(jit)], ...(jit ? {transform: {define: {ngJitMode: 'true'}}} : {})},
+          rolldownOptions: {plugins: [linkerRolldownPlugin(api.startThreads, jit)], ...(jit ? {transform: {define: {ngJitMode: 'true'}}} : {})},
         },
       };
     },
@@ -1906,7 +1923,7 @@ function ssrEnvironments(userConfig: UserConfig, ssrEntry: string | Record<strin
  * the bundle and for the app. The cache lives in `node_modules/.vite/deps_ssr`, keyed by the
  * lockfile and the config, like the client's.
  */
-function serverOptimizeDeps(noExternal: RegExp[], angularSsr: AngularSsrFiles | null, scan: RolldownPlugin): DepOptimizationOptions {
+function serverOptimizeDeps(noExternal: RegExp[], angularSsr: AngularSsrFiles | null, scan: RolldownPlugin, linker: RolldownPlugin): DepOptimizationOptions {
   const bundled = (id: string) => noExternal.some((pattern) => pattern.test(id));
   const externalizer: RolldownPlugin = {
     name: 'vite-plugin-ngp:ssr-external',
@@ -1950,7 +1967,7 @@ function serverOptimizeDeps(noExternal: RegExp[], angularSsr: AngularSsrFiles | 
       // The server environment's `define` (the `config` and `configEnvironment` hooks), baked in
       // so Vite's define transform finds nothing to replace in the pre-bundle on each start.
       transform: {define: {ngJitMode: 'false', ngI18nClosureMode: 'false', ngHmrMode: 'false', ngServerMode: 'true'}},
-      plugins: [scan, externalizer, linkerRolldownPlugin(), noSourcemaps],
+      plugins: [scan, externalizer, linker, noSourcemaps],
     },
   };
 }
