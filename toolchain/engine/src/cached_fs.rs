@@ -174,8 +174,8 @@ impl CachedFs {
             Ok(Folder { real: self.real_folder(path)?, stamp, names: Names::Listed(entries), asked })
         };
         let folder = list().ok().map(Arc::new);
-        self.folders.write().unwrap().insert(path.into(), folder.clone());
-        folder
+        // Another thread may have listed it since. That one has noted names already.
+        self.folders.write().unwrap().entry(path.into()).or_insert(folder).clone()
     }
 
     /// A folder's real path: its name in its parent's, unless it's a link. A system call finds the
