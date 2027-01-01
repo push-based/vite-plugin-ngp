@@ -156,6 +156,14 @@ The server's Angular libraries are pre-bundled and cached, like the browser's. V
 
 One thing you give up: the server bundle has no source maps, because Vite read and combined them on every start, about 170 ms of the playground's first page. A server stack trace from inside Angular points into the readable, unminified file under `deps_ssr`, not into `@angular/core/fesm2022`. Your own modules keep their maps.
 
+### The first page
+
+The server renders a page only after every module it needs has run, and Vite's module runner asks for them one at a time. The plugin shortens that wait:
+
+- **Modules are transformed before the runner asks.** The plugin sets `dev: {preTransformRequests: true}` for the `ssr` environment, as Vite does for the browser. With `@angular/ssr`, it also transforms the file behind each `loadChildren: () => import('./admin.routes')` as soon as it sees the import, because Angular loads all of them before the first page to learn the app's routes. On a GitHub runner with 4 cores, a demo of 26,000 files shows its first page in 16.0 s with an empty cache instead of 18.5, and after a restart in 10.5 s instead of 13.4. It costs about 150 MB in that demo. Set `environments: {ssr: {dev: {preTransformRequests: false}}}` to turn it off.
+
+### What runs where
+
 **In server environments**, the plugin compiles your components with their own ngp compiler, without HMR code, because HMR code imports updates from URLs only a browser can load. It defines `ngServerMode` as `true`. It also bundles every Angular library into the server build and links it: `@angular/*`, plus every package in your `dependencies` or `peerDependencies` that depends on `@angular/core`, such as Angular Material or NgRx. Vite usually leaves `node_modules` for Node to load, and Node would load those libraries unlinked, which only works with the JIT compiler. An Angular library listed under `devDependencies` isn't found; add it to `resolve.noExternal` yourself.
 
 With `@angular/ssr`, `@angular/ssr` itself, beasties, which it uses to inline critical CSS, and beasties' dependencies are bundled too: pnpm keeps beasties out of your app's reach, so Node couldn't load it from the bundle. Express and the rest of what `server.ts` imports stay with Node.
