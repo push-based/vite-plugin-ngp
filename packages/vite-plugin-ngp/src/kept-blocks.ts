@@ -74,8 +74,8 @@ export class KeptBlocks {
         }
       }
     }
-    // An edit since then may have changed any of them.
-    if (!session.isCurrent(now)) {
+    // An edit since then may have changed any of them, reported or not.
+    if (!(await session.isTrusted()) || !session.isCurrent(now)) {
       return [];
     }
     // Those of the page came with its modules, and the next server has them here all the same.
