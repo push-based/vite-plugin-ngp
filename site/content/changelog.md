@@ -18,10 +18,24 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - After an edit to a global type, the type check finds the errors it causes. With `tsgo`, an edit to a file such as `globals.d.ts`, or to one with `declare global`, checked only that file again. The dev server went on saying "no errors", and a `vite build` that found the last one's cache passed when it should have failed. It was a bug in TypeScript 7.0.2, and the plugin now installs 7.1.2, where it's fixed. **You may see type errors that were there all along, and TypeScript 7.1 reports a few that 7.0 didn't**: of eight real apps we compared, one got one new error. [TypeScript 7 is stricter](migrating-from-ng-build#typescript-7-is-stricter) says what to do. [Type-checking](type-checking)
 - Checks are also faster. On those eight apps, TypeScript 7.1.2 took 24 to 50% less time than 7.0.2 to check the whole app from nothing, and a third to two thirds less memory, on a MacBook. [Type-checking](type-checking)
 
+### Dev server
+
+- **An edit to a template that components share updates all of them.** A theme's subclass can have its base class's template, as [DSpace](benchmarks-dspace)'s themes do. Each edit updated only one of the two, and when that wasn't the one on your page, you saw nothing. Now every component the page has loaded gets the edit. [Component HMR](how-it-works#component-hmr)
+- Saving a Sass partial that an inline style uses no longer reloads the page now and then. A save empties the file before it writes it. When the dev server read the partial in between, Sass reported an undefined variable and the page reloaded. The dev server now waits for the write, as it does for a template. [Styles](styles)
+
+### Fixes
+
+- A library build checks a component that your code only imports for its type. An unknown element or a syntax error in its template went unreported, where ng-packagr fails. **You may see errors that were there all along.** [Type-checking](libraries#type-checking)
+- `vite build --watch` of a library writes an inferred type again when it changes. A function without a return type can take it from a file that no declaration names, and an edit to that file started no build. [Watch mode](libraries#watch-mode)
+- A translation you delete is gone from the pages the dev server renders. It stayed until you started the server again, although the browser had the original text. [i18n](i18n)
+- A locale with an empty `subPath` works in `vite preview`, which redirected `/` to itself without an end, and its source maps lead to your files. So does a `subPath` of several folders. [i18n](i18n#serving-the-locales)
+- The `convert` generator adds `sass-embedded` for a library whose `ng-package.json` says that its inline styles are Sass. Without a `.scss` file anywhere in the workspace, it left the library without a compiler. [Converting a workspace](converting-a-workspace)
+
 ## 1 January 2027
 
 ### Builds
 
+- **Install `sass-embedded` instead of `sass`, and an app with Sass starts and builds faster.** Vite takes either without an option, and these docs used to say `sass`, the slower one. On GitHub runners with 4 cores, four open-source apps build 6 to 33% faster and show the first page after a restart 5 to 50% sooner. The [`convert` generator](converting-a-workspace) adds `sass-embedded` to a workspace with Sass that lists no compiler. [Which Sass to install](styles#which-sass)
 - **A repeated i18n build looks for messages only in the chunks that changed.** Finding them takes a parse of every finished chunk, and the plugin now keeps what it found. On a GitHub runner with 4 cores, paperless-ngx builds again in 3.4 seconds instead of 4.6, with 1.2 GB instead of 1.5. After an edit it's 5% faster, and a first build 3%. [Internationalization](i18n#the-build)
 
 ### Dev server

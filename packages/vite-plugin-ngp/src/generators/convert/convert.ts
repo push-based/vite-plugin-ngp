@@ -8,7 +8,7 @@ import {type ConfigProject, SHARED, allSettings, commonSettings, configSource, f
 import {type BuildPlan, SCRIPTS_FOLDER, buildKind, isDevServer, namesTarget, otherBuild, planApp, planLibrary} from './build.js';
 import {type Plan, type Ref, type Settings, planUnitTest, toRef} from './unit-test.js';
 import {isViteConfigOf, pageBase, renderIndexHtml, renderViteConfig} from './vite-config.js';
-import {type Host, type Options, type Project, type Target, type Workspace, isUnitTest, readAngularWorkspace, readNxWorkspace, resolveTarget, targetDefault, targetOptions, unreadDefault} from './workspace.js';
+import {type Host, type Options, type Project, type Target, type Workspace, hasFile, isUnitTest, readAngularWorkspace, readNxWorkspace, resolveTarget, targetDefault, targetOptions, unreadDefault} from './workspace.js';
 
 export interface ConvertOptions {
   /** The projects to convert, by name: one, several, or a comma-separated list. All of them when left out. */
@@ -30,6 +30,8 @@ export interface Versions {
   vitest: string;
   jsdom: string;
   playwright: string;
+  /** sass-embedded, for a workspace with Sass that has had its compiler from Angular's builder. */
+  sass: string;
   /** rolldown-plugin-dts, which a library build flattens declarations with. */
   dts: string;
   /** Whether this release of the plugin builds libraries: its `library` option. */
@@ -104,6 +106,19 @@ interface Context {
   want(name: string, version: string): void;
   /** Moves a package package.json has to another version. */
   upgrade(where: 'dependencies' | 'devDependencies', name: string, version: string, was: string): void;
+}
+
+const SASS: ReadonlySet<string> = new Set(['.scss', '.sass']);
+
+/**
+ * Adds a Sass compiler to a workspace that has Sass, and that had its compiler from Angular's
+ * builder: `ng new --style=scss` puts none in package.json. Of the two Vite takes, the faster one.
+ * `inline` is what the converted projects write inline styles in.
+ */
+function wantSass({host, installed, versions, want}: Context, inline: string[]): void {
+  if (!installed.has('sass') && !installed.has('sass-embedded') && (inline.some((language) => SASS.has(`.${language}`)) || hasFile(host, SASS))) {
+    want('sass-embedded', versions.sass);
+  }
 }
 
 /** What one of the two conversions did, as the report says it. */
@@ -704,6 +719,7 @@ function convertTests(context: Context, {found, extra, earlier}: ReturnType<type
         context.want(name, version);
       }
     }
+    wantSass(context, settings.map((s) => s.inlineStyleLanguage));
     // The plugin's setup file is written for Vitest 5. @angular/build runs on 4 and on 5, and the
     // packages Vitest releases under its own version go with it.
     for (const where of ['dependencies', 'devDependencies'] as const) {
@@ -1235,6 +1251,9 @@ function convertBuilds(context: Context, {found, earlier}: ReturnType<typeof bui
     if (plan.kind === 'library') {
       context.want('rolldown-plugin-dts', versions.dts);
     }
+  }
+  if (able.length > 0) {
+    wantSass(context, able.flatMap(({plan}) => (plan!.kind === 'app' ? [plan!.usual, ...plan!.byMode.values()] : [plan!]).map((s) => s.inlineStyleLanguage)));
   }
 
   if (workspace.readsViteConfigs && able.length > 0) {
