@@ -860,7 +860,8 @@ function compilerPlugin(
         ? {
             files: () => getChecker().programFiles(),
             blockPath: (file) => getChecker().blockPath(file),
-            run: (blocks) => getChecker().checkWritten(blocks),
+            // `buildEnd` reports it for the browser's bundle only.
+            ...(users > 1 || consumer === 'client' ? {run: (blocks: string[]) => getChecker().checkWritten(blocks)} : {}),
             abort: () => checker?.abort(),
           }
         : null,
