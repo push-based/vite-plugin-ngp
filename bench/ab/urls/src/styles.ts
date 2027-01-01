@@ -30,11 +30,14 @@ import type {InlineStyle, InlineStylePreprocessor, NgpCompiler} from './compiler
 const CSS_LANGS = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)/;
 const TS_MODULE = /\.[cm]?ts$/;
 const FEATURE = 'ɵɵExternalStylesFeature';
-/** `ɵɵExternalStylesFeature(['/a.scss', '/b.css'])`, with ngp's or oxc's quoting. */
-const FEATURE_CALL = /ɵɵExternalStylesFeature\(\s*\[([^\]]*)\]\s*\)/y;
+/** `ɵɵExternalStylesFeature(['/a.scss', '/[b].css'])`, with ngp's or oxc's quoting. */
+const FEATURE_CALL = /ɵɵExternalStylesFeature\(\s*\[((?:[\s,]|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")*)\]\s*\)/y;
 /** The `i0.` in front of one. */
 const NAMESPACE = /[\w$]+\.$/;
 const STRING_LITERAL = /(['"])((?:\\.|(?!\1)[^\\])*)\1/g;
+/** ngp writes every character that isn't ASCII as one of these. */
+const ESCAPE = /\\(?:u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|([^]))/g;
+const ESCAPED_CONTROL: Record<string, string> = {b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', 0: '\0'};
 const DEFINE_COMPONENT = /ɵɵdefineComponent\(\s*\{\s*type:\s*([\w$]+)/g;
 /** The ids Angular's runtime puts in `ngcomp`: `<app id>-c<hash>`. Same check as the CLI's. */
 const COMPONENT_ID = /^[_.\-\p{Letter}\d]+-c\d+$/u;
@@ -457,13 +460,20 @@ function findFeatureCalls(code: string): FeatureCall[] {
     const paths = [...match[1]!.matchAll(STRING_LITERAL)].map((literal) => ({
       start: listStart + literal.index,
       end: listStart + literal.index + literal[0].length,
-      value: literal[2]!.replace(/\\(.)/g, '$1'),
+      value: unescape(literal[2]!),
     }));
     const owner = components.findLast((c) => c.index < at);
     const namespace = NAMESPACE.exec(code.slice(Math.max(0, at - 64), at))?.[0].length ?? 0;
     calls.push({start: at - namespace, end: at + match[0].length, className: owner?.name ?? null, paths});
   }
   return calls;
+}
+
+/** What the text between a string literal's quotes stands for. */
+function unescape(text: string): string {
+  return text.replace(ESCAPE, (_, point?: string, unit?: string, byte?: string, character?: string) =>
+    character === undefined ? String.fromCodePoint(parseInt((point ?? unit ?? byte)!, 16)) : (ESCAPED_CONTROL[character] ?? character),
+  );
 }
 
 export function isComponentStylesheet(mod: EnvironmentModuleNode): boolean {

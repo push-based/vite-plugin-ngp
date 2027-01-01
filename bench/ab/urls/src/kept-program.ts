@@ -231,12 +231,12 @@ export class KeptProgram {
     }
     const hasBlock = ({file}: {file: string}) => blocks.has(blockPath(file));
     const resourcesOf = ({file}: {file: string}) => compiled.get(file)?.resources ?? [];
-    const [resourceHashes, blockHashes, isSettled] = await Promise.all([
+    const [resourceHashes, blockHashes, changed] = await Promise.all([
       this.hash(added.flatMap(resourcesOf), this.started),
       this.hash(added.filter(hasBlock).map(({file}) => blockPath(file)), null),
-      this.program!.files.isOlderThan!(this.started),
+      this.program!.files.changedSince!(this.started),
     ]);
-    if (!resourceHashes || !isSettled) {
+    if (!resourceHashes || changed?.length !== 0) {
       return;
     }
     const modules = [

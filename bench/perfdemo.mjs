@@ -20,10 +20,19 @@ for (const version of versions) {
   sh('pnpm build');
   fs.rmSync(`/tmp/dist-${version}`, {recursive: true, force: true});
   fs.cpSync(path.join(PLUGIN, 'dist'), `/tmp/dist-${version}`, {recursive: true});
+  fs.rmSync(path.join(ROOT, 'toolchain/engine/src'), {recursive: true});
+  fs.cpSync(path.join(import.meta.dirname, 'ab', version, 'engine/src'), path.join(ROOT, 'toolchain/engine/src'), {recursive: true});
+  sh('bash toolchain/build-engines.sh native');
+  fs.cpSync(path.join(ROOT, 'toolchain/out/engines/native/ng_analyze.node'), `/tmp/engine-${version}.node`);
 }
 sh('mkdir -p packed && node toolchain/bundle.mjs --host-only && cd packages/vite-plugin-ngp && npm pack --ignore-scripts --pack-destination ../../packed && mv ../../packed/*.tgz ../../packed/plugin.tgz');
 log(sh(`mkdir -p ${DEMO} && cd ${DEMO} && git init -q && node ${ROOT}/bench/full-build/pin.mjs ${DEMO} ${ROOT}/packed/plugin.tgz && npm install --force --no-audit --no-fund 2>&1 | tail -1`));
 const app = `${DEMO}/apps/marketplace`;
+const engineOf = (root, version) => {
+  const list = sh(`find ${root}/node_modules/@push-based ${root}/node_modules/.pnpm -name ng_analyze.node 2>/dev/null || true`).split('\n').filter(Boolean);
+  if (!list.length) throw new Error('no engine installed');
+  for (const file of list) { fs.rmSync(file); fs.cpSync(`/tmp/engine-${version}.node`, file); }
+};
 const installed = `${DEMO}/node_modules/@push-based/vite-plugin-ngp/dist`;
 for (const version of versions) {
   let config = fs.readFileSync(`${app}/vite.config.mts`, 'utf8');
@@ -46,6 +55,7 @@ if (serve || starts) {
     const to = `${root}/node_modules/@push-based/vite-plugin-ngp/dist`;
     fs.rmSync(to, {recursive: true, force: true});
     fs.cpSync(`/tmp/dist-${id}`, to, {recursive: true});
+    engineOf(root, id);
     const config = fs.readFileSync(path.join(import.meta.dirname, 'full-build/vite.config.serve-ngp.mts'), 'utf8').replace('ngp({ ', "ngp({ typeChecker: 'tsrs', ");
     fs.writeFileSync(`${root}/apps/marketplace/vite.config.serve.mts`, config);
     return {id, root, app: `${root}/apps/marketplace`, config: 'vite.config.serve.mts'};
@@ -127,6 +137,7 @@ let last;
 async function build(version, kind, count, flags = []) {
   fs.rmSync(installed, {recursive: true, force: true});
   fs.cpSync(`/tmp/dist-${version}`, installed, {recursive: true});
+  engineOf(DEMO, version);
   fs.rmSync(`${DEMO}/dist`, {recursive: true, force: true});
   if (kind === 'full') fs.rmSync(`${DEMO}/node_modules/.vite/bench-${version}`, {recursive: true, force: true});
   const steps = '/tmp/steps.jsonl';
