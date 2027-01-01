@@ -144,6 +144,8 @@ Only a file that imports `NgModule` can declare one. So before it analyzes anyth
 
 What the plugin read is kept in Vite's cache directory, with the file each import led to. The next start checks which files and folders changed, and follows the imports again only if one of them could lead somewhere else, such as a new `paths` entry or a package you updated. It does that as the server starts, while your browser is still opening the page. It takes a very large app to notice. On a GitHub runner with 4 cores, a demo of 26,000 files paints in 2.44 s instead of 2.79 s the first time you restart its server ([run 53078913958](https://github.com/push-based/vite-plugin-ngp/actions/runs/53078913958)). Six open-source apps showed no difference on those runners.
 
+A first start reads your own files and leaves your libraries' type declarations for later. The plugin reads those only to recognize, after a restart, what it can serve from its cache, and no page waits for that. It reads them once the server is quiet, or before your first edit.
+
 <details>
 <summary>When the whole program is analyzed after all</summary>
 
