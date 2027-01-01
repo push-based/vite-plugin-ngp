@@ -355,8 +355,8 @@ test('starts from the record of the last run, and sees what changed since', {ski
   const recorded = async () => {
     for (let i = 0; i < 200 && !fs.existsSync(record); i++) await sleep(20);
     const bytes = fs.readFileSync(record);
-    const header = 'ngp-program-4\n'.length;
-    assert.equal(bytes.toString('utf8', 0, header), 'ngp-program-4\n');
+    const header = 'ngp-program-5\n'.length;
+    assert.equal(bytes.toString('utf8', 0, header), 'ngp-program-5\n');
     const lists = header + 4;
     const at = lists + 4 + bytes.readUInt32LE(lists) * 4;
     const text = (from) => bytes.toString('utf8', from + 4, from + 4 + bytes.readUInt32LE(from));
@@ -402,7 +402,7 @@ test('starts from the record of the last run, and sees what changed since', {ski
 });
 
 /** An app whose imports also go through a link, a package's entry, and a tsconfig that another extends. */
-async function linkedApp(t, prepare = () => {}) {
+async function linkedApp(t, prepare = () => {}, isYoung = false) {
   const library = (name) => ngModule(`${name}Module`, [['Alone', '../../src/alone']]);
   const manifest = (entry) => JSON.stringify({name: 'linked', type: 'module', exports: entry});
   const project = await app(t, {files: ['src/main.ts']}, {
@@ -436,8 +436,9 @@ async function linkedApp(t, prepare = () => {}) {
     assert.equal(recordId() === before ? 'record' : 'disk', from);
     return owners;
   };
-  // Records everything, with nothing too young for it.
-  await sleep(2100);
+  // Records everything: with its stamp, or, where a file is so young that another edit could leave
+  // it the same one, with a hash of its text.
+  await sleep(isYoung ? 0 : 2100);
   fs.rmSync(record, {force: true});
   const first = await restart('disk');
   assert.deepEqual(await restart('record'), first, 'nothing changed');
@@ -477,15 +478,17 @@ test('reads the program again when an import could lead elsewhere', {skip, concu
     },
     'a tsconfig that another extends': {change: ({write, base}) => write('tsconfig.base.json', base('./libs/shared/other.ts')), file: 'libs/shared/highlight.ts', owner: null},
   };
-  // Together: each waits for its files to be old enough for a record.
+  // Together: half of them wait for their files to be old enough for a stamp.
   await Promise.all(
-    Object.entries(changes).map(([what, {prepare, change, file, owner}]) =>
-      t.test(what, async (t) => {
-        const project = await linkedApp(t, prepare);
-        assert.notDeepEqual(project.first[file], [owner]);
-        change(project);
-        assert.deepEqual((await project.restart('disk'))[file], [owner]);
-      }),
+    Object.entries(changes).flatMap(([what, {prepare, change, file, owner}]) =>
+      [false, true].map((isYoung) =>
+        t.test(`${what}${isYoung ? ', right after the first start' : ''}`, async (t) => {
+          const project = await linkedApp(t, prepare, isYoung);
+          assert.notDeepEqual(project.first[file], [owner]);
+          change(project);
+          assert.deepEqual((await project.restart('disk'))[file], [owner]);
+        }),
+      ),
     ),
   );
 });
@@ -523,8 +526,9 @@ test('the dev server reads the program this way, and a build only to keep it', {
       await server.close();
     }
   };
-  await serve();
-  // Everything the plugin itself wrote is old enough for a record now.
+  const first = await serve();
+  assert.equal(await serve(), first, 'the second server reads the record of the first, which had just written its tsconfig');
+  // Everything the plugin itself wrote is old enough for a stamp now.
   await sleep(2100);
   fs.rmSync(path.join(root, records()[0]));
   const record = await serve();
