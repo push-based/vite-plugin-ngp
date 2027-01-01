@@ -30,7 +30,7 @@ use std::time::SystemTime;
 use futures::FutureExt;
 use hashbrown::hash_table::{Entry, HashTable};
 use ng_analyze::fs::normalize_path_structural;
-use ng_analyze::host::{AnalysisHost, LoadKind, ModuleFormat, ModuleId};
+use ng_analyze::host::{AnalysisHost, ImportKind, LoadKind, ModuleFormat, ModuleId, ResolveRequest};
 use ng_analyze::tsconfig_resolution::load_and_resolve_tsconfig;
 use ng_analyze::Analyzer;
 use oxc_allocator::Allocator;
@@ -46,7 +46,6 @@ use crate::cached_fs::{Asked, CachedFs, Folders};
 use crate::closures::{closure, contexts, has_other_slots, hash, in_parallel, read_slots, seen, slots_of, Graph, Node, Slots};
 use crate::loads::Loads;
 use crate::outline::outline;
-use crate::resolutions::{resolve, Resolutions};
 use crate::record::{self, Linked, Load, Name, Record, Source, Stamp, NONE};
 
 /// The walk's file table is behind one lock: more threads than this only wait for each other.
@@ -85,8 +84,7 @@ struct Link {
 #[derive(Clone, Copy)]
 enum From<'a> {
     /// The disk, unless the file is as it was when it was recorded.
-    /// `fs` is what the host reads through.
-    Disk { recorded: &'a Record, fs: &'a CachedFs },
+    Disk { recorded: &'a Record },
     /// The host: the last content it was sent, else the disk.
     Host,
 }
@@ -311,14 +309,14 @@ impl Program {
     ) -> Option<(Self, Option<Rest>)> {
         let recorded = Arc::new(record.map(Record::load).unwrap_or_default());
         fs.trust(recorded.clone());
-        if let Some(program) = Self::restore(analyzer, tsconfig, fs, &recorded, &key, closed) {
+        if let Some(program) = Self::restore(analyzer, tsconfig, &recorded, &key, closed) {
             fs.take();
             return (!closed.load(Ordering::Relaxed)).then_some((program, None));
         }
         let mut program = Self { is_partial, ..Self::default() };
         let roots = program.read_roots(analyzer, tsconfig)?;
         program.roots = roots.clone();
-        let stamps = program.walk(analyzer.engine().host().as_ref(), roots, From::Disk { recorded: &recorded, fs }, closed);
+        let stamps = program.walk(analyzer.engine().host().as_ref(), roots, From::Disk { recorded: &recorded }, closed);
         if closed.load(Ordering::Relaxed) {
             return None;
         }
@@ -335,7 +333,7 @@ impl Program {
         self.is_partial = false;
         let unread = (0..).zip(&self.files).filter(|(_, file)| !file.read).map(|(id, _)| id).collect();
         let Rest { key, recorded, mut stamps } = rest;
-        stamps.extend(self.walk(analyzer.engine().host().as_ref(), unread, From::Disk { recorded: &recorded, fs }, closed));
+        stamps.extend(self.walk(analyzer.engine().host().as_ref(), unread, From::Disk { recorded: &recorded }, closed));
         let known = fs.take();
         if closed.load(Ordering::Relaxed) {
             return None;
@@ -346,7 +344,7 @@ impl Program {
 
     /// The program as it was recorded, with the sources read again that have changed. None when
     /// anything else has, or too many.
-    fn restore(analyzer: &Analyzer, tsconfig: &Path, fs: &CachedFs, recorded: &Record, key: &str, closed: &Closed) -> Option<Self> {
+    fn restore(analyzer: &Analyzer, tsconfig: &Path, recorded: &Record, key: &str, closed: &Closed) -> Option<Self> {
         let (program, changes) = std::thread::scope(|scope| {
             let changes = scope.spawn(|| recorded.changes(MOST_CHANGES));
             let program = || {
@@ -376,7 +374,7 @@ impl Program {
         for &id in &changes {
             program.files[id as usize].read = false;
         }
-        program.walk(analyzer.engine().host().as_ref(), changes, From::Disk { recorded, fs }, closed);
+        program.walk(analyzer.engine().host().as_ref(), changes, From::Disk { recorded }, closed);
         program.entry_points = program.find_entry_points();
         Some(program)
     }
@@ -439,9 +437,9 @@ impl Program {
 
     /// Reads `files` too, and what they lead to. For files that are checked but that nothing in the
     /// program imports: they don't become entry points.
-    pub fn include(&mut self, analyzer: &Analyzer, fs: &CachedFs, files: &[String]) {
+    pub fn include(&mut self, analyzer: &Analyzer, files: &[String]) {
         let ids = files.iter().map(|file| self.id(Path::new(file))).collect();
-        self.walk(analyzer.engine().host().as_ref(), ids, From::Disk { recorded: &Record::default(), fs }, &Closed::new(false));
+        self.walk(analyzer.engine().host().as_ref(), ids, From::Disk { recorded: &Record::default() }, &Closed::new(false));
     }
 
     /// Each module that isn't a package's, with its closure (closures.rs), and whether the tsconfig's
@@ -681,10 +679,6 @@ impl Program {
             From::Disk { .. } => std::thread::available_parallelism().map_or(1, |n| n.get()).min(THREADS),
             From::Host => 1,
         };
-        let resolutions = Resolutions::new(host, match from {
-            From::Disk { fs, .. } => Some(fs),
-            From::Host => None,
-        });
         let state = Mutex::new(State { program: self, queue, reading: 0, stamps: Vec::new(), panicked: false });
         let ready = Condvar::new();
         let work = || {
@@ -708,7 +702,7 @@ impl Program {
                 };
                 let read = || {
                     let (source, stamp) = read_source(host, &path, from, &mut allocator);
-                    let targets: Vec<_> = resolutions.of(&path, source.specifiers.iter().map(|(name, ..)| &**name));
+                    let targets: Vec<_> = source.specifiers.iter().map(|(name, ..)| resolve(host, &path, name)).collect();
                     (source, stamp, targets)
                 };
                 let Ok((source, stamp, targets)) = catch_unwind(AssertUnwindSafe(read)) else {
@@ -803,7 +797,7 @@ impl Program {
 
 /// What an import can lead to for the analyzer to read it: a source, or a library's declarations,
 /// which say what its components match and what its constants are.
-pub fn is_read(path: &Path) -> bool {
+fn is_read(path: &Path) -> bool {
     ModuleFormat::from_path(path).is_some()
 }
 
@@ -855,10 +849,19 @@ fn names_directly(importer: &Path, specifier: &str, target: &Path) -> bool {
     is_beside || (stem(target) == "index" && target.parent() == Some(&named))
 }
 
+/// The file a specifier leads to. The analyzer's own resolver, which answers at once.
+fn resolve(host: &dyn AnalysisHost, importer: &Path, specifier: &str) -> Option<PathBuf> {
+    // The kind makes no difference to a host that reads the disk.
+    let request = ResolveRequest::new(ModuleId::from_path(importer), specifier, ImportKind::Static);
+    let module = host.resolve(request).now_or_never()?.ok()??;
+    let path = PathBuf::from(module.id.as_str());
+    (!module.external && is_read(&path)).then_some(path)
+}
+
 /// What `path` names. From the disk, also its stamp, unless a change since could have the same one.
 fn read_source(host: &dyn AnalysisHost, path: &Path, from: From, allocator: &mut Allocator) -> (Source, Option<Stamp>) {
     let mut stamp = None;
-    if let From::Disk { recorded, .. } = from {
+    if let From::Disk { recorded } = from {
         let now = SystemTime::now();
         stamp = Stamp::of(path);
         if let (Some(now), Some((then, source))) = (stamp, recorded.source(path)) {
@@ -970,7 +973,7 @@ fn text_of(path: &Path) -> Cow<'_, str> {
     path.to_str().map_or_else(|| path.to_string_lossy(), Cow::Borrowed)
 }
 
-pub fn folder(path: &Path) -> &Path {
+fn folder(path: &Path) -> &Path {
     path.parent().unwrap_or(Path::new("/"))
 }
 

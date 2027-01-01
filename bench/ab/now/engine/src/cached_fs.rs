@@ -204,16 +204,6 @@ impl CachedFs {
         }
     }
 
-    /// Whether nothing is at `path`, by the listing of its folder alone.
-    pub fn lacks(&self, path: &Path) -> bool {
-        self.look_up(path).is_err()
-    }
-
-    /// Whether `folder` is its own real path.
-    pub fn is_plain(&self, folder: &Path) -> bool {
-        self.folder(folder).is_some_and(|known| known.real == folder)
-    }
-
     /// The folder of `path`, and its name there.
     fn named<'a>(&self, path: &'a Path) -> Option<(Arc<Folder>, &'a OsStr)> {
         #[cfg(unix)]
