@@ -368,6 +368,15 @@ test('component styles get the vendor prefixes their browsers need', async () =>
   assert.ok((await bundle({build: {cssTarget: 'chrome120'}})).includes('styles: [":host{user-select:none}\\n"]'));
 });
 
+test('a type error in a file under `files` fails the library build', async () => {
+  const root = await copyFixture('library', 'listed-file');
+  const tsconfig = JSON.parse(await read(root, 'tsconfig.lib.json'));
+  delete tsconfig.include;
+  await fs.writeFile(path.join(root, 'tsconfig.lib.json'), JSON.stringify({...tsconfig, files: ['src/checked.ts']}));
+  await fs.writeFile(path.join(root, 'src/checked.ts'), "export const checked: number = 'x';\n");
+  await assert.rejects(build(root, {library: true}, {logger: recordingLogger().logger}), /src\/checked\.ts[^]*TS2322/);
+});
+
 test('a type error in a template fails the library build', async () => {
   const root = await copyFixture('library', 'type-error');
   await fs.writeFile(path.join(root, 'src/lib/panel.component.html'), '<lib-card [title]="heading.nope"></lib-card>\n');
