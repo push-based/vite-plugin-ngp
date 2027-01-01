@@ -289,6 +289,28 @@ test('vite build --watch writes an edited declaration', {timeout: 120_000}, asyn
   }
 });
 
+test('vite build --watch checks a component that is only imported for its type as it is now', {timeout: 120_000}, async () => {
+  const root = await copyFixture('library', 'watch-type-only');
+  const file = (name) => path.join(root, 'src/lib', name);
+  const badge = (options) => `import {Component} from '@angular/core';\n@Component({selector: 'lib-badge', ${options}})\nexport class BadgeComponent { value = 1; }\n`;
+  await fs.writeFile(file('badge.component.ts'), badge("template: '{{ value }}'"));
+  await fs.writeFile(file('badge.html'), '{{ value }}');
+  await fs.appendFile(path.join(root, 'src/public-api.ts'), `\nimport type {BadgeComponent} from './lib/badge.component';\nexport type Badge = BadgeComponent;\n`);
+  const watch = await watchLibrary(root);
+  try {
+    assert.match(`${await watch.fail(() => fs.writeFile(file('badge.component.ts'), badge("template: '{{ inline }}'")))}`, /TS2339[^]*inline/);
+    await sleep(1000);
+    await watch.edit('component', () => fs.writeFile(file('badge.component.ts'), badge("templateUrl: './badge.html'")), () => true);
+    await sleep(1000);
+    // The bundle never loads the component, and its template is a file of its own.
+    assert.match(`${await watch.fail(() => fs.writeFile(file('badge.html'), '{{ external }}'))}`, /badge\.html[^]*TS2339[^]*external/);
+    await sleep(1000);
+    assert.match(`${await watch.fail(() => fs.writeFile(file('badge.html'), '<lib-nothing />'))}`, /badge\.html[^]*NG8001/);
+  } finally {
+    await watch.close();
+  }
+});
+
 test('a component that is only imported for its type leaves no Sass compiler open', async () => {
   const root = await copyFixture('library', 'type-only');
   await fs.writeFile(
