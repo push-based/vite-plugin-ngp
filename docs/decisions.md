@@ -2375,3 +2375,27 @@ We also measured how far the same idea goes for JavaScript. With all 3,256 modul
 **Cost.** For a few seconds the page can show styles that are out of date for a reason no file shows, such as another version of a PostCSS plugin. Without Vite's HMR nobody would correct that, so it's off then. The compile now comes just after the page appears, and with Tailwind 3 an edit in that moment waits for it.
 
 **Revisit when** Vite keeps transformed modules between starts.
+
+## 182. Pause the type check while an edit reaches the page
+
+*1 January 2027. Adds to [decision 139](#139-hold-a-template-update-only-when-it-needs-the-class-to-change-and-check-types-once-the-page-is-back).*
+
+**Decision.** An edit that comes in while the dev server's checker runs stops it with `SIGSTOP`, and `SIGCONT` lets it go on once the next check could start: 200 ms after the last edit and once the server has been quiet for 100 ms, or 2 s after the 200 ms at the latest. A checker that starts meanwhile is stopped at once. Windows has no such signal, and there the check runs on as before.
+
+**Why.** Decision 139 keeps a check from starting while the page loads. It did nothing about one that an earlier edit had started, and `tsgo`, the default, takes every core for as long as it runs: 4.9 s in a demo of 26,000 files on a GitHub runner with 4 cores. Edits that come some 2 s apart, until they're on the page, medians of 15 sessions with 10 edits of each kind ([run 53201003030](https://github.com/push-based/vite-plugin-ngp/actions/runs/53201003030)):
+
+| | Class edit | Template edit | Check |
+|---|---|---|---|
+| `tsgo` before | 794 ms | 53 ms | 4.9 s |
+| at priority 10 | 635 ms | 38 ms | 4.9 s |
+| at priority 19, the lowest | 612 ms | 35 ms | 4.8 s |
+| **paused** | **461 ms** | **26 ms** | 5.4 s |
+| `tsrs` before, done in 1.3 s | 457 ms | 24 ms | 1.3 s |
+
+Ending the check instead would hide type errors from someone who saves every few seconds: no check would ever finish. A paused one does.
+
+**Cost.** A check that edits interrupt takes longer by what they take. Its memory stays while it's paused. If the server is killed in that moment, the system ends the checker with it when it's in the server's process group, as it is in a terminal. A process manager that puts it in another one could leave it behind, stopped.
+
+**Checked.** `type-check.test.mjs` pauses the real `tsgo` before and after its process starts, lets it go on and compares what it reports, and closes it while it's paused. A server ended with `kill -9` at that moment took the checker with it, on macOS.
+
+**Revisit when** the checkers can stay open between checks and answer in a fraction of the time, or Windows is measured at a lower priority.
