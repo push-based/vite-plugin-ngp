@@ -128,6 +128,10 @@ export class TypeChecker {
     return {diagnostics, durationMs: performance.now() - started};
   }
 
+  signal(name: NodeJS.Signals): void {
+    this.child?.kill(name);
+  }
+
   /** Stops a running checker. The check it belongs to then resolves with whatever it printed. */
   abort(): void {
     this.child?.kill();
@@ -140,8 +144,9 @@ export class TypeChecker {
       const child = spawn(command, [...args, '-p', this.configFile, '--pretty', 'false', ...checkers], {cwd: this.options.cwd, env: {RAYON_NUM_THREADS: TSRS_READERS, ...process.env}});
       this.child = child;
       const began = performance.now();
-      if (process.env['NGP_RACE'] === 'nice' && child.pid) {
-        os.setPriority(child.pid, 10);
+      const race = process.env['NGP_RACE'];
+      if (race?.startsWith('nice') && child.pid) {
+        os.setPriority(child.pid, Number(race.slice(4)));
       }
       child.on('close', () => process.env['NGP_RACE'] && console.log(`@@check ${Math.round(performance.now() - began)}`));
       let text = '';
@@ -533,6 +538,7 @@ export function startDevTypeCheck(options: {
   filesChanged: () => void;
   /** Stops a running check. */
   abort: () => void;
+  signal: (name: NodeJS.Signals) => void;
   overlay: boolean;
 }): {schedule(): void; close(): Promise<void>} {
   const {server} = options;
@@ -542,6 +548,7 @@ export function startDevTypeCheck(options: {
   let reported = '';
   let overlayError: object | null = null;
   let closed = false;
+  let paused = 0;
 
   const scheduler = new CheckScheduler(async () => {
     let result: TypeCheckResult;
@@ -610,7 +617,14 @@ export function startDevTypeCheck(options: {
     first();
   }
   return {
-    schedule: () => scheduler.schedule(),
+    schedule: () => {
+      if (process.env['NGP_RACE'] === 'pause') {
+        const mine = ++paused;
+        options.signal('SIGSTOP');
+        setTimeout(() => void options.activity.whenIdle(EDIT_CHECK_MAX_WAIT_MS, EDIT_CHECK_QUIET_MS).then(() => mine === paused && options.signal('SIGCONT')), EDIT_CHECK_DELAY_MS);
+      }
+      scheduler.schedule();
+    },
     async close() {
       closed = true;
       options.abort();

@@ -1602,6 +1602,7 @@ function compilerPlugin(
           activity,
           run: runTypeCheck,
           filesChanged: () => checker?.filesChanged(),
+          signal: (name) => checker?.signal(name),
           abort: () => checker?.abort(),
           overlay: typeCheckOverlay,
         });
