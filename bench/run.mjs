@@ -514,7 +514,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['text', 'first', 'all'];
+const AB = ['text', 'hold'];
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
 function abPrepare() {
   for (const id of AB) {

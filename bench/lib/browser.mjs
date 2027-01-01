@@ -76,6 +76,12 @@ export async function openApp(browser, url, gate, {timeoutMs = 600_000, markers 
   });
   page.on('pageerror', (err) => errors.push(`exception: ${err.message}`));
   page.on('domcontentloaded', () => documents++);
+  // THROWAWAY: no animation on the loading screen, which a runner without a GPU draws on the CPU.
+  await page.evaluateOnNewDocument(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('*, *::before, *::after { animation: none !important; transition: none !important; }');
+    document.adoptedStyleSheets = [sheet];
+  });
   // THROWAWAY: what each page load asked for and when.
   const loads = [];
   page.on('request', (req) => {
