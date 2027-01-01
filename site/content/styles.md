@@ -14,10 +14,10 @@ This page is for you if your components use stylesheet files or inline `styles`,
 Install the preprocessor, as for any Vite app:
 
 ```bash
-pnpm add -D sass
+pnpm add -D sass-embedded
 ```
 
-That's all for stylesheet files. Vite's `css` options apply to component stylesheets too, so a Sass load path goes in `css.preprocessorOptions.scss`, where angular.json had `stylePreprocessorOptions`. A load path doesn't reach [a Sass file a package doesn't export](styles#unexported-sass-files), though. Global stylesheets work the Vite way: import them from `main.ts` or link them from `index.html`.
+`sass` works too: [which Sass to install](styles#which-sass) has the difference. Less is `less`. That's all for stylesheet files. Vite's `css` options apply to component stylesheets too, so a Sass load path goes in `css.preprocessorOptions.scss`, where angular.json had `stylePreprocessorOptions`. A load path doesn't reach [a Sass file a package doesn't export](styles#unexported-sass-files), though. Global stylesheets work the Vite way: import them from `main.ts` or link them from `index.html`.
 
 Inline `styles` go through Vite as well. Sass or Less in them needs one option more, [below](styles#inline-styles).
 
@@ -88,6 +88,28 @@ export default defineConfig({
 Your PostCSS config then never sees an inline style, and an `@import` in one reaches the browser, which resolves it against the page. That only works for plain CSS. Sass and Less inline styles go through PostCSS whatever you set, because Vite's function has no way to skip it.
 
 The cost depends on what your PostCSS config does. On 200 generated components with a four-line plain-CSS inline style each, compiling them all in the dev server took 211 ms with `processInlineCss: false` and 213 ms by default, 241 ms with autoprefixer 10.7.1 in the PostCSS config, 224 ms with `@tailwindcss/postcss` 4.3.5 and styles that use nothing of Tailwind's, and 498 ms when each style started with `@reference "tailwindcss"` and used `@apply`. So the path itself costs nothing we could measure, autoprefixer about 0.15 ms a style, Tailwind about 0.06 ms on a style that doesn't use it, and about 1.4 ms on one that does. An `@import` of a file cost about 0.15 ms a style in an earlier run. Those are medians of five runs with Vite 8.3.4 on an Apple M4 Max.
+
+## Which Sass to install {#which-sass}
+
+Dart Sass comes as two packages, and Vite takes either. With both installed it uses `sass-embedded`, and neither needs an option in your config.
+
+- **`sass-embedded`** is the compiler as a native program, in a process of its own. Install this one unless you have a reason not to. The table below says what it saves.
+- **`sass`** is the same compiler translated to JavaScript, and Vite runs it on the thread that does everything else. Pick it where a native program can't run or can't be downloaded: `sass-embedded` installs one for your platform, as an optional dependency.
+
+Medians of five runs on GitHub runners with 4 cores, `sass` first and `sass-embedded` second, both 1.108.2:
+
+| | First page, empty cache | First page after a restart | Full build | Repeated build |
+|---|---|---|---|---|
+| [squidex](benchmarks-squidex) | 5.72 → 3.71 s | 4.14 → 2.05 s | 10.06 → 6.72 s | 7.44 → 3.41 s |
+| [kavita](benchmarks-kavita) | 5.32 → 3.77 s | 3.58 → 1.96 s | 7.90 → 6.34 s | 4.49 → 2.49 s |
+| [Super Productivity](benchmarks-super-productivity) | 9.78 → 9.17 s | 7.97 → 7.54 s | 13.38 → 11.02 s | 9.23 → 7.11 s |
+| [openproject](benchmarks-openproject) | 10.83 → 9.83 s | 6.93 → 5.86 s | 16.65 → 15.57 s | 8.92 → 7.68 s |
+
+How much you save depends on how much Sass your app has. The [real-app benchmarks](benchmarks) ran with `sass-embedded`.
+
+To switch, install `sass-embedded` in the version your `sass` has, then remove `sass` if nothing else needs it. In the same version they wrote the same CSS for the 950 Sass files of kavita, openproject, squidex and Super Productivity. In bitwarden two files came out with a comment indented differently, which minifying drops. In another version, colors and comments can print differently, as with any Sass update: bitwarden on `sass` 1.99 and `sass-embedded` 1.108 had `rgb(20.1037037037, …)` in one and the same color in percent in the other.
+
+An app on `ng build` often has neither in its `package.json`, because `@angular/build` brings its own: only `sass` up to 22.1, both since 22.2. Vite finds those too, as long as the package is there and your package manager hoists it. So add `sass-embedded` when you move. Otherwise the styles stop compiling the day `@angular/build` goes. The [`convert` generator](converting-a-workspace) adds it for you.
 
 ## Sass files a package doesn't export {#unexported-sass-files}
 

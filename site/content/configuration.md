@@ -363,7 +363,7 @@ Under Vitest there's no entry module, so the plugin imports them from a setup fi
 
 angular.json's `inlineStyleLanguage`: the language your components' inline `styles` are written in. With `'css'` Vite processes them as CSS, which [`processInlineCss`](configuration#processinlinecss) can turn off. With a preprocessor's language, Vite compiles each one before ngp scopes it, under your `css` options, in the dev server, in builds and under Vitest.
 
-**`inlineStyleLanguage: 'scss'`** is what an app made with `ng new --style=scss` has in angular.json. Install the preprocessor, as for `styleUrl` files (`npm install -D sass`), and set:
+**`inlineStyleLanguage: 'scss'`** is what an app made with `ng new --style=scss` has in angular.json. Install the preprocessor, as for `styleUrl` files (`npm install -D sass-embedded`, [or `sass`](styles#which-sass)), and set:
 
 ```ts
 ngp({inlineStyleLanguage: 'scss'});
