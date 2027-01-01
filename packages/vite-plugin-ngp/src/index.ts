@@ -1748,7 +1748,8 @@ function compilerPlugin(
         // as a page. A node for the template that Vite has never transformed stops update
         // propagation without a reload, which is what "handled" means here.
         const url = '/' + path.relative(config.root, file).split(path.sep).join('/');
-        return [await graph.ensureEntryFromUrl(url, false), ...stylesheets.filter(isComponentStylesheet)];
+        const node = await graph.ensureEntryFromUrl(url, false);
+        return repeat ? [node] : [node, ...stylesheets.filter(isComponentStylesheet)];
       }
 
       if (TS_MODULE.test(file) && hmr && this.environment.name === 'client') {
