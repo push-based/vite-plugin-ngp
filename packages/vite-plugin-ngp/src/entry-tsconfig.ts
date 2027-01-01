@@ -1,5 +1,5 @@
 import {createHash, randomUUID} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {readFileSync, statSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type {Engine} from './ngp-api.js';
@@ -32,8 +32,15 @@ export async function writeEntryTsconfig(options: {
   return writeTsconfig(options.outDir, 'entry', content);
 }
 
-/** Whether a tsconfig or one it extends has a `${configDir}`. When in doubt, it may. */
-function mayUseConfigDir(file: string): boolean {
+/**
+ * Whether a tsconfig or one it extends has a `${configDir}`. When in doubt, it may. `seen` are those
+ * looked at already: one that extends itself is TypeScript's to report.
+ */
+function mayUseConfigDir(file: string, seen = new Set<string>()): boolean {
+  if (seen.has(file)) {
+    return false;
+  }
+  seen.add(file);
   let text: string;
   try {
     text = readFileSync(file, 'utf8');
@@ -41,22 +48,33 @@ function mayUseConfigDir(file: string): boolean {
     // TypeScript can't read it either.
     return false;
   }
-  if (text.includes('${configDir}')) {
+  // `\u0024` is a `$`, and so on.
+  if (text.includes('${configDir}') || text.includes('\\u')) {
     return true;
   }
   if (!text.includes('extends')) {
     return false;
   }
-  const extended = /"extends"\s*:\s*("[^"]*"|\[[^\]]*\])/.exec(text)?.[1].match(/"[^"]*"/g);
+  const code = text.replace(/"(?:[^"\\]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\//g, (part) => (part.startsWith('"') ? part : ''));
+  const found = [...code.matchAll(/"extends"\s*:\s*("(?:[^"\\]|\\.)*"|\[(?:[^"\]]|"(?:[^"\\]|\\.)*")*\])/g)];
+  if (found.length !== 1) {
+    return true;
+  }
+  const extended = found[0][1].match(/"(?:[^"\\]|\\.)*"/g);
   return !extended?.every((quoted) => {
-    const name = quoted.slice(1, -1);
-    if (!name.startsWith('.')) {
+    // JSON may write a `/` as `\/`.
+    const name = quoted.slice(1, -1).replaceAll('\\/', '/');
+    if (!name.startsWith('.') || name.includes('\\')) {
       // From a package: finding it is TypeScript's.
       return false;
     }
     const target = path.resolve(path.dirname(file), name);
-    return !mayUseConfigDir(name.endsWith('.json') ? target : `${target}.json`);
+    return !mayUseConfigDir(name.endsWith('.json') || isFile(target) ? target : `${target}.json`, seen);
   });
+}
+
+function isFile(file: string): boolean {
+  return statSync(file, {throwIfNoEntry: false})?.isFile() ?? false;
 }
 
 /**
