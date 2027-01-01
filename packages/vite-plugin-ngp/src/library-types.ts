@@ -23,7 +23,7 @@ export interface DeclarationOptions {
   paths: Record<string, string[]>;
   /**
    * What ngp made of each file the bundle loaded, as TypeScript, or null where it changed nothing.
-   * Files the program reaches that aren't in it yet are added.
+   * Files the declarations reach that aren't in it yet are added.
    */
   compiled: Map<string, string | null>;
   /**
@@ -31,15 +31,23 @@ export interface DeclarationOptions {
    * Resolves like an entry of `compiled`.
    */
   compile(file: string, code: string): Promise<string | null>;
+  /** The files parsed for the last declarations, which the next ones start from. */
+  parsed?: ParsedFiles;
 }
+
+/** Parsed files by name, with the text each was parsed from. */
+export type ParsedFiles = Map<string, TS.SourceFile>;
 
 /** Compiler options that would send the declarations somewhere, or make TypeScript refuse to emit. */
 const UNSET_OPTIONS = ['outDir', 'outFile', 'declarationDir', 'rootDir', 'tsBuildInfoFile', 'composite', 'incremental', 'noEmitOnError'];
 
 /**
- * Emits the declarations of every file the entry points reach, and resolves to them by path, each
- * next to its source: `src/card.ts` gives `src/card.d.ts`. Nothing is written to disk and nothing
- * is type-checked: the type-check is its own step, over the type-check blocks.
+ * Emits the declarations that go in the package, and resolves to them by path, each next to its
+ * source: `src/card.ts` gives `src/card.d.ts`. They're the entry points' own and every one those
+ * reach by a relative import, which is what `bundleDeclarations` flattens. The program has more
+ * files where a workspace maps another library's name to its source: an import by name stays one,
+ * so nothing of those is compiled or written. Nothing is written to disk and nothing is
+ * type-checked: the type-check is its own step, over the type-check blocks.
  */
 export async function emitDeclarations(options: DeclarationOptions): Promise<Map<string, string>> {
   const ts = typescript();
@@ -74,35 +82,96 @@ export async function emitDeclarations(options: DeclarationOptions): Promise<Map
     delete compilerOptions[option];
   }
   const host = ts.createCompilerHost(compilerOptions);
+  const parsedFiles = options.parsed ?? new Map();
+  const getSourceFile = host.getSourceFile.bind(host);
   const readFile = host.readFile.bind(host);
   // TypeScript names files with forward slashes on every platform, as Vite does.
   host.readFile = (file) => options.compiled.get(file) ?? readFile(file);
+  // A program parses a file again unless it's handed the one from before.
+  host.getSourceFile = (file, ...rest) => {
+    const before = parsedFiles.get(file);
+    if (before && before.text === host.readFile(file)) {
+      return before;
+    }
+    const now = getSourceFile(file, ...rest);
+    if (now) {
+      parsedFiles.set(file, now);
+    }
+    return now;
+  };
   host.writeFile = () => {};
   // Ambient declarations the tsconfig lists, such as a `typings.d.ts`, stay in the program.
   const rootNames = [...options.entries, ...parsed.fileNames.filter((file) => /\.d\.[cm]?ts$/.test(file))];
 
-  let program = ts.createProgram(rootNames, compilerOptions, host);
-  // A file imported only for its types never went through the bundler, so ngp never compiled it.
-  // An Angular class in one still needs its typed fields.
-  const missed = program
-    .getSourceFiles()
-    .filter((file) => !file.isDeclarationFile && !options.compiled.has(file.fileName) && !/[\\/]node_modules[\\/]/.test(file.fileName));
-  for (const file of missed) {
-    options.compiled.set(file.fileName, await options.compile(file.fileName, file.text));
-  }
-  if (missed.some((file) => options.compiled.get(file.fileName) != null)) {
+  let program: TS.Program | undefined;
+  for (;;) {
     program = ts.createProgram(rootNames, compilerOptions, host, program);
+    const sources = new Map(program.getSourceFiles().flatMap((file) => (file.isDeclarationFile ? [] : [[declarationPath(file.fileName), file] as const])));
+    const reached = new Set(options.entries.map(declarationPath));
+    const declarations = new Map<string, string>();
+    const errors: TS.Diagnostic[] = [];
+    let isStale = false;
+    for (const declaration of reached) {
+      const source = sources.get(declaration);
+      if (!source) {
+        continue;
+      }
+      // A file imported only for its types never went through the bundler, so ngp never compiled
+      // it. An Angular class in one still needs its typed fields.
+      if (!options.compiled.has(source.fileName)) {
+        const code = await options.compile(source.fileName, source.text);
+        options.compiled.set(source.fileName, code);
+        isStale ||= code !== null;
+      }
+      const result = program.emit(source, (file, text) => declarations.set(file, text), undefined, true);
+      errors.push(...result.diagnostics.filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error));
+      for (const id of importedIn(declaration, declarations.get(declaration) ?? '')) {
+        const imported = resolveDeclaration(id, declaration, sources);
+        if (imported) {
+          reached.add(imported);
+        }
+      }
+    }
+    if (isStale) {
+      continue;
+    }
+    if (errors.length > 0) {
+      throw new Error(
+        `[vite-plugin-ngp] library: TypeScript can't write the declarations.\n\n${ts.formatDiagnostics(errors, formatHost)}` + seeTroubleshooting('library-declarations'),
+      );
+    }
+    return declarations;
   }
+}
 
-  const declarations = new Map<string, string>();
-  const result = program.emit(undefined, (file, text) => declarations.set(file, text), undefined, true);
-  const errors = result.diagnostics.filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
-  if (errors.length > 0) {
-    throw new Error(
-      `[vite-plugin-ngp] library: TypeScript can't write the declarations.\n\n${ts.formatDiagnostics(errors, formatHost)}` + seeTroubleshooting('library-declarations'),
-    );
+/** What a declaration file imports, `import('./card').Card` in a type too, as written in it. */
+function importedIn(file: string, code: string): string[] {
+  const ts = typescript();
+  const ids: string[] = [];
+  const visit = (node: TS.Node): void => {
+    const from =
+      ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node.moduleSpecifier
+      : ts.isExternalModuleReference(node) ? node.expression
+      : ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) ? node.argument.literal
+      : undefined;
+    if (from && ts.isStringLiteral(from)) {
+      ids.push(from.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(file, code, ts.ScriptTarget.Latest));
+  return ids;
+}
+
+/** `./card`, `./card.js` and `./lib`, imported in a declaration file, each name another one. */
+function resolveDeclaration(id: string, importer: string, declarations: ReadonlyMap<string, unknown>): string | undefined {
+  if (!id.startsWith('.')) {
+    return undefined;
   }
-  return declarations;
+  const resolved = path.resolve(path.dirname(importer), id).split(path.sep).join('/');
+  const base = resolved.replace(/\.[cm]?[jt]s$/, '');
+  const extension = /\.([cm])[jt]s$/.exec(resolved)?.[1] ?? '';
+  return [resolved, `${base}.d.${extension}ts`, `${resolved}.d.ts`, `${resolved}/index.d.ts`].find((candidate) => declarations.has(candidate));
 }
 
 /** The declaration file TypeScript emits for a source file. */
@@ -162,22 +231,9 @@ export async function bundleDeclarations(options: {
 }): Promise<Map<string, string>> {
   const {rolldown, createFakeJsPlugin} = await loadDeclarationBundlers();
   const {declarations} = options;
-  /** `./card`, `./card.js` and `./lib` each name a declaration file TypeScript wrote. */
-  const resolve = (id: string, importer: string | undefined): string | undefined => {
-    if (!importer) {
-      return declarations.has(id) ? id : undefined;
-    }
-    if (!id.startsWith('.')) {
-      return undefined;
-    }
-    const resolved = path.resolve(path.dirname(importer), id).split(path.sep).join('/');
-    const base = resolved.replace(/\.[cm]?[jt]s$/, '');
-    const extension = /\.([cm])[jt]s$/.exec(resolved)?.[1] ?? '';
-    return [resolved, `${base}.d.${extension}ts`, `${resolved}.d.ts`, `${resolved}/index.d.ts`].find((candidate) => declarations.has(candidate));
-  };
   const loader: Rolldown.Plugin = {
     name: 'vite-plugin-ngp:library-declarations',
-    resolveId: (id, importer) => resolve(id, importer),
+    resolveId: (id, importer) => (importer ? resolveDeclaration(id, importer, declarations) : declarations.has(id) ? id : undefined),
     load: (id) => declarations.get(id),
   };
   const bundle = await rolldown({
