@@ -2382,9 +2382,9 @@ We also measured how far the same idea goes for JavaScript. With all 3,256 modul
 
 Ending the check instead would hide type errors from someone who saves every few seconds: no check would ever finish. A paused one does.
 
-**Cost.** A check that edits interrupt takes longer by what they take. Its memory stays while it's paused. If the server is killed in that moment, the system ends the checker with it when it's in the server's process group, as it is in a terminal. A process manager that puts it in another one could leave it behind, stopped.
+**Cost.** A check that edits interrupt takes longer by what they take. Its memory stays while it's paused. If the server is killed in that moment, nothing tells the paused checker to go on, so a shell that waits on a pipe from the server ends it. That's one more process from a check's first pause to its end.
 
-**Checked.** `type-check.test.mjs` pauses the real `tsgo` before and after its process starts, lets it go on and compares what it reports, and closes it while it's paused. A server ended with `kill -9` at that moment took the checker with it, on macOS.
+**Checked.** `type-check.test.mjs` pauses the real `tsgo` before and after its process starts, lets it go on and compares what it reports, and closes it while it's paused. Another test kills the server with `SIGKILL` at that moment and finds the checker gone.
 
 **Revisit when** the checkers can stay open between checks and answer in a fraction of the time, or Windows is measured at a lower priority.
 
