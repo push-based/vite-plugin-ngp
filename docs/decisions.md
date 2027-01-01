@@ -2186,3 +2186,15 @@ It also makes the spinner of two apps come later after a restart, bitwarden's by
 **Cost.** The plugin reads and writes the column numbers in a source map itself, in about 90 lines. The [test](../packages/vite-plugin-ngp/test/stylesheet-map.test.mjs) compares the result with what `magic-string` and `@jridgewell/remapping` make of the same change. A plugin that transforms TypeScript between ngp and oxc now sees URLs and not paths.
 
 **Revisit when** ngp takes the URLs as an input.
+
+## 170. Read a library's declarations after a cold start's first page
+
+*1 January 2027. Changes one part of [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis) and [168](#168-start-a-dev-servers-page-without-waiting-for-a-process).*
+
+**Decision.** On a first start, the engine reads the app's files and finds where their imports lead, and stops there. The `.d.ts` files of libraries are read, and the record of decision 147 is written, once something asks for the closure hashes ([program.rs](../toolchain/engine/src/program.rs)). The server asks when a module or a type-check block is saved, which waits until the server is quiet, and before the first edit. It no longer asks as it starts ([`atStart`](../packages/vite-plugin-ngp/src/kept-session.ts)). A restart, and an app with `fileReplacements`, read everything at once, as before.
+
+**Why.** A module's closure hash covers the declarations it reaches, and a first start has no kept module to compare one with. Yet it read them all straight after the app's files, on every thread, and held the engine's lock until it was done. Vite's scan for packages needs that lock, and nothing of the page loads until the scan is over. On GitHub runners with 4 cores the scan of large-angular-vite-demo now ends 1,030 ms after the start instead of 1,216. Its page is there in 2,792 ms instead of 3,037 over nine rounds ([run 53112776406](https://github.com/push-based/vite-plugin-ngp/actions/runs/53112776406), which also had a change worth 12 ms that isn't in the plugin), and in 2,763 instead of 2,814 over seven ([run 53113669731](https://github.com/push-based/vite-plugin-ngp/actions/runs/53113669731)). Restarts and edits take as long as before.
+
+**Cost.** An edit in the first seconds of a first start waits until the declarations are read. The gain needs a program of that size, 26,000 files: six open-source apps start as they did ([run 53115160172](https://github.com/push-based/vite-plugin-ngp/actions/runs/53115160172)). A server stopped before it was ever quiet leaves no record, so the next start follows the imports again. What an import leads to is known while the file itself is unread, so the scan leaves such a file to Vite, or a package's JavaScript with types beside it would look like a file without imports.
+
+**Revisit when** a first start has something to compare the hashes with, such as a cache that a team shares.

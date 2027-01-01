@@ -377,3 +377,53 @@ test('closures: after an edit, those that are another come out as from scratch',
   assert.equal(await program.changedClosures(), null, 'a file that is gone');
   program.close();
 });
+
+test('closures: a program read without the libraries has the same ones, and the record waits for them', {skip}, async (t) => {
+  const {root, write} = await app(t, 'closures-partial');
+  const {ProgramFiles} = createRequire(import.meta.url)(nativeBindingPath(toolchain));
+  const record = path.join(root, 'partial.program');
+  const isRecorded = () => fs.access(record).then(() => true, () => false);
+  const open = async (file, isPartial) => {
+    const program = new ProgramFiles(path.join(root, 'tsconfig.json'), file);
+    await program.read(isPartial);
+    return program;
+  };
+  const closuresOf = async (program) => {
+    const {files, hashes, reached} = await program.closures([], []);
+    return files.map((file, i) => `${path.relative(root, file)} ${hashes.toString('hex', i * 16, i * 16 + 16)} ${reached[i]}`).sort();
+  };
+  // A template's slots are only known once its last change is two seconds old.
+  await new Promise((resolve) => setTimeout(resolve, 2100));
+  const whole = await open(path.join(root, 'whole.program'), false);
+  const expected = await closuresOf(whole);
+  whole.close();
+  assert.ok(expected.length > 8);
+
+  const partial = await open(record, true);
+  assert.deepEqual(partial.entryPoints().map((file) => path.basename(file)), ['old.module.ts']);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(await isRecorded(), false, 'before the libraries are read');
+  assert.deepEqual(await partial.changedSince(Date.now() + 60_000), []);
+  assert.deepEqual(await closuresOf(partial), expected);
+  for (let i = 0; i < 200 && !(await isRecorded()); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  partial.close();
+  const again = await open(record, true);
+  assert.deepEqual(await closuresOf(again), expected, 'from the record');
+  // One of a library counts, from the record too.
+  const since = await again.changedSince(0);
+  assert.ok(since.some((file) => file.endsWith('.d.ts')));
+  again.close();
+
+  // An edit that comes first.
+  await fs.rm(record);
+  const edited = await open(record, true);
+  const text = `${APP['src/label.ts']}import '@angular/common';\n`;
+  await write('src/label.ts', text);
+  edited.updateFileContent([{filePath: path.join(root, 'src/label.ts'), content: text}]);
+  const fresh = await open(path.join(root, 'fresh.program'), false);
+  assert.deepEqual(await closuresOf(edited), await closuresOf(fresh));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(await isRecorded(), false, 'what was read is no longer all from one moment');
+  fresh.close();
+  edited.close();
+});
