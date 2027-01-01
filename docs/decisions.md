@@ -2258,3 +2258,17 @@ Files alone don't settle it. Routes are what code returns, and it can read an en
 **Cost.** For a few seconds after a restart, routes that changed without a file are the old ones. Reading them again does the work the first page was spared, when nobody waits for it. Angular starts the app on the first page to find the routes, so that page's files are on the list, and a change to one of them while no server runs means the next start reads the routes first.
 
 **Revisit when** `@angular/ssr` finds routes without loading every file, or keeps them itself.
+
+## 175. Run only the modules an edit changed again on the server
+
+*1 January 2027. Extends [173](#173-transform-the-servers-modules-before-the-runner-asks).*
+
+**Decision.** In the dev server's `ssr` environment, a `hotUpdate` hook that runs after all others invalidates the modules of an edit and their importers in Vite's module graph, and returns an empty list. Vite then sends the module runner no full reload, which would clear everything it has. The next page's import of the entry runs the invalidated modules again and nothing else. Vite handles the edit itself if a module on the way accepts updates, if server code listens for `vite:beforeFullReload`, or if the last page failed while its modules were loading.
+
+**Why.** A class edit cost the server a start: Angular's bundle, the app and its `server.ts` all ran again. In large-angular-vite-demo, whose server compiles the schemas of an API as it starts, that was most of the edit. On a GitHub runner with 4 cores, the page shows a class edit in 221 ms instead of 1,498, and the dev server holds 903 MB after 30 edits instead of 1,535 ([run 53130854521](https://github.com/push-based/vite-plugin-ngp/actions/runs/53130854521)). Template edits already worked this way, because Vite clears the runner only for a file that ran, and a template didn't.
+
+A page asked for while everything ran again could also fail with `NG0203`, which the tests of this decision showed.
+
+**Cost.** State in server modules outlives an edit to a page. That's mostly what people want, but code that counted on a clean start gets one only from an edit to its own files. A module that failed for a reason outside its files, such as a database that was down, would stay failed, which is why a failed page hands the next edit to Vite.
+
+**Revisit when** Vite runs only what changed again in the module runner.
