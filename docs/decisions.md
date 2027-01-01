@@ -2335,3 +2335,15 @@ It also failed a library for another one's code: a class TypeScript can't write 
 **Cost.** After an edit, a few more modules are compiled again than have to be: those with a warning that the edit reaches.
 
 **Revisit when** ngp says which files a diagnostic follows from.
+
+## 180. Start from what other plugins made of a module last time
+
+*1 January 2027. Extends [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis), and removes the third cost it names.*
+
+**Decision.** The dev server writes down the code of each module that reached ngp otherwise than its file has it, next to a hash of the file. The next server gives that code to the analyzer before the first request, as it does a `fileReplacements` file, if the file is the same and so are the names of Vite's plugins and the times of the config and the files it imports. A file that was edited while the server ran is left out.
+
+**Why.** The hash of decision 159 is made from files. A module that typia or another plugin had changed never matched it, and neither did any module that imports one. On Super Productivity that was 739 modules, half of the page. On a GitHub runner with 4 cores, medians of 7 restarts, its page paints in 6.23 s instead of 7.11, for 12.7 s of processor time instead of 15.8, and its server holds 1,531 MB instead of 1,722. Seven apps whose plugins leave the code alone come out the same ([run 53179371057](https://github.com/push-based/vite-plugin-ngp/actions/runs/53179371057)).
+
+**Cost.** It's a guess that the plugin does again what it did. When the module itself is asked for, its real code arrives, and if that's different, the server compiles what follows from it again. But the page may have loaded a module that imports it by then, and it gets the new one only after the next edit of a class or the next start. It takes a plugin whose output follows from something else than the file, the config and its name, such as an environment variable, and a module that reads a value from it at compile time. A first start has the same gap: the analyzer reads the file before the plugin's code arrives.
+
+**Revisit when** Vite keeps the output of its plugins between starts.

@@ -65,15 +65,17 @@ export const openServer = async () => {
 export class Page {
   modules = new Map();
 
-  constructor(compiler, isPart = false) {
+  /** `plugin` is what another Vite plugin makes of a module before ngp has it. */
+  constructor(compiler, isPart = false, plugin = (file, code) => code) {
     this.compiler = compiler;
     this.isPart = isPart;
+    this.plugin = plugin;
   }
 
   async load(files = MODULES.filter((file) => fs.existsSync(at(file)))) {
     await Promise.all(
       files.map(async (file) => {
-        const result = await this.compiler.transform(at(file), fs.readFileSync(at(file), 'utf8'));
+        const result = await this.compiler.transform(at(file), this.plugin(file, fs.readFileSync(at(file), 'utf8')));
         const {cached, ...rest} = result ?? {};
         this.modules.set(file, rest);
       }),
@@ -120,8 +122,8 @@ export class Page {
 export const servedAsKept = ({session}) => [...session.served].map((file) => path.relative(root, file)).sort();
 
 /** Runs a server until it has kept its page. */
-export async function keep(compiler, files) {
-  const page = await new Page(compiler).load(files);
+export async function keep(compiler, files, plugin) {
+  const page = await new Page(compiler, false, plugin).load(files);
   const {keeper} = compiler;
   for (let i = 0; i < 200 && keeper.running; i++) {
     await sleep(100);
