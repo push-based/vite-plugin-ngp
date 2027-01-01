@@ -17,7 +17,7 @@ import {
   type StylesheetContext,
   type ScannedImport,
 } from './ngp-api.js';
-import {KeepWhenQuiet} from './keep-when-quiet.js';
+import {KeepWhenQuiet, MAX_WAIT_MS, QUIET_MS} from './keep-when-quiet.js';
 import {contentHash, type KeptOutput} from './kept-program.js';
 import {KeptBlocks} from './kept-blocks.js';
 import {KeptSession, type KeptModule, type SessionOutput} from './kept-session.js';
@@ -103,6 +103,8 @@ export interface CompilerOptions {
   cache?: OutputCache;
   /** A dev server's requests and compiles. New output is then stored when there are none: see `KeepWhenQuiet`. */
   activity?: ServerActivity;
+  /** Compile on these until the first page is there, if nothing is kept: see start-threads.ts. */
+  startThreads?: StartThreads;
   /**
    * Drop the scope errors TestBed resolves at runtime (`test.runtimeScopes`): see
    * `dropRuntimeScoped`. Changes what's reported, not the output.
@@ -290,21 +292,23 @@ export class NgpCompiler {
      */
     private readonly stylesheetReads: Map<string, Map<string, string[]>> | null,
     /** In a dev server. */
-    activity: ServerActivity | null,
+    private readonly activity: ServerActivity | null,
     /** Whether the cache may hold output of this compiler's. */
     private readonly looksUp: boolean,
+    /** Written with what's kept for the next dev server, which then starts no threads. */
+    startKey: string | null,
   ) {
     this.keeper =
-      cache &&
-      activity &&
-      new KeepWhenQuiet<Compile>(
-        cache,
-        activity,
-        async ({file, code, metadata, key}, read) => key ?? this.cacheKey(file, code, metadata, read),
-        cache.key([cacheIdentity, 'kept']),
-        (compile, key, at) => this.noteForNext(compile, key, at),
-        async () => this.session?.save(),
-      );
+      cache && activity && startKey
+        ? new KeepWhenQuiet<Compile>(
+            cache,
+            activity,
+            async ({file, code, metadata, key}, read) => key ?? this.cacheKey(file, code, metadata, read),
+            [cache.key([cacheIdentity, 'kept']), startKey],
+            (compile, key, at) => this.noteForNext(compile, key, at),
+            async () => this.session?.save(),
+          )
+        : null;
   }
 
   private readonly keeper: KeepWhenQuiet<Compile> | null;
@@ -333,6 +337,7 @@ export class NgpCompiler {
       return await NgpCompiler.open(options, program, started);
     } catch (error) {
       program?.files.close();
+      options.startThreads?.close();
       throw error;
     }
   }
@@ -341,26 +346,26 @@ export class NgpCompiler {
     const {api, binding} = await loadNgp(options.toolchainDir, options.engine);
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
-    // Nothing is kept yet, so the first page compiles all it shows.
-    const size = Number(process.env.NGP_START_THREADS ?? 2);
-    const sharedByThreads =
-      size > 0 && program && options.cache && options.activity && !options.library && !existsSync(options.cache.dir) && canShareAnalyzer(binding.nativeBinding!)
-        ? (openSharedAnalyzer(binding.nativeBinding!, {tsconfigPath: options.analyzerTsconfig, optimize: true, enableHmr}) as SharedAnalyzer & Analyzer)
+    const startKey = options.cache?.key(['start', options.analyzerTsconfig, enableHmr]);
+    // With nothing kept, the first page has to wait for all it shows to be compiled.
+    const threads =
+      options.startThreads?.canStart && program && canShareAnalyzer(binding.nativeBinding!) && !(startKey && (await options.cache!.has(startKey)))
+        ? options.startThreads
         : null;
-    let threads: StartThreads | null = null;
-    if (sharedByThreads) {
-      const {config: _c, cache: _, preprocessInlineStyle, activity: _a, program: _p, programRecord: _r, fileReplacements: _f, ...rest} = options;
-      threads = new StartThreads({analyzer: sharedByThreads.id, options: {...rest, oneShot: true, analyzeAhead: false}, cache: null, styles: Boolean(preprocessInlineStyle)}, size, preprocessInlineStyle);
+    const sharedAnalyzer = threads ? {tsconfigPath: options.analyzerTsconfig, optimize: true, enableHmr} : options.sharedAnalyzer;
+    const opened = sharedAnalyzer === undefined ? null : (openSharedAnalyzer(binding.nativeBinding!, sharedAnalyzer) as SharedAnalyzer & Analyzer);
+    if (threads) {
+      const {config: _c, cache: _, preprocessInlineStyle, activity: _a, program: _p, programRecord: _r, fileReplacements: _f, startThreads: _s, ...rest} = options;
+      threads.start({analyzer: opened!.id, options: {...rest, oneShot: true}, cache: null}, preprocessInlineStyle);
     }
     const [engineAnalyzer, tsconfig] = await Promise.all([
-      options.sharedAnalyzer !== undefined
-        ? (openSharedAnalyzer(binding.nativeBinding!, options.sharedAnalyzer) as SharedAnalyzer & Analyzer)
-        : sharedByThreads ?? api.createAnalyzer(options.analyzerTsconfig, {
-            optimize: true,
-            enableHmr,
-            backend: options.engine,
-            ...binding,
-          }),
+      opened ??
+        api.createAnalyzer(options.analyzerTsconfig, {
+          optimize: true,
+          enableHmr,
+          backend: options.engine,
+          ...binding,
+        }),
       (options.config ?? new Tsconfig(options.tsconfig)).read(),
     ]);
     const {options: ngOptions} = tsconfig;
@@ -505,6 +510,7 @@ export class NgpCompiler {
       // A dev server's first start, or its first with this version, finds nothing. Making the key of
       // every module to learn that takes longer than some of the compiles.
       !options.cache || !options.activity || (await options.cache.has(options.cache.key([cacheIdentity, 'kept']))),
+      startKey ?? null,
     );
     // The analyzer follows imports on disk, so it would read the replaced file. Giving it the
     // replacement's content under the replaced file's path makes every file that imports it, and
@@ -512,6 +518,8 @@ export class NgpCompiler {
     for (const [file, replacement] of replacements) {
       await compiler.update(file, await fs.readFile(replacement, 'utf8'), 'watcher');
     }
+    // Not before: those edits would end them.
+    compiler.threads = threads;
     const {closures, hashFiles, isOlderThan} = analyzer;
     if (compiler.keeper && !library && closures && hashFiles && isOlderThan) {
       const {size, mtimeMs} = await fs.stat(nativeBindingPath(options.toolchainDir));
@@ -530,10 +538,6 @@ export class NgpCompiler {
         activity: options.activity!,
         started,
       });
-    }
-    if (threads) {
-      compiler.threads = threads;
-      void options.activity!.whenIdle(60_000, 3000).then(() => compiler!.endThreads());
     }
     if (options.analyzeAhead) {
       compiler.analyzedAhead = analyzeAhead(engineAnalyzer);
@@ -601,12 +605,13 @@ export class NgpCompiler {
     return whole && this.reported(hit ? {...whole, cached: true} : whole, file, metadata);
   }
 
-  /** Null when this thread has to compile it. */
+  /** On one of `threads`. Null when this thread has to compile it. */
   private compileOnThread(file: string, code: string): Promise<ApartModule | null> | null {
     const {threads, analyzer} = this;
     if (!threads?.isFree || !analyzer.whileUnedited || this.editing) {
       return null;
     }
+    this.retiring ??= this.activity!.whenIdle(MAX_WAIT_MS, QUIET_MS).then(() => this.endThreads());
     return new Promise((resolve) => {
       // An edit it had to wait for is made by then, and the threads may not have heard of it.
       analyzer.whileUnedited!(async () => resolve(this.editing ? null : await threads.compile(file, code))).catch(() => resolve(null));
@@ -630,15 +635,15 @@ export class NgpCompiler {
     this.typeCheckHybrid.applyInvalidations([], files);
   }
 
+  /** A dev server's, until its first page is there. */
   private threads: StartThreads | null = null;
   /** Whether the analyzer has an edit that the threads haven't heard of. */
   private editing = false;
+  /** Once the first page is there, by the time the server has been quiet for a while. */
+  private retiring: Promise<void> | null = null;
 
-  /** Gives the threads up. What they had is compiled here. */
+  /** What they had under way is compiled here. */
   private endThreads(): void {
-    if (this.threads && process.env.DEBUG?.includes('vite-plugin-ngp')) {
-      process.stderr.write(`vite-plugin-ngp threads compiled ${this.threads.taken} modules\n`);
-    }
     this.threads?.close();
     this.threads = null;
   }
