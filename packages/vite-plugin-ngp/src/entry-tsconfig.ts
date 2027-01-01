@@ -119,7 +119,22 @@ async function writeTsconfig(outDir: string, kind: string, content: object): Pro
   // the same time in a dev server that renders pages, with the same entries: named by process
   // alone, both wrote one partial file, and the second to move it found it gone.
   const partial = `${file}.${randomUUID()}.tmp`;
-  await fs.writeFile(partial, json);
-  await fs.rename(partial, file);
-  return file;
+  // Windows refuses to replace a file while another compiler moves the same one into place or reads
+  // it. What's there is then what this one has to write, or is about to be.
+  for (let tries = 0; ; tries++) {
+    if ((await fs.readFile(file, 'utf8').catch(() => null)) === json) {
+      await fs.rm(partial, {force: true});
+      return file;
+    }
+    try {
+      await fs.writeFile(partial, json);
+      await fs.rename(partial, file);
+      return file;
+    } catch (error) {
+      if (tries === 20 || !['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
 }
