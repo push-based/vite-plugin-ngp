@@ -515,7 +515,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['urls', 'now', 'native'];
+const AB = ['now', 'js'];
 const REPO = path.join(import.meta.dirname, '..');
 const ENGINE = path.join(REPO, 'toolchain/out/engines/native/ng_analyze.node');
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
@@ -573,25 +573,14 @@ async function abSeries(app, tool) {
   }
 }
 
-// The version `native` runs the app with sass-embedded, of the release of Sass the app has.
+// The version `js` runs the app without its sass-embedded, so Vite falls back to sass.
 function abSass(id, app) {
-  const link = path.join(app.dir, 'node_modules/sass-embedded');
-  const own = fs.existsSync(link) && !fs.lstatSync(link).isSymbolicLink();
-  const sass = createRequire(path.join(app.dir, 'package.json'));
-  let version;
-  try { version = sass('sass/package.json').version; } catch { version = '1.105.2'; }
-  if (own) { console.log(`  AB SASS ${app.id} has sass-embedded of its own`); return; }
-  fs.rmSync(link, {force: true});
-  if (id === 'native') {
-    const home = path.join(os.tmpdir(), `native-sass-${version}`);
-    if (!fs.existsSync(home)) {
-      fs.mkdirSync(home);
-      fs.writeFileSync(path.join(home, 'package.json'), '{"private":true}');
-      execFileSync('npm', ['install', '--no-package-lock', `sass-embedded@${version}`], {cwd: home, stdio: 'inherit'});
-    }
-    fs.symlinkSync(path.join(home, 'node_modules/sass-embedded'), link);
-  }
-  console.log(`  AB SASS ${app.id} ${id}: ${version} ${fs.existsSync(link) ? 'native' : 'js'}`);
+  const own = path.join(app.dir, 'node_modules/sass-embedded');
+  const away = path.join(app.dir, 'node_modules/.sass-embedded-away');
+  if (id === 'js' && fs.existsSync(own)) fs.renameSync(own, away);
+  if (id !== 'js' && fs.existsSync(away)) fs.renameSync(away, own);
+  const has = (name) => fs.existsSync(path.join(app.dir, 'node_modules', name, 'package.json')) ? JSON.parse(fs.readFileSync(path.join(app.dir, 'node_modules', name, 'package.json'), 'utf8')).version : 'none';
+  console.log(`  AB SASS ${app.id} ${id}: sass ${has('sass')}, sass-embedded ${has('sass-embedded')}`);
 }
 const abUse = (id, app) => {
   abSass(id, app);
