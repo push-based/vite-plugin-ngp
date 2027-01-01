@@ -14,7 +14,9 @@
 
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
+import * as path from 'node:path';
 import type {CheckedFile, CompiledModule, ComponentStyle, InlineStylePreprocessor, TransformResult} from './compiler.js';
+import {diskNow} from './disk-clock.js';
 import type {OutputCache} from './output-cache.js';
 import {NO_HASH, nthHash, readProgram, type ReadingProgram} from './program-files.js';
 
@@ -103,7 +105,7 @@ type Closures = Map<string, {closure: string; reached: boolean}>;
 export class KeptProgram {
   private readonly key: string;
   private readonly engine: Engine;
-  private readonly started = Date.now();
+  private readonly started: number;
   /** Those that come out as they did last time. */
   private readonly modules = new Map<string, KeptModule>();
   private closures: Promise<Closures | null> | null = null;
@@ -119,6 +121,7 @@ export class KeptProgram {
   private broken = false;
 
   constructor(private readonly options: KeptProgramOptions) {
+    this.started = diskNow(path.dirname(options.record));
     this.key = options.cache.key(['program', options.tsconfig]);
     this.engine = createRequire(import.meta.url)(options.binding) as Engine;
   }
