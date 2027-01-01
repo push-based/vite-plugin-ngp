@@ -57,8 +57,8 @@ pub struct Node<'a> {
     pub templates: Option<Vec<PathBuf>>,
 }
 
-/// What `contexts` has to know of the files besides what's seen of each.
-#[derive(Default)]
+/// What `Contexts` has to know of the files besides what's seen of each.
+#[derive(Clone, Default)]
 pub struct Graph {
     /// Of every file's `targets`, where they end.
     ends: Vec<usize>,
@@ -116,60 +116,123 @@ pub fn seen(node: &Node, paths: &[u128], slots: impl Fn(&Path) -> Option<u128>) 
     seen.finish()
 }
 
-/// Each file's closure without its own text, or `UNKNOWN`, from what's `seen` of each.
-pub fn contexts(seen: &[u128], graph: &Graph) -> Vec<u128> {
-    let (group_of, groups) = groups(graph);
-    // A group comes after those it leads to.
-    let mut below: Vec<u128> = Vec::with_capacity(groups.len());
-    for (nth, files) in groups.iter().enumerate() {
-        let mut parts: Vec<u128> = files.iter().map(|&file| seen[file as usize]).collect();
-        parts.sort_unstable();
-        let others = files.iter().flat_map(|&file| graph.targets(file)).map(|&target| group_of[target as usize] as usize);
-        let mut others: Vec<u128> = others.filter(|&group| group != nth).map(|group| below[group]).collect();
-        others.sort_unstable();
-        others.dedup();
-        let is_known = !parts.contains(&UNKNOWN) && !others.contains(&UNKNOWN);
-        // The length tells the two apart.
-        let length = parts.len() as u128;
-        let mut all = Hashes::default();
-        std::iter::once(length).chain(parts).chain(others).for_each(|part| all.add(part));
-        below.push(if is_known { all.finish() } else { UNKNOWN });
+/// Each file's closure without its own text, and what it takes to make some of them again: an edit
+/// of one file changes few of the others, and the dev server waits for them.
+#[derive(Clone, Default)]
+pub struct Contexts {
+    /// Of each file, or `UNKNOWN`. Empty when all has to be made again.
+    pub all: Vec<u128>,
+    graph: Graph,
+    /// The files that lead to each other, as one group each, and every group after those it leads to.
+    groups: Vec<Vec<u32>>,
+    group_of: Vec<u32>,
+    /// The groups that lead to each.
+    importers: Vec<Vec<u32>>,
+    /// Of all that each group reaches, and of the group itself.
+    below: Vec<u128>,
+    /// Of the files that may declare what's in each group. None without any, and None inside when one
+    /// of them is unknown.
+    declaring: Vec<Option<Option<u128>>>,
+}
+
+impl Contexts {
+    /// From what's `seen` of each file.
+    pub fn new(seen: &[u128], graph: Graph) -> Self {
+        let (group_of, groups) = groups(&graph);
+        let mut importers = vec![Vec::new(); groups.len()];
+        for file in 0..graph.len() as u32 {
+            let group = group_of[file as usize];
+            for target in graph.targets(file).iter().map(|&target| group_of[target as usize]) {
+                if target != group && importers[target as usize].last() != Some(&group) {
+                    importers[target as usize].push(group);
+                }
+            }
+        }
+        let (below, declaring, all) = (vec![UNKNOWN; groups.len()], vec![None; groups.len()], vec![UNKNOWN; graph.len()]);
+        let due = vec![true; groups.len()];
+        let mut contexts = Self { all, graph, groups, group_of, importers, below, declaring };
+        contexts.make(seen, due);
+        contexts
     }
 
-    // What declares a file is known to those that lead to it, so this goes the other way. One that's
-    // unknown makes every file it may declare unknown.
-    let mut above: Vec<Vec<Option<u128>>> = vec![Vec::new(); groups.len()];
-    let mut contexts = vec![UNKNOWN; graph.len()];
-    for (nth, files) in groups.iter().enumerate().rev() {
-        let mut modules = std::mem::take(&mut above[nth]);
-        if files.iter().any(|&file| graph.may_declare[file as usize]) {
-            modules.push(Some(below[nth]).filter(|&hash| hash != UNKNOWN));
+    /// Makes those again that follow from `files`, which others see another way. They lead to the same
+    /// files as before, and declare and can be declared as before.
+    pub fn follow(&mut self, seen: &[u128], files: &[u32]) {
+        let mut due = vec![false; self.groups.len()];
+        files.iter().for_each(|&file| due[self.group_of[file as usize] as usize] = true);
+        self.make(seen, due);
+    }
+
+    /// `due` are the groups with a file that's seen another way.
+    fn make(&mut self, seen: &[u128], mut due: Vec<bool>) {
+        // A group comes after those it leads to.
+        for nth in 0..self.groups.len() {
+            if !due[nth] {
+                continue;
+            }
+            let below = self.below_of(nth, seen);
+            if below != std::mem::replace(&mut self.below[nth], below) {
+                self.importers[nth].iter().for_each(|&group| due[group as usize] = true);
+            }
         }
-        modules.sort_unstable();
-        modules.dedup();
-        let is_known = !modules.contains(&None);
-        let mut all = Hashes::default();
-        modules.iter().flatten().for_each(|&module| all.add(module));
-        let modules = (!modules.is_empty()).then(|| is_known.then(|| all.finish()));
-        for &file in files {
-            let mut context = Hashes::default();
-            context.add(seen[file as usize]);
-            context.add(below[nth]);
-            let declared = modules.filter(|_| graph.may_be_declared[file as usize]);
-            context.add(declared.flatten().unwrap_or(UNKNOWN));
-            let is_known = below[nth] != UNKNOWN && declared != Some(None);
-            contexts[file as usize] = if is_known { context.finish() } else { UNKNOWN };
-            if let Some(modules) = modules {
-                for &target in graph.targets(file) {
-                    let group = group_of[target as usize] as usize;
-                    if group != nth {
-                        above[group].push(modules);
-                    }
+        // What declares a file is known to those that lead to it, so this goes the other way.
+        for nth in (0..self.groups.len()).rev() {
+            if !due[nth] {
+                continue;
+            }
+            let declaring = self.declaring_of(nth);
+            let is_same = declaring == std::mem::replace(&mut self.declaring[nth], declaring);
+            for &file in &self.groups[nth] {
+                let mut context = Hashes::default();
+                context.add(seen[file as usize]);
+                context.add(self.below[nth]);
+                let declared = declaring.filter(|_| self.graph.may_be_declared[file as usize]);
+                context.add(declared.flatten().unwrap_or(UNKNOWN));
+                let is_known = self.below[nth] != UNKNOWN && declared != Some(None);
+                self.all[file as usize] = if is_known { context.finish() } else { UNKNOWN };
+                if !is_same {
+                    self.graph.targets(file).iter().for_each(|&target| due[self.group_of[target as usize] as usize] = true);
                 }
             }
         }
     }
-    contexts
+
+    fn below_of(&self, nth: usize, seen: &[u128]) -> u128 {
+        let files = &self.groups[nth];
+        let mut parts: Vec<u128> = files.iter().map(|&file| seen[file as usize]).collect();
+        parts.sort_unstable();
+        let others = files.iter().flat_map(|&file| self.graph.targets(file)).map(|&target| self.group_of[target as usize] as usize);
+        let mut others: Vec<u128> = others.filter(|&group| group != nth).map(|group| self.below[group]).collect();
+        others.sort_unstable();
+        others.dedup();
+        if parts.contains(&UNKNOWN) || others.contains(&UNKNOWN) {
+            return UNKNOWN;
+        }
+        // The length tells the two apart.
+        let length = parts.len() as u128;
+        let mut all = Hashes::default();
+        std::iter::once(length).chain(parts).chain(others).for_each(|part| all.add(part));
+        all.finish()
+    }
+
+    /// One that's unknown makes every file it may declare unknown.
+    fn declaring_of(&self, nth: usize) -> Option<Option<u128>> {
+        let mut modules: Vec<_> = self.importers[nth].iter().filter_map(|&group| self.declaring[group as usize]).collect();
+        if self.groups[nth].iter().any(|&file| self.graph.may_declare[file as usize]) {
+            modules.push(Some(self.below[nth]).filter(|&hash| hash != UNKNOWN));
+        }
+        if modules.is_empty() {
+            return None;
+        }
+        modules.sort_unstable();
+        modules.dedup();
+        let known: Option<Vec<u128>> = modules.into_iter().collect();
+        Some(known.map(|modules| {
+            let mut all = Hashes::default();
+            modules.into_iter().for_each(|module| all.add(module));
+            all.finish()
+        }))
+    }
 }
 
 /// The files that lead to each other, as one group each, and every group after those it leads to.

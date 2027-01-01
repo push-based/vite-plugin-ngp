@@ -421,6 +421,57 @@ test('closures: after an edit, those that are another come out as from scratch',
   program.close();
 });
 
+test('closures: after any edits to files that import each other and NgModules, those that are another come out as from scratch', {skip}, async (t) => {
+  const {root, write} = await app(t, 'closures-graph');
+  const {ProgramFiles} = createRequire(import.meta.url)(nativeBindingPath(toolchain));
+  await write('tsconfig.graph.json', JSON.stringify({extends: './tsconfig.json', files: [], include: ['src/graph/*.ts']}));
+  // The same numbers each time, so a failure comes back.
+  let seed = 7;
+  const upTo = (count) => (seed = (seed * 48271) % 2147483647) % count;
+  const COUNT = 24;
+  const files = Array.from({length: COUNT}, (_, nth) => ({nth, imports: [upTo(COUNT), upTo(COUNT)], kind: upTo(4), value: 0, body: 0, url: 'a'}));
+  const textOf = ({nth, imports, kind, value, body, url}) =>
+    `import {Component, Directive, NgModule} from '@angular/core';\n` +
+    [...new Set(imports)].filter((other) => other !== nth).map((other) => `import {C${other}} from './f${other}';\n`).join('') +
+    `export const v${nth} = ${value};\n` +
+    [
+      `@NgModule({declarations: [${imports.filter((other) => other !== nth).map((other) => `C${other}`)}]})\n`,
+      `@Directive({selector: 'd${nth}', standalone: false})\n`,
+      `@Component({selector: 'c${nth}', templateUrl: './${url}.html'})\n`,
+      '',
+    ][kind] +
+    `export class C${nth} {\n  go() { return void ${body}; }\n}\n`;
+  await write('src/graph/a.html', '<ng-content />');
+  await write('src/graph/b.html', '<p></p>');
+  for (const file of files) {
+    await write(`src/graph/f${file.nth}.ts`, textOf(file));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 2100));
+  const open = async () => {
+    const program = new ProgramFiles(path.join(root, 'tsconfig.graph.json'), path.join(root, 'graph.program'));
+    await program.read();
+    return program;
+  };
+  const asMap = ({files, hashes}) => new Map(files.map((file, i) => [path.basename(file), hashes.toString('hex', i * 16, i * 16 + 16)]));
+  const program = await open();
+  const all = asMap(await program.closures([], []));
+  const changes = [(file) => file.value++, (file) => file.body++, (file) => (file.url = file.url === 'a' ? 'b' : 'a'), (file) => (file.kind = upTo(4)), (file) => (file.imports[upTo(2)] = upTo(COUNT))];
+  for (let step = 0; step < 120; step++) {
+    // Some saves come in pairs.
+    for (let n = 0; n <= step % 2; n++) {
+      const file = files[upTo(COUNT)];
+      changes[upTo(changes.length)](file);
+      await write(`src/graph/f${file.nth}.ts`, textOf(file));
+      program.updateFileContent([{filePath: path.join(root, `src/graph/f${file.nth}.ts`), content: textOf(file)}]);
+    }
+    const changed = await program.changedClosures();
+    const fresh = await open();
+    assert.deepEqual(new Map([...all, ...asMap(changed)]), asMap(await fresh.closures([], [])), `step ${step}`);
+    fresh.close();
+  }
+  program.close();
+});
+
 test('closures: a program read without the libraries has the same ones, and the record waits for them', {skip}, async (t) => {
   const {root, write} = await app(t, 'closures-partial');
   const {ProgramFiles} = createRequire(import.meta.url)(nativeBindingPath(toolchain));
