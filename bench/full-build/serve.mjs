@@ -62,12 +62,14 @@ async function session({root, app, config, cache, edits, memory, browser, openAp
   const started = Date.now();
   const server = spawn(process.execPath, [...(process.env.PROF && fs.existsSync(cache) ? ['--cpu-prof', `--cpu-prof-dir=${process.env.PROF}`] : []), path.join(root, 'node_modules/vite/bin/vite.js'), '--config', config, '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
     cwd: app,
-    env: {...process.env, NO_COLOR: '1', CACHE_DIR: cache, ...(process.env.SPEAK ? {NODE_DEBUG: 'worker', DEBUG: 'vite-plugin-ngp'} : {})},
+    env: {...process.env, NO_COLOR: '1', CACHE_DIR: cache, ...(process.env.SPEAK ? {NODE_DEBUG: 'worker', DEBUG: 'vite-plugin-ngp'} : fs.existsSync(cache) ? {} : {DEBUG: 'vite:deps'})},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
   server.stdout.on('data', (chunk) => (log += chunk));
   server.stderr.on('data', (chunk) => (log += chunk));
+  const deps = [];
+  for (const stream of [server.stdout, server.stderr]) stream.on('data', (chunk) => { for (const line of String(chunk).split('\n')) if (/vite:deps|optimiz|reload/.test(line)) deps.push(`${Date.now() - started} ${line.replace(/^.*vite:deps/, '').trim().slice(0, 90)}`); });
   const closed = new Promise((resolve) => server.on('close', resolve));
   try {
     const url = `http://127.0.0.1:${PORT}/`;
@@ -78,7 +80,7 @@ async function session({root, app, config, cache, edits, memory, browser, openAp
     const servedAt = Date.now() - started;
     const seen = new Map();
     const page = await openApp(browser, url, GATE, {timeoutMs: 120_000, settleMs: 2000, markers: (mark, at) => seen.get(mark)?.(at)});
-    const result = {startedAt: started, servedAt, firstMs: page.renderedAt - started, templateMs: [], codeMs: []};
+    const result = {startedAt: started, servedAt, firstMs: page.renderedAt - started, templateMs: [], codeMs: [], deps: deps.slice(0, 14)};
     // The type-check runs behind the page.
     await sleep(8000);
     result.settledMB = memory(server.pid);

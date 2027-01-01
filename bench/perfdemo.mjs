@@ -9,7 +9,7 @@ import {edit, restore} from './full-build/edit.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PLUGIN = path.join(ROOT, 'packages/vite-plugin-ngp');
 const DEMO = '/tmp/demo';
-const {versions, full = 1, again = 9, serve = 0, edits = 10, native = false, starts = 0} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
+const {versions, full = 1, again = 9, serve = 0, edits = 10, native = false, starts = 0, profile = true} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
 const sh = (line, cwd = ROOT) => execFileSync('bash', ['-c', line], {cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit']}).trimEnd();
 const log = (text) => console.log(String(text).split('\n').map((line) => `RACE ${line}`).join('\n'));
 
@@ -59,9 +59,11 @@ if (serve || starts) {
     const {gzipSync} = await import('node:zlib');
     const runs = [];
     const times = {};
-    const onSample = (id, {cold, warm}) => (runs.push(warm), ((times[id] ??= {cold: [], warm: []}).cold.push(cold.firstMs), times[id].warm.push(warm.firstMs)), log(`start ${id}: cold ${cold.firstMs} ms, served at ${cold.servedAt}; warm ${warm.firstMs} ms, served at ${warm.servedAt}`));
+    const onSample = (id, {cold, warm}) => (runs.push(warm), ((times[id] ??= {cold: [], warm: []}).cold.push(cold.firstMs), times[id].warm.push(warm.firstMs)), log(`start ${id}: cold ${cold.firstMs} ms, served at ${cold.servedAt}; warm ${warm.firstMs} ms, served at ${warm.servedAt}`), log(`  deps ${id} ${cold.firstMs}: ${cold.deps.join(' | ')}`));
     await serveAll({variants, rounds: starts, offset: 0, edits: 0, memory, onSample});
     for (const [id, {cold, warm}] of Object.entries(times)) log(`= ${id.padEnd(8)} cold ${cold.toSorted((a, b) => a - b)[cold.length >> 1]} ms, warm ${warm.toSorted((a, b) => a - b)[warm.length >> 1]} ms (${warm.toSorted((a, b) => a - b).join(' ')})`);
+    for (const [id, {cold}] of Object.entries(times)) log(`= ${id.padEnd(8)} all cold ${cold.toSorted((a, b) => a - b).join(' ')}`);
+    if (!profile) process.exit(0);
     // Who uses the processors, every 100 ms of a warm start.
     const offset = Date.now() / 1000 - Number(process.hrtime.bigint()) / 1e9;
     const perf = spawn('sudo', ['perf', 'record', '-q', '-a', '-F', '999', '-k', 'CLOCK_MONOTONIC', '-o', '/tmp/perf.data'], {stdio: 'inherit'});
