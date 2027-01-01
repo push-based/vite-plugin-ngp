@@ -34,7 +34,7 @@ const {values: args} = parseArgs({
     rounds: {type: 'string', default: '3'},
     offset: {type: 'string', default: '0'},
     out: {type: 'string'},
-    only: {type: 'string', default: 'ngp,tsgo,tsgo-nice10,tsgo-nice19,tsgo-pause'},
+    only: {type: 'string', default: 'analog,ngp,full-send-tsrs'},
     edits: {type: 'string', default: '10'},
     builds: {type: 'string', default: '0'},
     tune: {type: 'boolean', default: false},

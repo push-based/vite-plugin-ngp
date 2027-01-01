@@ -57,6 +57,50 @@ function held(pid) {
   };
 }
 
+/** Notes when the page gets each thing it asks for. `phases(at, shown)` says where an edit's time went, in ms from `at`. */
+async function watchNetwork(page) {
+  const session = await page.createCDPSession();
+  await session.send('Network.enable');
+  const requests = new Map();
+  let frames = [];
+  session.on('Network.webSocketFrameReceived', ({response}) => frames.push({at: Date.now(), data: response.payloadData.slice(0, 200)}));
+  session.on('Network.requestWillBeSent', ({requestId, request, wallTime, timestamp}) => requests.set(requestId, {url: request.url, at: wallTime * 1000, timestamp}));
+  session.on('Network.responseReceived', ({requestId, response, timestamp}) => {
+    const request = requests.get(requestId);
+    if (request) Object.assign(request, {status: response.status, answered: request.at + (timestamp - request.timestamp) * 1000});
+  });
+  session.on('Network.loadingFinished', ({requestId, timestamp, encodedDataLength}) => {
+    const request = requests.get(requestId);
+    if (request) Object.assign(request, {end: request.at + (timestamp - request.timestamp) * 1000, bytes: encodedDataLength});
+  });
+  return {
+    clear() {
+      requests.clear();
+      frames = [];
+    },
+    phases(at, shown) {
+      const since = (time) => time && Math.round((time - at) * 10) / 10;
+      const all = [...requests.values()].filter((request) => request.end && request.at < at + shown);
+      const document = all.find((request) => new URL(request.url).pathname === '/');
+      const edited = all.find((request) => /start-page\.ts/.test(request.url));
+      const rest = all.filter((request) => request !== document);
+      const slowest = [...rest].sort((a, b) => b.end - b.at - (a.end - a.at)).slice(0, 4);
+      return {
+        reload: since(frames.find((frame) => frame.data.includes('full-reload'))?.at),
+        document: [since(document?.at), since(document?.end)],
+        first: since(Math.min(...rest.map((request) => request.at))),
+        edited: [since(edited?.at), since(edited?.answered), since(edited?.end)],
+        last: since(Math.max(...rest.map((request) => request.end))),
+        shown,
+        requests: rest.length,
+        unchanged: rest.filter((request) => request.status === 304).length,
+        bytes: rest.reduce((total, request) => total + request.bytes, 0),
+        slowest: slowest.map((request) => `${Math.round(request.end - request.at)} ${new URL(request.url).pathname.slice(-50)} @${since(request.at)}`),
+      };
+    },
+  };
+}
+
 /** One run of the server. `edits` is how often each of the two files is edited. */
 async function session({env, root, app, config, cache, edits, memory, browser, openApp}) {
   const started = Date.now();
@@ -78,6 +122,7 @@ async function session({env, root, app, config, cache, edits, memory, browser, o
     const seen = new Map();
     const page = await openApp(browser, url, GATE, {timeoutMs: 120_000, settleMs: 2000, markers: (mark, at) => seen.get(mark)?.(at)});
     const result = {firstMs: page.renderedAt - started, templateMs: [], codeMs: []};
+    const network = edits ? await watchNetwork(page.page) : null;
     // The type-check runs behind the page.
     await sleep(8000);
     result.settledMB = memory(server.pid);
@@ -88,11 +133,13 @@ async function session({env, root, app, config, cache, edits, memory, browser, o
         const timer = setTimeout(() => reject(new Error(`the edit ${mark} didn't show:\n${log.slice(-3000)}`)), 60_000);
         seen.set(mark, (at) => (clearTimeout(timer), resolve(at)));
       });
+      network?.clear();
       const at = Date.now();
       edit(root, {...marks, [kind]: mark});
       marks[kind] = mark;
       const ms = (await shown) - at;
       await sleep(2000);
+      if (network && kind === 'code') (result.phases ??= []).push(network.phases(at, ms));
       return ms;
     };
     // The first edit of each kind warms the server up.
