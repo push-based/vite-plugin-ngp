@@ -295,6 +295,14 @@ test('a template edit reloads the <link>s of a component stylesheet that scans i
   assert.equal(reloads().length, 0);
 });
 
+test('a second report of the same template edit sends nothing', async () => {
+  sent = [];
+  // macOS's watcher reports some writes twice.
+  server.watcher.emit('change', path.join(root, 'src/styled.html'));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual([updates(), styleUpdates(), reloads()], [[], [], []]);
+});
+
 test('a template written just before its class reloads once, with no update', async () => {
   sent = [];
   // One save: both files are on disk before the watcher reports either. Without the hold, a busy
