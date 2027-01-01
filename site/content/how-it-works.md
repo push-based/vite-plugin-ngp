@@ -264,6 +264,44 @@ The dev server also sends less. With 300 components in one NgModule, each of the
 
 One case is left. A component has its list once its NgModule's file has run. Code that imports a component's file on its own, like `await import('./help-dialog.component')`, can render it on a page where nothing has imported the NgModule's file yet. The component then shows with its child components empty. Angular says nothing about that, so the plugin warns in the browser console and names the component. `ng serve` and `hmr: false` don't have this gap. [Troubleshooting](troubleshooting#ngmodule-not-loaded) has the ways out.
 
+## Vite's bundled dev mode {#bundled-dev-mode}
+
+Vite can bundle your app in the dev server too, instead of sending the browser a file for every module. It's experimental, and Vite's own setting turns it on:
+
+```ts
+export default defineConfig({
+  experimental: {bundledDev: true},
+  plugins: [ngp()],
+});
+```
+
+The plugin needs no option for it. It pays off in a large app, because the browser loads a few chunks instead of thousands of modules. On a GitHub runner with 4 cores, a demo of 26,000 files does this, as medians of nine rounds:
+
+| | Without | With `bundledDev` |
+|---|---|---|
+| First page, empty cache | 3.14 s | 2.69 s |
+| First page after a restart | 1.72 s | 1.28 s |
+| A class edit, until the reloaded page shows it | 465 ms | 282 ms |
+| A template edit | 21 ms | 33 ms |
+| Memory after the edits | 411 MB | 612 MB |
+
+So you trade 200 MB, and 12 ms on a template edit, for faster starts and reloads. We haven't timed a small app, which has fewer modules to load in the first place.
+
+Edits do what they do without it:
+
+- **A template, a stylesheet, an inline `template` or `styles`** updates in place, and the component keeps its state. So does a Sass partial that one of them uses.
+- **Any other `.ts` edit** reloads the page, with the edit in the bundle.
+
+What's different is underneath. Vite calls no plugin about an edit in this mode, and serves no single files. Rolldown, which makes the bundle, has a hook of its own for edits, and the plugin turns it on. Component stylesheets are compiled as part of the bundle, and a middleware of the plugin's hands them to the `<link>`s that Angular adds.
+
+Five limits:
+
+- **No [`ssr`](server-rendering).** Vite bundles only the browser's side, and the page a server renders would ask for files nobody serves. The plugin stops with a message.
+- **Nothing can ask for a single file.** A page that a backend writes, with a script tag for `/src/main.ts`, doesn't load, and neither does what a plugin in your config fetches from `/@fs/`. Of six open-source apps we ran in the mode, these stopped two: openproject's page comes from Rails, and bitwarden's config loads its WebAssembly that way. Squidex, kavita, paperless-ngx and Super Productivity ran as they do without it.
+- **A reload can show an edited template a moment late.** An edit that updated in place isn't in the bundle until the component's `.ts` file changes too. After a reload the page starts with the older template and gets the update again right away.
+- **Use Vite 8.4.6 or newer if you can.** With Vite 8.3.4, a lazy route fails to load when `base` isn't `/`, and a `url()` in a component stylesheet loses what follows a `#`, such as the icon's name in `sprite.svg#icon`. Both work in 8.4.6.
+- **It's Vite's experiment.** Vite and Rolldown change this mode from one release to the next. The plugin's test runs on the Vite version the repo is pinned to, and was run by hand on 8.4.6 and 8.5.0-beta.0. If Rolldown stops asking the plugin, a template edit reloads the page instead of updating it.
+
 ## Component stylesheets
 
 ngp compiles with `externalRuntimeStyles`, so it leaves `styleUrl` files out of the component and lists their paths instead. The plugin hands those files to Vite's CSS pipeline, which runs Sass and PostCSS on them like on any stylesheet, and then applies Angular's view encapsulation to Vite's output with Angular's own code.
