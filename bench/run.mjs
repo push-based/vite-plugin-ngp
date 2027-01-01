@@ -510,7 +510,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['tip', 'sooner'];
+const AB = ['tip', 't1', 't2'];
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
 function abPrepare() {
   for (const id of AB) {
@@ -576,13 +576,13 @@ async function abDevSeries(app, tool, metric) {
       abUse(id);
       if (metric === 'dev-cold') rmCaches(tool, app);
       const {sample, errors} = await devStart(app, tool);
-      console.log(`  AB ${app.id} ${id} ${metric} #${round}: ${sample ? `${fmt(sample.fcp)} ${mb(sample.memory.settled)}, idle at ${fmt(sample.checked.at)} cpu ${fmt(sample.checked.cpu)} ${mb(sample.checked.rss)}` : ''} ${errors.join(' ').slice(0, 1500)}`);
+      console.log(`  AB ${app.id} ${id} ${metric} #${round}: ${sample ? `${fmt(sample.fcp)} rendered ${fmt(sample.rendered)} ${mb(sample.memory.settled)}, idle at ${fmt(sample.checked.at)} cpu ${fmt(sample.checked.cpu)} ${mb(sample.checked.rss)}` : ''} ${errors.join(' ').slice(0, 1500)}`);
       if (round >= WARMUP && sample && !errors.length) samples.get(id).push(sample);
     }
   }
   const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
   for (const [id, list] of samples) {
-    if (list.length) console.log(`AB ${app.id.padEnd(20)} ${metric} ${id.padEnd(8)} ${(median(list.map((s) => s.fcp)) / 1000).toFixed(2)} s (${list.map((s) => (s.fcp / 1000).toFixed(2)).join(' ')})  ${mb(median(list.map((s) => s.memory.settled)))} settled, checked: idle at ${fmt(median(list.map((s) => s.checked.at)))} cpu ${fmt(median(list.map((s) => s.checked.cpu)))} ${mb(median(list.map((s) => s.checked.rss)))}`);
+    if (list.length) console.log(`AB ${app.id.padEnd(20)} ${metric} ${id.padEnd(8)} ${(median(list.map((s) => s.fcp)) / 1000).toFixed(2)} s (${list.map((s) => (s.fcp / 1000).toFixed(2)).join(' ')})  rendered ${fmt(median(list.map((s) => s.rendered)))} ${mb(median(list.map((s) => s.memory.settled)))} settled, peak ${mb(median(list.map((s) => s.memory.peak)))}, checked: idle at ${fmt(median(list.map((s) => s.checked.at)))} cpu ${fmt(median(list.map((s) => s.checked.cpu)))} ${mb(median(list.map((s) => s.checked.rss)))}`);
   }
 }
 
