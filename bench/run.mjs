@@ -180,6 +180,8 @@ async function devStart(app, tool) {
       rendered: opened.renderedAt - t0,
       answered: answeredAt - t0,
       documents: opened.documents(),
+      timeline: opened.timeline(t0),
+      reloads: proc.output().split('\n').filter((l) => /reloading|dependencies optimized/.test(l)).map((l) => l.trim().slice(0, 60)),
       memory: {peak: peak.rss, peakProcesses: peak.processes, settled: settled.rss, settledProcesses: settled.processes},
       load,
       checked,
@@ -510,7 +512,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['first', 'compiler', 'urls'];
+const AB = ['opts', 'first', 'once'];
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
 function abPrepare() {
   for (const id of AB) {
@@ -587,6 +589,7 @@ async function abDevSeries(app, tool, metric) {
       const {sample, errors} = await devStart(app, tool);
       if (metric !== 'dev-cold') abCache(tool, app, id, true);
       console.log(`  AB ${app.id} ${id} ${metric} #${round}: ${sample ? `${fmt(sample.fcp)} rendered ${fmt(sample.rendered)} ${mb(sample.memory.settled)}, idle at ${fmt(sample.checked.at)} cpu ${fmt(sample.checked.cpu)} ${mb(sample.checked.rss)}` : ''} ${errors.join(' ').slice(0, 1500)}`);
+      if (sample) console.log(`  AB   ${sample.timeline} ${sample.reloads.length} reload lines`);
       if (round >= WARMUP && sample && !errors.length) samples.get(id).push(sample);
     }
   }

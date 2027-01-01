@@ -76,6 +76,22 @@ export async function openApp(browser, url, gate, {timeoutMs = 600_000, markers 
   });
   page.on('pageerror', (err) => errors.push(`exception: ${err.message}`));
   page.on('domcontentloaded', () => documents++);
+  // THROWAWAY: what each page load asked for and when.
+  const loads = [];
+  page.on('request', (req) => {
+    if (req.resourceType() === 'document' && req.frame() === page.mainFrame()) loads.push({at: Date.now(), asked: 0, got: 0, css: null, module: null, last: 0});
+    else if (loads.length) loads.at(-1).asked++;
+    req.__load = loads.at(-1);
+  });
+  page.on('response', (res) => {
+    const load = res.request().__load;
+    if (!load) return;
+    load.got++;
+    load.last = Date.now();
+    if (res.request().resourceType() === 'stylesheet') load.css ??= Date.now();
+    if (load.got > 20) load.module ??= Date.now();
+  });
+  const timeline = (t0) => loads.map((l) => `[page at ${l.at - t0}: css ${l.css && l.css - t0}, 20th ${l.module && l.module - t0}, last ${l.last - t0}, ${l.got}/${l.asked}]`).join(' ');
   page.on('response', (res) => {
     if (res.status() >= 400 && !expected(res.url(), res.status())) errors.push(`HTTP ${res.status()}: ${res.url()}`);
   });
@@ -99,7 +115,7 @@ export async function openApp(browser, url, gate, {timeoutMs = 600_000, markers 
     renderedAt = Date.now();
     paint = await firstContentfulPaint(page);
   }
-  return {page, context, errors, renderedAt, firstPaint, ...paint, documents: () => documents};
+  return {page, context, errors, renderedAt, firstPaint, ...paint, documents: () => documents, timeline};
 }
 
 /** Epoch time of the current document's first contentful paint. */
