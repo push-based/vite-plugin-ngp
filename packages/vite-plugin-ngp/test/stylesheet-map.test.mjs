@@ -58,6 +58,6 @@ for (const [what, {code, map}] of Object.entries(CASES)) {
 
 test('leaves a module without stylesheets, and one without a map, as they are', () => {
   const {code, map} = compiled(['/app/a.css']);
-  assert.deepEqual(rewriteToUrls('class A {}', map, urlFor, true), {code: 'class A {}', map});
+  assert.deepEqual(rewriteToUrls('class A {}', map, urlFor, true), {code: 'class A {}', map, files: []});
   assert.equal(rewriteToUrls(code, '', urlFor).map, '');
 });

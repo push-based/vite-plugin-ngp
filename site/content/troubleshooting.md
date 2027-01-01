@@ -76,6 +76,10 @@ The plugin looks in Vite's root for `tsconfig.app.json`, then `tsconfig.json`, a
 
 The app depends on `@angular/ssr`, and the `i18n` option is set. Per-locale server bundles work only with a `render(url, document)` server entry. Switch to a [`render` entry](server-rendering#the-server-entry), or drop one of the two. [Status](status#what-doesnt-work-yet) lists it.
 
+### `ssr doesn't work in Vite's bundled dev mode yet` {#ssr-in-bundled-dev}
+
+Your config has the `ssr` option and Vite's `experimental.bundledDev`. Vite bundles only the browser's side in that mode, so a page rendered by the server would load files that aren't there. Remove one of the two. To keep the mode for an app that only renders on the server once it's built, set `ssr` for the build alone: `export default defineConfig(({command}) => ({plugins: [ngp({ssr: command === 'build'})]}))`. [Vite's bundled dev mode](how-it-works#bundled-dev-mode)
+
 ### `NG4003`, `NG4004`, `NG4005`: `Angular compiler option "extendedDiagnostics..." ...` {#angular-compiler-options}
 
 Your tsconfig's `angularCompilerOptions.extendedDiagnostics` has a setting ngc refuses to compile with. The text is Angular's own:
