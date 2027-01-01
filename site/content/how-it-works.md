@@ -465,6 +465,7 @@ On GitHub runners with 4 cores, medians of 7 starts with the cache of the last o
 - **Apps built from NgModules gain most,** because there the first module's analysis takes the whole program's.
 - **A start with no cache gains nothing from this.** [Another thread](how-it-works#the-first-page-compiles-on-a-thread) is what helps there.
 - **The first edit of a class pays for it.** The analyzer meets the files that edit reaches for the first time. On openproject that edit took 0.8 s instead of 0.35 s on an M4 Max, once, and the next ones took what they always did. A template edit isn't slower.
+- **A component with an error is compiled again on every start.** One with a warning is kept, and the warning shows again. Until 1 January 2027 it wasn't, and on [Ever Gauzy](benchmarks-ever-gauzy) a single warning cost a restart 1.7 s of processor time and 394 MB ([run 53179371057](https://github.com/push-based/vite-plugin-ngp/actions/runs/53179371057)).
 - **A plugin that rewrites your code before this one sees it** turns this off for the files it rewrites, because they have to be analyzed as rewritten. super-productivity has one that changes about 50 files, and gains nothing.
 
 Three more things differ from a build:

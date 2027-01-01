@@ -33,6 +33,8 @@ export interface KeptModule {
   components: [className: string, owner: string | null][];
   /** It has an NgModule. What follows from that isn't all in its key. */
   hasNgModule: boolean;
+  /** ngp warns about it. A warning can name a place in another file, and that isn't in its key. */
+  hasWarning: boolean;
 }
 
 /** An entry of the output cache that a dev server wrote. */
