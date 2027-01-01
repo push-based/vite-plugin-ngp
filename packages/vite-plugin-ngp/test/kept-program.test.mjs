@@ -120,6 +120,51 @@ test('what a module can use follows from the NgModule that declares it', {skip},
   await assert.rejects(run(), /shout/);
 });
 
+test('a library that changes, and nothing else', {skip}, async (t) => {
+  const {run, write} = await app(t, 'library');
+  const declaration = (selector, word) =>
+    `import * as i0 from '@angular/core';\nexport declare class Tag { static ɵfac: i0.ɵɵFactoryDeclaration<Tag, never>; static ɵcmp: i0.ɵɵComponentDeclaration<Tag, "${selector}", never, {}, {}, never, never, true, never>; }\nexport declare const WORD: '${word}';\n`;
+  const code = (selector, word) =>
+    `import * as i0 from '@angular/core';\nexport class Tag {\n  static ɵfac = i0.ɵɵngDeclareFactory({minVersion: '12.0.0', version: '22.0.0', ngImport: i0, type: Tag, deps: [], target: i0.ɵɵFactoryTarget.Component});\n  static ɵcmp = i0.ɵɵngDeclareComponent({minVersion: '14.0.0', version: '22.0.0', type: Tag, isStandalone: true, selector: '${selector}', ngImport: i0, template: 'tag', isInline: true});\n}\nexport const WORD = '${word}';\n`;
+  const library = async (...version) => {
+    // The declarations come through a file that only exports them, as a package's often do.
+    await write('node_modules/tags/index.d.ts', `export * from './tag.js';\n`);
+    await write('node_modules/tags/index.js', `export * from './tag.js';\n`);
+    await write('node_modules/tags/tag.d.ts', declaration(...version));
+    await write('node_modules/tags/tag.js', code(...version));
+  };
+  await write('node_modules/tags/package.json', JSON.stringify({name: 'tags', version: '1.0.0', type: 'module', exports: {'.': {types: './index.d.ts', default: './index.js'}}}));
+  await library('x-tag', 'one');
+  await write('src/plain.ts', component('Plain', {from: `import {Tag, WORD} from 'tags';`, imports: ['Tag'], template: '`<p>${WORD}</p><x-tag />`'}));
+  await run();
+  assert.deepEqual((await run()).compiled, []);
+  await library('x-tag', 'two');
+  const kept = await run();
+  assert.equal(kept.whole, false);
+  assert.ok(kept.compiled.includes('plain.ts'));
+  assert.deepEqual(kept.output, (await run({cache: false})).output);
+  await library('y-tag', 'two');
+  await assert.rejects(run(), /'x-tag' is not a known element/);
+});
+
+test('an NgModule that nothing imports any more declares nothing', {skip}, async (t) => {
+  const {run, write} = await app(t, 'dropped');
+  await write('src/main.ts', `${APP['src/main.ts']}import './old';\nimport './old.module';\n`);
+  await write('src/app.ts', component('App', {selector: 'app-root'}));
+  await run();
+  await write('src/main.ts', `${APP['src/main.ts']}import './old';\n`);
+  for (let i = 0; i < 2; i++) await assert.rejects(run(), /shout/, `build ${i}`);
+});
+
+test('a replaced template is read from its replacement', {skip}, async (t) => {
+  const {run, write} = await app(t, 'replaced-template');
+  const options = {fileReplacements: [{replace: 'src/card.html', with: 'src/card.prod.html'}]};
+  await write('src/card.prod.html', '<ng-content /><i>one</i>');
+  await run(options);
+  await write('src/card.prod.html', '<ng-content /><i>two</i>');
+  assert.deepEqual((await run(options)).output, (await run({...options, cache: false})).output);
+});
+
 test('the type-check covers modules that were not compiled', {skip}, async (t) => {
   const {run, write, root} = await app(t, 'check');
   await run();

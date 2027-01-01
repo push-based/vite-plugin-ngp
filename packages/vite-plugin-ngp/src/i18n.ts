@@ -190,6 +190,15 @@ export function i18nPlugin(
     // A server build starts here a second time, with the files already on their way.
     buildStart() {
       const files = locales.flatMap((locale) => locale.files);
+      if (command === 'build' && !extracting() && this.meta.watchMode) {
+        // Again after every edit, which can be one of theirs: nothing imports them.
+        translations.clear();
+        parsedAhead.clear();
+        reported.clear();
+        for (const file of files) {
+          this.addWatchFile(file);
+        }
+      }
       if (command !== 'build' || extracting() || parsedAhead.size > 0 || sizeOf(files) < WORTH_A_THREAD) {
         return;
       }

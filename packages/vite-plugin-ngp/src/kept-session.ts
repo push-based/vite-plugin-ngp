@@ -53,7 +53,7 @@ export interface TakenModule {
 }
 
 export interface KeptSessionOptions {
-  analyzer: Required<Pick<Analyzer, 'closures' | 'hashFiles' | 'isOlderThan'>>;
+  analyzer: Required<Pick<Analyzer, 'closures' | 'hashFiles' | 'changedSince'>>;
   cache: OutputCache;
   /** The manifest's. It holds every option an output follows from. */
   key: string;
@@ -61,6 +61,12 @@ export interface KeptSessionOptions {
   /** Before the program was read, by `Date.now()`. */
   started: number;
 }
+
+/**
+ * For how long one look at the program's files answers for the modules a page asks for. It takes a few
+ * milliseconds, and a page asks for thousands at a time.
+ */
+const LOOK_AGAIN_MS = 250;
 
 export class KeptSession {
   private readonly modules = new Map<string, KeptModule>();
@@ -72,7 +78,9 @@ export class KeptSession {
   /** As it is now. Null after an edit, until someone asks. */
   private now: Promise<Closures | null> | null = null;
   private checked: Promise<Closures | null> | null = null;
-  private wasEdited = false;
+  /** The files whose edits the analyzer has heard of. */
+  private readonly reported = new Set<string>();
+  private looked: {at: number; isTrusted: Promise<boolean>} | null = null;
   /** The modules noted since the last `save`. */
   private noted = new Set<string>();
 
@@ -96,7 +104,7 @@ export class KeptSession {
 
   /** As `closures`, for what's written: no edit tells of a template that changed without a report. */
   checkedClosures(): Promise<Closures | null> {
-    return (this.checked ??= this.wasEdited ? this.options.analyzer.closures(true).catch(() => null) : this.closures());
+    return (this.checked ??= this.reported.size > 0 ? this.options.analyzer.closures(true).catch(() => null) : this.closures());
   }
 
   /** Whether nothing was edited since `closures` or `checkedClosures` returned this. */
@@ -104,9 +112,23 @@ export class KeptSession {
     return this.now === closures || this.checked === closures;
   }
 
-  /** False when a file changed without an edit: the analyzer may have read it before or after. */
+  /**
+   * False when a file of the program changed and nobody said so. Vite watches its root, and a file
+   * outside it once it has loaded it, so a library in the workspace can change unseen, and a package
+   * can. The analyzer may have read such a file before or after, and the closures have it as it was.
+   */
   async isTrusted(): Promise<boolean> {
-    return this.wasEdited || this.options.analyzer.isOlderThan(this.options.started);
+    const changed = await this.options.analyzer.changedSince(this.options.started);
+    return changed !== null && changed.every((file) => this.reported.has(file));
+  }
+
+  /** `isTrusted`, as of a moment ago. */
+  private wasTrusted(): Promise<boolean> {
+    const at = performance.now();
+    if (!this.looked || at - this.looked.at > LOOK_AGAIN_MS) {
+      this.looked = {at, isTrusted: this.isTrusted().catch(() => false)};
+    }
+    return this.looked.isTrusted;
   }
 
   private async read(): Promise<KeptModule[]> {
@@ -127,8 +149,8 @@ export class KeptSession {
     }
     const {cache, analyzer} = this.options;
     const now = this.closures();
-    const [closures, hashes] = await Promise.all([now, analyzer.hashFiles(module.resources.map(([path]) => path), null)]);
-    if (closures?.get(file) !== module.closure || !module.resources.every(([, hash], i) => hashes?.[i] === hash)) {
+    const [closures, hashes, isTrusted] = await Promise.all([now, analyzer.hashFiles(module.resources.map(([path]) => path), null), this.wasTrusted()]);
+    if (!isTrusted || closures?.get(file) !== module.closure || !module.resources.every(([, hash], i) => hashes?.[i] === hash)) {
       return null;
     }
     const [output, styleDependencies] = await Promise.all([cache.get<SessionOutput>(module.key), this.compileStyles(module)]);
@@ -169,8 +191,8 @@ export class KeptSession {
   }
 
   /** Hears of an edit once the analyzer has. */
-  edited(): void {
-    this.wasEdited = true;
+  edited(file: string): void {
+    this.reported.add(file);
     this.now = this.checked = null;
   }
 

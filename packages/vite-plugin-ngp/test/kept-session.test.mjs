@@ -201,6 +201,84 @@ test('what is kept after an edit is only what the edit cannot have changed', {sk
   }
 });
 
+test('nothing is served as it was once a module changed without a report', {skip}, async () => {
+  const compiler = await openServer();
+  try {
+    await compiler.session.closures();
+    // As in a library outside Vite's root, which Vite doesn't watch before it has loaded it.
+    save('src/more.module.ts', APP['src/more.module.ts'].replace('[More]', '[More, Rest]'));
+    await sleep(300);
+    const page = await new Page(compiler).load();
+    assert.deepEqual(servedAsKept(compiler), []);
+    await page.isFresh();
+  } finally {
+    compiler.close();
+    restoreApp();
+  }
+});
+
+test('a server keeps nothing it made while a module changed without a report', {skip}, async () => {
+  await sleep(200);
+  const inOther = () => open({cache: new OutputCache(at('unreported-cache'), 'test'), activity: new ServerActivity(1000)});
+  const first = await inOther();
+  try {
+    await first.session.closures();
+    save('src/more.module.ts', APP['src/more.module.ts'].replace('[More]', '[More, Rest]'));
+    const page = new Page(first);
+    // One that is reported doesn't vouch for the other.
+    await page.edit('src/card.ts', `${APP['src/card.ts']}// two\n`);
+    await keep(first);
+  } finally {
+    first.close();
+    restoreApp();
+  }
+  const next = await inOther();
+  try {
+    await (await new Page(next).load()).isFresh();
+  } finally {
+    next.close();
+  }
+});
+
+test('an edit that is undone while a module compiles leaves nothing for the next server', {skip}, async () => {
+  await sleep(200);
+  const inOther = () => open({cache: new OutputCache(at('undone-cache'), 'test'), activity: new ServerActivity(1000)});
+  const first = await inOther();
+  try {
+    await new Page(first).load(MODULES.filter((file) => file !== 'src/item.ts'));
+    const page = new Page(first, true);
+    await page.edit('src/word.ts', APP['src/word.ts'].replace('hello', 'bye'));
+    // Held until the edit is undone, and then the output is of a text nobody has any more.
+    const {compile} = first;
+    let go;
+    const undone = new Promise((resolve) => (go = resolve));
+    let isCompiled;
+    const compiled = new Promise((resolve) => (isCompiled = resolve));
+    first.compile = async function (...args) {
+      const result = await compile.apply(this, args);
+      isCompiled();
+      await undone;
+      return result;
+    };
+    const item = first.transform(at('src/item.ts'), APP['src/item.ts']);
+    await compiled;
+    first.compile = compile;
+    await page.edit('src/word.ts', APP['src/word.ts']);
+    go();
+    assert.match((await item).code, /bye!/);
+    await keep(first, []);
+  } finally {
+    first.close();
+    restoreApp();
+  }
+  const next = await inOther();
+  try {
+    await (await new Page(next).load()).isFresh();
+  } finally {
+    next.close();
+  }
+});
+
 /** The page of these tests. The check wants the blocks of every other module too. */
 const PAGE = ['src/card.ts'];
 

@@ -271,6 +271,53 @@ test('a build looks for messages only in the chunks that changed', async () => {
   await fs.rm(root, {recursive: true});
 });
 
+test('vite build --watch builds again for a translation file, and reports what is missing each time', async () => {
+  // On macOS the temp folder is behind a link, and the watcher reports the real path.
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-i18n-')));
+  const main = (text) => fs.writeFile(path.join(root, 'main.ts'), `console.log("${text}", $localize\`:@@hi:Hello\`);`);
+  const translate = (translations) => fs.writeFile(path.join(root, 'de.json'), JSON.stringify({locale: 'de', translations}));
+  await fs.writeFile(path.join(root, 'index.html'), '<html><head></head><body><script type="module" src="/main.ts"></script></body></html>');
+  await main('one');
+  await translate({hi: 'Hallo'});
+  const plugins = [i18nPlugin({locales: {de: 'de.json'}, missingTranslation: 'error'}, () => [path.join(root, 'main.ts')])];
+  const watcher = await build({root, configFile: false, logLevel: 'silent', build: {watch: {}}, plugins});
+  const built = [];
+  let heard = () => {};
+  watcher.on('event', ({code, error}) => {
+    if (code === 'END' || code === 'ERROR') {
+      built.push(error ?? null);
+      heard();
+    }
+  });
+  const next = async () => {
+    for (const late = Date.now() + 10_000; built.length === 0 && Date.now() < late; ) {
+      await Promise.race([new Promise((resolve) => (heard = resolve)), new Promise((resolve) => setTimeout(resolve, 200))]);
+    }
+    assert.ok(built.length > 0, 'no build');
+    // A failed one says that it ended too.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return built.splice(0)[0];
+  };
+  const german = async () => {
+    const assets = path.join(root, 'dist/de/assets');
+    return (await Promise.all((await fs.readdir(assets)).filter((name) => name.endsWith('.js')).map((name) => fs.readFile(path.join(assets, name), 'utf8')))).join('\n');
+  };
+  try {
+    assert.equal(await next(), null);
+    assert.match(await german(), /Hallo/);
+    await translate({hi: 'Moin'});
+    assert.equal(await next(), null);
+    assert.match(await german(), /Moin/);
+    await translate({});
+    assert.match(String((await next())?.message), /hi/);
+    await main('two');
+    assert.match(String((await next())?.message), /hi/, 'and again');
+  } finally {
+    await watcher.close();
+    await fs.rm(root, {recursive: true});
+  }
+});
+
 test('vite build writes one translated folder per locale', async () => {
   const builder = await createBuilder({root: playground, cacheDir, logLevel: 'silent', build: {write: false}}, null);
   const {output} = await builder.build(builder.environments.client);

@@ -27,8 +27,8 @@ interface ProgramFiles {
    * another look at every file: one came or went, or a template has other `<ng-content>` tags.
    */
   changedClosures?(): Promise<Pick<Closures, 'files' | 'hashes'> | null>;
-  /** Whether no file of the program has changed since then, in milliseconds since 1970. */
-  isOlderThan?(time: number): Promise<boolean>;
+  /** The program's files that have changed since then, in milliseconds since 1970. Null when it can't be read. */
+  changedSince?(time: number): Promise<string[] | null>;
   close(): void;
 }
 
@@ -299,7 +299,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       }
       await request;
     },
-    ...(binding.hashFiles && program.closures && program.isOlderThan
+    ...(binding.hashFiles && program.closures && program.changedSince
       ? {
           async closures(isThorough = false) {
             await ready;
@@ -314,7 +314,10 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
             const hashes = files.length > 0 ? await binding.hashFiles!(files, unlessSince) : Buffer.alloc(0);
             return hashes && files.map((_, i) => nthHash(hashes, i));
           },
-          isOlderThan: (time: number) => program.isOlderThan!(time),
+          async changedSince(time: number) {
+            await ready;
+            return program.changedSince!(time);
+          },
         }
       : {}),
     async getMetadataForFile(file) {
