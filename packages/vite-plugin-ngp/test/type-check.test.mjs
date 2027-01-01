@@ -5,7 +5,7 @@
 // Run `pnpm build` first; the end-to-end test needs an ngp toolchain build.
 
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import {EventEmitter} from 'node:events';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
@@ -13,7 +13,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {NgpCompiler} from '../dist/compiler.js';
 import {CheckScheduler, ServerActivity, startDevTypeCheck, TypeChecker} from '../dist/type-check.js';
 import {codeFrame, locateInTemplate, parseTscOutput} from '../dist/type-check-diagnostics.js';
@@ -229,6 +229,37 @@ test('a paused checker goes on where it was, and can be stopped', {skip: process
   checker.abort();
   assert.equal(await isDone(third), true, 'stopped while paused');
   assert.equal(checker.child, null);
+});
+
+test('a paused checker ends with a dev server that is killed', {skip: process.platform === 'win32' && 'Windows has no signal for it'}, async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-pause-killed-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  await fs.writeFile(path.join(dir, 'tsconfig.json'), JSON.stringify({compilerOptions: {types: []}, files: []}));
+  const server = spawn(process.execPath, ['--input-type=module', '-e', `
+    import {TypeChecker} from ${JSON.stringify(pathToFileURL(path.join(repo, 'packages/vite-plugin-ngp/dist/type-check.js')).href)};
+    const checker = new TypeChecker({tsconfig: ${JSON.stringify(path.join(dir, 'tsconfig.json'))}, outDir: ${JSON.stringify(path.join(dir, 'out'))}, cwd: ${JSON.stringify(dir)}});
+    checker.pause();
+    void checker.check(new Map());
+    while (!checker.child) await new Promise((resolve) => setTimeout(resolve, 1));
+    console.log(checker.child.pid);
+    setInterval(() => {}, 1000);
+  `], {stdio: ['ignore', 'pipe', 'inherit']});
+  t.after(() => server.kill('SIGKILL'));
+  const pid = Number(await new Promise((resolve) => server.stdout.once('data', resolve)));
+  const isThere = () => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  await sleep(200);
+  assert.ok(isThere(), 'paused');
+  server.kill('SIGKILL');
+  for (let i = 0; i < 100 && isThere(); i++) {
+    await sleep(50);
+  }
+  assert.ok(!isThere());
 });
 
 test('frames the line with a caret under the column', () => {

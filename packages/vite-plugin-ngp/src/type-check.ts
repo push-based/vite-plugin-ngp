@@ -2,6 +2,7 @@ import {spawn, type ChildProcess} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import type {Socket} from 'node:net';
 import * as path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import type {ViteDevServer} from 'vite';
@@ -69,6 +70,8 @@ export class TypeChecker {
   private readonly written = new Map<string, string>();
   private readonly config: Tsconfig;
   private child: ChildProcess | null = null;
+  /** The child that ends with this process even while it's paused. */
+  private guarded: ChildProcess | null = null;
   private isPaused = false;
 
   constructor(private readonly options: TypeCheckerOptions) {
@@ -136,9 +139,24 @@ export class TypeChecker {
   /** Has a running checker use no processor until `resume`, and one that starts meanwhile wait. Windows has no such signal. */
   pause(): void {
     this.isPaused = process.platform !== 'win32';
-    if (this.isPaused) {
-      this.child?.kill('SIGSTOP');
+    if (this.isPaused && this.child) {
+      this.stop(this.child);
     }
+  }
+
+  private stop(child: ChildProcess): void {
+    child.kill('SIGSTOP');
+    if (this.guarded === child || child.pid === undefined) {
+      return;
+    }
+    this.guarded = child;
+    // If this process is killed, nothing would ever have the paused one go on, or end it. `read`
+    // returns once the pipe closes, which it does however this process ends. Ctrl+C isn't for it.
+    const guard = spawn('/bin/sh', ['-c', 'read _; kill -9 "$1"', 'sh', String(child.pid)], {stdio: ['pipe', 'ignore', 'ignore'], detached: true});
+    guard.on('error', () => {});
+    guard.unref();
+    (guard.stdin as Socket).unref();
+    child.once('close', () => guard.kill());
   }
 
   resume(): void {
@@ -154,7 +172,7 @@ export class TypeChecker {
       const child = spawn(command, [...args, '-p', this.configFile, '--pretty', 'false'], {cwd: this.options.cwd});
       this.child = child;
       if (this.isPaused) {
-        child.kill('SIGSTOP');
+        this.stop(child);
       }
       let text = '';
       child.stdout.on('data', (chunk) => (text += chunk));
