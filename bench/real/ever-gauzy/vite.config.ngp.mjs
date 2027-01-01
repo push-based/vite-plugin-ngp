@@ -29,13 +29,6 @@ import {ngp} from '@push-based/vite-plugin-ngp';
 // - The custom webpack config's .tsx rule (React components in two plugins) is Vite's own JSX
 //   transform; its Terser and cache settings have no equivalent to carry over.
 // - emitDecoratorMetadata is turned off for Vite's transform; see the `oxc` option below.
-// - `hmr: false`, below, works around a plugin bug. With HMR on, ngp lists every component in a
-//   component's NgModule scope in its `dependencies`, used or not, and imports each one's file.
-//   Two components declared by one NgModule then import each other, and the first to load reads
-//   the other's class before it's defined: "Cannot access 'AlertModalComponent' before
-//   initialization", from packages/ui-core/shared's ComponentsModule, and the app doesn't start.
-//   With it off, ngp lists only what a template uses, as ngc does. A template edit then reloads
-//   the page, as it does under `nx serve`, whose serve target asks for `liveReload` and no HMR.
 // - The plugin reads tsconfig.ngp.json, apps/gauzy/tsconfig.app.json with the three options
 //   TypeScript 7 removed and the repo still sets unset; that file says why.
 
@@ -161,7 +154,6 @@ export default defineConfig(({mode}) => ({
         mode === 'production'
           ? [{replace: 'packages/ui-config/src/lib/environments/environment.ts', with: 'packages/ui-config/src/lib/environments/environment.prod.ts'}]
           : [],
-      hmr: false,
       budgets: [
         {type: 'initial', maximumWarning: '100mb', maximumError: '150mb'},
         {type: 'anyComponentStyle', maximumWarning: '1000kb', maximumError: '2000kb'},
