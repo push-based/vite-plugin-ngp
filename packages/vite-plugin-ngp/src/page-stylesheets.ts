@@ -18,14 +18,12 @@ import type {DevEnvironment, Plugin} from 'vite';
 // that made them wait, and in none that didn't.
 
 /**
- * The longest the modules wait with nothing to do on the server's thread. Sass works in a process of
- * its own, and a plugin may hold a stylesheet until it has seen the page's modules, as Tailwind's
- * did in 4.0.0.
+ * How long the server's thread may have nothing to do, all in all, while the modules wait. Sass works
+ * in a process of its own, and a plugin may hold a stylesheet until it has seen the page's modules, as
+ * Tailwind's did in 4.0.0.
  */
 const IDLE_MS = 1000;
-/** How often to look, and the share of that time a thread with nothing to do still takes. */
 const LOOK_MS = 50;
-const NEXT_TO_NOTHING = 0.1;
 
 export class PageStylesheets {
   private making: Promise<void> | null = null;
@@ -40,7 +38,7 @@ export class PageStylesheets {
     const links = stylesheetsOf(html)
       .map((href) => pathOf(href, url, base))
       // Those that Vite makes. One from `public`, or from another server, takes none of our time.
-      .filter((link) => link !== null && fs.existsSync(path.join(root, decodeURI(link.pathname))));
+      .filter((link) => link !== null && fs.existsSync(path.join(root, link.pathname)));
     if (links.length === 0) {
       return;
     }
@@ -94,8 +92,10 @@ export function stylesheetsOf(html: string): string[] {
   });
 }
 
-/** Where `href` is under Vite's root. Null for another server's. */
-function pathOf(href: string, page: string, base: string): URL | null {
+type Link = Pick<URL, 'pathname' | 'search'>;
+
+/** Where `href` is under Vite's root, decoded. Null for another server's. */
+function pathOf(href: string, page: string, base: string): Link | null {
   const here = 'http://localhost';
   const url = URL.parse(href, here + page);
   if (url?.origin !== here) {
@@ -104,26 +104,27 @@ function pathOf(href: string, page: string, base: string): URL | null {
   if (base !== '/' && url.pathname.startsWith(base)) {
     url.pathname = url.pathname.slice(base.length - 1);
   }
-  return url;
+  try {
+    return {pathname: decodeURI(url.pathname), search: url.search};
+  } catch {
+    // A `%` of something else, such as the `%BASE_URL%` that Vite has yet to replace.
+    return null;
+  }
 }
 
 /** What Vite makes of a `<link>`'s request, so that the browser's finds this one's answer. */
-function directRequest({pathname, search}: URL): string {
-  return `${decodeURI(pathname)}?direct${search.replace('?', '&')}`;
+function directRequest({pathname, search}: Link): string {
+  return `${pathname}?direct${search.replace('?', '&')}`;
 }
 
 /** Resolves once `work` is done, or once this thread has had nothing to do for too long. */
 async function whileBusy(work: Promise<unknown>): Promise<void> {
-  let idle = 0;
-  let last = performance.eventLoopUtilization();
+  const start = performance.eventLoopUtilization();
   let look: NodeJS.Timeout;
   const idled = new Promise<void>((resolve) => {
     look = setInterval(() => {
-      const now = performance.eventLoopUtilization();
-      const {utilization} = performance.eventLoopUtilization(now, last);
-      last = now;
-      idle = utilization < NEXT_TO_NOTHING ? idle + LOOK_MS : 0;
-      if (idle >= IDLE_MS) {
+      // In all, and not at a stretch: another plugin's timer would start a stretch over for good.
+      if (performance.eventLoopUtilization(start).idle >= IDLE_MS) {
         resolve();
       }
     }, LOOK_MS);

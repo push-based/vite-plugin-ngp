@@ -625,10 +625,14 @@ export class NgpCompiler {
   /** On one of `threads`. Null when this thread has to compile it. */
   private compileOnThread(file: string, code: string): Promise<ApartModule | null> | null {
     const {threads, analyzer} = this;
-    if (!threads?.isFree || !analyzer.whileUnedited || this.editing) {
+    if (!threads) {
       return null;
     }
+    // From the page's first module on, which may all be done before a thread is ready for one.
     this.retiring ??= this.activity!.whenIdle(MAX_WAIT_MS, QUIET_MS).then(() => this.endThreads());
+    if (!threads.isFree || !analyzer.whileUnedited || this.editing) {
+      return null;
+    }
     return new Promise((resolve) => {
       // An edit it had to wait for is made by then, and the threads may not have heard of it.
       analyzer.whileUnedited!(async () => resolve(this.editing ? null : await threads.compile(file, code))).catch(() => resolve(null));

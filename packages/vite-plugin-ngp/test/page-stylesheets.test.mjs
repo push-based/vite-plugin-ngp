@@ -144,8 +144,21 @@ test('a page with no stylesheet of its own waits for nothing', async (t) => {
   assert.deepEqual(errors, []);
 });
 
-test('a stylesheet that waits for the modules gets them', async (t) => {
+test('a page with a `%` that encodes nothing in a stylesheet is served', async (t) => {
+  const links = '<link rel="stylesheet" href="%BASE_URL%src/styles.css"><link rel="stylesheet" href="/100%.css"><link rel="stylesheet" href="/caf%E9.css">';
+  const {main, sheet, errors} = await load(t, links);
+  assert.equal(main.status, 200);
+  assert.match(sheet.text, /^h1/);
+  assert.deepEqual(errors, []);
+});
+
+test('a stylesheet that waits for the modules gets them, with a timer going', async (t) => {
   let waited = 0;
+  // Some plugin's, that leaves the server no second in a row with nothing to do.
+  const timer = setInterval(() => {
+    for (const until = performance.now() + 8; performance.now() < until; );
+  }, 200);
+  t.after(() => clearInterval(timer));
   const {log, main, sheet} = await load(t, '<link rel="stylesheet" href="/src/styles.css">', {
     // As @tailwindcss/vite 4.0.0 does, to have seen every class name.
     async style(environment) {
