@@ -2,6 +2,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type {Engine} from './ngp-api.js';
+import type * as TS from 'typescript';
 import {ts} from './typescript.js';
 
 /**
@@ -20,10 +21,71 @@ export async function writeEntryTsconfig(options: {
 }): Promise<string> {
   const content = {
     extends: options.tsconfig,
+    compilerOptions: readSelection(options.tsconfig).paths,
     files: options.entries,
     include: [],
   };
   return writeTsconfig(options.outDir, 'entry', content);
+}
+
+/**
+ * What a tsconfig selects, as absolute paths, once TypeScript has followed its `extends`. A config
+ * that only extends it would read some of it against its own folder.
+ */
+export interface Selection {
+  /** What `files` lists. */
+  files: string[];
+  /** The patterns of `include`, which is every file below the tsconfig when it has neither list. */
+  include: string[];
+  exclude: string[];
+  /** The `compilerOptions` that have to be written out again with it. */
+  paths: ReturnType<typeof restatedPaths>;
+  /** What's wrong with the tsconfig, as text, or null. What could be read is in the lists. */
+  error: string | null;
+}
+
+/**
+ * Reads what a tsconfig selects. The disk isn't searched for what `include` matches, unless
+ * `expand` asks for those files in `files` too.
+ */
+export function readSelection(tsconfig: string, expand = false): Selection {
+  let include: string[] = [];
+  let exclude: string[] = [];
+  const formatHost = {
+    getCanonicalFileName: (file: string) => file,
+    getCurrentDirectory: ts.sys.getCurrentDirectory,
+    getNewLine: () => ts.sys.newLine,
+  };
+  const errors: TS.Diagnostic[] = [];
+  const parsed = ts.getParsedCommandLineOfConfigFile(tsconfig, {}, {
+    ...ts.sys,
+    onUnRecoverableConfigFileDiagnostic: (diagnostic) => errors.push(diagnostic),
+    readDirectory: (root, extensions, excludes, includes, depth) => {
+      include = (includes ?? []).map((pattern) => toPosix(path.resolve(root, pattern)));
+      exclude = (excludes ?? []).map((pattern) => toPosix(path.resolve(root, pattern)));
+      return expand ? ts.sys.readDirectory(root, extensions, excludes, includes, depth) : [];
+    },
+  });
+  // TS18002/TS18003 say the selection is empty: always, when `readDirectory` returns nothing, and
+  // for an app whose config selects nothing on purpose. Neither is an error here.
+  errors.push(...(parsed?.errors ?? []).filter((error) => error.code !== 18002 && error.code !== 18003));
+  return {files: parsed?.fileNames ?? [], include, exclude, paths: restatedPaths(parsed?.options ?? {}), error: errors.length > 0 ? ts.formatDiagnostics(errors, formatHost) : null};
+}
+
+/**
+ * `paths` and `typeRoots` as absolute paths, when one may come from a `${configDir}`. Inherited, that
+ * would be the folder of the generated tsconfig. `options` has it filled in, as an absolute path.
+ */
+function restatedPaths(options: TS.CompilerOptions & {pathsBasePath?: string}): {paths?: Record<string, string[]>; typeRoots?: string[]} {
+  const {paths, typeRoots} = options;
+  const base = options.baseUrl ?? options.pathsBasePath;
+  const isRestated = paths && base && Object.values(paths).some((targets) => targets.some((target) => path.isAbsolute(target)));
+  return {
+    ...(isRestated
+      ? {paths: Object.fromEntries(Object.entries(paths).map(([name, targets]) => [name, targets.map((target) => toPosix(path.resolve(base, target)))]))}
+      : {}),
+    ...(typeRoots ? {typeRoots} : {}),
+  };
 }
 
 /**
@@ -47,36 +109,15 @@ export async function writeFullTsconfig(options: {tsconfig: string; outDir: stri
   // ngp falls back to **/* when `files` and `include` are both empty, from the config's folder.
   // A folder of its own, holding only these JSON files, makes that fallback find nothing.
   const outDir = path.join(options.outDir, 'tsconfig.full');
-  let include: string[] = [];
-  let exclude: string[] = [];
-  const formatHost = {
-    getCanonicalFileName: (file: string) => file,
-    getCurrentDirectory: ts.sys.getCurrentDirectory,
-    getNewLine: () => ts.sys.newLine,
-  };
-  const parsed = ts.getParsedCommandLineOfConfigFile(options.tsconfig, {}, {
-    ...ts.sys,
-    onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
-      throw new Error(ts.formatDiagnostics([diagnostic], formatHost));
-    },
-    readDirectory: (root, extensions, excludes, includes, depth) => {
-      include = (includes ?? []).map((pattern) => path.resolve(root, pattern));
-      exclude = (excludes ?? []).map((pattern) => toPosix(path.relative(outDir, path.resolve(root, pattern))));
-      // Only wasm needs the files matched; native gets the patterns.
-      return options.engine === 'wasm' ? ts.sys.readDirectory(root, extensions, excludes, includes, depth) : [];
-    },
-  });
-  if (!parsed) throw new Error(`vite-plugin-ngp: could not read ${options.tsconfig}`);
-  // TS18002/TS18003 say the selection is empty: always, for native, whose readDirectory returns
-  // nothing; and for an app whose config selects nothing on purpose. Neither is an error here.
-  const errors = parsed.errors.filter((error) => error.code !== 18002 && error.code !== 18003);
-  if (errors.length > 0) throw new Error(ts.formatDiagnostics(errors, formatHost));
+  // Only wasm needs the files matched; native gets the patterns.
+  const {files, include, exclude, paths, error} = readSelection(options.tsconfig, options.engine === 'wasm');
+  if (error !== null) throw new Error(error);
   return writeTsconfig(
     outDir,
     'full',
     options.engine === 'wasm'
-      ? {extends: options.tsconfig, files: parsed.fileNames, include: [], exclude: []}
-      : {extends: options.tsconfig, files: parsed.fileNames, include, exclude},
+      ? {extends: options.tsconfig, compilerOptions: paths, files, include: [], exclude: []}
+      : {extends: options.tsconfig, compilerOptions: paths, files, include, exclude: exclude.map((pattern) => toPosix(path.relative(outDir, pattern)))},
   );
 }
 

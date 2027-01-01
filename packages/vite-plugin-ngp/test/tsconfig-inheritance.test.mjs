@@ -11,9 +11,10 @@ import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import ts from 'typescript';
 import {createServer} from 'vite';
+import {NgpCompiler} from '../dist/compiler.js';
 import {ngp} from '../dist/index.js';
 import {loadNgp} from '../dist/ngp-api.js';
-import {writeFullTsconfig} from '../dist/entry-tsconfig.js';
+import {writeEntryTsconfig, writeFullTsconfig} from '../dist/entry-tsconfig.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const toolchain = process.env.NGP_TOOLCHAIN ?? path.join(repo, 'toolchain/out');
@@ -138,3 +139,35 @@ test('the plugin hands the analyzer the restated config with entryOnlyTsconfig: 
   assert.deepEqual(config.include, [root + '/**/*', root + '/.wxt/wxt.d.ts']);
   assert.deepEqual(config.exclude, ['../../../project/**/node_modules', '../../../project/dist']);
 });
+
+for (const entryOnlyTsconfig of [true, false]) {
+  test(`a component imported through a path alias with a configDir template is found, with entryOnlyTsconfig: ${entryOnlyTsconfig}`, async (t) => {
+    const tsconfig = await fixture(t, {
+      'project/tsconfig.json': {extends: './config/base.json'},
+      'project/config/base.json': {compilerOptions: {paths: {'@app/*': ['${configDir}/src/*']}}, include: ['${configDir}/src']},
+    });
+    const root = path.dirname(tsconfig);
+    await fs.writeFile(path.join(root, 'src/app.ts'), `import {Component} from '@angular/core';
+import {Child} from '@app/child';
+@Component({selector: 'app-root', imports: [Child], template: '<app-child />'})
+export class App {}
+`);
+    await fs.writeFile(path.join(root, 'src/child.ts'), `import {Component} from '@angular/core';
+@Component({selector: 'app-child', template: ''})
+export class Child {}
+`);
+    const compiler = await NgpCompiler.create({
+      toolchainDir: toolchain,
+      engine: 'native',
+      tsconfig,
+      analyzerTsconfig: entryOnlyTsconfig
+        ? await writeEntryTsconfig({tsconfig, entries: [path.join(root, 'src/app.ts')], outDir: path.join(root, '../cache')})
+        : await writeFullTsconfig({tsconfig, outDir: path.join(root, '../cache'), engine: 'native'}),
+      enableHmr: false,
+    });
+    t.after(() => compiler.close());
+    const app = path.join(root, 'src/app.ts');
+    const {code} = await compiler.transform(app, await fs.readFile(app, 'utf8'));
+    assert.match(code, /dependencies: \[Child\]/);
+  });
+}
