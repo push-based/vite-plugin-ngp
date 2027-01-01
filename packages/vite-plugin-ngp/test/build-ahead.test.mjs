@@ -105,6 +105,36 @@ test('the template of a component that does not compile is checked all the same'
   }
 });
 
+test('a build fails with what a plugin throws, when no thread can be sent that', {skip}, async () => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-thrown');
+  const error = new Error('a problem in the css', {cause: () => {}});
+  const postcss = {plugins: [{postcssPlugin: 'throws', Once() {
+    throw error;
+  }}]};
+  await assert.rejects(build(root, {}, {config: {css: {postcss}}, logger: recordingLogger().logger}), /a problem in the css/);
+});
+
+test('a build whose compile threads stop does the same without them', {skip, timeout: 60_000}, async (t) => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-stopped');
+  await build(root, {});
+  const expected = await output(root);
+  const open = CompilePool.open;
+  t.mock.method(CompilePool, 'open', async (...args) => {
+    const pool = await open.apply(CompilePool, args);
+    const compile = pool.compileFromDisk;
+    pool.compileFromDisk = function (...files) {
+      void this.threads[0].worker.terminate();
+      return compile.apply(this, files);
+    };
+    return pool;
+  });
+  await build(root, {cache: false});
+  assert.deepEqual(await output(root), expected);
+  const app = path.join(root, 'src/app.ts');
+  await fs.writeFile(app, (await fs.readFile(app, 'utf8')).replace('{{ status }}', '{{ missing }}'));
+  await assert.rejects(build(root, {cache: false}, {logger: recordingLogger().logger}), /Property 'missing' does not exist on type 'App'/);
+});
+
 test('a type error in a template fails the build, and nothing is written', {skip}, async () => {
   const root = await copyFixture('ng-build-app', 'build-ahead-type-error');
   const app = path.join(root, 'src/app.ts');

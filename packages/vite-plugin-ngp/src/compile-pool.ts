@@ -5,6 +5,7 @@ import type {FromWorker, ToWorker, WorkerData} from './compile-worker.js';
 import type {CheckedFile, CompiledModule, CompilerOptions} from './compiler.js';
 import {nativeBindingPath, type ProgramFile} from './ngp-api.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
+import {sendable} from './thread-errors.js';
 import type {TsconfigContents} from './tsconfig.js';
 import {vitePath} from './windows-paths.js';
 
@@ -122,7 +123,7 @@ export class CompilePool implements ProgramCompiler {
         const {id, style} = message;
         const answer = await this.options.preprocessInlineStyle!(style).then(
           (result): ToWorker => ({type: 'style', id, result}),
-          (error): ToWorker => ({type: 'style', id, result: null, error}),
+          (error): ToWorker => ({type: 'style', id, result: null, error: sendable(error)}),
         );
         return thread.worker.postMessage(answer);
       }
@@ -140,6 +141,9 @@ export class CompilePool implements ProgramCompiler {
       }
     });
     thread.worker.on('error', (error) => this.fail(error));
+    thread.worker.on('messageerror', (error) => this.fail(error));
+    // Nobody would answer what it was asked. After `close` nobody waits.
+    thread.worker.on('exit', (code) => this.fail(new Error(`vite-plugin-ngp: a thread that compiles the app stopped with exit code ${code}.`)));
   }
 
   private fail(error: unknown): void {
