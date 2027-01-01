@@ -256,13 +256,21 @@ export function i18nPlugin(
       return command === 'serve' ? localizeHtmlLang(html, devLocaleOf(options, locales).code) : html;
     },
 
+    // Before any hotUpdate, and in Vite's bundled dev mode instead of one: the prelude then lists the
+    // file as its dependency, and is made again for the page that reloads.
+    watchChange(id) {
+      const locale = command === 'serve' ? devLocaleOf(options, locales) : undefined;
+      if (locale?.files.includes(vitePath(id))) {
+        translations.delete(locale.code);
+      }
+    },
+
     // Editing a translation file reloads the page with the new text.
     hotUpdate({file}) {
       const locale = devLocaleOf(options, locales);
       if (this.environment.name !== 'client' || !locale.files.includes(file)) {
         return;
       }
-      translations.delete(locale.code);
       const prelude = this.environment.moduleGraph.getModuleById(RESOLVED_PRELUDE_ID);
       if (prelude) {
         this.environment.moduleGraph.invalidateModule(prelude);

@@ -2211,3 +2211,23 @@ It also makes the spinner of two apps come later after a restart, bitwarden's by
 **Cost.** An edit in the first seconds of a first start waits until the declarations are read. The gain needs a program of that size, 26,000 files: six open-source apps start as they did ([run 53115160172](https://github.com/push-based/vite-plugin-ngp/actions/runs/53115160172)). A server stopped before it was ever quiet leaves no record, so the next start follows the imports again. What an import leads to is known while the file itself is unread, so the scan leaves such a file to Vite, or a package's JavaScript with types beside it would look like a file without imports.
 
 **Revisit when** a first start has something to compare the hashes with, such as a cache that a team shares.
+
+## 171. Support Vite's bundled dev mode through Rolldown's hook for edits
+
+*1 January 2027. Extends [32](#32-send-stylesheets-through-vites-css-pipeline-as-links-in-dev-and-inlined-in-builds) and the HMR decisions [22](#22-wait-50-ms-before-template-hmr-and-reload-if-the-class-changed-too) and [23](#23-update-inline-templates-and-styles-in-place-with-the-clis-rules).*
+
+**Decision.** When the app sets Vite's `experimental.bundledDev`, templates and styles update in place as they do without it ([bundled-dev.ts](../packages/vite-plugin-ngp/src/bundled-dev.ts)). There's no option of ours. The plugin turns on `experimental.devMode.hotUpdate` of Rolldown, which has the dev engine ask plugins what an edit changes, and answers it. Component stylesheets are modules of the bundle, and a middleware serves the CSS Vite made of them at the URLs of decision 32. `ssr` with the mode is an error.
+
+**Why.** A browser that loads a large app module by module makes thousands of requests, and the mode replaces them with a few chunks. On GitHub runners with 4 cores, over nine rounds of large-angular-vite-demo, a cold start takes 2,692 ms instead of 3,143, a restart 1,279 instead of 1,718 and a class edit 282 instead of 465 ([run 53120056743](https://github.com/push-based/vite-plugin-ngp/actions/runs/53120056743)). But without support in the plugin, an edited template or stylesheet never reached the page.
+
+Vite calls no plugin's `hotUpdate` in the mode, and doesn't watch the root. Three ways to hear of an edit were left. Watched files alone reload the page for a template. Vite's watcher alone can send an update, but nothing then tells Rolldown to make a module again when the update can't be applied. Rolldown's hook does both, and is there in the versions Vite 8.3 to 8.5 use. Where it isn't called, a watched template still reloads the page, so an edit is never lost.
+
+**Cost.**
+
+- The app pays with memory, which is why the mode stays the app's choice: 612 MB after the edits of that run instead of 411. A template edit takes 33 ms instead of 21.
+- Rolldown calls the hook of every plugin, with other arguments than Vite's. Plugins that expect a `server` would throw, and an exception there fails the build in Rolldown 1.2. So the plugin wraps the `hotUpdate` of each plugin in the config and lets only Vite's calls through. An app that sets `devMode.hotUpdate` itself keeps its plugins' hooks as they are.
+- After an update in place the bundle still has the component as it was. A page that loads then gets the update a second time, from the list of [decision 141](#141-ask-once-per-page-for-the-updates-it-missed), and can show the older template for a moment.
+- Nothing serves single modules, so a page from a backend and a plugin that fetches from `/@fs/` don't work, which is Vite's side of the mode. Run on the six open-source apps of the benchmark, squidex, kavita, paperless-ngx and Super Productivity had the same computed styles, template, style and class edits as without the mode, and openproject and bitwarden didn't start for that reason.
+- `vite:css` leaves a token where a URL of an asset goes, and the plugin puts the URL in. Vite before 8.4.6 keeps what follows a `#` in a table of its own, so it's missing from those URLs.
+
+**Revisit when** Vite calls `hotUpdate` in the mode itself, which [vitejs/vite#22956](https://github.com/vitejs/vite/pull/22956) proposes, or when the mode isn't experimental any more.
