@@ -75,7 +75,7 @@ struct File {
 struct Link {
     /// The specifier, in `names`.
     name: Name,
-    /// The TypeScript source it leads to, or `NONE`.
+    /// The file it leads to, or `NONE`.
     target: u32,
 }
 
@@ -429,9 +429,7 @@ impl Program {
         let all = contexts(&seen, &self.graph());
         let before = all.iter().zip(&self.files).map(|(&context, file)| (context, file.hash)).collect();
         self.contexts = Contexts { paths, seen, all, reshaped: Vec::new(), before, slots };
-        let mut is_reached = vec![false; self.files.len()];
-        self.reach().into_iter().for_each(|id| is_reached[id as usize] = true);
-        let all = (0..).zip(self.paths.iter()).zip(is_reached);
+        let all = (0..).zip(self.paths.iter()).zip(self.is_reached());
         all.filter(|((_, path), _)| is_ours(path)).map(|((id, path), reached)| (path, self.closure(id), reached)).collect()
     }
 
@@ -473,19 +471,22 @@ impl Program {
 
     fn graph(&self) -> Graph {
         let mut graph = Graph::default();
-        for (file, path) in self.files.iter().zip(self.paths.iter()) {
+        // An NgModule that nothing imports any more stays in `files`, and the analyzer no longer sees it.
+        let is_reached = self.is_reached();
+        for ((file, path), is_reached) in self.files.iter().zip(self.paths.iter()).zip(is_reached) {
             let links = self.links_of(file).iter().filter(|link| !link.name.is_lazy() && link.target != NONE);
             // A package's has declared its own classes already.
             let is_declaration = !is_module(Path::new(path));
-            graph.add(links.map(|link| link.target), file.names_ng_module && !is_declaration, file.may_be_declared && !is_declaration);
+            graph.add(links.map(|link| link.target), is_reached && file.names_ng_module && !is_declaration, file.may_be_declared && !is_declaration);
         }
         graph
     }
 
-    /// Whether no file of it has changed since `time`.
-    pub fn is_older_than(&self, time: SystemTime) -> bool {
+    /// Its files that have changed since `time`, or are gone.
+    pub fn changed_since(&self, time: SystemTime) -> Vec<&str> {
         let paths: Vec<_> = self.paths.iter().collect();
-        in_parallel(&paths, |path| Stamp::of(Path::new(path)).is_some_and(|stamp| stamp.is_older_than(time))).into_iter().all(|is_older| is_older)
+        let is_older = in_parallel(&paths, |path| Stamp::of(Path::new(path)).is_some_and(|stamp| stamp.is_older_than(time)));
+        paths.into_iter().zip(is_older).filter(|(_, is_older)| !is_older).map(|(path, _)| path).collect()
     }
 
     fn path(&self, id: u32) -> &Path {
@@ -514,7 +515,7 @@ impl Program {
                 Change::Content(path) => (path, false),
                 Change::Existence(path) => (path, true),
             };
-            if !is_source(path) {
+            if !is_read(path) {
                 let is_stylesheet = path.extension().is_some_and(|ending| ["css", "scss", "sass", "less"].iter().any(|&css| ending == css));
                 if !is_stylesheet && has_other_slots(path, &self.contexts.slots) {
                     self.contexts.all.clear();
@@ -734,7 +735,13 @@ impl Program {
         order
     }
 
-    /// The files the roots lead to, breadth first from there, as the analyzer lists its program.
+    fn is_reached(&self) -> Vec<bool> {
+        let mut is_reached = vec![false; self.files.len()];
+        self.reach().into_iter().for_each(|id| is_reached[id as usize] = true);
+        is_reached
+    }
+
+    /// The sources the roots lead to, breadth first from there, as the analyzer lists its program.
     fn reach(&self) -> Vec<u32> {
         let mut seen = vec![false; self.files.len()];
         let mut order: Vec<u32> = Vec::new();
@@ -748,7 +755,7 @@ impl Program {
         }
         let mut next = 0;
         while let Some(&id) = order.get(next) {
-            for link in self.links_of(&self.files[id as usize]).iter().filter(|link| link.target != NONE) {
+            for link in self.links_of(&self.files[id as usize]).iter().filter(|link| link.target != NONE && is_source(self.path(link.target))) {
                 add(&mut order, link.target);
             }
             next += 1;
@@ -757,7 +764,13 @@ impl Program {
     }
 }
 
-/// What an import has to lead to for the analyzer to follow it.
+/// What an import can lead to for the analyzer to read it: a source, or a library's declarations,
+/// which say what its components match and what its constants are.
+fn is_read(path: &Path) -> bool {
+    ModuleFormat::from_path(path).is_some()
+}
+
+/// What an import has to lead to for the analyzer to list it in its program.
 fn is_source(path: &Path) -> bool {
     ModuleFormat::from_path(path).is_some_and(ModuleFormat::is_ts_source)
 }
@@ -772,8 +785,11 @@ fn last_part(specifier: &str) -> &str {
     specifier.rsplit('/').next().unwrap_or_default()
 }
 
+/// Without `.ts`, or `.d.ts`.
 fn stem(path: &Path) -> String {
-    path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let is_declaration = ModuleFormat::from_path(path).is_some_and(ModuleFormat::is_dts);
+    stem.strip_suffix(".d").filter(|_| is_declaration).unwrap_or(&stem).into()
 }
 
 /// The last parts a specifier for `path` can end in, when it names the file or its folder.
@@ -802,13 +818,13 @@ fn names_directly(importer: &Path, specifier: &str, target: &Path) -> bool {
     is_beside || (stem(target) == "index" && target.parent() == Some(&named))
 }
 
-/// The TypeScript source a specifier leads to. The analyzer's own resolver, which answers at once.
+/// The file a specifier leads to. The analyzer's own resolver, which answers at once.
 fn resolve(host: &dyn AnalysisHost, importer: &Path, specifier: &str) -> Option<PathBuf> {
     // The kind makes no difference to a host that reads the disk.
     let request = ResolveRequest::new(ModuleId::from_path(importer), specifier, ImportKind::Static);
     let module = host.resolve(request).now_or_never()?.ok()??;
     let path = PathBuf::from(module.id.as_str());
-    (!module.external && is_source(&path)).then_some(path)
+    (!module.external && is_read(&path)).then_some(path)
 }
 
 /// What `path` names. From the disk, also its stamp, unless a change since could have the same one.

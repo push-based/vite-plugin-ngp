@@ -2148,3 +2148,15 @@ The tests make eleven kinds of edits, each while a server runs and while none do
 **Cost.** One more kind of answer in the record, and a read of the few files that have it on each start that uses it. A source file or a folder that was just written keeps the old rule, because it holds nothing back: the source is read again and the folder listed.
 
 **Revisit when** decision 147 is.
+
+## 167. Trust a kept module only while nothing changed unseen
+
+*1 January 2027. Adds to [148](#148-keep-what-each-module-of-a-build-followed-from) and [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis).*
+
+**Decision.** The engine's program follows imports into a library's declarations and JavaScript, so a module's closure hash covers what it uses of a package ([program.rs](../toolchain/engine/src/program.rs)). An NgModule that nothing imports any more no longer counts in it. Before a dev server serves a module it kept, or writes one, it asks the engine which files of the program changed since it started, and trusts nothing once there's one the watcher hasn't reported ([kept-session.ts](../packages/vite-plugin-ngp/src/kept-session.ts)). What an edit dropped while it was being compiled isn't kept. With a template or stylesheet in `fileReplacements`, nothing is kept: the hashes are of the files on disk.
+
+**Why.** A review found each of them as wrong output. After an update of a library that renamed an input, a build served the app's modules as they were, and a clean build failed. An edit made and taken back during a compile stored the output of the version in between under the hash of the one on disk.
+
+**Cost.** On an Apple M4 Max, a restart's read of the program takes 2 to 5 ms longer, and a first one 27 ms on Squidex and 58 on OpenProject. The record grows by 0.1 to 0.7 MB. The question what changed takes a few milliseconds and is asked at most four times a second while a page loads.
+
+**Revisit when** a package's version alone can say that it's the same. A linked library in the workspace has none.
