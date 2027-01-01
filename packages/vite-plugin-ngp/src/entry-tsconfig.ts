@@ -47,7 +47,12 @@ function mayUseConfigDir(file: string): boolean {
   if (!text.includes('extends')) {
     return false;
   }
-  const extended = /"extends"\s*:\s*("[^"]*"|\[[^\]]*\])/.exec(text)?.[1].match(/"[^"]*"/g);
+  const code = text.replace(/"(?:[^"\\]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\//g, (part) => (part.startsWith('"') ? part : ''));
+  const found = [...code.matchAll(/"extends"\s*:\s*("[^"]*"|\[[^\]]*\])/g)];
+  if (found.length !== 1) {
+    return true;
+  }
+  const extended = found[0][1].match(/"[^"]*"/g);
   return !extended?.every((quoted) => {
     const name = quoted.slice(1, -1);
     if (!name.startsWith('.')) {
