@@ -161,6 +161,7 @@ One thing you give up: the server bundle has no source maps, because Vite read a
 The server renders a page only after every module it needs has run, and Vite's module runner asks for them one at a time. The plugin shortens that wait:
 
 - **Modules are transformed before the runner asks.** The plugin sets `dev: {preTransformRequests: true}` for the `ssr` environment, as Vite does for the browser. With `@angular/ssr`, it also transforms the file behind each `loadChildren: () => import('./admin.routes')` as soon as it sees the import, because Angular loads all of them before the first page to learn the app's routes. On a GitHub runner with 4 cores, a demo of 26,000 files shows its first page in 16.0 s with an empty cache instead of 18.5, and after a restart in 10.5 s instead of 13.4. It costs about 150 MB in that demo. Set `environments: {ssr: {dev: {preTransformRequests: false}}}` to turn it off.
+- **A restart starts with the routes of the last run.** With `@angular/ssr`, the plugin keeps the app's routes in Vite's cache directory, with the size and change time of every file that had run when Angular found them. If none has changed, the next server uses them, and the same demo shows its first page in 7.4 s instead of 10.5. Routes can also depend on something else, such as an environment variable. So once the server is quiet, the plugin has Angular find them again, and if they differ it reloads the page. Until then, a route that's new this way answers 404.
 
 ### What runs where
 
