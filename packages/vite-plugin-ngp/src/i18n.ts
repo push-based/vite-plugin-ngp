@@ -1,4 +1,3 @@
-import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import {createRequire} from 'node:module';
 import * as path from 'node:path';
@@ -6,6 +5,7 @@ import {Worker} from 'node:worker_threads';
 import remapping from '@jridgewell/remapping';
 import MagicString from 'magic-string';
 import type {Connect, Logger, Plugin, ResolvedConfig} from 'vite';
+import {contentHash} from './kept-program.js';
 import {LastUsedEntries, packageVersion, type OutputCache} from './output-cache.js';
 import type {TranslationWorkerData} from './translation-worker.js';
 import {seeTroubleshooting} from './troubleshooting.js';
@@ -118,6 +118,8 @@ export function i18nPlugin(
   const translations = new Map<string, Promise<Translations>>();
   /** The translation files a thread is parsing for this build. */
   let parsedAhead = new Map<string, Promise<TranslationFile>>();
+  /** In a build, each translation file as the chunks' names have it. */
+  let hashed: Map<string, {contents: string; hash: string}> | null = null;
   /** Every locale renders the same code for a chunk, so each chunk is parsed once. */
   const scans = new Map<string, Promise<LocalizeSites>>();
   /** And none that the last build had as well. By environment. */
@@ -126,7 +128,7 @@ export function i18nPlugin(
 
   function loadLocale(locale: Locale): Promise<Translations> {
     let loaded = translations.get(locale.code);
-    loaded ??= loadTranslationFiles(locale, config.logger, parsedAhead, getCache());
+    loaded ??= loadTranslationFiles(locale, config.logger, parsedAhead, getCache(), hashed);
     translations.set(locale.code, loaded);
     return loaded;
   }
@@ -194,6 +196,7 @@ export function i18nPlugin(
         // Again after every edit, which can be one of theirs: nothing imports them.
         translations.clear();
         parsedAhead.clear();
+        hashed = null;
         reported.clear();
         for (const file of files) {
           this.addWatchFile(file);
@@ -285,13 +288,14 @@ export function i18nPlugin(
       if (command !== 'build' || extracting()) {
         return;
       }
-      const hash = createHash('sha256');
-      for (const locale of locales) {
-        for (const file of locale.files) {
-          hash.update(fs.readFileSync(file));
-        }
-      }
-      return hash.digest('hex');
+      // Rolldown asks for each chunk.
+      hashed ??= new Map(
+        locales.flatMap(({files}) => files).map((file) => {
+          const contents = fs.readFileSync(file, 'utf8');
+          return [file, {contents, hash: contentHash(contents)}];
+        }),
+      );
+      return [...hashed.values()].map(({hash}) => hash).join();
     },
 
     async closeBundle() {
@@ -441,10 +445,21 @@ function targetMessage(translation: ParsedTranslation): string {
  * Reads a locale's translation files with @angular/localize's parsers, trying each format the CLI
  * accepts. Later files win over earlier ones for the same message id.
  */
-async function loadTranslationFiles(locale: Locale, logger: Logger, parsed: Map<string, Promise<TranslationFile>>, cache: OutputCache | null): Promise<Translations> {
+async function loadTranslationFiles(
+  locale: Locale,
+  logger: Logger,
+  parsed: Map<string, Promise<TranslationFile>>,
+  cache: OutputCache | null,
+  hashed: Map<string, {contents: string; hash: string}> | null,
+): Promise<Translations> {
   const translations: Translations = {};
   for (const file of locale.files) {
-    const result = await (parsed.get(file) ?? readTranslationFile(file, cache));
+    let result = await (parsed.get(file) ?? readTranslationFile(file, cache));
+    const named = hashed?.get(file);
+    if (named && named.hash !== result.hash) {
+      // It was saved in between, and the chunks' names are from this one.
+      result = await parseTranslationFile(file, named.contents);
+    }
     for (const {type, message} of result.messages) {
       if (type === 'error') logger.error(message);
       else logger.warn(message);
@@ -456,6 +471,8 @@ async function loadTranslationFiles(locale: Locale, logger: Logger, parsed: Map<
 
 /** What a translation file holds, and what to log about it. */
 export interface TranslationFile {
+  /** Of the file it was parsed from. */
+  hash?: string;
   translations: Translations;
   messages: {type: 'error' | 'warning'; message: string}[];
 }
@@ -468,7 +485,8 @@ export async function readTranslationFile(file: string, cache: OutputCache | nul
   const contents = await fs.promises.readFile(file, 'utf8');
   const parse = () => parseTranslationFile(file, contents);
   // The path is in there because the messages name the file, and its locale is checked against it.
-  return cache ? cache.reuse(['translations', packageVersion('@angular/localize'), file, contents], parse) : parse();
+  const parsed = await (cache ? cache.reuse(['translations', packageVersion('@angular/localize'), file, contents], parse) : parse());
+  return {...parsed, hash: contentHash(contents)};
 }
 
 /**
