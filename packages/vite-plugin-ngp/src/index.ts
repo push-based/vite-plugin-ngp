@@ -1569,7 +1569,7 @@ function compilerPlugin(
           activity,
           run: runTypeCheck,
           filesChanged: () => checker?.filesChanged(),
-          abort: () => checker?.abort(),
+          checker: () => checker,
           overlay: typeCheckOverlay,
         });
       } else {
