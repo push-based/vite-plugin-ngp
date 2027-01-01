@@ -581,7 +581,10 @@ const abCache = (tool, app, id, back) => {
 async function abDevSeries(app, tool, metric) {
   abPrepare();
   {
-    const chunk = path.join(fs.realpathSync(path.join(app.dir, 'node_modules/vite')), 'dist/node/chunks/node.js');
+    const vite = tool.dev(app, PORT);
+    const bin = [vite.cmd, ...vite.args].find((arg) => /vite\/bin\/vite\.js$/.test(arg));
+    const chunks = path.join(path.dirname(fs.realpathSync(path.resolve(app.dir, bin))), '../dist/node/chunks');
+    const chunk = fs.readdirSync(chunks).map((name) => path.join(chunks, name)).find((file) => file.endsWith('.js') && fs.readFileSync(file, 'utf8').includes('function setupOnCrawlEnd('));
     let code = fs.readFileSync(chunk, 'utf8');
     if (!code.includes('CRAWL')) {
       code = code
