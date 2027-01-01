@@ -6,14 +6,16 @@
 
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {EventEmitter} from 'node:events';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {NgpCompiler} from '../dist/compiler.js';
-import {CheckScheduler, ServerActivity, TypeChecker} from '../dist/type-check.js';
+import {CheckScheduler, ServerActivity, startDevTypeCheck, TypeChecker} from '../dist/type-check.js';
 import {codeFrame, locateInTemplate, parseTscOutput} from '../dist/type-check-diagnostics.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -166,6 +168,67 @@ test('a check after an edit waits for the page to load again, and gives way to a
   await scheduler.close();
   await wait(100);
   assert.equal(checks.length, 1, 'closing drops a check that still waits');
+});
+
+test('a check makes room for an edit until the page has loaded again', async () => {
+  const activity = new ServerActivity(500);
+  const calls = [];
+  const note = (name) => () => void calls.push(name);
+  const server = {
+    config: {root: '/', logger: console},
+    environments: {client: {hot: {on() {}, send() {}}}},
+    watcher: new EventEmitter(),
+    middlewares: {use() {}},
+  };
+  const checker = {pause: note('pause'), resume: note('resume'), abort: note('abort')};
+  const check = startDevTypeCheck({server, activity, run: async () => ({diagnostics: [], durationMs: 0}), filesChanged() {}, checker: () => checker, overlay: false});
+  check.schedule();
+  assert.deepEqual(calls, ['pause']);
+  await sleep(50);
+  const loaded = activity.begin();
+  await sleep(500);
+  assert.deepEqual(calls, ['pause'], 'not while a request is in flight');
+  // The next edit, before the page of the first has loaded: only its page counts.
+  check.schedule();
+  loaded();
+  await sleep(150);
+  assert.deepEqual(calls, ['pause', 'pause']);
+  await sleep(400);
+  assert.deepEqual(calls, ['pause', 'pause', 'resume']);
+  await check.close();
+  assert.equal(calls.at(-1), 'abort');
+});
+
+test('a paused checker goes on where it was, and can be stopped', {skip: process.platform === 'win32' && 'Windows has no signal for it'}, async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-pause-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  await fs.writeFile(path.join(dir, 'a.ts'), `export const a: number = 'a';\n`);
+  await fs.writeFile(path.join(dir, 'tsconfig.json'), JSON.stringify({compilerOptions: {strict: true, types: []}, include: ['*.ts']}));
+  const checker = new TypeChecker({tsconfig: path.join(dir, 'tsconfig.json'), outDir: path.join(dir, 'out'), cwd: dir});
+  const isDone = (check) => Promise.race([check.then(() => true), sleep(1000).then(() => false)]);
+  const started = async () => {
+    while (!checker.child) await sleep(1);
+  };
+
+  const first = checker.check(new Map());
+  checker.pause();
+  assert.equal(await isDone(first), false, 'paused before its process started');
+  checker.resume();
+  assert.deepEqual((await first).diagnostics.map((d) => d.code), ['TS2322']);
+
+  const second = checker.check(new Map());
+  await started();
+  checker.pause();
+  assert.equal(await isDone(second), false, 'paused while it ran');
+  checker.resume();
+  assert.deepEqual((await second).diagnostics.map((d) => d.code), ['TS2322']);
+
+  const third = checker.check(new Map());
+  await started();
+  checker.pause();
+  checker.abort();
+  assert.equal(await isDone(third), true, 'stopped while paused');
+  assert.equal(checker.child, null);
 });
 
 test('frames the line with a caret under the column', () => {
