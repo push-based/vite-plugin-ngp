@@ -18,6 +18,7 @@
 import {contentHash, type KeptProgram} from './kept-program.js';
 import type {CheckedFile, CompiledModule, ComponentStyle, NgpCompiler, TransformResult} from './compiler.js';
 import type {ProgramFile} from './ngp-api.js';
+import type {PluginEdits} from './plugin-edits.js';
 import type {TypeCheckResult} from './type-check.js';
 
 /** The type-check of a program, from blocks its compiler has written. */
@@ -349,17 +350,25 @@ export class BuildCompiler {
     private readonly open: () => Promise<NgpCompiler>,
     /** Whether this environment's build is the one that started the program. */
     readonly startedProgram: boolean,
+    /** What the modules that another plugin changed mean for the others. */
+    private readonly edits: PluginEdits,
   ) {}
 
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
     const module = await this.program.module(file);
-    if (module && isCompiledFrom(module, code)) {
+    const isChanged = !module || !isCompiledFrom(module, code);
+    if (!isChanged && !(await this.edits.affect(file))) {
       this.program.taken(file, module);
       return module.result;
     }
     this.changed.add(file);
     const compiler = await (this.own ??= this.open());
-    const result = await compiler.transform(file, code, readAt);
+    // The compiler has the change before a module that it has an effect on asks for it.
+    const compiling = compiler.transform(file, code, readAt);
+    if (isChanged && this.program.compiled(file)) {
+      this.edits.add(file, code);
+    }
+    const result = await compiling;
     return this.program.options.finish({content: code, result, wroteBlock: false, encapsulations: await compiler.encapsulations(file), componentStyles: []}).result;
   }
 
@@ -394,6 +403,6 @@ export class BuildCompiler {
   async close(): Promise<void> {
     this.program.release();
     (await this.own?.catch(() => null))?.close();
-    await this.program.keeping;
+    await Promise.all([this.edits.close(), this.program.keeping]);
   }
 }
