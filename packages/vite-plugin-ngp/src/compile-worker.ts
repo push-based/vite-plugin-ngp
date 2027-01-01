@@ -5,6 +5,7 @@ import {parentPort, workerData} from 'node:worker_threads';
 import type {Linked} from './linker.js';
 import {NgpCompiler, type ApartModule, type CheckedFile, type CompiledModule, type CompilerOptions, type InlineStyle} from './compiler.js';
 import {OutputCache} from './output-cache.js';
+import {sendable} from './thread-errors.js';
 import type {TsconfigContents} from './tsconfig.js';
 
 /** What each thread starts with. */
@@ -79,7 +80,7 @@ port.on('message', async (message: ToWorker) => {
   try {
     port.postMessage({type: 'done', id, result: await answer(message)} satisfies FromWorker);
   } catch (error) {
-    port.postMessage({type: 'done', id, result: null, error: error instanceof Error ? error : String(error)} satisfies FromWorker);
+    port.postMessage({type: 'done', id, result: null, error: sendable(error)} satisfies FromWorker);
   }
 });
 
