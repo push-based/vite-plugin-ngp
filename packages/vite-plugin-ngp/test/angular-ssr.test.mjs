@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {existsSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as http from 'node:http';
 import * as path from 'node:path';
@@ -192,6 +193,12 @@ test('vite build --watch prerenders again after an edit, whichever bundle is wri
   await edit('src/server.ts', 'pong: true', 'pong: 1');
   await until(async () => /pong: ?1/.test(await read('server/server.js')) && (await prerendered('>about 2<')()), 'server.ts alone');
   await until(async () => /<app-root>/.test(await read('server/assets-chunks/index_csr_html.mjs')) && /ng-server-context="ssg"/.test(await read('client/index.html')), 'the template is the one Vite wrote');
+  // Routes the server renders from now on, so no page of theirs may be in the browser's folder.
+  await edit('src/app/app.routes.server.ts', "path: '', renderMode: RenderMode.Prerender", "path: '', renderMode: RenderMode.Server");
+  await until(async () => /<app-root><\/app-root>/.test(await read('client/index.html')), 'the home page is the one Vite wrote');
+  assert.match(await read('client/about/index.html'), />about 2</);
+  await edit('src/app/app.routes.server.ts', "path: 'about', renderMode: RenderMode.Prerender", "path: 'about', renderMode: RenderMode.Server");
+  await until(async () => !existsSync(path.join(root, 'dist/client/about')), 'the page is gone, and its folder');
 });
 
 test('a server bundle that is watched by itself takes the index.html that is there', async (t) => {
@@ -199,11 +206,22 @@ test('a server bundle that is watched by itself takes the index.html that is the
   await build(root, {ssr: true, typeCheck: false});
   const manifest = path.join(root, 'dist/server/angular-app-manifest.mjs');
   await fs.rm(manifest);
+  const index = path.join(root, 'dist/client/index.html');
+  // As the browser's build writes it, without the page of `/`.
+  const shell = JSON.parse(/export default (".*");/.exec(await fs.readFile(path.join(root, 'dist/server/assets-chunks/index_csr_html.mjs'), 'utf8'))[1]);
+  await fs.writeFile(index, shell);
   const builder = await createBuilder({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', build: {watch: {}}, plugins: [ngp({toolchain, ssr: true, typeCheck: false})]}, null);
   const watcher = await builder.build(builder.environments.ssr);
   t.after(() => watcher.close());
   for (let i = 0; !/routes: \[/.test(await fs.readFile(manifest, 'utf8').catch(() => '')); i++) {
     assert.ok(i < 200, 'the manifest is written');
+    await delay(50);
+  }
+  assert.match(await fs.readFile(index, 'utf8'), /ng-server-context="ssg"/);
+  const routes = path.join(root, 'src/app/app.routes.server.ts');
+  await fs.writeFile(routes, (await fs.readFile(routes, 'utf8')).replace("path: '', renderMode: RenderMode.Prerender", "path: '', renderMode: RenderMode.Server"));
+  for (let i = 0; (await fs.readFile(index, 'utf8')) !== shell; i++) {
+    assert.ok(i < 200, 'the home page is the one that was there');
     await delay(50);
   }
 });
