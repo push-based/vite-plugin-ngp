@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import {realpathSync} from 'node:fs';
 import * as os from 'node:os';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
@@ -31,7 +31,7 @@ const EVENT_TIMEOUT = 10_000;
 async function startApp({plugins = []} = {}) {
   // realpath: on macOS the temp dir is behind a /var -> /private/var symlink, and the analyzer and
   // Vite both report real paths.
-  const root = realpathSync(await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-files-')));
+  const root = path.resolve(realpathSync(await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-files-'))));
   await fs.cp(fixture, root, {recursive: true});
   // The fixture has no dependencies of its own; borrow the repo's (pnpm installs them hoisted).
   await fs.symlink(path.join(repo, 'node_modules'), path.join(root, 'node_modules'), 'dir');

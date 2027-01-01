@@ -14,7 +14,7 @@ import {CompilePool} from '../dist/compile-pool.js';
 import {NgpCompiler} from '../dist/compiler.js';
 import {build, copyFixture, readOutput, recordingLogger} from './fixture.mjs';
 
-const skip = (availableParallelism() < 4 && 'needs four cores') || (process.platform === 'win32' && 'not on Windows yet');
+const skip = availableParallelism() < 4 && 'needs four cores';
 
 /** Counts what each way of compiling a module is asked for, by file name, until the test ends. */
 function countCompiles(t) {

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import {after, before, test} from 'node:test';
-import {APP, at, MODULES, openServer, Page, restoreApp, root, save, skip, writeApp} from './session-app.mjs';
+import {APP, at, MODULES, openServer, Page, restoreApp, root, save, writeApp} from './session-app.mjs';
 
 before(writeApp);
 after(() => fs.rmSync(root, {recursive: true, force: true}));
@@ -18,7 +18,7 @@ const BREAKS = {
 };
 
 for (const [name, breaks] of Object.entries(BREAKS)) {
-  test(`repairing ${name} leaves nothing on the page as it was`, {skip}, async () => {
+  test(`repairing ${name} leaves nothing on the page as it was`, async () => {
     for (const file of ['src/list.module.ts', 'src/more.module.ts', 'src/item.ts', 'src/mark.ts', 'src/list.ts']) {
       const broken = breaks(APP[file]);
       assert.notEqual(broken, APP[file]);
@@ -43,7 +43,7 @@ for (const [name, breaks] of Object.entries(BREAKS)) {
   });
 }
 
-test('modules asked for together after an edit are all as the edit left them', {skip}, async () => {
+test('modules asked for together after an edit are all as the edit left them', async () => {
   const declares = async ({analyzer}) => {
     const answers = await Promise.all(
       MODULES.map(async (file) => {

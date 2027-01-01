@@ -15,7 +15,7 @@ import {cacheScope, OutputCache, stableJson} from '../dist/output-cache.js';
 import {ngp} from '../dist/index.js';
 import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
 
-const compilesOnThreads = availableParallelism() >= 4 && process.platform !== 'win32';
+const compilesOnThreads = availableParallelism() >= 4;
 
 /** A statement Rolldown keeps, so a cached module that carries it shows in the bundle. */
 const MARKER = '\nglobalThis.__ngpCacheMarker = "from-cache";\n';

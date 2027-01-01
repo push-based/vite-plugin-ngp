@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {createServer} from 'vite';
 import {ngp} from '../dist/index.js';
@@ -14,7 +14,6 @@ import {recordingLogger, toolchain} from './fixture.mjs';
 // Inside the repo, so that each app finds Angular in the repo's node_modules.
 const tmp = path.join(import.meta.dirname, '.tmp');
 fs.mkdirSync(tmp, {recursive: true});
-const skip = process.platform === 'win32' && "the native engine doesn't read the program on Windows";
 
 /** Packages with one export each, except those named `types-*`: they have declarations alone, and fail a scan that looks for them. */
 const PACKAGES = [
@@ -137,7 +136,7 @@ function app(t, {files = APP, compilerOptions = {}, tsconfig: more = {}} = {}) {
   return {scan, write, root};
 }
 
-test("the engine's scan finds what Vite's does, and reads next to nothing", {skip}, async (t) => {
+test("the engine's scan finds what Vite's does, and reads next to nothing", async (t) => {
   const {scan} = app(t);
   const vite = await scan([]);
   const engine = await scan(ngp({toolchain, tsconfig: 'tsconfig.json'}));
@@ -149,7 +148,7 @@ test("the engine's scan finds what Vite's does, and reads next to nothing", {ski
   assert.deepEqual(engine.read, ['index.html', 'lib/vite.ts', 'src/glob.ts', 'src/pages/one.ts', 'src/plain.js', 'src/required.ts', 'src/typed.js']);
 });
 
-test('without an alias, the engine follows the paths of the tsconfig when Vite does', {skip}, async (t) => {
+test('without an alias, the engine follows the paths of the tsconfig when Vite does', async (t) => {
   const files = {'index.html': APP['index.html'], 'src/main.ts': `import '@mapped/one';\nimport '@exact';`, 'mapped/one.ts': `import 'in-paths';`, 'exact.ts': `import {thing} from 'value';\nexport {thing};`};
   const {scan} = app(t, {files, compilerOptions: {paths: {'@mapped/*': ['./mapped/*'], '@exact': ['./exact.ts']}}});
   const served = [];
@@ -162,7 +161,7 @@ test('without an alias, the engine follows the paths of the tsconfig when Vite d
   await assert.rejects(scan(plugins(), {resolve: {}}), /@mapped\/one/);
 });
 
-test('verbatimModuleSyntax keeps an import of which nothing is used', {skip}, async (t) => {
+test('verbatimModuleSyntax keeps an import of which nothing is used', async (t) => {
   const files = {'index.html': APP['index.html'], 'src/main.ts': `import {type A} from 'value';\nimport type {B} from 'types-import';\nexport type C = A | B;`};
   for (const verbatimModuleSyntax of [true, false]) {
     const {scan} = app(t, {files, compilerOptions: {verbatimModuleSyntax}});
@@ -172,7 +171,7 @@ test('verbatimModuleSyntax keeps an import of which nothing is used', {skip}, as
   }
 });
 
-test("a library's main entry point brings those it is made of, which compiled code imports", {skip}, async (t) => {
+test("a library's main entry point brings those it is made of, which compiled code imports", async (t) => {
   const files = {'index.html': APP['index.html'], 'src/main.ts': `import {NavModule} from 'ui';\nimport 'value';\nexport default NavModule;`};
   const {scan, write} = app(t, {files});
   write('package.json', JSON.stringify({dependencies: {ui: '1.0.0', value: '1.0.0'}}));
@@ -197,7 +196,7 @@ test('polyfills are found, which no source names', async (t) => {
   assert.deepEqual(server.filter((name) => !name.startsWith('@angular/')), ['value', 'zone.js/node']);
 });
 
-test('the ssr environment gets its packages the same way', {skip}, async (t) => {
+test('the ssr environment gets its packages the same way', async (t) => {
   const files = {...APP, 'src/main.server.ts': `import {thing} from '@angular/common';\nimport './main';\nexport default async () => String(thing);`};
   const {scan} = app(t, {files, tsconfig: {files: ['src/main.ts', 'src/main.server.ts']}});
   const {found, read} = await scan(ngp({toolchain, tsconfig: 'tsconfig.json', ssr: {entry: 'src/main.server.ts'}}), {}, 'ssr');
@@ -205,7 +204,7 @@ test('the ssr environment gets its packages the same way', {skip}, async (t) => 
   assert.ok(!read.includes('src/main.ts') && !read.includes('src/main.server.ts'), String(read));
 });
 
-test("Vite scans the app itself when the program can't be read", {skip}, async (t) => {
+test("Vite scans the app itself when the program can't be read", async (t) => {
   const {scan, write} = app(t);
   // How the engine tells @angular/core, whose program it doesn't read.
   write('src/r3_symbols.ts', '');

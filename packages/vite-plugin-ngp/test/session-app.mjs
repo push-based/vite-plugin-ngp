@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {NgpCompiler} from '../dist/compiler.js';
 import {OutputCache} from '../dist/output-cache.js';
@@ -12,7 +12,6 @@ import {toolchain} from './fixture.mjs';
 
 const tmp = path.join(import.meta.dirname, '.tmp');
 fs.mkdirSync(tmp, {recursive: true});
-export const skip = process.platform === 'win32' && 'the native engine reads the whole program on Windows';
 
 export const component = (name, more, body = '', imports = '') =>
   `import {Component, Input} from '@angular/core';\n${imports}@Component({selector: 'x-${name.toLowerCase()}', ${more}})\nexport class ${name} {${body}}\n`;

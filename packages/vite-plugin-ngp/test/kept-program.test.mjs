@@ -15,7 +15,7 @@ import {ngp} from '../dist/index.js';
 import {nativeBindingPath} from '../dist/ngp-api.js';
 import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
 
-const skip = (availableParallelism() < 4 && 'needs four cores') || (process.platform === 'win32' && 'not on Windows yet');
+const skip = availableParallelism() < 4 && 'needs four cores';
 
 const component = (name, {imports = [], from = '', body = '', selector = `app-${name.toLowerCase()}`, template = `'<p>${name}</p>'`, more = ''} = {}) =>
   `import {Component, Input} from '@angular/core';\n${from}\n@Component({selector: '${selector}', imports: [${imports}], ${template.startsWith("'./") ? 'templateUrl' : 'template'}: ${template}, ${more}})\nexport class ${name} {${body}}\n`;

@@ -9,11 +9,14 @@ mod closures;
 mod loads;
 mod memory;
 mod outline;
+mod paths;
 mod pool;
 mod program;
 mod record;
 mod scopes;
 mod shared;
+#[cfg(windows)]
+mod windows;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -30,6 +33,7 @@ use ng_analyze::compiler::analyzer::get_global_pool;
 use ng_analyze::{Analyzer, AnalyzerOptions, FileInvalidation, FileUpdate, FileUpdateType, ModuleRef};
 
 use crate::cached_fs::CachedFs;
+use crate::paths::{all_to_engine, from_engine, to_engine};
 use crate::program::{Change, Closed, Found, Program, Rest, Scan};
 use crate::record::Stamp;
 
@@ -129,8 +133,13 @@ impl Followed {
     }
 }
 
+fn contents(updates: Vec<FileUpdate>) -> Vec<Edit> {
+    updates.into_iter().map(|update| Edit::Content(FileUpdate { file_path: to_engine(update.file_path), ..update })).collect()
+}
+
+/// A path as the plugin spells it.
 fn to_string(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
+    from_engine(path.to_string_lossy())
 }
 
 impl Shared {
@@ -243,13 +252,13 @@ impl ProgramFiles {
     /// As the analyzer's. Whether `entryPoints` changed.
     #[napi]
     pub fn update_file_content(&self, updates: Vec<FileUpdate>) -> bool {
-        self.follow(updates.into_iter().map(Edit::Content).collect())
+        self.follow(contents(updates))
     }
 
     /// As the analyzer's. Whether `entryPoints` changed.
     #[napi]
     pub fn invalidate_files(&self, updates: Vec<FileInvalidation>) -> bool {
-        self.follow(updates.into_iter().map(Edit::Invalid).collect())
+        self.follow(updates.into_iter().map(|update| Edit::Invalid(FileInvalidation { file_path: to_engine(update.file_path), ..update })).collect())
     }
 
     /// The files whose component may use `template`. The analyzer knows for those it has analyzed.
@@ -257,7 +266,7 @@ impl ProgramFiles {
     pub fn owners_of_template(&self, template: String) -> Vec<String> {
         match &*self.shared.state() {
             State::Read(followed) => {
-                followed.program.owners_of_template(Path::new(&template)).into_iter().map(to_string).collect()
+                followed.program.owners_of_template(Path::new(&to_engine(template))).into_iter().map(to_string).collect()
             }
             _ => Vec::new(),
         }
@@ -270,15 +279,15 @@ impl ProgramFiles {
         let shared = self.shared.clone();
         in_background(env, move || {
             shared.ask_whole(|followed| {
-                followed.program.include(&followed.analyzer, &extra);
+                followed.program.include(&followed.analyzer, &all_to_engine(extra));
                 // Afterwards: only a file it knows takes a new text.
                 if !replaced.is_empty() {
-                    followed.follow(replaced.into_iter().map(Edit::Content).collect());
+                    followed.follow(contents(replaced));
                 }
                 followed.forget();
                 let closures = followed.program.closures();
                 Some(Closures {
-                    files: closures.iter().map(|(path, ..)| path.to_string()).collect(),
+                    files: closures.iter().map(|(path, ..)| from_engine(*path)).collect(),
                     hashes: to_buffer(closures.iter().map(|(_, hash, _)| *hash).collect()),
                     reached: closures.iter().map(|(.., is_reached)| u8::from(*is_reached)).collect::<Vec<_>>().into(),
                 })
@@ -295,7 +304,7 @@ impl ProgramFiles {
             let State::Read(followed) = &mut *shared.state() else { return None };
             let changed = followed.program.changed_closures()?;
             Some(ChangedClosures {
-                files: changed.iter().map(|(path, _)| path.to_string()).collect(),
+                files: changed.iter().map(|(path, _)| from_engine(*path)).collect(),
                 hashes: to_buffer(changed.iter().map(|(_, hash)| *hash).collect()),
             })
         })
@@ -307,7 +316,7 @@ impl ProgramFiles {
     pub fn changed_since<'env>(&self, env: &'env Env, time: f64) -> Result<Object<'env>> {
         let shared = self.shared.clone();
         in_background(env, move || {
-            shared.ask_whole(|followed| Some(followed.program.changed_since(since_1970(time)).into_iter().map(String::from).collect::<Vec<_>>()))
+            shared.ask_whole(|followed| Some(followed.program.changed_since(since_1970(time)).into_iter().map(from_engine).collect::<Vec<_>>()))
         })
     }
 
@@ -404,7 +413,7 @@ impl ProgramScan {
     #[napi]
     pub fn imports(&self, file: String) -> Option<Vec<ScannedImport>> {
         let State::Read(followed) = &*self.shared.state() else { return None };
-        let found = followed.program.scan(&file, &mut self.scan.lock().unwrap())?;
+        let found = followed.program.scan(&to_engine(file), &mut self.scan.lock().unwrap())?;
         let imports = found.into_iter();
         Some(imports.map(|(name, path)| ScannedImport { specifier: name.into(), importer: to_string(path) }).collect())
     }
@@ -424,7 +433,7 @@ fn analyze<'env>(env: &'env Env, analyzer: &Analyzer, files: Vec<String>) -> Res
     let mut requests = FuturesUnordered::new();
     for file in files {
         // The result is of no use here, and can be large.
-        let request = analyzer.request_metadata_core(ModuleRef::Path(file), pool.clone());
+        let request = analyzer.request_metadata_core(ModuleRef::Path(to_engine(file)), pool.clone());
         requests.push(request.map_err(Error::from_reason)?.map(drop));
     }
     pool.spawn_ok(async move {

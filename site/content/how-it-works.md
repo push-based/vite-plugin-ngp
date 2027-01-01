@@ -63,7 +63,7 @@ Your output is the same. A module that another plugin changed before this one se
 <details>
 <summary>When a build compiles on one thread, as before</summary>
 
-- **On Windows, and with [`engine: 'wasm'`](configuration#engine).**
+- **With [`engine: 'wasm'`](configuration#engine).**
 - **On a machine with fewer than four cores.** Nobody has measured it there.
 - **With [`entryOnlyTsconfig: false`](configuration#entryonlytsconfig), and in a library build.**
 
@@ -154,7 +154,7 @@ A first start reads your own files and leaves your libraries' type declarations 
 <summary>When the whole program is analyzed after all</summary>
 
 - **In `vite build`**, which compiles every file anyway, and in a library build.
-- **On Windows, and with [`engine: 'wasm'`](configuration#engine).** Both work as they did before.
+- **With [`engine: 'wasm'`](configuration#engine).** It works as it did before.
 - **By the dev server's type-check, when your tsconfig's `include` selects the whole app.** The check needs a type-check block for every file the tsconfig selects, so after the first one the analyzer holds them all, as it did before. The page doesn't wait for it: the check starts once the server is quiet, and the files are analyzed on the engine's own threads. A tsconfig that lists only `src/main.ts` in `files` keeps the memory low, and so does [`typeCheck: false`](configuration#typecheck).
 - **When most of your app hangs off NgModules.** The analyzer reads what an NgModule's file imports, and in an app built from NgModules that's nearly everything. [The next section](how-it-works#editing-a-component-that-an-ngmodule-declares) says what the plugin does for those apps.
 
@@ -173,7 +173,7 @@ It also names what Vite's crawl can't see. A library's main entry point is often
 <details>
 <summary>When Vite crawls the app itself after all</summary>
 
-- **On Windows, and with [`engine: 'wasm'`](configuration#engine),** where the plugin doesn't follow your imports.
+- **With [`engine: 'wasm'`](configuration#engine),** where the plugin doesn't follow your imports.
 - **For a file with `import.meta.glob` or a `require()` call,** which only Vite can answer. It reads that file, and goes on from there.
 - **For everything that isn't TypeScript.**
 
@@ -201,7 +201,7 @@ On GitHub runners with 4 cores, medians of 7 cold starts, with the runner and th
 - **More cores gain more.** On an M4 Max, where two threads run, the start page's modules of four of these apps were all served 29 to 36% sooner.
 - **Bitwarden paints its spinner later, and its page sooner.** The spinner waits for the stylesheet, which Tailwind makes on the server's thread, and the app's modules now reach that thread earlier.
 - **It takes 8 to 18% more processor time.** A thread loads Angular's compiler again and runs it cold.
-- **Not everywhere.** A machine with fewer than four cores, Windows, `engine: 'wasm'` and the server's side of an app with [`ssr`](server-rendering) work as they did before.
+- **Not everywhere.** A machine with fewer than four cores, `engine: 'wasm'` and the server's side of an app with [`ssr`](server-rendering) work as they did before.
 
 ### Editing a component that an NgModule declares
 
@@ -209,7 +209,7 @@ A component in an NgModule can use everything the module declares and imports, s
 
 Most of those files compile to what they were. So before the plugin invalidates them, it compares what the analyzer knows about each one with what it was compiled from last time. Only the files with a difference that can reach their output are compiled again. A new input, another selector or a renamed output does that. A line that moved, a method's body or a new method doesn't.
 
-Everything is still compiled again when you change the edited component's template, because Angular checks what other templates put into its `<ng-content>` slots. The NgModule's own file always is, and so is any file that last compiled with a warning or an error. This runs with the native engine, and not on Windows yet.
+Everything is still compiled again when you change the edited component's template, because Angular checks what other templates put into its `<ng-content>` slots. The NgModule's own file always is, and so is any file that last compiled with a warning or an error. This runs with the native engine.
 
 Those components also share their lists in memory. The same few thousand declarations used to come back from the analyzer with file after file.
 

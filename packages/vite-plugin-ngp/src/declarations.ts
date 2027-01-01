@@ -1,4 +1,5 @@
 import type {AnalysisResult, ScopeDeclaration} from './ngp-api.js';
+import {fromEngineDeep} from './windows-paths.js';
 
 /** `getMetadataForFile` as the engine numbers it (toolchain/engine/src/scopes.rs). */
 interface NumberedMetadata {
@@ -83,6 +84,11 @@ export class Declarations {
     const answer = ask(this.numbered);
     if (!answer) {
       return null;
+    }
+    if (process.platform === 'win32') {
+      // Before the scopes are put together: they'd be gone through again with every file.
+      fromEngineDeep(answer.added);
+      fromEngineDeep(answer.metadata);
     }
     for (const declaration of answer.added) {
       this.known.push(declaration);
