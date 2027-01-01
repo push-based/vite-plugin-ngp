@@ -1944,9 +1944,6 @@ function compilerPlugin(
       }
       // The event type isn't reliable: macOS's watcher reports some new files as updates, and a
       // file can be gone by the time an update is handled. Whether it can be read decides.
-      if (process.env['NGP_RACE_QUICK'] && type !== 'delete') {
-        await readWritten(file);
-      }
       const content = type === 'delete' ? null : await Promise.resolve().then(read).catch(() => null);
 
       // An edit to a replacement is an edit to the file it replaces. The page reloads: the
@@ -2413,16 +2410,6 @@ async function readWritten(file: string): Promise<string | undefined> {
     return content;
   }
   mark('empty');
-  if (process.env['NGP_RACE_QUICK']) {
-    for (const until = performance.now() + 100; performance.now() < until; ) {
-      await new Promise((resolve) => setTimeout(resolve, 1));
-      const written = await fs.promises.readFile(file, 'utf8').catch(() => undefined);
-      if (written !== '') {
-        return written;
-      }
-    }
-    return content;
-  }
   const mtime = (await fs.promises.stat(file).catch(() => null))?.mtimeMs;
   for (let n = 0; n < 10; n++) {
     await new Promise((resolve) => setTimeout(resolve, 10));

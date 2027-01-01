@@ -44,8 +44,8 @@ if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next))
 /** The ones with `compared` also build incrementally and serve, and those with `serves` only serve. */
 const VARIANTS = {
   analog: {root: args.today, config: 'vite.config.analog.mts', check: false, compared: true},
-  ngp: {root: args.next, options: "typeChecker: 'tsrs', ", compared: true, env: {NGP_RACE: 'off'}},
-  'ngp-quick': {root: args.next, options: "typeChecker: 'tsrs', ", serves: true, env: {NGP_RACE: 'off', NGP_RACE_QUICK: '1'}},
+  ngp: {root: args.next, options: "typeChecker: 'tsrs', ", compared: true, env: {NGP_RACE: 'off', NGP_RACE_OLD: '1'}},
+  'ngp-quick': {root: args.next, options: "typeChecker: 'tsrs', ", serves: true, env: {NGP_RACE: 'off'}},
   'ngp-before': {root: args.next, options: "typeChecker: 'tsrs', ", serves: true, env: {NGP_RACE_BEFORE: '1'}},
   tsgo: {root: args.next, options: "typeCheck: true, ", serves: true, env: {NGP_RACE: 'off'}},
   'tsgo-nice10': {root: args.next, options: "typeCheck: true, ", serves: true, env: {NGP_RACE: 'nice10'}},

@@ -43,7 +43,7 @@ use oxc_parser::Parser;
 use oxc_resolver::FileSystem as _;
 
 use crate::cached_fs::{Asked, CachedFs, Folders};
-use crate::closures::{closure, contexts, has_other_slots, hash, in_parallel, read_slots, seen, slots_of, Graph, Node, Slots};
+use crate::closures::{closure, has_other_slots, hash, in_parallel, read_slots, seen, slots_of, Contexts, Graph, Node, Slots};
 use crate::loads::Loads;
 use crate::outline::outline;
 use crate::record::{self, Linked, Load, Name, Record, Source, Stamp, NONE};
@@ -181,7 +181,7 @@ pub struct Program {
     names: Texts,
     roots: Vec<u32>,
     entry_points: Vec<u32>,
-    contexts: Contexts,
+    closures: Closures,
     /// Set until `complete`: a library's files that an import leads to aren't read.
     is_partial: bool,
     /// When reading it began.
@@ -191,15 +191,16 @@ pub struct Program {
 
 /// What `closures` found, and what edits have made of it since.
 #[derive(Clone, Default)]
-struct Contexts {
+struct Closures {
     /// Of each file's path.
     paths: Vec<u128>,
     /// What others see of each file.
     seen: Vec<u128>,
-    /// Of each file. Empty when all has to be made again.
-    all: Vec<u128>,
+    contexts: Contexts,
     /// The files that others see another way since these were made.
     reshaped: Vec<u32>,
+    /// One of those leads elsewhere, or declares or can be declared where it couldn't.
+    is_regraphed: bool,
     /// Each file's context, and the hash of its text, as they were in the last `closures`.
     before: Vec<(u128, u128)>,
     /// Of every template.
@@ -467,15 +468,15 @@ impl Program {
     /// Each module that isn't a package's, with its closure (closures.rs), and whether the tsconfig's
     /// files lead to it.
     pub fn closures(&mut self) -> Vec<(&str, u128, bool)> {
-        let mut slots = std::mem::take(&mut self.contexts.slots);
+        let mut slots = std::mem::take(&mut self.closures.slots);
         let paths: Vec<_> = self.paths.iter().collect();
         let paths = in_parallel(&paths, |path| hash(path.as_bytes()));
         let nodes: Vec<_> = (0..self.files.len() as u32).map(|id| self.node(id)).collect();
         let found = slots_of(nodes.iter().flat_map(|node| node.templates.iter().flatten()).map(PathBuf::as_path).collect(), &mut slots);
         let seen = in_parallel(&nodes, |node| seen(node, &paths, |template| *found.get(template)?));
-        let all = contexts(&seen, &self.graph());
-        let before = all.iter().zip(&self.files).map(|(&context, file)| (context, file.hash)).collect();
-        self.contexts = Contexts { paths, seen, all, reshaped: Vec::new(), before, slots };
+        let contexts = Contexts::new(&seen, self.graph());
+        let before = contexts.all.iter().zip(&self.files).map(|(&context, file)| (context, file.hash)).collect();
+        self.closures = Closures { paths, seen, contexts, reshaped: Vec::new(), is_regraphed: false, before, slots };
         let all = (0..).zip(self.paths.iter()).zip(self.is_reached());
         all.filter(|((_, path), _)| is_ours(path)).map(|((id, path), reached)| (path, self.closure(id), reached)).collect()
     }
@@ -483,25 +484,27 @@ impl Program {
     /// Those that are another than in the last `closures`. It takes the edits' word for what changed.
     /// None when it takes another look at every file: one came or went, or a template has other slots.
     pub fn changed_closures(&mut self) -> Option<Vec<(&str, u128)>> {
-        if self.contexts.all.is_empty() || self.contexts.all.len() != self.files.len() {
+        if self.closures.contexts.all.is_empty() || self.closures.contexts.all.len() != self.files.len() {
             return None;
         }
-        let reshaped = std::mem::take(&mut self.contexts.reshaped);
-        if !reshaped.is_empty() {
-            for id in reshaped {
-                self.contexts.seen[id as usize] = seen(&self.node(id), &self.contexts.paths, read_slots);
-            }
-            self.contexts.all = contexts(&self.contexts.seen, &self.graph());
+        let reshaped = std::mem::take(&mut self.closures.reshaped);
+        for &id in &reshaped {
+            self.closures.seen[id as usize] = seen(&self.node(id), &self.closures.paths, read_slots);
         }
-        let Contexts { all, before, .. } = &self.contexts;
-        let now = all.iter().zip(&self.files).map(|(&context, file)| (context, file.hash));
+        if std::mem::take(&mut self.closures.is_regraphed) | std::env::var_os("NGP_RACE_OLD").is_some() {
+            self.closures.contexts = Contexts::new(&self.closures.seen, self.graph());
+        } else if !reshaped.is_empty() {
+            self.closures.contexts.follow(&self.closures.seen, &reshaped);
+        }
+        let Closures { contexts, before, .. } = &self.closures;
+        let now = contexts.all.iter().zip(&self.files).map(|(&context, file)| (context, file.hash));
         let changed = (0..).zip(now.zip(before)).filter(|(_, (now, before))| now != *before).map(|(id, _)| id);
         let changed = changed.map(|id| (self.paths.get(id), self.closure(id)));
         Some(changed.filter(|(path, _)| is_ours(path)).collect())
     }
 
     fn closure(&self, id: u32) -> u128 {
-        closure(self.contexts.all[id as usize], self.files[id as usize].hash)
+        closure(self.closures.contexts.all[id as usize], self.files[id as usize].hash)
     }
 
     fn node(&self, id: u32) -> Node<'_> {
@@ -596,8 +599,8 @@ impl Program {
             };
             if !is_read(path) {
                 let is_stylesheet = path.extension().is_some_and(|ending| ["css", "scss", "sass", "less"].iter().any(|&css| ending == css));
-                if !is_stylesheet && has_other_slots(path, &self.contexts.slots) {
-                    self.contexts.all.clear();
+                if !is_stylesheet && has_other_slots(path, &self.closures.slots) {
+                    self.closures.contexts.all.clear();
                 }
                 continue;
             }
@@ -622,15 +625,19 @@ impl Program {
         let known = if appeared.is_empty() && std::env::var_os("NGP_RACE_BEFORE").is_none() { before.iter().map(|(id, file)| (*id, self.targets(*id, file))).collect() } else { Targets::new() };
         self.walk(host.as_ref(), unread, From::Host { known: &known }, &Closed::new(false));
         if appeared.is_empty() {
-            let shape = |file: &File| (file.outline, file.templates.clone(), file.names_ng_module, file.may_be_declared);
-            let is_reshaped = |(id, before): &&(u32, File)| {
-                let now = &self.files[*id as usize];
-                self.links_of(now) != self.links_of(before) || shape(now) != shape(before)
+            let changed = |is_other: &dyn Fn(&File, &File) -> bool| {
+                let changed = before.iter().filter(|(id, before)| is_other(&self.files[*id as usize], before));
+                changed.map(|(id, _)| *id).collect::<Vec<_>>()
             };
-            let reshaped: Vec<_> = before.iter().filter(is_reshaped).map(|(id, _)| *id).collect();
-            self.contexts.reshaped.extend(reshaped);
+            let regraphed = changed(&|now, before| {
+                let marks = |file: &File| (file.names_ng_module, file.may_be_declared);
+                self.links_of(now) != self.links_of(before) || marks(now) != marks(before)
+            });
+            let reshaped = changed(&|now, before| now.outline != before.outline || now.templates != before.templates);
+            self.closures.is_regraphed |= !regraphed.is_empty();
+            self.closures.reshaped.extend(regraphed.into_iter().chain(reshaped));
         } else {
-            self.contexts.all.clear();
+            self.closures.contexts.all.clear();
         }
         let is_same = |(id, before): &(u32, File)| {
             let now = &self.files[*id as usize];
