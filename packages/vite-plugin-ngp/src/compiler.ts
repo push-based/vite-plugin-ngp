@@ -235,13 +235,11 @@ export class NgpCompiler {
    * What each module was last compiled from, and whether that went without diagnostics. Only where
    * a page is served, by an analyzer that takes `analyzeFiles`. See `affected`.
    */
-  private readonly compiledFrom = new Map<string, {metadata: FileMetadata; clean: boolean}>();
-  /** Counts the edits, for `affected` to tell when another came in. */
-  private edits = 0;
+  private readonly compiledFrom = new Map<string, {metadata: FileMetadata; clean: boolean; edit: number; block: string | null | undefined}>();
   /** When an edit last dropped what's known of a file, by `edits`. */
   private readonly droppedAt = new Map<string, number>();
-  /** The type-check blocks the last edit dropped. */
-  private droppedBlocks = new Map<string, string | null>();
+  /** Counts the edits, for `affected` to tell when another came in. */
+  private edits = 0;
   /** See slotsOf. Emptied by every edit: a template's owner isn't always reported with it. */
   private readonly slots = new Map<string, Promise<{tags: string; templates: string[]}>>();
   /** When the analyzer may have begun to read files, by `Date.now()`. */
@@ -255,8 +253,11 @@ export class NgpCompiler {
   private readonly untold = new Set<string>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
-  /** Files with a component that needs an NgModule and had none when it was last compiled. See nowDeclared. */
-  private readonly undeclared = new Set<string>();
+  /**
+   * The metadata, by `stableJson`, of each module that's being compiled, and of each one that was
+   * last compiled with a diagnostic or without all it imports (`isResolved`). See nowDifferent.
+   */
+  private readonly unsettled = new Map<string, string>();
   /**
    * The files each component's inline styles read when they were last compiled, by component file
    * and class name. Only components whose styles read any are listed.
@@ -535,11 +536,13 @@ export class NgpCompiler {
     }
     // Not before: those edits would end them.
     compiler.threads = threads;
-    const {closures, hashFiles, isOlderThan} = analyzer;
-    if (compiler.keeper && !library && closures && hashFiles && isOlderThan) {
+    const {closures, hashFiles, changedSince} = analyzer;
+    // The hashes are of the files on disk, and only a source is hashed as it was replaced.
+    const replacesResource = [...replacements.keys()].some(isResource);
+    if (compiler.keeper && !library && !replacesResource && closures && hashFiles && changedSince) {
       const {size, mtimeMs} = await fs.stat(nativeBindingPath(options.toolchainDir));
       compiler.session = new KeptSession({
-        analyzer: {closures, hashFiles, isOlderThan},
+        analyzer: {closures, hashFiles, changedSince},
         cache: options.cache!,
         key: options.cache!.key([cacheIdentity, 'session', options.analyzerTsconfig, size, mtimeMs, Boolean(options.preprocessInlineStyle)]),
         preprocessInlineStyle: options.preprocessInlineStyle ?? null,
@@ -582,12 +585,19 @@ export class NgpCompiler {
     this.untold.delete(file);
     // An edit to any file undoes that, and at startup a plugin that writes code of its own makes some.
     await this.analyzer.prepareMetadata?.(file).catch(() => {});
+    const startedAt = this.edits;
     const apart = this.compileOnThread(file, code);
     // Until it's compiled: an edit in the meantime has nothing to compare with.
     this.compiledFrom.delete(file);
-    const edit = this.edits;
-    const written = await this.analyzer.getMetadataForFile(file);
-    this.undeclared[isUndeclared(written) ? 'add' : 'delete'](file);
+    let edit: number;
+    let written: FileMetadata;
+    do {
+      edit = this.edits;
+      written = await this.analyzer.getMetadataForFile(file);
+    } while (edit !== this.edits);
+    this.unsettled.set(file, stableJson(written));
+    // With an edit in between, the thread may have compiled it from older metadata than this.
+    const isApartCurrent = edit === startedAt && !this.editing;
     this.session?.settle(file);
     this.blocks?.settle(file);
     const metadata = await this.withCompiledStyles(file, written);
@@ -599,10 +609,10 @@ export class NgpCompiler {
     // Before the compile: ngp reads which components are remote-scoped while it compiles. They follow
     // from other files too, so an entry doesn't have them.
     const scopes = await this.remoteScopes(metadata);
-    const made = hit ? null : await apart;
+    const made = hit || !isApartCurrent ? null : await apart;
     // ngp keeps a file's parsed template for as long as the code is the same. Made of metadata from
     // before an edit that has come in since, it would be there for every later compile.
-    const isOutdated = () => (this.droppedAt.get(file) ?? 0) > edit && this.known.get(file) === code;
+    const isOutdated = () => this.wasDropped(file, edit) && this.known.get(file) === code;
     if (isOutdated()) {
       return this.transform(file, code, readAt);
     }
@@ -613,19 +623,25 @@ export class NgpCompiler {
     if (isOutdated()) {
       this.hybrid.applyInvalidations([], [file]);
     }
+    // With an edit under way, `nowDifferent` has yet to ask about it.
+    if (!result?.diagnostics.length && isResolved(written) && edit === this.edits && !this.editing) {
+      this.unsettled.delete(file);
+    }
     const isCurrent = edit === this.edits && this.known.get(file) === code;
     if (block !== undefined && isCurrent) {
       this.tcbs.set(file, block);
       this.templates.set(file, templateFilesOf(metadata));
     }
-    if (this.keeper && reuses && (!hit || this.session)) {
+    // Edited meanwhile, it may have been compiled from either version, and `dropStale` has been here.
+    const isLasting = !this.wasDropped(file, edit);
+    if (isLasting && this.keeper && reuses && (!hit || this.session)) {
       const output = {result, block: isCurrent ? block : undefined} satisfies SessionOutput;
       this.keeper.add(file, {inputs: {file, code, written, metadata, scopes, isClean: !result?.diagnostics.length, key: hit ? key : null}, at: started, output: hit ? null : output});
-    } else if (!hit && key) {
+    } else if (isLasting && !hit && key) {
       await this.cache!.put(key, {result});
     }
     if (this.analyzer.analyzeFiles && !this.oneShot) {
-      this.compiledFrom.set(file, {metadata: written, clean: !result?.diagnostics.length});
+      this.compiledFrom.set(file, {metadata: written, clean: !result?.diagnostics.length, edit, block: isCurrent ? block : undefined});
     }
     const whole = result && scopes ? {...result, code: result.code + scopes} : result;
     return whole && this.reported(hit ? {...whole, cached: true} : whole, file, metadata);
@@ -667,7 +683,7 @@ export class NgpCompiler {
 
   /** A dev server's, until its first page is there. */
   private threads: StartThreads | null = null;
-  /** Whether the analyzer has an edit that the threads haven't heard of. */
+  /** Whether the analyzer has an edit, or is given one, that `dropStale` hasn't heard of. */
   private editing = false;
   /** Once the first page is there, by the time the server has been quiet for a while. */
   private retiring: Promise<void> | null = null;
@@ -774,7 +790,7 @@ export class NgpCompiler {
     if ((await this.cacheKey(file, this.known.get(file)!, await this.withCompiledStyles(file, written))) !== key) {
       return false;
     }
-    this.compiledFrom.set(file, {metadata: written, clean: true});
+    this.compiledFrom.set(file, {metadata: written, clean: true, edit: this.edits, block: this.tcbs.get(file)});
     return true;
   }
 
@@ -1245,6 +1261,7 @@ export class NgpCompiler {
     this.endThreads();
     this.edited.set(file, performance.now());
     return this.enqueue(async () => {
+      this.editing = true;
       this.known.delete(file);
       const invalidated = await this.analyzer.invalidateFiles([{filePath: file, updateType: FileUpdateType.Deleted}]);
       const importers = invalidated.map(vitePath).filter((f) => f !== file);
@@ -1260,19 +1277,19 @@ export class NgpCompiler {
     return file.endsWith('.ts') ? [...new Set([...stale, ...this.untold])] : stale;
   }
 
-  /** `dropStale`, for what the analyzer doesn't report too: modules it never saw, and `nowDeclared`. */
+  /** `dropStale`, for what the analyzer doesn't report too: modules it never saw, and `nowDifferent`. */
   private async dropChanged(file: string, invalidated: string[]): Promise<string[]> {
     const {session} = this;
-    session?.edited();
+    session?.edited(file);
     // `dropStale` does both, but a compile under way has to know before anything is analyzed.
     this.edits++;
     this.slots.clear();
-    const declared = await this.nowDeclared();
+    const different = await this.nowDifferent();
     if (!session) {
-      return this.dropStale(file, [...invalidated, ...declared]);
+      return this.dropStale(file, [...invalidated, ...different]);
     }
     const reported = invalidated.filter((f) => !session.isServed(vitePath(f)));
-    return this.dropStale(file, [...reported, ...declared, ...(await this.recheck(file)), ...(await this.blocks!.changedBy(file))]);
+    return this.dropStale(file, [...reported, ...different, ...(await this.recheck(file)), ...(await this.blocks!.changedBy(file))]);
   }
 
   /**
@@ -1302,23 +1319,22 @@ export class NgpCompiler {
   }
 
   /**
-   * The files among `undeclared` whose components have their NgModule since the last edit.
+   * The files among `unsettled` whose metadata is something else since the last edit.
    *
    * The analyzer finds no NgModule for any component of one that it can't read in full: with a class
-   * in its `declarations` that isn't exported, say, or a syntax error, as there is while you type.
-   * When that's repaired it gives each component its NgModule, but it doesn't report their files. So
-   * the page kept them as they were, without a scope and with an error for each element in it.
+   * in its `declarations` that isn't exported, say, or a syntax error, as there is while you type. A
+   * standalone component that imports such a module gets nothing from it either. When that's repaired
+   * it gives each component its scope, but it doesn't report their files. So the page kept them as
+   * they were, with an error for each element in the scope.
    */
-  private async nowDeclared(): Promise<string[]> {
-    const declared: string[] = [];
-    for (const file of this.undeclared) {
+  private async nowDifferent(): Promise<string[]> {
+    const ask = async ([file, before]: [string, string]) => {
       // One it can't analyze stays as it is. Its own edit reports it.
+      await this.analyzer.prepareMetadata?.(file).catch(() => {});
       const metadata = await this.analyzer.getMetadataForFile(file).catch(() => null);
-      if (metadata && !isUndeclared(metadata)) {
-        declared.push(file);
-      }
-    }
-    return declared;
+      return metadata && stableJson(metadata) !== before ? [file] : [];
+    };
+    return (await Promise.all([...this.unsettled].map(ask))).flat();
   }
 
   /**
@@ -1331,6 +1347,11 @@ export class NgpCompiler {
       return false;
     }
     return (await fs.readFile(file, 'utf8').catch(() => undefined)) !== code;
+  }
+
+  /** Whether an edit has dropped what's known of `file` since `edit`, by `edits`. */
+  private wasDropped(file: string, edit: number): boolean {
+    return (this.droppedAt.get(file) ?? 0) > edit;
   }
 
   /** Runs analyzer updates one at a time, in call order. */
@@ -1351,17 +1372,12 @@ export class NgpCompiler {
     const stale = invalidated.filter((f) => f.endsWith('.ts')).map(vitePath);
     const dropped = [...stale, file];
     this.edits++;
-    this.droppedBlocks = new Map();
     this.hybrid.applyInvalidations([], dropped);
     this.typeCheckHybrid.applyInvalidations([], dropped);
     this.threads?.drop(dropped);
     this.editing = false;
     for (const f of dropped) {
       this.droppedAt.set(f, this.edits);
-      const block = this.tcbs.get(f);
-      if (block !== undefined) {
-        this.droppedBlocks.set(f, block);
-      }
       this.tcbs.delete(f);
       this.blocks?.settle(f);
       this.compiled.delete(f);
@@ -1418,7 +1434,8 @@ export class NgpCompiler {
         return stale;
       }
       for (const f of unchanged) {
-        const block = this.droppedBlocks.get(f);
+        // Made from the metadata that's the same again, not from what an edit in between left.
+        const {block} = this.compiledFrom.get(f)!;
         if (block !== undefined && !this.tcbs.has(f)) {
           this.tcbs.set(f, block);
         }
@@ -1468,6 +1485,10 @@ export class NgpCompiler {
         tcb = await this.typeCheckBlock(file);
         if (edit === this.edits) {
           this.tcbs.set(file, tcb);
+          const from = this.compiledFrom.get(file);
+          if (from && from.block === undefined && !this.wasDropped(file, from.edit)) {
+            from.block = tcb;
+          }
         }
       }
       if (tcb) {
@@ -1744,8 +1765,14 @@ function templatesOf(metadata: FileMetadata): string {
   return JSON.stringify(metadata?.classes.map(({component}) => component && [component.template, component.templateUrl?.resolvedPath]));
 }
 
-function isUndeclared(metadata: FileMetadata): boolean {
-  return metadata?.classes.some(({component}) => component?.standalone === false && !component.declaringNgModule) ?? false;
+/** Whether a replaced file is a template or a stylesheet, and not a module or data. */
+export function isResource(file: string): boolean {
+  return !/\.(?:[cm]?[jt]sx?|json)$/.test(file);
+}
+
+/** Whether ngp found the NgModule of each component that needs one, and could read what each imports. */
+function isResolved(metadata: FileMetadata): boolean {
+  return !metadata?.classes.some(({component}) => component && (component.isPoisoned || (component.standalone === false && !component.declaringNgModule)));
 }
 
 /** Whether `file` was written since `time`, by `Date.now()`. */

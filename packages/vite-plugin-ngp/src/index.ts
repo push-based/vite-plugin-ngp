@@ -33,7 +33,7 @@ import {dependencyScanPlugin} from './dependency-scan.js';
 import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
 import {AheadProgram, ANGULAR_CODE, BuildCompiler, type ProgramCompiler, type SharedProgram} from './build-ahead.js';
 import {CompilePool} from './compile-pool.js';
-import {NgpCompiler, withoutLocation, type CompilerOptions, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
+import {isResource, NgpCompiler, withoutLocation, type CompilerOptions, type ComponentStyle, type HmrUpdate, type InlineStylePreprocessor, type TransformResult} from './compiler.js';
 import {
   loadPendingUpdates,
   PENDING_EVENT,
@@ -794,7 +794,8 @@ function compilerPlugin(
   function startProgram(users: number): AheadProgram {
     return new AheadProgram({
       open: openProgram,
-      ...(cache && entries.length > 0 ? {kept: () => openKept(cache!)} : {}),
+      // The program's hashes don't follow a replaced template or stylesheet.
+      ...(cache && entries.length > 0 && ![...replacements.byFile.keys()].some(isResource) ? {kept: () => openKept(cache!)} : {}),
       openFew: async (kept) => NgpCompiler.create({...(await compilerOptions('server', {cache: cache ?? undefined})), program: kept.program ?? undefined}),
       read: (file) => fs.promises.readFile(replacements.byFile.get(file) ?? file, 'utf8'),
       // The styles plugin does this for every other build. Here both bundles get it done once, and
