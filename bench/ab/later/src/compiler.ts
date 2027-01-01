@@ -346,7 +346,11 @@ export class NgpCompiler {
       options.program ??
       (options.programRecord && options.engine === 'native' && process.platform !== 'win32'
         ? // Only what `KeptSession` is made for asks for the closures.
-          readProgram(nativeBindingPath(options.toolchainDir), options.analyzerTsconfig, options.programRecord, Boolean(options.cache && options.activity && !options.library))
+          readProgram(nativeBindingPath(options.toolchainDir), options.analyzerTsconfig, options.programRecord, {
+            needsClosures: Boolean(options.cache && options.activity && !options.library),
+            // `open` tells the analyzer about each replacement as an edit.
+            isEdited: Boolean(options.fileReplacements?.size),
+          })
         : null);
     try {
       return await NgpCompiler.open(options, program, started);

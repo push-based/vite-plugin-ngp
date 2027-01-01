@@ -1,4 +1,3 @@
-import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {Declarations, type DeclarationsEngine, type HashedMetadata} from './declarations.js';
 import type {AnalysisResult, Analyzer, Closures as Hashes, FileUpdateType, ScannedImport} from './ngp-api.js';
@@ -27,8 +26,8 @@ interface ProgramFiles {
    * another look at every file: one came or went, or a template has other `<ng-content>` tags.
    */
   changedClosures?(): Promise<Pick<Closures, 'files' | 'hashes'> | null>;
-  /** The program's files that have changed since then, in milliseconds since 1970. Null when it can't be read. */
-  changedSince?(time: number): Promise<string[] | null>;
+  /** Whether no file of the program has changed since then, in milliseconds since 1970. */
+  isOlderThan?(time: number): Promise<boolean>;
   close(): void;
 }
 
@@ -65,12 +64,6 @@ function hashesOf({files, hashes}: Pick<Closures, 'files' | 'hashes'>): Map<stri
   return new Map(files.map((file, i) => [file, nthHash(hashes, i)]));
 }
 
-/** Null when the program can't be read. */
-async function closuresOf(program: ProgramFiles): Promise<Map<string, string> | null> {
-  const found = await program.closures!([], []);
-  return found && hashesOf(found);
-}
-
 /** What `first` has of each file, else `then`. */
 function lookUp(first: Map<string, string>, then: Map<string, string>): Hashes {
   const get = (file: string) => {
@@ -84,10 +77,8 @@ function lookUp(first: Map<string, string>, then: Map<string, string>): Hashes {
 export interface ReadingProgram {
   binding: Engine & Required<Pick<Engine, 'ProgramFiles'>>;
   files: ProgramFiles;
-  /** Resolves to its entry points. Never rejects: a program that can't be read has none to give. */
-  read: Promise<string[] | null>;
-  /** The closures as they were then, if they're needed. */
-  closures: Promise<Map<string, string> | null> | null;
+  /** Never rejects: a program that can't be read has no entry points to give. */
+  read: Promise<void>;
 }
 
 /**
@@ -96,30 +87,14 @@ export interface ReadingProgram {
  *
  * `record` is a file that keeps what was read, so the next start only looks at what changed since.
  * Null when the engine has no `ProgramFiles`: one built by an older toolchain.
- *
- * With `needsClosures` the engine goes on with those when an earlier start left a record. They too
- * take nothing but the program, and the first module of a restarted server waits for them. In a first
- * start nothing does, and the page's own work would share the processors with them.
  */
-export function readProgram(nativeBinding: string, tsconfig: string, record: string, needsClosures = false): ReadingProgram | null {
+export function readProgram(nativeBinding: string, tsconfig: string, record: string): ReadingProgram | null {
   const binding = createRequire(import.meta.url)(nativeBinding) as Engine;
   if (!binding.ProgramFiles) {
     return null;
   }
-  const isRestart = existsSync(record);
   const files = new binding.ProgramFiles(tsconfig, record);
-  // Asked for before the closures are, which hold the program while they're made: this call would
-  // keep Node's thread waiting for them.
-  const read = files.read().then(
-    () => files.entryPoints(),
-    () => (files.close(), null),
-  );
-  return {
-    binding: binding as ReadingProgram['binding'],
-    files,
-    read,
-    closures: needsClosures && isRestart && files.closures ? read.then(() => closuresOf(files)).catch(() => null) : null,
-  };
+  return {binding: binding as ReadingProgram['binding'], files, read: files.read().catch(() => files.close())};
 }
 
 /**
@@ -228,14 +203,15 @@ const FILES_AT_ONCE = 10;
  *
  * Resolves the analyzer's questions as before, entry points and all, when the program can't be read.
  */
-export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, read, closures: first}: ReadingProgram, options: Record<string, unknown> = {}): Analyzer {
+export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, read}: ReadingProgram, options: Record<string, unknown> = {}): Analyzer {
   /** What each file's metadata is, as far as it's made, until the next edit: that can change any file's. */
   const prepared = new Map<string, {hashed: HashedMetadata} | {answer: AnalysisResult}>();
   /** What the engine's threads are asked for. Many modules use the same few files, at the same time. */
   const asking = new Map<string, Promise<void>>();
   /** Makes the current entry points the analyzer's, at once. Resolves to the files that makes stale. */
-  const setEntryPoints = async (files = program.entryPoints()): Promise<string[]> => {
+  const setEntryPoints = async (): Promise<string[]> => {
     prepared.clear();
+    const files = program.entryPoints();
     return files ? analyzer.setEntryPoints(files) : [];
   };
   // Closed, it has no entry points to give, and the analyzer keeps the tsconfig's.
@@ -248,7 +224,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
   };
   const threads = new Threads();
   /** The last closures of the whole program. */
-  let closures = first ?? Promise.resolve(null);
+  let closures: Promise<Map<string, string> | null> = Promise.resolve(null);
   // ngp's class around the engine's `Analyzer`, which it keeps in a field that's private to its types.
   const engine = (analyzer as {analyzer?: object}).analyzer;
   const isShared = binding.SharedAnalyzer !== undefined && engine instanceof binding.SharedAnalyzer;
@@ -299,13 +275,13 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       }
       await request;
     },
-    ...(binding.hashFiles && program.closures && program.changedSince
+    ...(binding.hashFiles && program.closures && program.isOlderThan
       ? {
           async closures(isThorough = false) {
             await ready;
             const changed = isThorough ? null : await program.changedClosures?.();
             if (!changed) {
-              closures = closuresOf(program);
+              closures = program.closures!([], []).then((found) => found && hashesOf(found));
             }
             const all = await closures;
             return all && lookUp(changed ? hashesOf(changed) : new Map(), all);
@@ -314,10 +290,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
             const hashes = files.length > 0 ? await binding.hashFiles!(files, unlessSince) : Buffer.alloc(0);
             return hashes && files.map((_, i) => nthHash(hashes, i));
           },
-          async changedSince(time: number) {
-            await ready;
-            return program.changedSince!(time);
-          },
+          isOlderThan: (time: number) => program.isOlderThan!(time),
         }
       : {}),
     async getMetadataForFile(file) {

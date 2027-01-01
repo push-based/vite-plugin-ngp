@@ -1,4 +1,3 @@
-import {pageModulesPlugin} from './page-modules.js';
 import {createHash} from 'node:crypto';
 import {EventEmitter, once} from 'node:events';
 import * as fs from 'node:fs';
@@ -447,7 +446,6 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     ...(assets ? [assets] : []),
     stylesPlugin(compiler.api),
     stylesheetImportsPlugin(compiler.api),
-    pageModulesPlugin(compiler.api.linkStyles),
     linkerPlugin(compiler.api, jitCompat),
     ...optimizerPlugin(compiler.api),
     ...(polyfills.length > 0 ? [polyfillsPlugin(polyfills, () => compiler.api.entries())] : []),
