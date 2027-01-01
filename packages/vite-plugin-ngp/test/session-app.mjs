@@ -20,7 +20,8 @@ export const component = (name, more, body = '', imports = '') =>
 export const APP = {
   'src/main.ts': `import {Shell} from './shell';\nexport const app = Shell;\n`,
   'src/shell.ts': component('Shell', `imports: [ListModule, Card], templateUrl: './shell.html'`, '', `import {Card} from './card';\nimport {ListModule} from './list.module';\n`),
-  'src/shell.html': `<x-card [size]="1">@if (true) {<b>in</b>}</x-card><x-list />\n`,
+  // With a warning, which follows from the slot in another component's template.
+  'src/shell.html': `<x-card [size]="1">@if (true) {<b>in</b><b>to</b>}</x-card><x-list />\n`,
   // Standalone, with a slot, and a style that reads another file.
   'src/card.ts': component('Card', `templateUrl: './card.html', styles: ['@use palette;']`, ` @Input() size = 0; `),
   'src/card.html': `<i>{{ size }}</i><ng-content select="b" />\n`,
@@ -64,15 +65,17 @@ export const openServer = async () => {
 export class Page {
   modules = new Map();
 
-  constructor(compiler, isPart = false) {
+  /** `plugin` is what another Vite plugin makes of a module before ngp has it. */
+  constructor(compiler, isPart = false, plugin = (file, code) => code) {
     this.compiler = compiler;
     this.isPart = isPart;
+    this.plugin = plugin;
   }
 
   async load(files = MODULES.filter((file) => fs.existsSync(at(file)))) {
     await Promise.all(
       files.map(async (file) => {
-        const result = await this.compiler.transform(at(file), fs.readFileSync(at(file), 'utf8'));
+        const result = await this.compiler.transform(at(file), this.plugin(file, fs.readFileSync(at(file), 'utf8')));
         const {cached, ...rest} = result ?? {};
         this.modules.set(file, rest);
       }),
@@ -119,8 +122,8 @@ export class Page {
 export const servedAsKept = ({session}) => [...session.served].map((file) => path.relative(root, file)).sort();
 
 /** Runs a server until it has kept its page. */
-export async function keep(compiler, files) {
-  const page = await new Page(compiler).load(files);
+export async function keep(compiler, files, plugin) {
+  const page = await new Page(compiler, false, plugin).load(files);
   const {keeper} = compiler;
   for (let i = 0; i < 200 && keeper.running; i++) {
     await sleep(100);

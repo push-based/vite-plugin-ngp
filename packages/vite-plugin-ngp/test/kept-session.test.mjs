@@ -86,6 +86,52 @@ for (const [name, {file, edit, changes}] of Object.entries(EDITS)) {
   });
 }
 
+test('a module with a warning is served as it was, unless the template the warning follows from changed', {skip}, async () => {
+  const warnings = (page) => page.modules.get('src/shell.ts').diagnostics.map(({code}) => code);
+  const compiler = await openServer();
+  try {
+    const page = await new Page(compiler).load();
+    assert.ok(servedAsKept(compiler).includes('src/shell.ts'));
+    assert.deepEqual(warnings(page), [8011, 8011]);
+    // Nothing that the warning is made of, but the warning could name a place in it.
+    assert.ok((await page.edit('src/card.ts', `// one\n${APP['src/card.ts']}`)).includes('src/shell.ts'));
+    await page.isFresh();
+  } finally {
+    compiler.close();
+    restoreApp();
+  }
+  save('src/card.html', APP['src/card.html'].replace(' select="b"', ''));
+  const next = await openServer();
+  try {
+    const page = await new Page(next).load();
+    assert.ok(!servedAsKept(next).includes('src/shell.ts'));
+    assert.deepEqual(warnings(page), []);
+    await page.isFresh();
+  } finally {
+    next.close();
+    restoreApp();
+  }
+});
+
+test('a module with an error is compiled again by the next server', {skip}, async () => {
+  save('src/card.html', `${APP['src/card.html']}<x-none />`);
+  // Or it isn't kept for being as young as the server.
+  await sleep(200);
+  const compiler = await openServer();
+  await keep(compiler);
+  compiler.close();
+  const next = await openServer();
+  try {
+    const page = await new Page(next).load();
+    assert.ok(!servedAsKept(next).includes('src/card.ts'));
+    assert.deepEqual(page.modules.get('src/card.ts').diagnostics.map(({code}) => code), [8001]);
+    await page.isFresh();
+  } finally {
+    next.close();
+    restoreApp();
+  }
+});
+
 test('an edit made before the page asks for anything', {skip}, async () => {
   const compiler = await openServer();
   try {
@@ -168,6 +214,88 @@ test('a first server keeps its page although a plugin changes the first module',
     assert.deepEqual(MODULES.filter((file) => !served.includes(file) && file !== 'src/main.ts'), []);
   } finally {
     next.close();
+  }
+});
+
+test('modules that another plugin changes are kept, and so are those that import them', {skip}, async () => {
+  const kept = {cache: new OutputCache(at('plugin-cache'), 'test'), setup: 'one'};
+  const shout = (mark) => (file, code) => (file === 'src/title.ts' ? code.replace("'!'", `'${mark}'`) : code);
+  const isFresh = async (page) => {
+    const fresh = await open();
+    try {
+      // First of all what others read from it, as the plugin made it.
+      await fresh.update(at('src/title.ts'), page.plugin('src/title.ts', fs.readFileSync(at('src/title.ts'), 'utf8')), 'watcher');
+      assert.deepEqual(await page.contents(), await (await new Page(fresh, false, page.plugin).load()).contents());
+    } finally {
+      fresh.close();
+    }
+  };
+  const start = (options) => open({...kept, ...options, activity: new ServerActivity(1000)});
+  /** Serves the page with and without what was kept, and returns the modules that are served as they were. */
+  const serve = async (mark, options, then = async () => {}) => {
+    const compiler = await start(options);
+    try {
+      const page = await new Page(compiler, false, shout(mark)).load();
+      const served = servedAsKept(compiler);
+      await then(page);
+      await isFresh(page);
+      return served;
+    } finally {
+      compiler.close();
+    }
+  };
+  const fill = async (mark) => {
+    for (let i = 0; i < 2; i++) {
+      const compiler = await start();
+      await keep(compiler, undefined, shout(mark));
+      compiler.close();
+    }
+  };
+  await sleep(200);
+  try {
+    await fill('?');
+    assert.deepEqual(await serve('?'), MODULES.toSorted());
+    await serve('?', {}, (page) => page.edit('src/word.ts', APP['src/word.ts'].replace('hello', 'bye')));
+    restoreApp();
+
+    // Without the plugin, or with another version of it, nothing it made is assumed.
+    for (const mark of ['!', '#']) {
+      const served = await serve(mark, {setup: 'two'});
+      assert.ok(!served.includes('src/title.ts') && !served.includes('src/item.ts'), served.join());
+    }
+
+    // The plugin makes something else of it, for a reason the setup doesn't show. What imports it
+    // may have been served by then, and is compiled again when it's next asked for.
+    const changed = await start();
+    try {
+      const page = await new Page(changed, false, shout('#')).load();
+      await page.load();
+      await isFresh(page);
+      assert.match(page.modules.get('src/item.ts').code, /hello#/);
+    } finally {
+      changed.close();
+    }
+
+    // The file changed while no server ran.
+    save('src/title.ts', APP['src/title.ts'].replace('WORD', 'WORD.length'));
+    const served = await serve('?');
+    assert.ok(!served.includes('src/title.ts') && !served.includes('src/item.ts'), served.join());
+    // And the page doesn't ask for it, so the plugin never says what it makes of it now.
+    const compiler = await start();
+    try {
+      const page = await new Page(compiler, true).load(['src/item.ts']);
+      const fresh = await open();
+      try {
+        assert.equal(page.modules.get('src/item.ts').code, (await new Page(fresh, true).load(['src/item.ts'])).modules.get('src/item.ts').code);
+      } finally {
+        fresh.close();
+      }
+    } finally {
+      compiler.close();
+    }
+  } finally {
+    restoreApp();
+    fs.rmSync(at('plugin-cache'), {recursive: true});
   }
 });
 

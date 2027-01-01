@@ -16,7 +16,7 @@
 //   --tune   not the comparison: race the number of compile threads
 // The first runner (--offset 0) builds under Node's CPU profiler instead.
 //   --edits  how often the dev server's page is edited in each way, 0 to leave the dev server out
-// The plugin in this branch has the optimizations of perf/optimizations up to d6ba110f, which also feeds the engine of full-send.
+// The plugin in this branch has the optimizations of perf/optimizations up to dd79ca49, which also feeds the engine of full-send.
 import {execFileSync, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';

@@ -10,6 +10,7 @@
 // the hashes are made again, which takes milliseconds, and the compiler analyzes the modules whose
 // hash is another: see `recheck` in compiler.ts.
 
+import * as fs from 'node:fs/promises';
 import type {InlineStylePreprocessor, TransformResult} from './compiler.js';
 import {contentHash, type KeptOutput} from './kept-program.js';
 import type {Analyzer, Closures} from './ngp-api.js';
@@ -33,6 +34,8 @@ export interface KeptModule {
   components: [className: string, owner: string | null][];
   /** It has an NgModule. What follows from that isn't all in its key. */
   hasNgModule: boolean;
+  /** ngp warns about it. A warning can name a place in another file, and that isn't in its key. */
+  hasWarning: boolean;
 }
 
 /** An entry of the output cache that a dev server wrote. */
@@ -43,6 +46,14 @@ export interface SessionOutput {
 
 interface Manifest {
   modules: KeptModule[];
+}
+
+/** A module whose code isn't what its file says: another plugin changed it before ngp saw it. */
+export interface RewrittenModule {
+  file: string;
+  /** `contentHash` of the file. */
+  source: string;
+  code: string;
 }
 
 export interface TakenModule {
@@ -57,6 +68,8 @@ export interface KeptSessionOptions {
   cache: OutputCache;
   /** The manifest's. It holds every option an output follows from. */
   key: string;
+  /** `RewrittenModule`s. */
+  rewrittenKey: string;
   preprocessInlineStyle: InlineStylePreprocessor | null;
   /** Before the program was read, by `Date.now()`. */
   started: number;
@@ -101,6 +114,16 @@ export class KeptSession {
     for (const module of await this.read()) {
       this.modules.set(module.file, module);
     }
+  }
+
+  /**
+   * What other plugins made of the app's modules for the last server, of those whose file is the same.
+   * They'll most likely do it again, and every module that imports one was compiled from that.
+   */
+  static async rewritten(cache: OutputCache, key: string): Promise<RewrittenModule[]> {
+    const modules = (await cache.get<RewrittenModule[]>(key)) ?? [];
+    const sources = await Promise.all(modules.map(({file}) => fs.readFile(file, 'utf8').catch(() => null)));
+    return modules.filter(({source}, i) => sources[i] !== null && contentHash(sources[i]!) === source);
   }
 
   /** Of each of the app's modules, as it is now. */
@@ -232,9 +255,13 @@ export class KeptSession {
     }
   }
 
-  /** Writes what the next server can use. */
-  async save(): Promise<void> {
-    if (this.noted.size === 0 || !(await this.isTrusted())) {
+  /** Writes what the next server can use. `rewritten` has the code of each such module, or null. */
+  async save(rewritten: Map<string, string | null>): Promise<void> {
+    if (!(await this.isTrusted())) {
+      return;
+    }
+    await this.saveRewritten(rewritten);
+    if (this.noted.size === 0) {
       return;
     }
     const {noted} = this;
@@ -249,5 +276,22 @@ export class KeptSession {
     const [others, atStart] = await Promise.all([this.read(), this.atStart]);
     const modules = [...new Map([...others, ...this.modules.values()].map((module) => [module.file, module])).values()];
     await this.options.cache.put(this.options.key, {modules: modules.filter(({file}) => atStart?.has(file))} satisfies Manifest);
+  }
+
+  private async saveRewritten(rewritten: Map<string, string | null>): Promise<void> {
+    if (rewritten.size === 0) {
+      return;
+    }
+    const {cache, rewrittenKey} = this.options;
+    const modules: RewrittenModule[] = [];
+    for (const [file, code] of rewritten) {
+      const source = code === null ? null : await fs.readFile(file, 'utf8').catch(() => null);
+      if (source !== null && source !== code) {
+        modules.push({file, source: contentHash(source), code: code!});
+      }
+    }
+    // Those of another page are still what they were.
+    const others = ((await cache.get<RewrittenModule[]>(rewrittenKey)) ?? []).filter(({file}) => !rewritten.has(file));
+    await cache.put(rewrittenKey, [...others, ...modules]);
   }
 }

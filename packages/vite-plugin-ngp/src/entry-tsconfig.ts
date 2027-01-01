@@ -115,17 +115,29 @@ async function writeTsconfig(outDir: string, kind: string, content: object): Pro
   // it after every update.
   const hash = createHash('sha256').update(json).digest('hex').slice(0, 8);
   const file = path.join(outDir, `tsconfig.${kind}.${hash}.json`);
-  // One from an earlier run stays as it is: what the engine recorded then holds only while the
-  // tsconfigs it read are the same files (toolchain/engine/src/record.rs).
-  if ((await fs.readFile(file, 'utf8').catch(() => null)) === json) {
-    return file;
-  }
   await fs.mkdir(outDir, {recursive: true});
   // A name of its own for every write. The browser's and the server's compiler are created at
   // the same time in a dev server that renders pages, with the same entries: named by process
   // alone, both wrote one partial file, and the second to move it found it gone.
   const partial = `${file}.${randomUUID()}.tmp`;
-  await fs.writeFile(partial, json);
-  await fs.rename(partial, file);
-  return file;
+  // Windows refuses to replace a file while another compiler moves the same one into place or reads
+  // it. What's there is then what this one has to write, or is about to be.
+  // One from an earlier run stays as it is too: what the engine recorded then holds only while the
+  // tsconfigs it read are the same files (toolchain/engine/src/record.rs).
+  for (let tries = 0; ; tries++) {
+    if ((await fs.readFile(file, 'utf8').catch(() => null)) === json) {
+      await fs.rm(partial, {force: true});
+      return file;
+    }
+    try {
+      await fs.writeFile(partial, json);
+      await fs.rename(partial, file);
+      return file;
+    } catch (error) {
+      if (tries === 20 || !['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
 }

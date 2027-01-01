@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
@@ -85,6 +86,40 @@ test('two writers of the same tsconfig at once both get it', async () => {
   assert.equal(new Set(files).size, 1, 'one file, named by its content');
   assert.deepEqual(JSON.parse(await fs.readFile(files[0], 'utf8')).files, options.entries);
   assert.deepEqual(await fs.readdir(outDir), [path.basename(files[0])], 'no partial file is left behind');
+});
+
+test('a tsconfig that Windows won’t let two compilers write at once is there for both', async (t) => {
+  const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-'));
+  const {rename} = fs;
+  const write = (entry) => writeEntryTsconfig({tsconfig: path.join(playground, 'tsconfig.app.json'), entries: [entry], outDir});
+  const refuse = (code) => Object.assign(new Error(code), {code});
+  let calls = 0;
+  const mocked = (implementation) => {
+    t.mock.method(fs.default, 'rename', implementation);
+    syncBuiltinESMExports();
+  };
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+
+  // The other compiler is reading the file, and lets go of it.
+  mocked((from, to) => (++calls < 3 ? Promise.reject(refuse('EPERM')) : rename(from, to)));
+  const first = await write('/app/main.ts');
+  assert.equal(calls, 3);
+  assert.deepEqual(JSON.parse(await fs.readFile(first, 'utf8')).files, ['/app/main.ts']);
+
+  // The other compiler gets there first.
+  mocked(async (from, to) => {
+    await fs.copyFile(from, to);
+    throw refuse('EPERM');
+  });
+  const second = await write('/app/other.ts');
+  assert.deepEqual(JSON.parse(await fs.readFile(second, 'utf8')).files, ['/app/other.ts']);
+  assert.deepEqual((await fs.readdir(outDir)).sort(), [first, second].map((file) => path.basename(file)).sort(), 'no partial file is left');
+
+  mocked(() => Promise.reject(refuse('ENOSPC')));
+  await assert.rejects(write('/app/third.ts'), {code: 'ENOSPC'});
 });
 
 test('a tsconfig that says the same is left as it is, and a damaged one is replaced', async () => {
