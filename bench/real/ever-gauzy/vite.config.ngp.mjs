@@ -161,7 +161,6 @@ export default defineConfig(({mode}) => ({
         mode === 'production'
           ? [{replace: 'packages/ui-config/src/lib/environments/environment.ts', with: 'packages/ui-config/src/lib/environments/environment.prod.ts'}]
           : [],
-      hmr: false,
       budgets: [
         {type: 'initial', maximumWarning: '100mb', maximumError: '150mb'},
         {type: 'anyComponentStyle', maximumWarning: '1000kb', maximumError: '2000kb'},
