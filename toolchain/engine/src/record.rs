@@ -30,7 +30,7 @@
 //!   their places in the sources.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
@@ -40,8 +40,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ng_analyze::physical_fs::{NativeFs, PhysicalFs};
 use oxc_resolver::FileMetadata;
 
+use crate::closures::hash;
+
 /// Ends in a number that goes up when the layout, what an entry says, or how it's found changes.
-const MAGIC: &[u8] = b"ngp-program-4\n";
+const MAGIC: &[u8] = b"ngp-program-6\n";
 
 /// In place of a source an import leads to.
 pub const NONE: u32 = u32::MAX;
@@ -389,7 +391,7 @@ impl Record {
     }
 
     /// Whether a folder with these entries has the same answer to every name in `asked`.
-    fn answers_as(&self, listing: Listing, asked: &[u8], entries: &HashMap<OsString, Kind>) -> Option<bool> {
+    fn answers_as(&self, listing: Listing, asked: &[u8], entries: &foldhash::HashMap<OsString, Kind>) -> Option<bool> {
         // As `Folder::lacks`: another name could be meant by one that isn't there.
         let is_plain = entries.keys().all(|name| name.is_ascii());
         let similar: HashSet<_> = entries.keys().map(|name| name.to_ascii_lowercase()).collect();
@@ -420,8 +422,8 @@ pub struct Linked {
     pub templates: Vec<Box<str>>,
 }
 
-pub fn list_folder(path: &Path) -> std::io::Result<HashMap<OsString, Kind>> {
-    let mut entries = HashMap::new();
+pub fn list_folder(path: &Path) -> std::io::Result<foldhash::HashMap<OsString, Kind>> {
+    let mut entries = foldhash::HashMap::default();
     for entry in std::fs::read_dir(path)? {
         let entry = entry?;
         let kind = entry.file_type()?;
@@ -446,11 +448,14 @@ pub enum Ask {
     LinkTarget,
     /// Of a file that isn't one of the program's: a tsconfig or a package.json.
     Content,
+    /// The same for one that was written just before, whose stamp can't be kept: its text tells. The
+    /// plugin writes the tsconfig it has the program read from right before the first read.
+    Text,
 }
 
 impl Ask {
     fn from_byte(byte: u8) -> Option<Self> {
-        [Self::Metadata, Self::LinkMetadata, Self::RealPath, Self::LinkTarget, Self::Content]
+        [Self::Metadata, Self::LinkMetadata, Self::RealPath, Self::LinkTarget, Self::Content, Self::Text]
             .into_iter()
             .find(|ask| *ask as u8 == byte)
     }
@@ -462,6 +467,7 @@ impl Ask {
             Self::RealPath => path_answer(&NativeFs.canonicalize(path)),
             Self::LinkTarget => path_answer(&NativeFs.read_link(path)),
             Self::Content => content_answer(Stamp::of(path)),
+            Self::Text => text_answer(&NativeFs.read(path)),
         }
     }
 }
@@ -479,9 +485,13 @@ pub fn content_answer(stamp: Option<Stamp>) -> Vec<u8> {
     stamp.map_or_else(Vec::new, Stamp::to_bytes)
 }
 
-/// The answer for a content whose stamp can't be kept.
-pub fn unknown_content() -> Vec<u8> {
-    Stamp::UNKNOWN.to_bytes()
+pub fn text_answer<T: AsRef<[u8]>>(found: &std::io::Result<T>) -> Vec<u8> {
+    found.as_ref().map_or_else(|_| Vec::new(), |text| hash(text.as_ref()).to_le_bytes().to_vec())
+}
+
+/// For a question that got two answers while the program was read. No question has it.
+pub fn no_answer() -> Vec<u8> {
+    vec![0]
 }
 
 fn kind(byte: &[u8]) -> Option<Kind> {
@@ -490,7 +500,7 @@ fn kind(byte: &[u8]) -> Option<Kind> {
 
 /// A folder's entries, to be written.
 pub enum Entries<'a> {
-    Listed(&'a HashMap<OsString, Kind>),
+    Listed(&'a foldhash::HashMap<OsString, Kind>),
     Recorded(&'a Record, Listing),
 }
 

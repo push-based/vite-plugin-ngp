@@ -1,5 +1,5 @@
 // A dev server serves the modules the last one served without analyzing them (src/kept-session.ts;
-// decision 157 in docs/decisions.md). What it then can't know is what an edit changes. These start a
+// decision 159 in docs/decisions.md). What it then can't know is what an edit changes. These start a
 // compiler on what another one kept, make one edit, ask again for the modules it reports, as Vite
 // does, and compare the whole page with a compiler that starts from nothing: the same code,
 // diagnostics and type-check blocks. Run `pnpm build` first; needs an ngp toolchain build.
@@ -171,6 +171,26 @@ test('a first server keeps its page although a plugin changes the first module',
   }
 });
 
+test('a first server reads no library and makes no hashes until its page is there', {skip}, async () => {
+  const record = at('first/app.program');
+  const compiler = await open({cache: new OutputCache(at('first'), 'test'), programRecord: record, activity: new ServerActivity(1000)});
+  let asked = 0;
+  const {analyzer} = compiler.session.options;
+  compiler.session.options.analyzer = {...analyzer, closures: (...args) => (asked++, analyzer.closures(...args))};
+  try {
+    const page = await new Page(compiler).load();
+    await page.contents();
+    assert.deepEqual([asked, fs.existsSync(record)], [0, false]);
+    await keep(compiler);
+    assert.ok(asked > 0);
+    await sleep(200);
+    assert.ok(fs.existsSync(record), 'for the next one');
+  } finally {
+    compiler.close();
+    fs.rmSync(at('first'), {recursive: true});
+  }
+});
+
 test('what is kept after an edit is only what the edit cannot have changed', {skip}, async () => {
   const compiler = await openServer();
   const page = await new Page(compiler).load();
@@ -198,6 +218,84 @@ test('what is kept after an edit is only what the edit cannot have changed', {sk
     await (await new Page(last).load()).isFresh('once the edits are taken back');
   } finally {
     last.close();
+  }
+});
+
+test('nothing is served as it was once a module changed without a report', {skip}, async () => {
+  const compiler = await openServer();
+  try {
+    await compiler.session.closures();
+    // As in a library outside Vite's root, which Vite doesn't watch before it has loaded it.
+    save('src/more.module.ts', APP['src/more.module.ts'].replace('[More]', '[More, Rest]'));
+    await sleep(300);
+    const page = await new Page(compiler).load();
+    assert.deepEqual(servedAsKept(compiler), []);
+    await page.isFresh();
+  } finally {
+    compiler.close();
+    restoreApp();
+  }
+});
+
+test('a server keeps nothing it made while a module changed without a report', {skip}, async () => {
+  await sleep(200);
+  const inOther = () => open({cache: new OutputCache(at('unreported-cache'), 'test'), activity: new ServerActivity(1000)});
+  const first = await inOther();
+  try {
+    await first.session.closures();
+    save('src/more.module.ts', APP['src/more.module.ts'].replace('[More]', '[More, Rest]'));
+    const page = new Page(first);
+    // One that is reported doesn't vouch for the other.
+    await page.edit('src/card.ts', `${APP['src/card.ts']}// two\n`);
+    await keep(first);
+  } finally {
+    first.close();
+    restoreApp();
+  }
+  const next = await inOther();
+  try {
+    await (await new Page(next).load()).isFresh();
+  } finally {
+    next.close();
+  }
+});
+
+test('an edit that is undone while a module compiles leaves nothing for the next server', {skip}, async () => {
+  await sleep(200);
+  const inOther = () => open({cache: new OutputCache(at('undone-cache'), 'test'), activity: new ServerActivity(1000)});
+  const first = await inOther();
+  try {
+    await new Page(first).load(MODULES.filter((file) => file !== 'src/item.ts'));
+    const page = new Page(first, true);
+    await page.edit('src/word.ts', APP['src/word.ts'].replace('hello', 'bye'));
+    // Held until the edit is undone, and then the output is of a text nobody has any more.
+    const {compile} = first;
+    let go;
+    const undone = new Promise((resolve) => (go = resolve));
+    let isCompiled;
+    const compiled = new Promise((resolve) => (isCompiled = resolve));
+    first.compile = async function (...args) {
+      const result = await compile.apply(this, args);
+      isCompiled();
+      await undone;
+      return result;
+    };
+    const item = first.transform(at('src/item.ts'), APP['src/item.ts']);
+    await compiled;
+    first.compile = compile;
+    await page.edit('src/word.ts', APP['src/word.ts']);
+    go();
+    assert.match((await item).code, /bye!/);
+    await keep(first, []);
+  } finally {
+    first.close();
+    restoreApp();
+  }
+  const next = await inOther();
+  try {
+    await (await new Page(next).load()).isFresh();
+  } finally {
+    next.close();
   }
 });
 

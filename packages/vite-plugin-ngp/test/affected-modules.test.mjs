@@ -82,7 +82,7 @@ async function app(t) {
     served.set(file, await compile(compiler, file));
   }
   /** Edits a file, compiles again what's affected, and resolves to that, every file checked. */
-  return async (name, text) => {
+  const edit = async (name, text) => {
     write(name, text);
     const edited = path.join(root, name);
     const {stale} = await compiler.update(edited, text, 'watcher');
@@ -99,6 +99,13 @@ async function app(t) {
     fresh.close();
     return [...affected].filter((file) => file !== edited).map((file) => path.basename(file)).sort();
   };
+  /** Edits a file, and the browser asks for it before the watcher says so. */
+  edit.unreported = async (name, text) => {
+    write(name, text);
+    const file = path.join(root, name);
+    served.set(file, await compile(compiler, file));
+  };
+  return edit;
 }
 
 test('an edit nobody else can see leaves the other components of the NgModule alone', {skip}, async (t) => {
@@ -135,6 +142,13 @@ test('a second edit of the same file is compared with the first', {skip}, async 
   await edit('src/card.ts', CARD.replace('app-card', 'app-panel'));
   assert.deepEqual((await edit('src/card.ts', `// Moved\n${CARD.replace('app-card', 'app-panel')}`)).includes('aside.ts'), false);
   assert.ok((await edit('src/card.ts', CARD)).includes('page.ts'));
+});
+
+test('an edit reaches what another edit that nobody reported yet has made stale', {skip}, async (t) => {
+  const edit = await app(t);
+  await edit.unreported('src/tools.ts', `${APP['src/tools.ts']}// One\n`);
+  assert.ok((await edit('src/card.ts', CARD.replace('app-card', 'app-panel'))).includes('page.ts'));
+  assert.ok((await edit('src/card.ts', CARD)).includes('page.ts'), 'and the next one');
 });
 
 test('Angular asks for no public method besides a form control’s', () => {

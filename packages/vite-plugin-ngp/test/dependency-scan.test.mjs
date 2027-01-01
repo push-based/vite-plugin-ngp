@@ -18,7 +18,7 @@ const skip = process.platform === 'win32' && "the native engine doesn't read the
 
 /** Packages with one export each, except those named `types-*`: they have declarations alone, and fail a scan that looks for them. */
 const PACKAGES = [
-  'value', 'side-effect', 'reexport', 'reexport-all', 'lazy', 'lazy-template', 'namespace', 'default', 'mixed', 'shadow', 'injected', 'in-lib', 'in-alias', 'in-paths', 'in-glob', 'in-js',
+  'value', 'side-effect', 'reexport', 'reexport-all', 'lazy', 'lazy-template', 'namespace', 'default', 'mixed', 'shadow', 'injected', 'in-lib', 'in-alias', 'in-paths', 'in-glob', 'in-js', 'in-typed-js',
   'in-required', 'both', 'types-import', 'types-inline', 'types-used', 'types-reexport', 'types-in-place', 'types-token', 'types-unused', 'types-in-file', 'types-plain-class',
 ];
 
@@ -51,6 +51,7 @@ const APP = {
     import '#mapped/one';
     import './glob';
     import './plain.js';
+    import './typed.js';
     import './required';
     import data from './data.json';
     import './styles.css';
@@ -79,6 +80,8 @@ const APP = {
   'src/glob.ts': `export const pages = import.meta.glob('./pages/*.ts');`,
   'src/pages/one.ts': `import 'in-glob';`,
   'src/plain.js': `import 'in-js';`,
+  'src/typed.js': `import 'in-typed-js';`,
+  'src/typed.d.ts': `export {};`,
   'src/required.ts': `declare const require: any;\nexport const a = typeof window === 'object' ? 1 : require('in-required');`,
   'src/data.json': '{}',
   'src/styles.css': '',
@@ -143,7 +146,7 @@ test("the engine's scan finds what Vite's does, and reads next to nothing", {ski
   assert.deepEqual(vite.found, ['@angular/core', ...PACKAGES.filter((name) => !name.startsWith('types-') && name !== 'injected')].sort());
   assert.ok(vite.read.includes('src/main.ts'));
   // What the page is, a glob that's Vite's own, a require, an alias to a file outside the program and plain JavaScript.
-  assert.deepEqual(engine.read, ['index.html', 'lib/vite.ts', 'src/glob.ts', 'src/pages/one.ts', 'src/plain.js', 'src/required.ts']);
+  assert.deepEqual(engine.read, ['index.html', 'lib/vite.ts', 'src/glob.ts', 'src/pages/one.ts', 'src/plain.js', 'src/required.ts', 'src/typed.js']);
 });
 
 test('without an alias, the engine follows the paths of the tsconfig when Vite does', {skip}, async (t) => {

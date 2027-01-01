@@ -18,6 +18,7 @@
 //! src/analyzer/imports.rs. Compare them when ngp's commit changes;
 //! packages/vite-plugin-ngp/test/entry-points.test.mjs compares the outcome.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -75,7 +76,7 @@ struct File {
 struct Link {
     /// The specifier, in `names`.
     name: Name,
-    /// The TypeScript source it leads to, or `NONE`.
+    /// The file it leads to, or `NONE`.
     target: u32,
 }
 
@@ -170,6 +171,8 @@ pub struct Program {
     roots: Vec<u32>,
     entry_points: Vec<u32>,
     contexts: Contexts,
+    /// Set until `complete`: a library's files that an import leads to aren't read.
+    is_partial: bool,
 }
 
 /// What `closures` found, and what edits have made of it since.
@@ -187,6 +190,13 @@ struct Contexts {
     before: Vec<(u128, u128)>,
     /// Of every template.
     slots: Slots,
+}
+
+/// What `read` leaves for `complete`.
+pub struct Rest {
+    key: String,
+    recorded: Arc<Record>,
+    stamps: Vec<(u32, Option<Stamp>)>,
 }
 
 /// What the walk read, for the record.
@@ -211,12 +221,12 @@ impl Found {
         });
         let known = folders.iter().filter_map(|(path, folder)| {
             let (stamp, asked, entries) = folder.as_ref()?.recorded();
-            Some((path.as_path(), stamp, asked, entries))
+            Some((Path::new(path), stamp, asked, entries))
         });
         let contents = record::Contents {
             key,
             folders: known.collect(),
-            absent: folders.iter().filter(|(_, folder)| folder.is_none()).map(|(path, _)| path.as_path()).collect(),
+            absent: folders.iter().filter(|(_, folder)| folder.is_none()).map(|(path, _)| Path::new(path)).collect(),
             asks: asked.iter().map(|((ask, path), answer)| (*ask, path.as_path(), &**answer)).collect(),
             names: program.names.iter().collect(),
             sources: sources.collect(),
@@ -294,29 +304,42 @@ impl Program {
         fs: &CachedFs,
         record: Option<&Path>,
         key: String,
+        is_partial: bool,
         closed: &Closed,
-    ) -> Option<(Self, Option<Found>)> {
+    ) -> Option<(Self, Option<Rest>)> {
         let recorded = Arc::new(record.map(Record::load).unwrap_or_default());
         fs.trust(recorded.clone());
         if let Some(program) = Self::restore(analyzer, tsconfig, &recorded, &key, closed) {
             fs.take();
             return (!closed.load(Ordering::Relaxed)).then_some((program, None));
         }
-        let mut program = Self::default();
-        let read = program.read_roots(analyzer, tsconfig).map(|roots| {
-            program.roots = roots.clone();
-            program.walk(analyzer.engine().host().as_ref(), roots, From::Disk { recorded: &recorded }, closed)
-        });
-        let known = fs.take();
-        let stamps = read?;
+        let mut program = Self { is_partial, ..Self::default() };
+        let roots = program.read_roots(analyzer, tsconfig)?;
+        program.roots = roots.clone();
+        let stamps = program.walk(analyzer.engine().host().as_ref(), roots, From::Disk { recorded: &recorded }, closed);
         if closed.load(Ordering::Relaxed) {
             return None;
         }
-        program.gather();
+        if is_partial {
+            program.gather();
+        }
         program.entry_points = program.find_entry_points();
-        let known = known.filter(|_| record.is_some());
-        let found = known.map(|(folders, asked)| Found { key, program: program.clone(), folders, asked, stamps });
-        Some((program, found))
+        Some((program, Some(Rest { key, recorded, stamps })))
+    }
+
+    /// Reads what a library's files say, for the closures. Returns what to record: nothing once an
+    /// edit has made `fs` forget what it was asked.
+    pub fn complete(&mut self, analyzer: &Analyzer, fs: &CachedFs, rest: Rest, closed: &Closed) -> Option<Found> {
+        self.is_partial = false;
+        let unread = (0..).zip(&self.files).filter(|(_, file)| !file.read).map(|(id, _)| id).collect();
+        let Rest { key, recorded, mut stamps } = rest;
+        stamps.extend(self.walk(analyzer.engine().host().as_ref(), unread, From::Disk { recorded: &recorded }, closed));
+        let known = fs.take();
+        if closed.load(Ordering::Relaxed) {
+            return None;
+        }
+        self.gather();
+        known.map(|(folders, asked)| Found { key, program: self.clone(), folders, asked, stamps })
     }
 
     /// The program as it was recorded, with the sources read again that have changed. None when
@@ -381,7 +404,9 @@ impl Program {
     /// None for a file that isn't in the program, or that only Vite can scan.
     pub fn scan(&self, file: &str, scan: &mut Scan) -> Option<Vec<(&str, &Path)>> {
         let start = self.paths.find(file)?;
-        if self.files[start as usize].is_for_vite {
+        // What isn't read yet is no module.
+        let is_for_vite = |file: &File| !file.read || file.is_for_vite;
+        if is_for_vite(&self.files[start as usize]) {
             return None;
         }
         let mut found = Vec::new();
@@ -396,7 +421,7 @@ impl Program {
                     continue;
                 }
                 let text = self.names.get(name.place());
-                if *target != NONE && !self.files[*target as usize].is_for_vite && scan.follows(text, self.path(*target)) {
+                if *target != NONE && !is_for_vite(&self.files[*target as usize]) && scan.follows(text, self.path(*target)) {
                     next.push(*target);
                     continue;
                 }
@@ -429,9 +454,7 @@ impl Program {
         let all = contexts(&seen, &self.graph());
         let before = all.iter().zip(&self.files).map(|(&context, file)| (context, file.hash)).collect();
         self.contexts = Contexts { paths, seen, all, reshaped: Vec::new(), before, slots };
-        let mut is_reached = vec![false; self.files.len()];
-        self.reach().into_iter().for_each(|id| is_reached[id as usize] = true);
-        let all = (0..).zip(self.paths.iter()).zip(is_reached);
+        let all = (0..).zip(self.paths.iter()).zip(self.is_reached());
         all.filter(|((_, path), _)| is_ours(path)).map(|((id, path), reached)| (path, self.closure(id), reached)).collect()
     }
 
@@ -473,19 +496,22 @@ impl Program {
 
     fn graph(&self) -> Graph {
         let mut graph = Graph::default();
-        for (file, path) in self.files.iter().zip(self.paths.iter()) {
+        // An NgModule that nothing imports any more stays in `files`, and the analyzer no longer sees it.
+        let is_reached = self.is_reached();
+        for ((file, path), is_reached) in self.files.iter().zip(self.paths.iter()).zip(is_reached) {
             let links = self.links_of(file).iter().filter(|link| !link.name.is_lazy() && link.target != NONE);
             // A package's has declared its own classes already.
             let is_declaration = !is_module(Path::new(path));
-            graph.add(links.map(|link| link.target), file.names_ng_module && !is_declaration, file.may_be_declared && !is_declaration);
+            graph.add(links.map(|link| link.target), is_reached && file.names_ng_module && !is_declaration, file.may_be_declared && !is_declaration);
         }
         graph
     }
 
-    /// Whether no file of it has changed since `time`.
-    pub fn is_older_than(&self, time: SystemTime) -> bool {
+    /// Its files that have changed since `time`, or are gone.
+    pub fn changed_since(&self, time: SystemTime) -> Vec<&str> {
         let paths: Vec<_> = self.paths.iter().collect();
-        in_parallel(&paths, |path| Stamp::of(Path::new(path)).is_some_and(|stamp| stamp.is_older_than(time))).into_iter().all(|is_older| is_older)
+        let is_older = in_parallel(&paths, |path| Stamp::of(Path::new(path)).is_some_and(|stamp| stamp.is_older_than(time)));
+        paths.into_iter().zip(is_older).filter(|(_, is_older)| !is_older).map(|(path, _)| path).collect()
     }
 
     fn path(&self, id: u32) -> &Path {
@@ -514,7 +540,7 @@ impl Program {
                 Change::Content(path) => (path, false),
                 Change::Existence(path) => (path, true),
             };
-            if !is_source(path) {
+            if !is_read(path) {
                 let is_stylesheet = path.extension().is_some_and(|ending| ["css", "scss", "sass", "less"].iter().any(|&css| ending == css));
                 if !is_stylesheet && has_other_slots(path, &self.contexts.slots) {
                     self.contexts.all.clear();
@@ -522,7 +548,7 @@ impl Program {
                 continue;
             }
             let path = canonical(path);
-            let known = self.paths.find(&path.to_string_lossy());
+            let known = self.paths.find(&text_of(&path));
             again.extend(known.filter(|id| !again.contains(id)));
             if moved || known.is_none() {
                 appeared.push(path);
@@ -536,7 +562,9 @@ impl Program {
         }
         let before: Vec<_> = again.iter().map(|&id| (id, std::mem::take(&mut self.files[id as usize]))).collect();
         // Those, and a new root, or a file that an import now leads to.
-        let unread = (0..self.files.len() as u32).filter(|&id| !self.files[id as usize].read).collect();
+        // A library's declarations wait for `complete`.
+        let is_due = |id: u32| !self.files[id as usize].read && !(self.is_partial && !is_source(self.path(id)));
+        let unread = (0..self.files.len() as u32).filter(|&id| is_due(id)).collect();
         self.walk(host.as_ref(), unread, From::Host, &Closed::new(false));
         if appeared.is_empty() {
             let shape = |file: &File| (file.outline, file.templates.clone(), file.names_ng_module, file.may_be_declared);
@@ -577,7 +605,7 @@ impl Program {
     }
 
     fn id(&mut self, path: &Path) -> u32 {
-        let (id, is_new) = self.paths.place(&path.to_string_lossy());
+        let (id, is_new) = self.paths.place(&text_of(path));
         if is_new {
             self.files.push(File::default());
         }
@@ -586,7 +614,7 @@ impl Program {
 
     /// Finds again what an import leads to where a file that came or went can change the answer.
     fn resolve_again(&mut self, host: &dyn AnalysisHost, moved: &[PathBuf]) {
-        let gone: HashSet<u32> = moved.iter().filter_map(|path| self.paths.find(&path.to_string_lossy())).collect();
+        let gone: HashSet<u32> = moved.iter().filter_map(|path| self.paths.find(&text_of(path))).collect();
         let names: HashSet<String> = moved.iter().flat_map(|path| names_for(path)).collect();
         // Every import of the same name from the same folder leads to the same file.
         let mut affected: HashMap<(&Path, u32), (u32, Vec<usize>)> = HashMap::new();
@@ -627,7 +655,8 @@ impl Program {
         }
     }
 
-    /// Reads `start` and every file they lead to that hasn't been read. Returns each with its stamp,
+    /// Reads `start` and every file they lead to that hasn't been read, apart from a library's while
+    /// the program is partial. Returns each with its stamp,
     /// if that says what was read.
     fn walk(&mut self, host: &dyn AnalysisHost, start: Vec<u32>, from: From, closed: &Closed) -> Vec<(u32, Option<Stamp>)> {
         struct State<'a> {
@@ -692,7 +721,10 @@ impl Program {
                     let name = Name::new(state.program.names.place(name).0, *load, *is_lazy);
                     let target = target.map_or(NONE, |path| state.program.id(&path));
                     links.push(Link { name, target });
-                    if target != NONE && !std::mem::replace(&mut state.program.files[target as usize].read, true) {
+                    if target == NONE || (state.program.is_partial && !is_source(state.program.path(target))) {
+                        continue;
+                    }
+                    if !std::mem::replace(&mut state.program.files[target as usize].read, true) {
                         let path = state.program.path(target).to_path_buf();
                         state.queue.push_back((target, path));
                     }
@@ -734,7 +766,13 @@ impl Program {
         order
     }
 
-    /// The files the roots lead to, breadth first from there, as the analyzer lists its program.
+    fn is_reached(&self) -> Vec<bool> {
+        let mut is_reached = vec![false; self.files.len()];
+        self.reach().into_iter().for_each(|id| is_reached[id as usize] = true);
+        is_reached
+    }
+
+    /// The sources the roots lead to, breadth first from there, as the analyzer lists its program.
     fn reach(&self) -> Vec<u32> {
         let mut seen = vec![false; self.files.len()];
         let mut order: Vec<u32> = Vec::new();
@@ -748,7 +786,7 @@ impl Program {
         }
         let mut next = 0;
         while let Some(&id) = order.get(next) {
-            for link in self.links_of(&self.files[id as usize]).iter().filter(|link| link.target != NONE) {
+            for link in self.links_of(&self.files[id as usize]).iter().filter(|link| link.target != NONE && is_source(self.path(link.target))) {
                 add(&mut order, link.target);
             }
             next += 1;
@@ -757,7 +795,13 @@ impl Program {
     }
 }
 
-/// What an import has to lead to for the analyzer to follow it.
+/// What an import can lead to for the analyzer to read it: a source, or a library's declarations,
+/// which say what its components match and what its constants are.
+fn is_read(path: &Path) -> bool {
+    ModuleFormat::from_path(path).is_some()
+}
+
+/// What an import has to lead to for the analyzer to list it in its program.
 fn is_source(path: &Path) -> bool {
     ModuleFormat::from_path(path).is_some_and(ModuleFormat::is_ts_source)
 }
@@ -772,8 +816,11 @@ fn last_part(specifier: &str) -> &str {
     specifier.rsplit('/').next().unwrap_or_default()
 }
 
+/// Without `.ts`, or `.d.ts`.
 fn stem(path: &Path) -> String {
-    path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let is_declaration = ModuleFormat::from_path(path).is_some_and(ModuleFormat::is_dts);
+    stem.strip_suffix(".d").filter(|_| is_declaration).unwrap_or(&stem).into()
 }
 
 /// The last parts a specifier for `path` can end in, when it names the file or its folder.
@@ -802,13 +849,13 @@ fn names_directly(importer: &Path, specifier: &str, target: &Path) -> bool {
     is_beside || (stem(target) == "index" && target.parent() == Some(&named))
 }
 
-/// The TypeScript source a specifier leads to. The analyzer's own resolver, which answers at once.
+/// The file a specifier leads to. The analyzer's own resolver, which answers at once.
 fn resolve(host: &dyn AnalysisHost, importer: &Path, specifier: &str) -> Option<PathBuf> {
     // The kind makes no difference to a host that reads the disk.
     let request = ResolveRequest::new(ModuleId::from_path(importer), specifier, ImportKind::Static);
     let module = host.resolve(request).now_or_never()?.ok()??;
     let path = PathBuf::from(module.id.as_str());
-    (!module.external && is_source(&path)).then_some(path)
+    (!module.external && is_read(&path)).then_some(path)
 }
 
 /// What `path` names. From the disk, also its stamp, unless a change since could have the same one.
@@ -883,10 +930,11 @@ fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
 
     let mut nested = Nested::default();
     // Most files have none of it, and every node is visited to find it.
-    if text.contains("templateUrl") || text.contains("standalone") || may_import_in_place(text) {
+    let may_import = may_import_in_place(text);
+    if may_import || has(text, "templateUrl") || has(text, "standalone") {
         nested.visit_program(&parsed.program);
     }
-    let loads = Loads::of(&parsed.program, text);
+    let loads = Loads::of(&parsed.program, text, may_import);
     source.is_for_vite = loads.is_for_vite || !is_module(path);
     let mut seen = HashSet::new();
     source.hash = hash(text.as_bytes());
@@ -906,13 +954,23 @@ fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
     source
 }
 
+/// `text.contains(word)`, which is slower: it looks at no more than a few characters at once.
+pub fn has(text: &str, word: &str) -> bool {
+    memchr::memmem::find(text.as_bytes(), word.as_bytes()).is_some()
+}
+
 /// Whether the text could have an `import()` call or an import type: `import`, then a parenthesis,
 /// or something that could stand before one: a comment, or a phase as in `import.defer()`.
-pub fn may_import_in_place(text: &str) -> bool {
-    text.match_indices("import").any(|(at, word)| {
-        let rest = text[at + word.len()..].trim_start();
+fn may_import_in_place(text: &str) -> bool {
+    memchr::memmem::find_iter(text.as_bytes(), "import").any(|at| {
+        let rest = text[at + "import".len()..].trim_start();
         rest.starts_with(['(', '/']) || (rest.starts_with('.') && !rest.starts_with(".meta"))
     })
+}
+
+/// What `to_string_lossy` gives, which looks at every character of a path that is text already.
+fn text_of(path: &Path) -> Cow<'_, str> {
+    path.to_str().map_or_else(|| path.to_string_lossy(), Cow::Borrowed)
 }
 
 fn folder(path: &Path) -> &Path {
