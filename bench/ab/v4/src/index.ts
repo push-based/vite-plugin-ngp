@@ -28,7 +28,6 @@ import {
 } from './angular-ssr.js';
 import {assetsPlugin, validateAssets, type AssetPattern} from './assets.js';
 import {budgetsPlugin, type Budget} from './budgets.js';
-import {keptPageStyles} from './kept-page-styles.js';
 import {bundledDevPlugin, importLinked, isBundledDev, type EngineUpdate, type LinkedStylesheets} from './bundled-dev.js';
 import {dependencyScanPlugin} from './dependency-scan.js';
 import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
@@ -50,6 +49,7 @@ import type {LibraryOptions} from './library.js';
 import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
 import {LINKER_MARKER, linkerKey, withoutSourceMapComment} from './linker-filter.js';
 import type {LinkHookOptions} from './link-hook.js';
+import {keptPageStyles} from './kept-page-styles.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
 import {fetchInvalidated, importForPage, serverEditsPlugin} from './server-edits.js';
@@ -292,7 +292,9 @@ interface CompilerApi extends StylesPluginContext {
   entries(): string[];
   /** The output cache, in builds and under Vitest with the `cache` option on. Null otherwise. */
   cache(): OutputCache | null;
+  /** A dev server's requests and compiles. */
   activity: ServerActivity;
+  /** What another plugin does to a file follows from this, as far as it can be told. */
   setup(): string;
   /** A dev server's: see start-threads.ts. */
   startThreads: StartThreads;
@@ -467,7 +469,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     ...(assets ? [assets] : []),
     stylesPlugin(compiler.api),
     stylesheetImportsPlugin(compiler.api),
-    ...(isVitest() ? [] : [keptPageStyles({cache: () => compiler.api.cache(), activity: compiler.api.activity, identity: () => compiler.api.setup(), isOfComponent: (url) => /\.ngp-[0-9a-f]+\.|[?&]ngcomp=/.test(url)})]),
+    ...(isVitest() ? [] : [keptPageStyles({cache: compiler.api.cache, activity: compiler.api.activity, identity: compiler.api.setup})]),
     bundledDevPlugin(compiler.api, compiler.api.linked),
     linkerPlugin(compiler.api, jitCompat),
     ...optimizerPlugin(compiler.api),
@@ -884,7 +886,7 @@ function compilerPlugin(
     return CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cache.scope}, Math.min(MOST_THREADS, Math.floor(availableParallelism() / 2)));
   }
 
-  /** What the app's other plugins do follows from this, as far as it can be told. */
+  /** The plugins' names, and when the config and the files it imports last changed. */
   function setup(): string {
     return stableJson([config.plugins.map(({name}) => name), config.configFileDependencies.map((file) => fs.statSync(file, {throwIfNoEntry: false})?.mtimeMs)]);
   }
@@ -1570,6 +1572,9 @@ function compilerPlugin(
           abort: () => checker?.abort(),
           overlay: typeCheckOverlay,
         });
+      } else {
+        // What waits for a quiet server has to know of the requests all the same.
+        server.middlewares.use(activity.middleware);
       }
       // Runs after Vite's own middlewares, once its SPA fallback has rewritten a page request to
       // /index.html, and before Vite would serve that file as it is.
