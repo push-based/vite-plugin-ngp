@@ -287,7 +287,8 @@ const MOST_CHANGES: usize = 200;
 
 /// A module of the app's, and not a declaration.
 fn is_ours(path: &str) -> bool {
-    (is_module(Path::new(path)) || path.ends_with(".cts")) && !path.contains("/node_modules/") && !path.ends_with(".d.cts")
+    let is_package = || has(path, "node_modules") && Path::new(path).components().any(|part| part.as_os_str() == "node_modules");
+    (is_module(Path::new(path)) || path.ends_with(".cts")) && !path.ends_with(".d.cts") && !is_package()
 }
 
 impl Program {

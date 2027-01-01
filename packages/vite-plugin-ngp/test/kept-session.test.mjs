@@ -6,17 +6,14 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {after, before, test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {OutputCache} from '../dist/output-cache.js';
 import {ServerActivity} from '../dist/type-check.js';
-import {APP, at, EDITS, keep, MODULES, open, openServer, Page, restoreApp, root, save, servedAsKept, skip, writeApp} from './session-app.mjs';
+import {APP, at, EDITS, keep, MODULES, open, openServer, Page, restoreApp, root, save, servedAsKept, writeApp} from './session-app.mjs';
 
 before(async () => {
-  if (skip) {
-    return;
-  }
   writeApp();
   // A resource that changed while the server compiled isn't kept, with some room for its clock.
   await sleep(200);
@@ -26,7 +23,7 @@ before(async () => {
 });
 after(() => fs.rmSync(root, {recursive: true, force: true}));
 
-test('a page is served as the last server had it, and none of it is analyzed', {skip}, async () => {
+test('a page is served as the last server had it, and none of it is analyzed', async () => {
   const compiler = await openServer();
   const asked = [];
   const {analyzer} = compiler;
@@ -47,7 +44,7 @@ test('a page is served as the last server had it, and none of it is analyzed', {
 });
 
 for (const [name, {file, edit, changes}] of Object.entries(EDITS)) {
-  test(`the first edit after a start: ${name}`, {skip}, async () => {
+  test(`the first edit after a start: ${name}`, async () => {
     const compiler = await openServer();
     const page = await new Page(compiler).load();
     try {
@@ -69,7 +66,7 @@ for (const [name, {file, edit, changes}] of Object.entries(EDITS)) {
     }
   });
 
-  test(`changed while no server ran: ${name}`, {skip}, async () => {
+  test(`changed while no server ran: ${name}`, async () => {
     save(file, edit(APP[file]));
     const compiler = await openServer();
     try {
@@ -86,7 +83,7 @@ for (const [name, {file, edit, changes}] of Object.entries(EDITS)) {
   });
 }
 
-test('a module with a warning is served as it was, unless the template the warning follows from changed', {skip}, async () => {
+test('a module with a warning is served as it was, unless the template the warning follows from changed', async () => {
   const warnings = (page) => page.modules.get('src/shell.ts').diagnostics.map(({code}) => code);
   const compiler = await openServer();
   try {
@@ -113,7 +110,7 @@ test('a module with a warning is served as it was, unless the template the warni
   }
 });
 
-test('a module with an error is compiled again by the next server', {skip}, async () => {
+test('a module with an error is compiled again by the next server', async () => {
   save('src/card.html', `${APP['src/card.html']}<x-none />`);
   // Or it isn't kept for being as young as the server.
   await sleep(200);
@@ -132,7 +129,7 @@ test('a module with an error is compiled again by the next server', {skip}, asyn
   }
 });
 
-test('an edit made before the page asks for anything', {skip}, async () => {
+test('an edit made before the page asks for anything', async () => {
   const compiler = await openServer();
   try {
     const page = new Page(compiler);
@@ -145,7 +142,7 @@ test('an edit made before the page asks for anything', {skip}, async () => {
   }
 });
 
-test('an edit that comes in while the page loads', {skip}, async () => {
+test('an edit that comes in while the page loads', async () => {
   for (let ticks = 0; ticks < 24; ticks += 1) {
     const compiler = await openServer();
     try {
@@ -167,7 +164,7 @@ test('an edit that comes in while the page loads', {skip}, async () => {
   }
 });
 
-test('a template and a file a style reads that change without a report', {skip}, async () => {
+test('a template and a file a style reads that change without a report', async () => {
   const compiler = await openServer();
   try {
     save('src/list.html', `${APP['src/list.html']}<p>more</p>`);
@@ -181,7 +178,7 @@ test('a template and a file a style reads that change without a report', {skip},
   }
 });
 
-test('code that another plugin changed is not served as it was', {skip}, async () => {
+test('code that another plugin changed is not served as it was', async () => {
   const compiler = await openServer();
   try {
     const code = APP['src/item.ts'].replace('{{ name }}', '{{ name }}?');
@@ -193,7 +190,7 @@ test('code that another plugin changed is not served as it was', {skip}, async (
   }
 });
 
-test('a first server keeps its page although a plugin changes the first module', {skip}, async () => {
+test('a first server keeps its page although a plugin changes the first module', async () => {
   // What the tests before this one put back has to be older than the compile.
   await sleep(200);
   const empty = {cache: new OutputCache(at('another-cache'), 'test')};
@@ -217,7 +214,7 @@ test('a first server keeps its page although a plugin changes the first module',
   }
 });
 
-test('modules that another plugin changes are kept, and so are those that import them', {skip}, async () => {
+test('modules that another plugin changes are kept, and so are those that import them', async () => {
   const kept = {cache: new OutputCache(at('plugin-cache'), 'test'), setup: 'one'};
   const shout = (mark) => (file, code) => (file === 'src/title.ts' ? code.replace("'!'", `'${mark}'`) : code);
   const isFresh = async (page) => {
@@ -302,7 +299,7 @@ test('modules that another plugin changes are kept, and so are those that import
   }
 });
 
-test('a first server reads no library and makes no hashes until its page is there', {skip}, async () => {
+test('a first server reads no library and makes no hashes until its page is there', async () => {
   const record = at('first/app.program');
   const compiler = await open({cache: new OutputCache(at('first'), 'test'), programRecord: record, activity: new ServerActivity(1000)});
   let asked = 0;
@@ -322,7 +319,7 @@ test('a first server reads no library and makes no hashes until its page is ther
   }
 });
 
-test('what is kept after an edit is only what the edit cannot have changed', {skip}, async () => {
+test('what is kept after an edit is only what the edit cannot have changed', async () => {
   const compiler = await openServer();
   const page = await new Page(compiler).load();
   const text = APP['src/word.ts'].replace('hello', 'bye');
@@ -352,7 +349,7 @@ test('what is kept after an edit is only what the edit cannot have changed', {sk
   }
 });
 
-test('nothing is served as it was once a module changed without a report', {skip}, async () => {
+test('nothing is served as it was once a module changed without a report', async () => {
   const compiler = await openServer();
   try {
     await compiler.session.closures();
@@ -368,7 +365,7 @@ test('nothing is served as it was once a module changed without a report', {skip
   }
 });
 
-test('a server keeps nothing it made while a module changed without a report', {skip}, async () => {
+test('a server keeps nothing it made while a module changed without a report', async () => {
   await sleep(200);
   const inOther = () => open({cache: new OutputCache(at('unreported-cache'), 'test'), activity: new ServerActivity(1000)});
   const first = await inOther();
@@ -391,7 +388,7 @@ test('a server keeps nothing it made while a module changed without a report', {
   }
 });
 
-test('an edit that is undone while a module compiles leaves nothing for the next server', {skip}, async () => {
+test('an edit that is undone while a module compiles leaves nothing for the next server', async () => {
   await sleep(200);
   const inOther = () => open({cache: new OutputCache(at('undone-cache'), 'test'), activity: new ServerActivity(1000)});
   const first = await inOther();
@@ -466,7 +463,7 @@ async function keepBlocks() {
   }
 }
 
-test('the blocks of files outside the page are kept, and none of them is analyzed', {skip}, async (t) => {
+test('the blocks of files outside the page are kept, and none of them is analyzed', async (t) => {
   await keepBlocks();
   const expected = await freshBlocks();
   assert.ok(Object.values(expected).filter(Boolean).length > 2);
@@ -521,7 +518,7 @@ test('the blocks of files outside the page are kept, and none of them is analyze
   }
 });
 
-test('a block made after an edit is kept only for files the edit cannot have changed', {skip}, async () => {
+test('a block made after an edit is kept only for files the edit cannot have changed', async () => {
   await sleep(200);
   const compiler = await openServer();
   const page = await new Page(compiler, true).load(PAGE);

@@ -17,6 +17,8 @@ use napi_derive::napi;
 use ng_analyze::compiler::analyzer::get_global_pool;
 use ng_analyze::{AnalysisResult, Analyzer, AnalyzerOptions, CompilationChunk, FileInvalidation, FileUpdate, ResolvedResource, TemplateUsage};
 
+use crate::paths::{all_from_engine, all_to_engine, from_engine, to_engine};
+
 type Chunks = UnboundedReceiver<std::result::Result<CompilationChunk, String>>;
 
 struct Shared {
@@ -153,7 +155,7 @@ impl SharedAnalyzer {
                 for file in chunk.files {
                     // ngp has nothing to write into a file with neither.
                     let unchanged = file.classes.is_empty() && file.signal_debug_names.is_empty();
-                    if unchanged { &mut files.others } else { &mut files.angular }.push(file.file_path);
+                    if unchanged { &mut files.others } else { &mut files.angular }.push(from_engine(file.file_path));
                 }
             };
             let first = ahead.as_mut().and_then(|chunks| futures::executor::block_on(chunks.next()));
@@ -174,7 +176,7 @@ impl SharedAnalyzer {
 
     #[napi]
     pub fn get_metadata_for_file(&self, file_path: String) -> Result<Option<AnalysisResult>> {
-        self.metadata(file_path)
+        self.metadata(to_engine(file_path))
     }
 
     /// The same without `resolvedDeclarations`, everything a component's template can use. For a
@@ -182,7 +184,7 @@ impl SharedAnalyzer {
     /// objects in a large app, and most who ask about another file's component don't read it.
     #[napi]
     pub fn get_metadata_without_scopes(&self, file_path: String) -> Result<Option<AnalysisResult>> {
-        let mut metadata = self.metadata(file_path)?;
+        let mut metadata = self.metadata(to_engine(file_path))?;
         for class in metadata.iter_mut().flat_map(|metadata| &mut metadata.classes) {
             if let Some(component) = &mut class.component {
                 component.resolved_declarations = None;
@@ -196,7 +198,7 @@ impl SharedAnalyzer {
     /// JavaScript objects costs many times what reading the template does.
     #[napi]
     pub fn get_templates_with_slots(&self, file_path: String) -> Result<Vec<String>> {
-        let classes = self.metadata(file_path)?.map_or_else(Vec::new, |metadata| metadata.classes);
+        let classes = self.metadata(to_engine(file_path))?.map_or_else(Vec::new, |metadata| metadata.classes);
         let templates = classes.into_iter().map(|class| {
             let component = class.component?;
             let template = component.template.or_else(|| {
@@ -211,27 +213,27 @@ impl SharedAnalyzer {
 
     #[napi]
     pub fn get_file_content(&self, file_path: String) -> Result<String> {
-        self.shared()?.analyzer.get_file_content_core(file_path).map_err(Error::from_reason)
+        self.shared()?.analyzer.get_file_content_core(to_engine(file_path)).map_err(Error::from_reason)
     }
 
     #[napi]
     pub fn read_resource(&self, containing_file: String, url: String) -> Result<Option<ResolvedResource>> {
-        self.shared()?.analyzer.read_resource_checked(containing_file, url).map_err(Error::from_reason)
+        self.shared()?.analyzer.read_resource_checked(to_engine(containing_file), url).map_err(Error::from_reason)
     }
 
     #[napi]
     pub fn canonical_paths(&self, paths: Vec<String>) -> Result<Vec<String>> {
-        Ok(self.shared()?.analyzer.canonical_paths_core(paths))
+        Ok(all_from_engine(self.shared()?.analyzer.canonical_paths_core(paths)))
     }
 
     #[napi]
     pub fn get_ts_file_for_template(&self, template_path: String) -> Result<Option<Vec<TemplateUsage>>> {
-        Ok(self.shared()?.analyzer.get_ts_file_for_template_core(template_path))
+        Ok(self.shared()?.analyzer.get_ts_file_for_template_core(to_engine(template_path)))
     }
 
     #[napi]
     pub fn set_entry_points(&self, entry_points: Vec<String>) -> Result<Vec<String>> {
-        self.shared()?.analyzer.set_entry_points_core(entry_points).map_err(Error::from_reason)
+        self.shared()?.analyzer.set_entry_points_core(all_to_engine(entry_points)).map(all_from_engine).map_err(Error::from_reason)
     }
 
     /// `analyze_files` in lib.rs.
@@ -243,13 +245,15 @@ impl SharedAnalyzer {
     #[napi]
     pub fn update_file_content(&self, updates: Vec<FileUpdate>) -> Result<Vec<String>> {
         self.shared()?.without_slots.lock().unwrap().clear();
-        self.shared()?.analyzer.update_file_content_core(updates).map_err(Error::from_reason)
+        let updates = updates.into_iter().map(|update| FileUpdate { file_path: to_engine(update.file_path), ..update }).collect();
+        self.shared()?.analyzer.update_file_content_core(updates).map(all_from_engine).map_err(Error::from_reason)
     }
 
     #[napi]
     pub fn invalidate_files(&self, updates: Vec<FileInvalidation>) -> Result<Vec<String>> {
         self.shared()?.without_slots.lock().unwrap().clear();
-        self.shared()?.analyzer.invalidate_files_core(updates).map_err(Error::from_reason)
+        let updates = updates.into_iter().map(|update| FileInvalidation { file_path: to_engine(update.file_path), ..update }).collect();
+        self.shared()?.analyzer.invalidate_files_core(updates).map(all_from_engine).map_err(Error::from_reason)
     }
 
     /// Lets go of the analyzer. Its thread's own `close` keeps others from attaching, and resolves
