@@ -15,6 +15,7 @@ import {addEventDispatchContract} from './event-dispatch.js';
 import type {OutputCache} from './output-cache.js';
 import {polyfillImports} from './polyfills.js';
 import {ServerRoutes, type RoutedServer, type SerializedRoute} from './server-routes.js';
+import {importForPage} from './server-edits.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import type {ServerActivity} from './type-check.js';
 
@@ -497,15 +498,18 @@ export function angularSsrDevMiddleware(server: ViteDevServer, files: AngularSsr
     const page = await server.transformIndexHtml(url.pathname, rendered ? html.slice(SERVER_TEMPLATE_MARK.length) : html, url.pathname + url.search);
     return rendered ? addEventDispatchContract(page, server.config.root, server.config.html?.cspNonce) : page;
   };
+  // A page can ask while an edit is still being handled, and get the modules from before it.
+  let lastMain: MainServerExports | null = null;
   let hookedApp: AngularServerApp | null = null;
   let hookedEngine: ServerExports['AngularAppEngine'] | null = null;
   let warned = false;
   return (req, res, next) => {
     void (async () => {
       const environment = ssrEnvironment();
-      const main = await environment.runner.import<MainServerExports>(MAIN_SERVER_ID);
-      if (stale) {
+      const main = await importForPage<MainServerExports>(environment, MAIN_SERVER_ID);
+      if (stale || main !== lastMain) {
         stale = false;
+        lastMain = main;
         main.ɵdestroyAngularServerApp();
         main.ngpManifest.routes = undefined;
       }
@@ -517,7 +521,7 @@ export function angularSsrDevMiddleware(server: ViteDevServer, files: AngularSsr
         await routes.provide(main, new URL(req.url ?? '/', `${server.config.server.https ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}`));
       }
       if (files.server) {
-        const exports = await environment.runner.import<ServerExports>(SERVER_ID);
+        const exports = await importForPage<ServerExports>(environment, SERVER_ID);
         const kind = handlerKind(exports.reqHandler);
         if (kind) {
           const engine = exports.AngularAppEngine;
