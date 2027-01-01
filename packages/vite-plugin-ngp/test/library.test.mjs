@@ -399,6 +399,17 @@ test('a type error in a file under `files` fails the library build', async () =>
   await assert.rejects(build(root, {library: true}, {logger: recordingLogger().logger}), /src\/checked\.ts[^]*TS2322/);
 });
 
+test('`typeRoots` from the tsconfig’s own folder are found', async () => {
+  const root = await copyFixture('library', 'type-roots');
+  const tsconfig = JSON.parse(await read(root, 'tsconfig.lib.json'));
+  Object.assign(tsconfig.compilerOptions, {types: ['size'], typeRoots: ['${configDir}/types']});
+  await fs.writeFile(path.join(root, 'tsconfig.lib.json'), JSON.stringify(tsconfig));
+  await fs.mkdir(path.join(root, 'types/size'), {recursive: true});
+  await fs.writeFile(path.join(root, 'types/size/index.d.ts'), 'declare const SIZE: number;\n');
+  await fs.appendFile(path.join(root, 'src/public-api.ts'), '\nexport const size: number = SIZE;\n');
+  await build(root, {library: true}, {logger: recordingLogger().logger});
+});
+
 test('a type error in a template fails the library build', async () => {
   const root = await copyFixture('library', 'type-error');
   await fs.writeFile(path.join(root, 'src/lib/panel.component.html'), '<lib-card [title]="heading.nope"></lib-card>\n');
