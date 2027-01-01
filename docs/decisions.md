@@ -2323,3 +2323,15 @@ It also failed a library for another one's code: a class TypeScript can't write 
 **Cost.** ng-analyze has no option for the number, and its queries always run on its own pool. So the engine gives the other threads a task that never ends, as the first thing the pool hears of. That's an unusual thing to do, but it uses only what the crate exports, and Angular's source stays as it is. An app whose analysis would gain from more than four threads loses that. We know of none.
 
 **Revisit when** ng-analyze takes a pool size, or its file table stops being one lock.
+
+## 179. Keep a module with a warning for the next dev server
+
+*1 January 2027. Extends [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis).*
+
+**Decision.** The dev server keeps a module that ngp has a warning for, and the next one serves it with the warning. A module with an error still isn't kept. After an edit, a module with a warning is compiled again whenever its closure hash changed, without first asking whether it would come out the same.
+
+**Why.** Only modules without any diagnostic were kept. In an app of NgModules one module that isn't there costs the analysis of the whole program, so a single warning about a slot (NG8011) undid decision 159 for Ever Gauzy. On GitHub runners with 4 cores, medians of 7 restarts, its server holds 1,177 MB once the page is there instead of 1,571, for 11.1 s of processor time instead of 12.8, and the page paints in 10.57 s instead of 10.99. Seven apps without a warning on their start page come out the same ([run 53179371057](https://github.com/push-based/vite-plugin-ngp/actions/runs/53179371057)).
+
+**Cost.** After an edit, a few more modules are compiled again than have to be: those with a warning that the edit reaches.
+
+**Revisit when** ngp says which files a diagnostic follows from.

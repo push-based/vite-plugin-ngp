@@ -640,7 +640,7 @@ export class NgpCompiler {
     const isLasting = !this.wasDropped(file, edit);
     if (isLasting && this.keeper && reuses && (!hit || this.session)) {
       const output = {result, block: isCurrent ? block : undefined} satisfies SessionOutput;
-      this.keeper.add(file, {inputs: {file, code, written, metadata, scopes, isClean: !result?.diagnostics.length, key: hit ? key : null}, at: started, output: hit ? null : output});
+      this.keeper.add(file, {inputs: {file, code, written, metadata, scopes, diagnosed: worst(result), key: hit ? key : null}, at: started, output: hit ? null : output});
     } else if (isLasting && !hit && key) {
       await this.cache!.put(key, {result});
     }
@@ -740,9 +740,9 @@ export class NgpCompiler {
   }
 
   /** Gives the session a module that's in the output cache, for the next server. */
-  private async noteForNext({file, code, written, metadata, scopes, isClean}: Compile, key: string, at: number): Promise<void> {
-    // A diagnostic can name a place in another file, and `runtimeScopes` drops some of them by the metadata.
-    if (!this.session || !isClean) {
+  private async noteForNext({file, code, written, metadata, scopes, diagnosed}: Compile, key: string, at: number): Promise<void> {
+    // An error stays on the screen until somebody repairs it, and then the module is another.
+    if (!this.session || diagnosed === 'error') {
       return;
     }
     const classes = metadata?.classes ?? [];
@@ -757,6 +757,7 @@ export class NgpCompiler {
       scopes,
       components: ownersOf(metadata),
       hasNgModule: classes.some((cls) => cls.ngModule),
+      hasWarning: diagnosed === 'warning',
     };
     await this.session.note(module, [...new Set([...templates, ...stylesheets])], at);
   }
@@ -778,7 +779,7 @@ export class NgpCompiler {
       const hopeless = isTemplate || stale.length === FIRST;
       await Promise.all(
         some.map(async (module) => {
-          const same = !hopeless && module.file !== file && !module.hasNgModule && (await this.comesOutAs(module).catch(() => false));
+          const same = !hopeless && module.file !== file && !module.hasNgModule && !module.hasWarning && (await this.comesOutAs(module).catch(() => false));
           if (!same) {
             stale.push(module.file);
           }
@@ -1653,10 +1654,15 @@ interface Compile {
   metadata: FileMetadata;
   /** See `remoteScopes`. */
   scopes: string;
-  /** It has no diagnostics. */
-  isClean: boolean;
+  /** The worst that ngp says about it. */
+  diagnosed: 'error' | 'warning' | null;
   /** Of its entry, when the cache had one. */
   key: string | null;
+}
+
+function worst(result: TransformResult | null): Compile['diagnosed'] {
+  // ts.DiagnosticCategory.Error
+  return !result?.diagnostics.length ? null : result.diagnostics.some(({category}) => category === 1) ? 'error' : 'warning';
 }
 
 function templateFilesOf(metadata: FileMetadata): string[] {
