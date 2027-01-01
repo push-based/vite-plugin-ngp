@@ -1,3 +1,4 @@
+import * as os from 'node:os';
 import {spawn, type ChildProcess} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
@@ -138,6 +139,11 @@ export class TypeChecker {
       const checkers = this.options.oneShot && this.checker === 'tsrs' && availableParallelism() >= TSRS_CHECKERS ? ['--checkers', String(TSRS_CHECKERS)] : [];
       const child = spawn(command, [...args, '-p', this.configFile, '--pretty', 'false', ...checkers], {cwd: this.options.cwd, env: {RAYON_NUM_THREADS: TSRS_READERS, ...process.env}});
       this.child = child;
+      const began = performance.now();
+      if (process.env['NGP_RACE'] === 'nice' && child.pid) {
+        os.setPriority(child.pid, 10);
+      }
+      child.on('close', () => process.env['NGP_RACE'] && console.log(`@@check ${Math.round(performance.now() - began)}`));
       let text = '';
       child.stdout.on('data', (chunk) => (text += chunk));
       child.stderr.on('data', (chunk) => (text += chunk));

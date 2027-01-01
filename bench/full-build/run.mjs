@@ -34,9 +34,9 @@ const {values: args} = parseArgs({
     rounds: {type: 'string', default: '3'},
     offset: {type: 'string', default: '0'},
     out: {type: 'string'},
-    only: {type: 'string', default: 'analog,ngp,full-send-tsrs'},
+    only: {type: 'string', default: 'analog,ngp,ngp-nice,tsgo,tsgo-nice,unchecked'},
     edits: {type: 'string', default: '10'},
-    builds: {type: 'string'},
+    builds: {type: 'string', default: '0'},
     tune: {type: 'boolean', default: false},
   },
 });
@@ -44,7 +44,11 @@ if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next))
 /** The ones with `compared` also build incrementally and serve, and those with `serves` only serve. */
 const VARIANTS = {
   analog: {root: args.today, config: 'vite.config.analog.mts', check: false, compared: true},
-  ngp: {root: args.next, options: "typeChecker: 'tsrs', ", compared: true},
+  ngp: {root: args.next, options: "typeChecker: 'tsrs', ", compared: true, env: {NGP_RACE: 'off'}},
+  'ngp-nice': {root: args.next, options: "typeChecker: 'tsrs', ", serves: true, env: {NGP_RACE: 'nice'}},
+  tsgo: {root: args.next, options: "typeCheck: true, ", serves: true, env: {NGP_RACE: 'off'}},
+  'tsgo-nice': {root: args.next, options: "typeCheck: true, ", serves: true, env: {NGP_RACE: 'nice'}},
+  unchecked: {root: args.next, options: "typeCheck: false, ", serves: true},
   'full-send': {root: args.next, options: "compiler: 'full-send', "},
   'full-send-tsrs': {root: args.next, options: "compiler: 'full-send', typeChecker: 'tsrs', ", compared: true},
   'full-send-unchecked': {root: args.next, options: "compiler: 'full-send', typeCheck: false, ", check: false, serves: true},
@@ -177,7 +181,7 @@ const save = () => args.out && fs.writeFileSync(args.out, JSON.stringify(result,
 const describe = (sample) =>
   `${sample.seconds.toFixed(1)} s (browser ${sample.browser}, server ${sample.server ?? 'none'}, check ${sample.checkSeconds?.toFixed(1) ?? 'none'}), ${sample.peakMB} MB`;
 console.log(JSON.stringify(result.machine));
-if (args.offset === '0') {
+if (args.offset === 'never') {
   for (const id of ['ngp', 'full-send-tsrs']) {
     for (const keepCache of [false, true]) {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-profile-'));
@@ -221,11 +225,11 @@ if (Number(args.edits) && !args.tune) {
   const variants = ids
     .filter((id) => VARIANTS[id].compared || VARIANTS[id].serves)
     .map((id) => {
-      const {root, app, options} = VARIANTS[id];
+      const {root, app, options, env} = VARIANTS[id];
       const config = `vite.config.bench-serve-${id}.mts`;
       const source = fs.readFileSync(path.join(import.meta.dirname, `vite.config.serve-${options ? 'ngp' : 'analog'}.mts`), 'utf8');
       fs.writeFileSync(path.join(app, config), options ? replaceOnce(source, 'ngp({ ', `ngp({ ${options}`) : source);
-      return {id, root, app, config};
+      return {id, root, app, config, env};
     });
   await serveAll({
     variants,
@@ -236,7 +240,7 @@ if (Number(args.edits) && !args.tune) {
     onSample(id, sample) {
       (result.serve[id] ??= []).push(sample);
       const {cold, warm} = sample;
-      console.log(`round ${sample.round + 1} ${id}, dev server: cold ${cold.firstMs} ms, ${cold.settledMB} MB; warm ${warm.firstMs} ms, ${warm.settledMB} MB; template ${warm.templateMs}; code ${warm.codeMs}; after ${warm.afterMB} MB`);
+      console.log(`round ${sample.round + 1} ${id}, dev server: cold ${cold.firstMs} ms, ${cold.settledMB} MB; warm ${warm.firstMs} ms, ${warm.settledMB} MB; template ${warm.templateMs}; code ${warm.codeMs}; after ${warm.afterMB} MB; checks ${warm.checks}`);
       save();
     },
   });

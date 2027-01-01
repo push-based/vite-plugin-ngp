@@ -58,11 +58,11 @@ function held(pid) {
 }
 
 /** One run of the server. `edits` is how often each of the two files is edited. */
-async function session({root, app, config, cache, edits, memory, browser, openApp}) {
+async function session({env, root, app, config, cache, edits, memory, browser, openApp}) {
   const started = Date.now();
   const server = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--config', config, '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
     cwd: app,
-    env: {...process.env, NO_COLOR: '1', CACHE_DIR: cache},
+    env: {...process.env, ...env, NO_COLOR: '1', CACHE_DIR: cache},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -106,6 +106,7 @@ async function session({root, app, config, cache, edits, memory, browser, openAp
       result.after = held(server.pid);
     }
     await page.context.close();
+    result.checks = [...log.matchAll(/@@check (\d+)/g)].map((m) => Number(m[1]));
     return result;
   } finally {
     server.kill('SIGTERM');
@@ -121,12 +122,12 @@ export async function serveAll({variants, rounds, offset, edits, memory, onSampl
   try {
     for (let round = 0; round < rounds; round++) {
       for (let n = 0; n < variants.length; n++) {
-        const {id, root, app, config} = variants[(offset + round + n) % variants.length];
+        const {id, root, app, config, env} = variants[(offset + round + n) % variants.length];
         const cache = path.join(root, `node_modules/.vite/bench-serve-${id}`);
         fs.rmSync(cache, {recursive: true, force: true});
         const run = (edits) => {
           edit(root, {template: 1, code: 2});
-          return session({root, app, config, cache, edits, memory, browser, openApp});
+          return session({env, root, app, config, cache, edits, memory, browser, openApp});
         };
         onSample(id, {round, cold: await run(0), warm: await run(edits)});
         restore();
