@@ -2,7 +2,9 @@ import {spawn, type ChildProcess} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import type {Socket} from 'node:net';
 import * as path from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
 import type {ViteDevServer} from 'vite';
 import {
   codeFrame,
@@ -68,6 +70,9 @@ export class TypeChecker {
   private readonly written = new Map<string, string>();
   private readonly config: Tsconfig;
   private child: ChildProcess | null = null;
+  /** The child that ends with this process even while it's paused. */
+  private guarded: ChildProcess | null = null;
+  private isPaused = false;
 
   constructor(private readonly options: TypeCheckerOptions) {
     this.checker = options.checker ?? 'tsgo';
@@ -127,6 +132,38 @@ export class TypeChecker {
   /** Stops a running checker. The check it belongs to then resolves with whatever it printed. */
   abort(): void {
     this.child?.kill();
+    // A paused process ends only once it goes on.
+    this.resume();
+  }
+
+  /** Has a running checker use no processor until `resume`, and one that starts meanwhile wait. Windows has no such signal. */
+  pause(): void {
+    this.isPaused = process.platform !== 'win32';
+    if (this.isPaused && this.child) {
+      this.stop(this.child);
+    }
+  }
+
+  private stop(child: ChildProcess): void {
+    child.kill('SIGSTOP');
+    if (this.guarded === child || child.pid === undefined) {
+      return;
+    }
+    this.guarded = child;
+    // If this process is killed, nothing would ever have the paused one go on, or end it. `read`
+    // returns once the pipe closes, which it does however this process ends. Ctrl+C isn't for it.
+    const guard = spawn('/bin/sh', ['-c', 'read _; kill -9 "$1"', 'sh', String(child.pid)], {stdio: ['pipe', 'ignore', 'ignore'], detached: true});
+    guard.on('error', () => {});
+    guard.unref();
+    (guard.stdin as Socket).unref();
+    child.once('close', () => guard.kill());
+  }
+
+  resume(): void {
+    if (this.isPaused) {
+      this.isPaused = false;
+      this.child?.kill('SIGCONT');
+    }
   }
 
   /** Both CLIs take tsc's flags and print tsc's `file(line,col): error TSxxxx: message` lines. */
@@ -134,6 +171,9 @@ export class TypeChecker {
     return new Promise((resolve, reject) => {
       const child = spawn(command, [...args, '-p', this.configFile, '--pretty', 'false'], {cwd: this.options.cwd});
       this.child = child;
+      if (this.isPaused) {
+        this.stop(child);
+      }
       let text = '';
       child.stdout.on('data', (chunk) => (text += chunk));
       child.stderr.on('data', (chunk) => (text += chunk));
@@ -511,8 +551,8 @@ export function startDevTypeCheck(options: {
   run: () => Promise<TypeCheckResult>;
   /** Called when a .ts file is added or deleted. */
   filesChanged: () => void;
-  /** Stops a running check. */
-  abort: () => void;
+  /** Null until the first check. */
+  checker: () => Pick<TypeChecker, 'abort' | 'pause' | 'resume'> | null;
   overlay: boolean;
 }): {schedule(): void; close(): Promise<void>} {
   const {server} = options;
@@ -522,6 +562,7 @@ export function startDevTypeCheck(options: {
   let reported = '';
   let overlayError: object | null = null;
   let closed = false;
+  let edits = 0;
 
   const scheduler = new CheckScheduler(async () => {
     let result: TypeCheckResult;
@@ -562,6 +603,17 @@ export function startDevTypeCheck(options: {
     }
   }, EDIT_CHECK_DELAY_MS, () => options.activity.whenIdle(EDIT_CHECK_MAX_WAIT_MS, EDIT_CHECK_QUIET_MS));
 
+  /** Pauses the check an earlier edit started, as long as the next would wait to start: the page comes first. */
+  const makeRoom = async () => {
+    const edit = ++edits;
+    options.checker()?.pause();
+    await sleep(EDIT_CHECK_DELAY_MS, undefined, {ref: false});
+    await options.activity.whenIdle(EDIT_CHECK_MAX_WAIT_MS, EDIT_CHECK_QUIET_MS);
+    if (edit === edits) {
+      options.checker()?.resume();
+    }
+  };
+
   if (options.overlay) {
     // A page that loads after the check ran asks for the current errors.
     hot.on(`${EVENT}:ready`, (_data: unknown, client: {send(event: string, payload?: unknown): void}) => {
@@ -590,10 +642,13 @@ export function startDevTypeCheck(options: {
     first();
   }
   return {
-    schedule: () => scheduler.schedule(),
+    schedule() {
+      void makeRoom();
+      scheduler.schedule();
+    },
     async close() {
       closed = true;
-      options.abort();
+      options.checker()?.abort();
       await scheduler.close();
     },
   };
