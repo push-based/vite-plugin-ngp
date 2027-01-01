@@ -8,8 +8,10 @@ import {createRequire} from 'node:module';
 import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
+import {build as viteBuild} from 'vite';
 import {CompilePool} from '../dist/compile-pool.js';
 import {NgpCompiler} from '../dist/compiler.js';
+import {ngp} from '../dist/index.js';
 import {nativeBindingPath} from '../dist/ngp-api.js';
 import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
 
@@ -182,6 +184,17 @@ test('the type-check covers modules that were not compiled', {skip}, async (t) =
   const again = await run();
   assert.equal(again.whole, false);
   assert.ok((await fs.readdir(blocks, {recursive: true})).some((file) => /card.*\.ts$/.test(file)));
+});
+
+test('a server build checks no types, and the browser build after it finds the errors', {skip}, async (t) => {
+  const {root, run, write} = await app(t, 'server');
+  await write('src/card.html', '<i>{{ nope }}</i>');
+  const ran = async () => (await fs.readdir(path.join(root, '.vite'), {recursive: true})).some((file) => file.endsWith('.tsbuildinfo'));
+  // As `vite build --ssr`: the fixture's `build` runs every environment.
+  await viteBuild({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', plugins: ngp({toolchain, ...options}), build: {ssr: 'src/main.ts'}});
+  assert.equal(await ran(), false);
+  await assert.rejects(run(), /nope/);
+  assert.equal(await ran(), true);
 });
 
 test('another option, replacement or tsconfig starts over', {skip}, async (t) => {
