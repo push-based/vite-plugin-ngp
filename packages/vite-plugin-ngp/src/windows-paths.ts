@@ -18,8 +18,13 @@
  * comes out and starts with the verbatim prefix loses it and gets forward slashes. Only a string
  * that starts with the prefix changes, so file content in the results, such as an inline template,
  * is left as it is.
+ *
+ * Our own part of the engine (toolchain/engine/src/paths.rs) does the same with the paths it's given
+ * and those it lists. The metadata it passes on from the analyzer is rewritten here, by
+ * `fromEngineDeep`, in declarations.ts and shared-analyzer.ts.
  */
 
+import {createRequire} from 'node:module';
 import * as path from 'node:path';
 
 const VERBATIM_UNC = '\\\\?\\UNC\\';
@@ -68,39 +73,51 @@ export function fromEngineDeep<T>(value: T): T {
   return value;
 }
 
-/** Turns paths into the engine's spelling of them. */
-type ToEngine = (paths: string[]) => Promise<string[]>;
+/** A method's arguments that are paths, and the arguments with others in their place. */
+interface PathArguments {
+  read(args: unknown[]): string[];
+  write(args: unknown[], paths: string[]): unknown[];
+}
 
-/** The analyzer's methods that take paths, and how each one's arguments are rewritten. */
-const PATH_ARGUMENTS: Record<string, (args: unknown[], toEngine: ToEngine) => Promise<unknown[]>> = {
+const firstArgument: PathArguments = {
+  read: ([file]) => [file as string],
+  write: ([, ...rest], [file]) => [file, ...rest],
+};
+
+const filePaths: PathArguments = {
+  read: ([updates]) => (updates as {filePath: string}[]).map((update) => update.filePath),
+  write: ([updates, ...rest], paths) => [(updates as {filePath: string}[]).map((update, i) => ({...update, filePath: paths[i]})), ...rest],
+};
+
+/** The analyzer's methods that take paths. */
+const PATH_ARGUMENTS: Record<string, PathArguments> = {
   getMetadataForFile: firstArgument,
   getTsFileForTemplate: firstArgument,
   getFileContent: firstArgument,
   readResource: firstArgument,
   updateFileContent: filePaths,
   invalidateFiles: filePaths,
-  async setEntryPoints([entryPoints, ...rest], toEngine) {
-    return [await toEngine(entryPoints as string[]), ...rest];
+  setEntryPoints: {
+    read: ([entryPoints]) => entryPoints as string[],
+    write: ([, ...rest], paths) => [paths, ...rest],
   },
 };
 
-async function firstArgument([file, ...rest]: unknown[], toEngine: ToEngine): Promise<unknown[]> {
-  return [(await toEngine([file as string]))[0], ...rest];
-}
-
-async function filePaths([updates, ...rest]: unknown[], toEngine: ToEngine): Promise<unknown[]> {
-  const list = updates as {filePath: string}[];
-  const paths = await toEngine(list.map((update) => update.filePath));
-  return [list.map((update, i) => ({...update, filePath: paths[i]})), ...rest];
+/** What our native engine translates paths with. Undefined for another engine, and for one of an older toolchain. */
+export function enginePaths(nativeBinding: string | undefined): ((paths: string[]) => string[]) | undefined {
+  return nativeBinding === undefined ? undefined : (createRequire(import.meta.url)(nativeBinding) as {enginePaths?: (paths: string[]) => string[]}).enginePaths;
 }
 
 /**
  * The analyzer, taking paths in any spelling and reporting them the way Vite spells them:
  * `D:/app/src/app.ts`.
+ *
+ * `enginePaths` is our engine's translation (toolchain/engine/src/paths.rs). With it, a call reaches
+ * the analyzer at once. `canonicalPaths` answers later, and a question could get in before an edit.
  */
-export function withWindowsPaths<T extends object>(analyzer: T): T {
-  const engine = analyzer as {canonicalPaths?: ToEngine};
-  if (!engine.canonicalPaths) {
+export function withWindowsPaths<T extends object>(analyzer: T, enginePaths?: (paths: string[]) => string[]): T {
+  const engine = analyzer as {canonicalPaths?: (paths: string[]) => Promise<string[]>};
+  if (!enginePaths && !engine.canonicalPaths) {
     // An engine without `canonicalPaths` reports paths as given: only its results need rewriting.
     return new Proxy(analyzer, {
       get(target, key, receiver) {
@@ -116,7 +133,7 @@ export function withWindowsPaths<T extends object>(analyzer: T): T {
    * still knows them by the paths in here.
    */
   const resolved = new Map<string, string>();
-  const toEngine: ToEngine = async (paths) => {
+  const toEngine = async (paths: string[]) => {
     const canonical = await engine.canonicalPaths!(paths);
     return canonical.map((path, i) => {
       const asked = paths[i]!;
@@ -134,7 +151,8 @@ export function withWindowsPaths<T extends object>(analyzer: T): T {
       // Own keys only: `toString` and the rest of Object.prototype aren't in the table.
       const rewrite = typeof key === 'string' && Object.hasOwn(PATH_ARGUMENTS, key) ? PATH_ARGUMENTS[key] : undefined;
       if (!rewrite) return (...args: unknown[]) => translate(member.apply(target, args));
-      return async (...args: unknown[]) => translate(await member.apply(target, await rewrite(args, toEngine)));
+      if (enginePaths) return (...args: unknown[]) => translate(member.apply(target, rewrite.write(args, enginePaths(rewrite.read(args)))));
+      return async (...args: unknown[]) => translate(await member.apply(target, rewrite.write(args, await toEngine(rewrite.read(args)))));
     },
   });
 }

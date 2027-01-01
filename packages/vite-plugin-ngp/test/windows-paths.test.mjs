@@ -83,6 +83,18 @@ test('every path that goes in reaches the engine in the engine\'s own spelling',
   ]);
 });
 
+test('with the engine\'s own translation a call reaches the analyzer at once', async () => {
+  const engine = fakeEngine({canonicalPaths: () => assert.fail('answers later')});
+  const analyzer = withWindowsPaths(engine, (paths) => paths.map(verbatim));
+  const stale = analyzer.updateFileContent([{filePath: 'D:/app/a.ts', content: 'x'}]);
+  analyzer.getMetadataForFile('D:/app/b.ts');
+  assert.deepEqual(engine.calls, [
+    ['updateFileContent', [{filePath: '\\\\?\\D:\\app\\a.ts', content: 'x'}]],
+    ['getMetadataForFile', '\\\\?\\D:\\app\\b.ts'],
+  ]);
+  assert.deepEqual(await stale, ['D:/app/a.ts']);
+});
+
 test('every path that comes out is spelled the way Vite spells it, and file content is left alone', async () => {
   const content = '<p>\\\\?\\D:\\x stays in a template</p>';
   const analyzer = withWindowsPaths(

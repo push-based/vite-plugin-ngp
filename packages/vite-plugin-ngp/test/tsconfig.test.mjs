@@ -5,14 +5,14 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {pathToFileURL} from 'node:url';
 import {OutputCache} from '../dist/output-cache.js';
 import {Tsconfig} from '../dist/tsconfig.js';
 
 function app(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ngp-tsconfig-')));
+  const root = path.resolve(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ngp-tsconfig-'))));
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));
   const write = (file, content) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), {recursive: true});

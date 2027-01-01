@@ -10,7 +10,7 @@ import {EventEmitter} from 'node:events';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import * as os from 'node:os';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -199,7 +199,7 @@ test('a check makes room for an edit until the page has loaded again', async () 
   assert.equal(calls.at(-1), 'abort');
 });
 
-test('a paused checker goes on where it was, and can be stopped', {skip: process.platform === 'win32' && 'Windows has no signal for it'}, async (t) => {
+test('a paused checker goes on where it was, and can be stopped', {skip: process.platform === 'win32' && 'Windows can only hold it back'}, async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-pause-'));
   t.after(() => fs.rm(dir, {recursive: true, force: true}));
   await fs.writeFile(path.join(dir, 'a.ts'), `export const a: number = 'a';\n`);
@@ -260,6 +260,22 @@ test('a paused checker ends with a dev server that is killed', {skip: process.pl
     await sleep(50);
   }
   assert.ok(!isThere());
+});
+
+test('on Windows a paused checker has the lowest priority until it goes on', {skip: process.platform !== 'win32' && 'elsewhere it stops'}, async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-pause-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  await fs.writeFile(path.join(dir, 'a.ts'), `export const a: number = 'a';\n`);
+  await fs.writeFile(path.join(dir, 'tsconfig.json'), JSON.stringify({compilerOptions: {strict: true, types: []}, include: ['*.ts']}));
+  const checker = new TypeChecker({tsconfig: path.join(dir, 'tsconfig.json'), outDir: path.join(dir, 'out'), cwd: dir});
+  const check = checker.check(new Map());
+  while (!checker.child?.pid) await sleep(1);
+  const {pid} = checker.child;
+  checker.pause();
+  assert.equal(os.getPriority(pid), os.constants.priority.PRIORITY_LOW);
+  checker.resume();
+  assert.equal(os.getPriority(pid), os.constants.priority.PRIORITY_NORMAL);
+  assert.deepEqual((await check).diagnostics.map((d) => d.code), ['TS2322']);
 });
 
 test('frames the line with a caret under the column', () => {

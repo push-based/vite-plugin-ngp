@@ -12,6 +12,7 @@ import {Declarations} from '../dist/declarations.js';
 import {stableJson} from '../dist/output-cache.js';
 import {openSharedAnalyzer} from '../dist/shared-analyzer.js';
 import {nativeBindingPath} from '../dist/ngp-api.js';
+import {fromEngineDeep} from '../dist/windows-paths.js';
 import {build, copyFixture, recordingLogger, toolchain} from './fixture.mjs';
 
 /** An app whose components an NgModule declares: each can use every other. */
@@ -102,10 +103,12 @@ async function numbered(t, label, most) {
   t.after(() => analyzer.close?.());
   const declarations = new Declarations(binding, most);
   const file = (name) => path.join(root, 'src', name);
+  // The engine's own methods take and give its own spelling, which is another one on Windows.
+  const named = (name) => binding.enginePaths([file(name)])[0];
   return {
     file,
-    edit: (name, content) => analyzer.updateFileContent([{filePath: file(name), content}]),
-    plain: (name) => analyzer.getMetadataForFile(file(name)),
+    edit: (name, content) => analyzer.updateFileContent([{filePath: named(name), content}]),
+    plain: (name) => fromEngineDeep(analyzer.getMetadataForFile(named(name))),
     metadata: (name) => declarations.metadata(analyzer, file(name)),
     hash: (name) => declarations.hash(analyzer, file(name)),
     hashed: (metadata) => declarations.hashed(metadata),

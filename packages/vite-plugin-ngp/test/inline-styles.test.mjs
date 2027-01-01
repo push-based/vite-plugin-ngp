@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {createServer, normalizePath, resolveConfig} from 'vite';
 import {ngp} from '../dist/index.js';
@@ -26,7 +26,7 @@ function cardStyle(code) {
 const vitestBin = path.join(path.dirname(createRequire(import.meta.url).resolve('vitest/package.json')), 'vitest.mjs');
 
 /** Compiled code with the line breaks of its string literals as line breaks, as in the CSS. */
-const unescaped = (code) => code.replaceAll('\\n', '\n');
+const unescaped = (code) => code.replaceAll('\\r', '').replaceAll('\\n', '\n');
 /** Longer than the plugin's 50 ms batch window, with room for Sass. */
 const SETTLE_MS = 400;
 
