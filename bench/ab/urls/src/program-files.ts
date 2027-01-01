@@ -1,3 +1,4 @@
+import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {Declarations, type DeclarationsEngine, type HashedMetadata} from './declarations.js';
 import type {AnalysisResult, Analyzer, Closures as Hashes, FileUpdateType, ScannedImport} from './ngp-api.js';
@@ -96,14 +97,16 @@ export interface ReadingProgram {
  * `record` is a file that keeps what was read, so the next start only looks at what changed since.
  * Null when the engine has no `ProgramFiles`: one built by an older toolchain.
  *
- * With `needsClosures` the engine goes on with those. They too take nothing but the program, and the
- * first module of a restarted server waits for them.
+ * With `needsClosures` the engine goes on with those when an earlier start left a record. They too
+ * take nothing but the program, and the first module of a restarted server waits for them. In a first
+ * start nothing does, and the page's own work would share the processors with them.
  */
 export function readProgram(nativeBinding: string, tsconfig: string, record: string, needsClosures = false): ReadingProgram | null {
   const binding = createRequire(import.meta.url)(nativeBinding) as Engine;
   if (!binding.ProgramFiles) {
     return null;
   }
+  const isRestart = existsSync(record);
   const files = new binding.ProgramFiles(tsconfig, record);
   // Asked for before the closures are, which hold the program while they're made: this call would
   // keep Node's thread waiting for them.
@@ -115,7 +118,7 @@ export function readProgram(nativeBinding: string, tsconfig: string, record: str
     binding: binding as ReadingProgram['binding'],
     files,
     read,
-    closures: needsClosures && files.closures ? read.then(() => closuresOf(files)).catch(() => null) : null,
+    closures: needsClosures && isRestart && files.closures ? read.then(() => closuresOf(files)).catch(() => null) : null,
   };
 }
 
