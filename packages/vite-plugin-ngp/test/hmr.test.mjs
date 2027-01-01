@@ -112,6 +112,9 @@ before(async () => {
     // No type-check: nothing here looks at it, and it would run tsgo on every core 300 ms after
     // each edit, next to the watcher and the timings this suite checks.
     plugins: [ngp({toolchain, typeCheck: false}), scanner()],
+    // Vite reloads the page once it has bundled the packages it found on a first start, and on a
+    // slow machine that came in the middle of the first test.
+    optimizeDeps: {noDiscovery: true},
     server: {middlewareMode: true, ws: false},
   });
   // Edits made before the watcher has seen the files would go unreported.
