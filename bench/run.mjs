@@ -514,7 +514,9 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['text', 'hold'];
+const AB = ['old', 'opts', 'urls'];
+const REPO = path.join(import.meta.dirname, '..');
+const ENGINE = path.join(REPO, 'toolchain/out/engines/native/ng_analyze.node');
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
 function abPrepare() {
   for (const id of AB) {
@@ -524,6 +526,10 @@ function abPrepare() {
     execFileSync('pnpm', ['exec', 'tsc', '-p', 'tsconfig.json'], {cwd: PLUGIN, stdio: 'inherit'});
     fs.rmSync(path.join(PLUGIN, `dist-${id}`), {recursive: true, force: true});
     fs.renameSync(path.join(PLUGIN, 'dist'), path.join(PLUGIN, `dist-${id}`));
+    fs.rmSync(path.join(REPO, 'toolchain/engine/src'), {recursive: true});
+    fs.cpSync(path.join(import.meta.dirname, 'ab', id, 'engine/src'), path.join(REPO, 'toolchain/engine/src'), {recursive: true});
+    execFileSync('bash', ['build-engines.sh', 'native'], {cwd: path.join(REPO, 'toolchain'), stdio: 'inherit'});
+    fs.cpSync(ENGINE, path.join(PLUGIN, `engine-${id}.node`));
   }
 }
 function abHash(dir) {
@@ -540,8 +546,7 @@ async function abSeries(app, tool) {
   for (let round = 0; round < WARMUP + RUNS; round++) {
     for (let i = 0; i < AB.length; i++) {
       const id = AB[(i + round) % AB.length];
-      fs.rmSync(path.join(PLUGIN, 'dist'), {recursive: true, force: true});
-      fs.cpSync(path.join(PLUGIN, `dist-${id}`), path.join(PLUGIN, 'dist'), {recursive: true});
+      abUse(id);
       rmCaches(tool, app);
       const template = path.join(app.dir, app.template);
       const original = fs.readFileSync(template, 'utf8');
@@ -569,6 +574,8 @@ async function abSeries(app, tool) {
 const abUse = (id) => {
   fs.rmSync(path.join(PLUGIN, 'dist'), {recursive: true, force: true});
   fs.cpSync(path.join(PLUGIN, `dist-${id}`), path.join(PLUGIN, 'dist'), {recursive: true});
+  fs.rmSync(ENGINE);
+  fs.cpSync(path.join(PLUGIN, `engine-${id}.node`), ENGINE);
 };
 // Two versions can write the same file in the cache, and then each throws away what the other kept.
 const abCache = (tool, app, id, back) => {
