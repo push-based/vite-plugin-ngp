@@ -13,6 +13,7 @@ interface SharedEngineAnalyzer {
   readResource(containingFile: string, url: string): unknown;
   canonicalPaths(paths: string[]): string[];
   getTsFileForTemplate(template: string): {tsFilePath: string}[] | null;
+  setEntryPoints(files: string[]): string[];
   updateFileContent(updates: {filePath: string; content: string}[]): string[];
   invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]): string[];
   close(): Promise<void>;
@@ -21,6 +22,7 @@ interface SharedEngineAnalyzer {
 interface Engine extends DeclarationsEngine {
   SharedAnalyzer?: {
     new (options: {tsconfigPath: string; optimize: boolean; enableHmr: boolean}): SharedEngineAnalyzer;
+    prototype: SharedEngineAnalyzer;
     attach(id: number): SharedEngineAnalyzer;
   };
 }
@@ -46,6 +48,17 @@ export interface SharedAnalyzer extends Analyzer {
   analyzeProgram(): AsyncIterable<ProgramFile[]>;
 }
 
+/** Whether the engine has an analyzer that threads can share. One built by an older toolchain doesn't. */
+export function canShareAnalyzer(nativeBinding: string): boolean {
+  return Boolean((createRequire(import.meta.url)(nativeBinding) as Engine).SharedAnalyzer);
+}
+
+/** Whether a dev server can use one as its own, which takes more: it also analyzes the files it's asked about. */
+export function canServeFromShared(nativeBinding: string): boolean {
+  const {SharedAnalyzer: Shared} = createRequire(import.meta.url)(nativeBinding) as Engine;
+  return Shared !== undefined && 'analyzeFiles' in Shared.prototype;
+}
+
 /**
  * An analyzer that several threads can use: a new one for a tsconfig, or by its id, the one another
  * thread made. Null for an engine without it, built by an older toolchain.
@@ -60,6 +73,9 @@ export function openSharedAnalyzer(nativeBinding: string, from: {tsconfigPath: s
   const engine = typeof from === 'number' ? Shared.attach(from) : new Shared(from);
   const analyzer = {
     id: engine.id,
+    // Where ngp's own class keeps the engine's: see `analyzeWhatsAsked`.
+    analyzer: engine as object,
+    setEntryPoints: async (files: string[]) => engine.setEntryPoints(files),
     getMetadataForFile: async (file: string) => declarations.metadata(engine, file),
     getFileContent: async (file: string) => engine.getFileContent(file),
     getMetadataWithoutScopes: async (file: string) => engine.getMetadataWithoutScopes(file) ?? null,

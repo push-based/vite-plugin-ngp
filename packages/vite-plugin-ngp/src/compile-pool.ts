@@ -129,6 +129,9 @@ export class CompilePool implements ProgramCompiler {
         );
         return thread.worker.postMessage(answer);
       }
+      if (message.type === 'ready') {
+        return;
+      }
       const request = this.asked.get(message.id);
       this.asked.delete(message.id);
       thread.waiting--;

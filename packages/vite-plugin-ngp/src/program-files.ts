@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module';
 import {Declarations, type DeclarationsEngine, type HashedMetadata} from './declarations.js';
-import type {AnalysisResult, Analyzer, FileUpdateType, ScannedImport} from './ngp-api.js';
+import type {AnalysisResult, Analyzer, Closures as Hashes, FileUpdateType, ScannedImport} from './ngp-api.js';
 
 /**
  * Which files of the program can declare an NgModule, as the native engine reads them
@@ -21,6 +21,11 @@ interface ProgramFiles {
    * and takes `replaced` as edits. Null when the program can't be read. See kept-program.ts.
    */
   closures?(extra: string[], replaced: {filePath: string; content: string}[]): Promise<Closures | null>;
+  /**
+   * Those that are another than in the last `closures`, by the edits since. Null when that takes
+   * another look at every file: one came or went, or a template has other `<ng-content>` tags.
+   */
+  changedClosures?(): Promise<Pick<Closures, 'files' | 'hashes'> | null>;
   /** Whether no file of the program has changed since then, in milliseconds since 1970. */
   isOlderThan?(time: number): Promise<boolean>;
   close(): void;
@@ -45,6 +50,7 @@ interface Engine extends DeclarationsEngine {
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
   /** Gives the system back the memory the engine has freed. An older toolchain's has none. */
   trim?(): Promise<void>;
+  SharedAnalyzer?: new () => object;
 }
 
 /** Of 16 bytes, in hexadecimal digits. */
@@ -54,6 +60,19 @@ export const NO_HASH = '0'.repeat(HASH);
 
 export function nthHash(hashes: Buffer, i: number): string {
   return hashes.toString('hex', (i * HASH) / 2, ((i + 1) * HASH) / 2);
+}
+
+function hashesOf({files, hashes}: Pick<Closures, 'files' | 'hashes'>): Map<string, string> {
+  return new Map(files.map((file, i) => [file, nthHash(hashes, i)]));
+}
+
+/** What `first` has of each file, else `then`. */
+function lookUp(first: Map<string, string>, then: Map<string, string>): Hashes {
+  const get = (file: string) => {
+    const hash = first.get(file) ?? then.get(file);
+    return hash === NO_HASH ? undefined : hash;
+  };
+  return {get, has: (file) => get(file) !== undefined};
 }
 
 /** The program that `readProgram` started to read. */
@@ -86,21 +105,61 @@ export function readProgram(nativeBinding: string, tsconfig: string, record: str
  * can leave its answer about the file as it was behind the edit, for good.
  *
  * So an edit waits for the requests under way, and those that come after it wait for the edit.
+ *
+ * The first request after an edit has the analyzer find out again which NgModule declares what, and
+ * drop its answers about the components for which that changed. Any other request that comes in
+ * meanwhile doesn't wait for that, and can be given such an answer. So the others wait for the first.
  */
 class Threads {
   private readonly working = new Set<Promise<void>>();
   /** The last of the edits that wait. */
   private waiting: Promise<unknown> | null = null;
+  /** The first request since the last edit, while it's under way. Never rejects. */
+  private first: Promise<void> | null = null;
+  /** Whether nothing was requested since the last edit. */
+  private isEdited = false;
 
   /** Resolves once no edit waits. What's read before anything else is awaited is as they left it. */
   async edited(): Promise<void> {
-    while (this.waiting) {
-      await this.waiting;
+    while (this.held) {
+      await this.held;
     }
   }
 
+  private get held(): Promise<unknown> | null {
+    return this.waiting ?? this.first;
+  }
+
+  /** Resolves once the analyzer knows again which NgModule declares what. An edit may wait by then. */
+  async settled(): Promise<void> {
+    await this.first;
+  }
+
   async work(start: () => Promise<void>): Promise<void> {
-    await this.edited();
+    // Not `edited`: of those that it lets go at the same time, one can hold up the next.
+    while (this.held) {
+      await this.held;
+    }
+    return this.begin(start);
+  }
+
+  /** `work` that asks the analyzer for a file's metadata. */
+  async request(start: () => Promise<void>): Promise<void> {
+    while (this.held) {
+      await this.held;
+    }
+    const request = this.begin(start);
+    if (this.isEdited) {
+      this.isEdited = false;
+      const done = () => {
+        this.first = null;
+      };
+      this.first = request.then(done, done);
+    }
+    return request;
+  }
+
+  private begin(start: () => Promise<void>): Promise<void> {
     const work = start().finally(() => this.working.delete(work));
     this.working.add(work);
     return work;
@@ -108,10 +167,14 @@ class Threads {
 
   /** Makes the edit at once when nothing is under way. */
   edit<T>(make: () => Promise<T>): Promise<T> {
-    if (!this.waiting && this.working.size === 0) {
+    const edit = () => {
+      this.isEdited = true;
       return make();
+    };
+    if (!this.waiting && this.working.size === 0) {
+      return edit();
     }
-    const made = Promise.allSettled([this.waiting, ...this.working]).then(make);
+    const made = Promise.allSettled([this.waiting, ...this.working]).then(edit);
     const waiting = made.then(
       () => {},
       () => {},
@@ -162,20 +225,26 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
     return [...(await stale), ...(await more)];
   };
   const threads = new Threads();
+  /** The last closures of the whole program. */
+  let closures: Promise<Map<string, string> | null> = Promise.resolve(null);
   // ngp's class around the engine's `Analyzer`, which it keeps in a field that's private to its types.
   const engine = (analyzer as {analyzer?: object}).analyzer;
-  const declarations = binding.Declarations && engine instanceof binding.Analyzer ? new Declarations(binding as Required<Engine>) : null;
+  const isShared = binding.SharedAnalyzer !== undefined && engine instanceof binding.SharedAnalyzer;
+  const isOurs = isShared || engine instanceof binding.Analyzer;
+  const declarations = binding.Declarations && isOurs ? new Declarations(binding as Required<Engine>) : null;
   let closed = false;
   const asked: Partial<Analyzer> = {
     async analyzeFiles(files) {
       await ready;
-      if (!(engine instanceof binding.Analyzer)) {
+      if (!isOurs) {
         return;
       }
       for (let i = 0; i < files.length && !closed; i += FILES_AT_ONCE) {
-        await threads.work(() => binding.analyzeFiles(engine, files.slice(i, i + FILES_AT_ONCE)));
+        const some = files.slice(i, i + FILES_AT_ONCE);
+        await threads.request(() => (isShared ? (engine as {analyzeFiles(files: string[]): Promise<void>}).analyzeFiles(some) : binding.analyzeFiles(engine!, some)));
       }
     },
+    whileUnedited: (work) => threads.work(work),
     async scanImports(followsPaths) {
       await ready;
       if (!binding.ProgramScan || !program.entryPoints()) {
@@ -197,7 +266,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       let request = asking.get(file);
       if (!request) {
         request = threads
-          .work(async () => {
+          .request(async () => {
             const hashed = await declarations.hash(engine!, file);
             if (hashed) {
               prepared.set(file, {hashed});
@@ -210,10 +279,14 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
     },
     ...(binding.hashFiles && program.closures && program.isOlderThan
       ? {
-          async closures() {
+          async closures(isThorough = false) {
             await ready;
-            const found = await program.closures!([], []);
-            return found && new Map(found.files.map((file, i) => [file, nthHash(found.hashes, i)] as const).filter(([, hash]) => hash !== NO_HASH));
+            const changed = isThorough ? null : await program.changedClosures?.();
+            if (!changed) {
+              closures = program.closures!([], []).then((found) => found && hashesOf(found));
+            }
+            const all = await closures;
+            return all && lookUp(changed ? hashesOf(changed) : new Map(), all);
           },
           async hashFiles(files: string[], unlessSince: number | null) {
             const hashes = files.length > 0 ? await binding.hashFiles!(files, unlessSince) : Buffer.alloc(0);
@@ -227,11 +300,12 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       if (!declarations) {
         return analyzer.getMetadataForFile(file);
       }
+      await threads.settled();
       const known = prepared.get(file);
       if (known && 'answer' in known) {
         return known.answer;
       }
-      const answer = (known && declarations.hashed(known.hashed)) ?? declarations.metadata(engine!, file);
+      const answer = (known && declarations.hashed(known.hashed)) ?? declarations.plain(engine!, file);
       if (answer) {
         prepared.set(file, {answer});
       }

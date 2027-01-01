@@ -12,7 +12,7 @@
 
 import type {InlineStylePreprocessor, TransformResult} from './compiler.js';
 import {contentHash, type KeptOutput} from './kept-program.js';
-import type {Analyzer} from './ngp-api.js';
+import type {Analyzer, Closures} from './ngp-api.js';
 import type {OutputCache} from './output-cache.js';
 
 export interface KeptModule {
@@ -62,19 +62,19 @@ export interface KeptSessionOptions {
   started: number;
 }
 
-type Closures = ReadonlyMap<string, string> | null;
-
 export class KeptSession {
   private readonly modules = new Map<string, KeptModule>();
   /** The modules served as they were kept. The analyzer doesn't say when an edit changes one. */
   private readonly served = new Set<string>();
   private readonly restored: Promise<void>;
   /** As the program was when the server started, which only an edit that comes first can change. */
-  readonly atStart: Promise<Closures>;
+  readonly atStart: Promise<Closures | null>;
   /** As it is now. Null after an edit, until someone asks. */
-  private now: Promise<Closures> | null = null;
+  private now: Promise<Closures | null> | null = null;
+  private checked: Promise<Closures | null> | null = null;
   private wasEdited = false;
-  private hasNew = false;
+  /** The modules noted since the last `save`. */
+  private noted = new Set<string>();
 
   constructor(private readonly options: KeptSessionOptions) {
     // Even with nothing kept yet. A plugin that changes a module's code makes the first edit before
@@ -90,13 +90,18 @@ export class KeptSession {
   }
 
   /** Of each of the app's modules, as it is now. */
-  closures(): Promise<Closures> {
+  closures(): Promise<Closures | null> {
     return (this.now ??= this.options.analyzer.closures().catch(() => null));
   }
 
-  /** Whether nothing was edited since `closures` returned this. */
-  isCurrent(closures: Promise<Closures>): boolean {
-    return this.now === closures;
+  /** As `closures`, for what's written: no edit tells of a template that changed without a report. */
+  checkedClosures(): Promise<Closures | null> {
+    return (this.checked ??= this.wasEdited ? this.options.analyzer.closures(true).catch(() => null) : this.closures());
+  }
+
+  /** Whether nothing was edited since `closures` or `checkedClosures` returned this. */
+  isCurrent(closures: Promise<Closures | null>): boolean {
+    return this.now === closures || this.checked === closures;
   }
 
   /** False when a file changed without an edit: the analyzer may have read it before or after. */
@@ -166,7 +171,7 @@ export class KeptSession {
   /** Hears of an edit once the analyzer has. */
   edited(): void {
     this.wasEdited = true;
-    this.now = null;
+    this.now = this.checked = null;
   }
 
   /** The modules served as they were kept that an edit of `file` may have changed. */
@@ -195,16 +200,23 @@ export class KeptSession {
     const closure = atStart?.get(module.file);
     if (hashes && closure && closure === closures?.get(module.file) && this.isCurrent(now)) {
       this.modules.set(module.file, {...module, closure, resources: resources.map((path, i) => [path, hashes[i]!])});
-      this.hasNew = true;
+      this.noted.add(module.file);
     }
   }
 
   /** Writes what the next server can use. */
   async save(): Promise<void> {
-    if (!this.hasNew || !(await this.isTrusted())) {
+    if (this.noted.size === 0 || !(await this.isTrusted())) {
       return;
     }
-    this.hasNew = false;
+    const {noted} = this;
+    this.noted = new Set();
+    const closures = await this.checkedClosures();
+    for (const file of noted) {
+      if (!this.served.has(file) && closures?.get(file) !== this.modules.get(file)?.closure) {
+        this.modules.delete(file);
+      }
+    }
     // The server's other compiler may have the same options, and another server too.
     const [others, atStart] = await Promise.all([this.read(), this.atStart]);
     const modules = [...new Map([...others, ...this.modules.values()].map((module) => [module.file, module])).values()];

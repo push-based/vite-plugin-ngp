@@ -122,6 +122,10 @@ impl SharedAnalyzer {
         Ok(metadata)
     }
 
+    pub(crate) fn analyzer(&self) -> Result<&Analyzer> {
+        Ok(&self.shared()?.analyzer)
+    }
+
     fn shared(&self) -> Result<&Arc<Shared>> {
         self.shared.as_ref().ok_or_else(|| Error::from_reason("the analyzer is closed"))
     }
@@ -223,6 +227,17 @@ impl SharedAnalyzer {
     #[napi]
     pub fn get_ts_file_for_template(&self, template_path: String) -> Result<Option<Vec<TemplateUsage>>> {
         Ok(self.shared()?.analyzer.get_ts_file_for_template_core(template_path))
+    }
+
+    #[napi]
+    pub fn set_entry_points(&self, entry_points: Vec<String>) -> Result<Vec<String>> {
+        self.shared()?.analyzer.set_entry_points_core(entry_points).map_err(Error::from_reason)
+    }
+
+    /// `analyze_files` in lib.rs.
+    #[napi(ts_return_type = "Promise<void>")]
+    pub fn analyze_files<'env>(&self, env: &'env Env, files: Vec<String>) -> Result<Object<'env>> {
+        crate::analyze(env, &self.shared()?.analyzer, files)
     }
 
     #[napi]

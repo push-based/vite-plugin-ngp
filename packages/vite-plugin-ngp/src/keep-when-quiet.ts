@@ -3,9 +3,9 @@ import type {OutputCache} from './output-cache.js';
 import type {ServerActivity} from './type-check.js';
 
 /** How long nothing has to be asked of the server before it stores what it compiled. */
-const QUIET_MS = 3000;
+export const QUIET_MS = 3000;
 /** A page that holds a request open, for server-sent events, would keep it waiting forever. */
-const MAX_WAIT_MS = 60_000;
+export const MAX_WAIT_MS = 60_000;
 /** A file system's clock may be a few milliseconds behind Node's. */
 const CLOCK_SLACK_MS = 100;
 
@@ -37,7 +37,7 @@ export class KeepWhenQuiet<Inputs> {
     private readonly activity: ServerActivity,
     private readonly keyOf: (inputs: Inputs, read: Set<string>) => Promise<string | null>,
     /** Written once entries are, so that the next server knows to look for them. */
-    private readonly marker: string,
+    private readonly markers: readonly string[],
     /** Hears of each entry the cache has, with a time before the compile that no file it was made from changed since. */
     private readonly kept: (inputs: Inputs, key: string, at: number) => Promise<void> = async () => {},
     /** Once every entry is written. */
@@ -94,7 +94,7 @@ export class KeepWhenQuiet<Inputs> {
     }
     if (output) {
       this.cache.putLater(key, output);
-      this.cache.putLater(this.marker, {});
+      this.markers.forEach((marker) => this.cache.putLater(marker, {}));
       await this.cache.settled();
     }
     await this.kept(inputs, key, since);

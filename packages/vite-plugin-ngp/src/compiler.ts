@@ -21,11 +21,12 @@ import {
   type ScannedImport,
 } from './ngp-api.js';
 import {createFullSend, fullSendId} from './full-send.js';
-import {KeepWhenQuiet} from './keep-when-quiet.js';
+import {KeepWhenQuiet, MAX_WAIT_MS, QUIET_MS} from './keep-when-quiet.js';
 import {contentHash, type KeptOutput} from './kept-program.js';
 import {KeptBlocks} from './kept-blocks.js';
 import {KeptSession, type KeptModule, type SessionOutput} from './kept-session.js';
-import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
+import {canServeFromShared, openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
+import {StartThreads} from './start-threads.js';
 import {stableJson, toolchainId, type OutputCache} from './output-cache.js';
 import {analyzeWhatsAsked, readProgram, type ReadingProgram} from './program-files.js';
 import {classKey, setScopesCode, type ModuleScope} from './remote-scopes.js';
@@ -111,6 +112,8 @@ export interface CompilerOptions {
   cache?: OutputCache;
   /** A dev server's requests and compiles. New output is then stored when there are none: see `KeepWhenQuiet`. */
   activity?: ServerActivity;
+  /** Compile on these until the first page is there, if nothing is kept: see start-threads.ts. */
+  startThreads?: StartThreads;
   /**
    * Drop the scope errors TestBed resolves at runtime (`test.runtimeScopes`): see
    * `dropRuntimeScoped`. Changes what's reported, not the output.
@@ -207,6 +210,12 @@ export function compilesWithFullSend(compiler: CompilerOptions['compiler']): boo
   return name === 'full-send';
 }
 
+/** A module that a thread of its own compiled for the dev server: see start-threads.ts. */
+export interface ApartModule {
+  result: TransformResult | null;
+  block: string | null;
+}
+
 /** One module compiled from disk, and what the rest of a build asks about it. */
 export interface CompiledModule {
   /** The content it was compiled from. Null once a build is done with the code, and for a kept one. */
@@ -257,6 +266,11 @@ export class NgpCompiler {
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
   /**
+   * The metadata, by `stableJson`, of each module that's being compiled, and of each one that was
+   * last compiled with a diagnostic or without all it imports (`isResolved`). See nowDifferent.
+   */
+  private readonly unsettled = new Map<string, string>();
+  /**
    * The files each component's inline styles read when they were last compiled, by component file
    * and class name. Only components whose styles read any are listed.
    */
@@ -302,22 +316,24 @@ export class NgpCompiler {
     /** How many type-check blocks to ask for at a time. See generateAtOnce. */
     private readonly blocksAtOnce: number,
     /** In a dev server. */
-    activity: ServerActivity | null,
+    private readonly activity: ServerActivity | null,
     /** Whether the cache may hold output of this compiler's. */
     private readonly looksUp: boolean,
     private readonly store: OutputCache | null,
+    /** Written with what's kept for the next dev server, which then starts no threads. */
+    startKey: string | null,
   ) {
     this.keeper =
-      cache &&
-      activity &&
-      new KeepWhenQuiet<Compile>(
-        cache,
-        activity,
-        async ({file, code, metadata, key}, read) => key ?? this.cacheKey(file, code, metadata, read),
-        cache.key([cacheIdentity, 'kept']),
-        (compile, key, at) => this.noteForNext(compile, key, at),
-        async () => this.session?.save(),
-      );
+      cache && activity && startKey
+        ? new KeepWhenQuiet<Compile>(
+            cache,
+            activity,
+            async ({file, code, metadata, key}, read) => key ?? this.cacheKey(file, code, metadata, read),
+            [cache.key([cacheIdentity, 'kept']), startKey],
+            (compile, key, at) => this.noteForNext(compile, key, at),
+            async () => this.session?.save(),
+          )
+        : null;
   }
 
   private readonly keeper: KeepWhenQuiet<Compile> | null;
@@ -346,6 +362,7 @@ export class NgpCompiler {
       return await NgpCompiler.open(options, program, started);
     } catch (error) {
       program?.files.close();
+      options.startThreads?.close();
       throw error;
     }
   }
@@ -355,18 +372,31 @@ export class NgpCompiler {
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
     const ngp = fullSend ? null : await loadNgp(options.toolchainDir, options.engine);
-    const [engineAnalyzer, ngOptions] = await Promise.all([
-      options.sharedAnalyzer !== undefined
-        ? openSharedAnalyzer(ngp!.binding.nativeBinding!, options.sharedAnalyzer)
-        : ngp?.api.createAnalyzer(options.analyzerTsconfig, {
-        optimize: true,
-        enableHmr,
-        backend: options.engine,
-        ...ngp.binding,
-      }),
+    const startKey = options.cache?.key(['start', options.analyzerTsconfig, enableHmr]);
+    // With nothing kept, the first page has to wait for all it shows to be compiled. full-send has threads of its own.
+    const threads =
+      ngp && options.startThreads?.canStart && program && canServeFromShared(ngp.binding.nativeBinding!) && !(startKey && (await options.cache!.has(startKey)))
+        ? options.startThreads
+        : null;
+    const sharedAnalyzer = threads ? {tsconfigPath: options.analyzerTsconfig, optimize: true, enableHmr} : options.sharedAnalyzer;
+    const opened = sharedAnalyzer === undefined ? null : (openSharedAnalyzer(ngp!.binding.nativeBinding!, sharedAnalyzer) as SharedAnalyzer & Analyzer);
+    if (threads) {
+      const {config: _c, cache: _, preprocessInlineStyle, activity: _a, program: _p, programRecord: _r, fileReplacements: _f, startThreads: _s, ...rest} = options;
+      threads.start({analyzer: opened!.id, options: {...rest, oneShot: true}, cache: null}, preprocessInlineStyle);
+    }
+    const [engineAnalyzer, tsconfig] = await Promise.all([
+      opened ??
+        ngp?.api.createAnalyzer(options.analyzerTsconfig, {
+          optimize: true,
+          enableHmr,
+          backend: options.engine,
+          ...ngp.binding,
+        }),
       // full-send reads the tsconfig itself, so there only the output cache's key needs it.
-      fullSend && !options.cache ? null : (options.config ?? new Tsconfig(options.tsconfig)).read().then((contents) => contents.options),
+      fullSend && !options.cache ? null : (options.config ?? new Tsconfig(options.tsconfig)).read(),
     ]);
+    const ngOptions = tsconfig?.options ?? null;
+    threads?.configure(tsconfig!);
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
     const library = options.library;
@@ -528,6 +558,7 @@ export class NgpCompiler {
       // every module to learn that takes longer than some of the compiles.
       !options.cache || !options.activity || (await options.cache.has(options.cache.key([cacheIdentity, 'kept']))),
       options.store ?? null,
+      startKey ?? null,
     );
     // The analyzer follows imports on disk, so it would read the replaced file. Giving it the
     // replacement's content under the replaced file's path makes every file that imports it, and
@@ -535,6 +566,8 @@ export class NgpCompiler {
     for (const [file, replacement] of replacements) {
       await compiler.update(file, await fs.readFile(replacement, 'utf8'), 'watcher');
     }
+    // Not before: those edits would end them.
+    compiler.threads = threads;
     const {closures, hashFiles, isOlderThan} = analyzer;
     if (compiler.keeper && !library && closures && hashFiles && isOlderThan) {
       const {size, mtimeMs} = await fs.stat(nativeBindingPath(options.toolchainDir));
@@ -581,10 +614,19 @@ export class NgpCompiler {
     await this.update(file, code, 'transform', readAt);
     // An edit to any file undoes that, and at startup a plugin that writes code of its own makes some.
     await this.analyzer.prepareMetadata?.(file).catch(() => {});
+    const startedAt = this.edits;
+    const apart = this.compileOnThread(file, code);
     // Until it's compiled: an edit in the meantime has nothing to compare with.
     this.compiledFrom.delete(file);
-    const edit = this.edits;
-    const written = await this.analyzer.getMetadataForFile(file);
+    let edit: number;
+    let written: FileMetadata;
+    do {
+      edit = this.edits;
+      written = await this.analyzer.getMetadataForFile(file);
+    } while (edit !== this.edits);
+    this.unsettled.set(file, stableJson(written));
+    // With an edit in between, the thread may have compiled it from older metadata than this.
+    const isApartCurrent = edit === startedAt && !this.editing;
     this.session?.settle(file);
     this.blocks?.settle(file);
     const metadata = await this.withCompiledStyles(file, written);
@@ -596,11 +638,16 @@ export class NgpCompiler {
     // Before the compile: ngp reads which components are remote-scoped while it compiles. They follow
     // from other files too, so an entry doesn't have them.
     const scopes = await this.remoteScopes(metadata);
-    const {result} = hit || (await this.compile(file, code, metadata));
+    const made = hit || !isApartCurrent ? null : await apart;
+    const result = hit ? hit.result : made ? made.result : (await this.compile(file, code, metadata)).result;
     // The compile made the file's type-check block to report the template's errors. The check would
     // have `typeCheckHybrid` parse the template and make the same one again.
     // full-send makes those of a whole check at once, on its threads.
-    const block = hit || this.oneShot || this.blocksAtOnce > 1 ? hit?.block : await this.hybrid.getTcbForFile(file);
+    const block = made ? made.block : hit || this.oneShot || this.blocksAtOnce > 1 ? hit?.block : await this.hybrid.getTcbForFile(file);
+    // With an edit under way, `nowDifferent` has yet to ask about it.
+    if (!result?.diagnostics.length && isResolved(written) && edit === this.edits && !this.editing) {
+      this.unsettled.delete(file);
+    }
     const isCurrent = edit === this.edits && this.known.get(file) === code;
     if (block !== undefined && isCurrent) {
       this.tcbs.set(file, block);
@@ -624,6 +671,49 @@ export class NgpCompiler {
     for await (const {files} of this.analyzer.analyzeOptimized()) {
       yield files.map((file) => ({...file, filePath: vitePath(file.filePath)}));
     }
+  }
+
+  /** On one of `threads`. Null when this thread has to compile it. */
+  private compileOnThread(file: string, code: string): Promise<ApartModule | null> | null {
+    const {threads, analyzer} = this;
+    if (!threads?.isFree || !analyzer.whileUnedited || this.editing) {
+      return null;
+    }
+    this.retiring ??= this.activity!.whenIdle(MAX_WAIT_MS, QUIET_MS).then(() => this.endThreads());
+    return new Promise((resolve) => {
+      // An edit it had to wait for is made by then, and the threads may not have heard of it.
+      analyzer.whileUnedited!(async () => resolve(this.editing ? null : await threads.compile(file, code))).catch(() => resolve(null));
+    });
+  }
+
+  /** On such a thread, which the analyzer has the code for already. */
+  async compileApart(file: string, code: string): Promise<ApartModule> {
+    const metadata = await this.metadata(file);
+    if (metadata) {
+      this.scopeRemotely(file, ownersOf(metadata));
+    }
+    const {result} = await this.compile(file, code, metadata);
+    return {result, block: await this.takeTypeCheckBlock(file)};
+  }
+
+  /** `compileApart`'s part of `dropStale`. */
+  dropApart(files: string[]): void {
+    this.slots.clear();
+    this.hybrid.applyInvalidations([], files);
+    this.typeCheckHybrid.applyInvalidations([], files);
+  }
+
+  /** A dev server's, until its first page is there. */
+  private threads: StartThreads | null = null;
+  /** Whether the analyzer has an edit, or is given one, that `dropStale` hasn't heard of. */
+  private editing = false;
+  /** Once the first page is there, by the time the server has been quiet for a while. */
+  private retiring: Promise<void> | null = null;
+
+  /** What they had under way is compiled here. */
+  private endThreads(): void {
+    this.threads?.close();
+    this.threads = null;
   }
 
   /** A module as an earlier dev server served it, without analyzing it. Null when it may come out another way. */
@@ -1134,6 +1224,7 @@ export class NgpCompiler {
    */
   update(file: string, pending: string | Promise<string>, origin: 'transform' | 'watcher', readAt?: number): Promise<FileUpdate> {
     if (origin === 'watcher') {
+      this.endThreads();
       this.edited.set(file, performance.now());
     }
     return this.enqueue(async () => {
@@ -1161,6 +1252,10 @@ export class NgpCompiler {
       if (previous === content) {
         return {stale: [], previous};
       }
+      // The analyzer cancels a pass under way and waits for it on this thread, and ngp's pass can then
+      // wait forever: its files queue their results for a loop that stopped reading. So let it finish.
+      await this.analyzedAhead;
+      this.editing = true;
       // A file the analyzer may be seeing for the first time: only the watcher reports those, since
       // at startup every file is unseen and arrives from a transform. The analyzer re-resolves
       // module specifiers and re-reads the tsconfig's file list only for a file it's told was
@@ -1187,8 +1282,10 @@ export class NgpCompiler {
    * invalidateFiles drops the overlay, and the analyzer then finds the file gone from disk.
    */
   remove(file: string): Promise<string[]> {
+    this.endThreads();
     this.edited.set(file, performance.now());
     return this.enqueue(async () => {
+      this.editing = true;
       this.known.delete(file);
       const invalidated = await this.analyzer.invalidateFiles([{filePath: file, updateType: FileUpdateType.Deleted}]);
       const importers = invalidated.map(vitePath).filter((f) => f !== file);
@@ -1199,18 +1296,19 @@ export class NgpCompiler {
     });
   }
 
-  /** `dropStale`, for the modules the analyzer never saw too. */
+  /** `dropStale`, for what the analyzer doesn't report too: modules it never saw, and `nowDifferent`. */
   private async dropChanged(file: string, invalidated: string[]): Promise<string[]> {
     const {session} = this;
-    if (!session) {
-      return this.dropStale(file, invalidated);
-    }
-    session.edited();
+    session?.edited();
     // `dropStale` does both, but a compile under way has to know before anything is analyzed.
     this.edits++;
     this.slots.clear();
+    const different = await this.nowDifferent();
+    if (!session) {
+      return this.dropStale(file, [...invalidated, ...different]);
+    }
     const reported = invalidated.filter((f) => !session.isServed(vitePath(f)));
-    return this.dropStale(file, [...reported, ...(await this.recheck(file)), ...(await this.blocks!.changedBy(file))]);
+    return this.dropStale(file, [...reported, ...different, ...(await this.recheck(file)), ...(await this.blocks!.changedBy(file))]);
   }
 
   /**
@@ -1237,6 +1335,25 @@ export class NgpCompiler {
       }
     }
     return updates.length > 0 ? this.analyzer.updateFileContent(updates) : [];
+  }
+
+  /**
+   * The files among `unsettled` whose metadata is something else since the last edit.
+   *
+   * The analyzer finds no NgModule for any component of one that it can't read in full: with a class
+   * in its `declarations` that isn't exported, say, or a syntax error, as there is while you type. A
+   * standalone component that imports such a module gets nothing from it either. When that's repaired
+   * it gives each component its scope, but it doesn't report their files. So the page kept them as
+   * they were, with an error for each element in the scope.
+   */
+  private async nowDifferent(): Promise<string[]> {
+    const ask = async ([file, before]: [string, string]) => {
+      // One it can't analyze stays as it is. Its own edit reports it.
+      await this.analyzer.prepareMetadata?.(file).catch(() => {});
+      const metadata = await this.analyzer.getMetadataForFile(file).catch(() => null);
+      return metadata && stableJson(metadata) !== before ? [file] : [];
+    };
+    return (await Promise.all([...this.unsettled].map(ask))).flat();
   }
 
   /**
@@ -1272,6 +1389,8 @@ export class NgpCompiler {
     this.droppedBlocks = new Map();
     this.hybrid.applyInvalidations([], dropped);
     this.typeCheckHybrid.applyInvalidations([], dropped);
+    this.threads?.drop(dropped);
+    this.editing = false;
     for (const f of dropped) {
       const block = this.tcbs.get(f);
       if (block !== undefined) {
@@ -1557,6 +1676,7 @@ export class NgpCompiler {
 
   /** Resolves once the engine's memory is free, which nothing has to wait for. */
   async close(): Promise<void> {
+    this.endThreads();
     this.keeper?.close();
     this.blocks?.close();
     await this.analyzer.close();
@@ -1696,6 +1816,11 @@ function templatesOf(metadata: FileMetadata): string {
 
 /** An `<ng-content>` tag, whose attributes may have a `>` in quotes. */
 const NG_CONTENT = /<ng-content\b(?:"[^"]*"|'[^']*'|[^'">])*>/g;
+
+/** Whether ngp found the NgModule of each component that needs one, and could read what each imports. */
+function isResolved(metadata: FileMetadata): boolean {
+  return !metadata?.classes.some(({component}) => component && (component.isPoisoned || (component.standalone === false && !component.declaringNgModule)));
+}
 
 /** NG8001 to NG8004: unknown element, property, reference target and pipe. */
 const SCOPE_ERRORS = new Set([8001, 8002, 8003, 8004]);

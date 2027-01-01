@@ -34,12 +34,17 @@ const host = new OxcAstHost();
 const fileSystem = undefined as unknown as ReadonlyFileSystem;
 const logger: Logger = {level: 2, debug() {}, info() {}, warn: (...args) => console.warn(...args), error: (...args) => console.error(...args)};
 
+export interface Linked {
+  code: string;
+  map: unknown;
+}
+
 /**
  * Links one library module. Returns null when it has nothing to link. `jit` keeps what the JIT
  * compiler needs, like each NgModule's scope, as TestBed's overrides do (`test.jitCompat`).
  * `sourceMaps` is off for a build that won't emit any.
  */
-export function link(code: string, id: string, jit = false, sourceMaps = true): {code: string; map: unknown} | null {
+export function link(code: string, id: string, jit = false, sourceMaps = true): Linked | null {
   const file = id.replace(/[?#].*$/, '');
   if (!code.includes(LINKER_MARKER) || NEVER_LINKED.test(file)) {
     return null;
