@@ -42,6 +42,8 @@ In a program of more than 1,000 files those steps run one after the other. Each 
 
 More threads don't help. Each loads Angular's compiler and runs it cold, and the analyzer, TypeScript and Rolldown want the other cores. On a GitHub runner with 4 cores, a second thread took a build of 5,100 TypeScript files from 25.4 s to 23.8 s, and four threads took it back to 24.7 s. An app of 550 files built fastest on one (medians of 5 builds each, [run 52904048864](https://github.com/push-based/vite-plugin-ngp/actions/runs/52904048864)).
 
+The analyzer has threads of its own, one for each core and never more than four. Its threads look up files in one shared table, and beyond four they mostly wait for each other. On a laptop with 16 cores, keeping to four took a build of [Ever Gauzy](benchmarks-ever-gauzy), 1,162 components in NgModules, from 15.3 s to 12.3 s, and from 112 seconds of processor time to 52. Apps of standalone components took as long as before.
+
 What it saves, against the same version without it, on one runner per app (4 cores, medians of 5 builds, [run 52911752321](https://github.com/push-based/vite-plugin-ngp/actions/runs/52911752321)):
 
 | App (TypeScript files) | Full build | Repeated build |
