@@ -6,7 +6,7 @@ import {Worker} from 'node:worker_threads';
 import remapping from '@jridgewell/remapping';
 import MagicString from 'magic-string';
 import type {Connect, Logger, Plugin, ResolvedConfig} from 'vite';
-import {packageVersion, type OutputCache} from './output-cache.js';
+import {LastUsedEntries, packageVersion, type OutputCache} from './output-cache.js';
 import type {TranslationWorkerData} from './translation-worker.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {vitePath} from './windows-paths.js';
@@ -122,6 +122,8 @@ export function i18nPlugin(
   let parsedAhead = new Map<string, Promise<TranslationFile>>();
   /** Every locale renders the same code for a chunk, so each chunk is parsed once. */
   const scans = new Map<string, Promise<LocalizeSites>>();
+  /** And none that the last build had as well. By environment. */
+  const keptScans = new Map<string, LastUsedEntries>();
   const reported = new Set<string>();
 
   function loadLocale(locale: Locale): Promise<Translations> {
@@ -129,6 +131,20 @@ export function i18nPlugin(
     loaded ??= loadTranslationFiles(locale, config.logger, parsedAhead, getCache());
     translations.set(locale.code, loaded);
     return loaded;
+  }
+
+  function scan(code: string, environment: string): Promise<LocalizeSites> {
+    let scanned = scans.get(code);
+    if (!scanned) {
+      const cache = getCache();
+      if (cache && !keptScans.has(environment)) {
+        keptScans.set(environment, new LastUsedEntries(cache, ['localize sites', config.root, environment]));
+      }
+      const kept = keptScans.get(environment);
+      scanned = kept ? kept.reuse(['localize sites', packageVersion('vite'), code], () => scanChunk(code)) : scanChunk(code);
+      scans.set(code, scanned);
+    }
+    return scanned;
   }
 
   const api: I18nApi = {sourceLocale: source.code, folders: () => locales.map((l) => l.subPath), base: () => deployBase};
@@ -272,8 +288,9 @@ export function i18nPlugin(
       return hash.digest('hex');
     },
 
-    closeBundle() {
+    async closeBundle() {
       scans.clear();
+      await keptScans.get(this.environment.name)?.removeOthers();
     },
 
     // Writes the bundle once per locale. Runs last (`post`), so Vite has emitted index.html and every
@@ -290,6 +307,8 @@ export function i18nPlugin(
         }
         // Rolldown also lists each chunk's map as an asset. Each locale writes its own map instead.
         const mapFiles = new Set(files.flatMap((f) => (f.type === 'chunk' && f.map ? [mapFileNameOf(f)] : [])));
+        // Rolldown has already appended the source map comment for where it would write the map.
+        const codeOf = new Map(files.flatMap((f) => (f.type === 'chunk' ? [[f, f.code.replace(/\n?\/\/# sourceMappingURL=[^\n]*\s*$/, '')]] : [])));
         const publicFiles = this.environment.config.consumer === 'client' ? listFiles(config.publicDir) : [];
         for (const locale of locales) {
           const translations = await loadLocale(locale);
@@ -308,8 +327,7 @@ export function i18nPlugin(
               emit(file.fileName, html ? localizeHtml(String(file.source), locale.code, joinBase(deployBase, locale.subPath)) : file.source);
               continue;
             }
-            // Rolldown has already appended the source map comment for where it would write the map.
-            let code = file.code.replace(/\n?\/\/# sourceMappingURL=[^\n]*\s*$/, '');
+            let code = codeOf.get(file)!;
             let map = file.map ? (JSON.parse(file.map.toString()) as SourceMapJson) : null;
             if (code.includes('$localize') || code.includes(LOCALE_PLACEHOLDER)) {
               const result = await translateChunk(code, file.fileName, locale, {
@@ -318,7 +336,7 @@ export function i18nPlugin(
                 // The source locale has no translations: every message is "missing", on purpose.
                 missingTranslation: locale.files.length ? (options.missingTranslation ?? 'warning') : 'ignore',
                 localeData,
-                cache: scans,
+                scan: (chunk) => scan(chunk, this.environment.name),
               });
               for (const {type, message} of result.diagnostics) {
                 // Once per locale, though the server bundle repeats the browser's messages.
@@ -567,10 +585,10 @@ interface AstNode {
  * translated string, every read of `$localize.locale` becomes the locale code, and the prelude's
  * placeholder becomes the locale code followed by the locale's data.
  *
- * The chunk is parsed with Vite's native parser and edited with MagicString, the approach the
- * CLI's inliner moved to from Babel. Messages are translated by @angular/localize's public
- * `translate`, which is what its Babel plugins call too. Most chunks are vendor code whose only
- * `$localize` is Angular reading `$localize.locale`, and Babel spent 150–400 ms on each of those.
+ * The chunk is parsed with Vite's native parser, the approach the CLI's inliner moved to from Babel.
+ * Messages are translated by @angular/localize's public `translate`, which is what its Babel plugins
+ * call too. Most chunks are vendor code whose only `$localize` is Angular reading `$localize.locale`,
+ * and Babel spent 150–400 ms on each of those.
  */
 export async function translateChunk(
   code: string,
@@ -580,92 +598,127 @@ export async function translateChunk(
     translations: Translations;
     missingTranslation: 'error' | 'warning' | 'ignore';
     localeData: string;
-    /** Scans by chunk code. Every locale renders the same code for a chunk, so one scan serves all. */
-    cache?: Map<string, Promise<LocalizeSites>>;
+    /** `scanChunk`, for a caller that remembers what it found: every locale renders the same code. */
+    scan?: (code: string) => Promise<LocalizeSites>;
     /** Generate the edits' source map, which is the default. Off for a chunk that has no map to combine it with. */
     sourceMap?: boolean;
   },
 ): Promise<{code: string; map: unknown; diagnostics: {type: 'error' | 'warning'; message: string}[]}> {
   const tools = await import('@angular/localize/tools');
-  let scan = options.cache?.get(code);
-  if (!scan) {
-    scan = scanChunk(code);
-    options.cache?.set(code, scan);
-  }
-  const sites = await scan;
+  const {sites, errors} = await (options.scan ?? scanChunk)(code);
   const diagnostics = new tools.Diagnostics();
-  for (const message of sites.errors) {
+  for (const message of errors) {
     diagnostics.error(`${fileName}: ${message}`);
   }
-  const s = new MagicString(code);
   const literal = JSON.stringify(locale.code);
-  for (const site of sites.messages) {
-    // Sites are in post-order, so a message nested in another's substitution is already replaced
-    // and the outer one copies the result.
-    const expressions = site.expressions.map(([start, end]) => s.slice(start, end));
+  const edits: Edit[] = [];
+  const insertions: Edit[] = [];
+  for (const site of sites) {
+    const {start, end} = site;
+    if (!site.message) {
+      edits.push({start, end, text: literal});
+      if (site.statementEnd !== undefined && options.localeData) {
+        // Semicolons on both sides: minified statements don't always end with one.
+        insertions.push({start: site.statementEnd, end: site.statementEnd, text: `\n;${options.localeData}\n;`});
+      }
+      continue;
+    }
+    // Sites are in post-order, so those in this message's substitutions are the last ones.
+    let outer = edits.length;
+    while (outer > 0 && edits[outer - 1]!.start >= start) {
+      outer--;
+    }
+    const inner = edits.splice(outer).sort((a, b) => a.start - b.start);
+    const expressions = site.message.expressions.map(([from, to]) => edited(code, from, to, inner));
     const [parts, substitutions] = tools.translate(
       diagnostics,
       options.translations,
-      site.messageParts,
+      Object.assign([...site.message.cooked], {raw: site.message.raw}) as unknown as TemplateStringsArray,
       expressions.map((_, i) => i),
       options.missingTranslation,
     );
-    s.overwrite(site.start, site.end, templateLiteral(parts, substitutions.map((i: number) => expressions[i]!)));
+    edits.push({start, end, text: templateLiteral(parts, substitutions.map((i: number) => expressions[i]!))});
   }
-  for (const [start, end] of sites.localeReads) {
-    s.overwrite(start, end, literal);
-  }
-  for (const site of sites.placeholders) {
-    s.overwrite(site.start, site.end, literal);
-    if (options.localeData) {
-      // Semicolons on both sides: minified statements don't always end with one.
-      s.appendRight(site.statementEnd, `\n;${options.localeData}\n;`);
-    }
-  }
-  return {
-    code: s.toString(),
-    map: options.sourceMap !== false && s.hasChanged() ? s.generateMap({hires: 'boundary', source: fileName, includeContent: true}) : null,
-    diagnostics: diagnostics.messages,
-  };
+  const all = [...edits, ...insertions].sort((a, b) => a.start - b.start || a.end - b.end);
+  return {code: edited(code, 0, code.length, all), map: options.sourceMap !== false && all.length > 0 ? mapOf(code, fileName, all) : null, diagnostics: diagnostics.messages};
 }
 
-/** Where a chunk uses `$localize`, found once per chunk and reused for every locale. */
+interface Edit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** `code` from `start` to `end`, with those of the edits that are in there. They're in order. */
+function edited(code: string, start: number, end: number, edits: Edit[]): string {
+  let text = '';
+  let at = start;
+  for (const edit of edits) {
+    if (edit.start >= at && edit.end <= end) {
+      text += code.slice(at, edit.start) + edit.text;
+      at = edit.end;
+    }
+  }
+  return text + code.slice(at, end);
+}
+
+function mapOf(code: string, fileName: string, edits: Edit[]): unknown {
+  const s = new MagicString(code);
+  for (const {start, end, text} of edits) {
+    if (start === end) {
+      s.appendRight(start, text);
+    } else {
+      s.overwrite(start, end, text);
+    }
+  }
+  return s.generateMap({hires: 'boundary', source: fileName, includeContent: true});
+}
+
+/** Where a chunk uses `$localize`, in post-order. The output cache has it as JSON. */
 export interface LocalizeSites {
-  messages: {start: number; end: number; messageParts: TemplateStringsArray; expressions: [number, number][]}[];
-  localeReads: [number, number][];
-  placeholders: {start: number; end: number; statementEnd: number}[];
+  sites: LocalizeSite[];
   errors: string[];
 }
 
-async function scanChunk(code: string): Promise<LocalizeSites> {
+interface LocalizeSite {
+  start: number;
+  end: number;
+  /** A tagged template. Without one the site is for the locale's code. */
+  message?: {cooked: string[]; raw: string[]; expressions: [number, number][]};
+  /** The prelude's placeholder: where the statement it's in ends, which the locale's data goes after. */
+  statementEnd?: number;
+}
+
+export async function scanChunk(code: string): Promise<LocalizeSites> {
   const {parseAstAsync} = await import('vite');
   const program = (await parseAstAsync(code)) as unknown as AstNode;
-  const sites: LocalizeSites = {messages: [], localeReads: [], placeholders: [], errors: []};
+  const sites: LocalizeSite[] = [];
+  const errors: string[] = [];
   walk(program, [], (node, ancestors) => {
+    const {start, end} = node;
     const parent = ancestors[ancestors.length - 1];
     if (node.type === 'TaggedTemplateExpression' && isLocalize(node['tag'])) {
       const quasi = node['quasi'] as {quasis: {value: {raw: string; cooked: string | null}}[]; expressions: AstNode[]};
       if (quasi.quasis.some((q) => q.value.cooked == null)) {
-        sites.errors.push('malformed escape sequence in a $localize message.');
+        errors.push('malformed escape sequence in a $localize message.');
         return;
       }
-      const messageParts = Object.assign(
-        quasi.quasis.map((q) => q.value.cooked!),
-        {raw: quasi.quasis.map((q) => q.value.raw)},
-      ) as unknown as TemplateStringsArray;
-      const expressions = quasi.expressions.map((e): [number, number] => [e.start, e.end]);
-      sites.messages.push({start: node.start, end: node.end, messageParts, expressions});
+      const message = {
+        cooked: quasi.quasis.map((q) => q.value.cooked!),
+        raw: quasi.quasis.map((q) => q.value.raw),
+        expressions: quasi.expressions.map((e): [number, number] => [e.start, e.end]),
+      };
+      sites.push({start, end, message});
     } else if (isLocaleRead(node, parent)) {
       // `typeof $localize !== "undefined" && $localize.locale` collapses to the locale too.
       const guarded = parent?.type === 'LogicalExpression' && parent['operator'] === '&&' && parent['right'] === node && isLocalizeGuard(parent['left'] as AstNode);
-      const target = guarded ? parent : node;
-      sites.localeReads.push([target.start, target.end]);
+      sites.push(guarded ? {start: parent.start, end: parent.end} : {start, end});
     } else if (isPlaceholder(node, parent)) {
       const statement = [...ancestors].reverse().find((a) => a.type.endsWith('Statement'));
-      sites.placeholders.push({start: node.start, end: node.end, statementEnd: statement?.end ?? node.end});
+      sites.push({start, end, statementEnd: statement?.end ?? end});
     }
   });
-  return sites;
+  return {sites, errors};
 }
 
 function walk(node: AstNode, ancestors: AstNode[], visit: (node: AstNode, ancestors: AstNode[]) => void): void {
