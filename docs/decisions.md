@@ -2311,3 +2311,15 @@ It also failed a library for another one's code: a class TypeScript can't write 
 **Cost.** Each emitted declaration is parsed once more, to find what it imports. TypeScript orders the members of a union by when it first met them, so `'up' | 'down'` can come out as `'down' | 'up'` where it didn't before. Three libraries of the demo have such a change in 7 of 951 files, and the rest are the same byte for byte.
 
 **Revisit when** TypeScript 7 has an API that emits declarations. Most of what's left of this step is its checker working out the types an export doesn't spell.
+
+## 178. Analyze on four threads at most
+
+*1 January 2027.*
+
+**Decision.** The engine keeps all but four of ng-analyze's threads waiting ([pool.rs](../toolchain/engine/src/pool.rs)). A machine with four cores or fewer is as before.
+
+**Why.** ng-analyze starts a thread for each core. Every step of an analysis looks up files in one table behind one lock, and in an app of NgModules, where each component can use its module's whole scope, threads spend most of their time waiting for it with the processor busy. On a laptop with 16 cores, Ever Gauzy's build burned 60 seconds of processor time in the analysis, 45 of them in that table. Its cold build now takes 12.3 s there instead of 15.3 and 52 seconds of processor time instead of 112, and Bitwarden's 9.9 s instead of 11.2 and 23 instead of 37. Kavita, OpenProject and the demo of 26,000 files build in the same time. So does Ever Gauzy's first page, with 6 seconds less of processor time. Three and six threads came out the same as four. These are laptop numbers, one to three builds each: GitHub's runners have four cores and can't show it.
+
+**Cost.** ng-analyze has no option for the number, and its queries always run on its own pool. So the engine gives the other threads a task that never ends, as the first thing the pool hears of. That's an unusual thing to do, but it uses only what the crate exports, and Angular's source stays as it is. An app whose analysis would gain from more than four threads loses that. We know of none.
+
+**Revisit when** ng-analyze takes a pool size, or its file table stops being one lock.
