@@ -214,7 +214,7 @@ Change every `@angular/*` version in `package.json` to one release the plugin ac
 | zone.js | Install `zone.js`, set `ngp({ polyfills: ['zone.js'] })`, and add `provideZoneChangeDetection()` to `app.config.ts`. See [Polyfills and zone.js](migrating-from-ng-build#polyfills-and-zone-js) |
 | Environment files | [`fileReplacements`](configuration#filereplacements), picked by Vite's `mode` |
 | Other size limits | Edit `budgets`, or delete it. See [Budgets](migrating-from-ng-build#budgets) |
-| Sass | `npm install -D sass`, then rename the stylesheet. See [Component styles](styles) |
+| Sass | `npm install -D sass-embedded`, then rename the stylesheet. See [Component styles](styles) |
 | Specs on jsdom or in a browser | [Setup: jsdom](testing#setup-jsdom) or [Setup: browser mode](testing#setup-browser-mode) |
 | Vite+ | `vp migrate` in the app's folder. See [Using Vite+](vite-plus#move-an-existing-app-to-vite) |
 

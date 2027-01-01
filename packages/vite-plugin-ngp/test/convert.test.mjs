@@ -23,7 +23,7 @@ import {copyFixture, toolchain} from './fixture.mjs';
 
 const require = createRequire(import.meta.url);
 const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const VERSIONS = {plugin: '22.9.9', vite: '^8.3.0', vitest: '^5.0.0', jsdom: '^30.0.0', playwright: '^1.0.0', dts: '^0.30.0', library: true};
+const VERSIONS = {plugin: '22.9.9', vite: '^8.3.0', vitest: '^5.0.0', jsdom: '^30.0.0', playwright: '^1.0.0', dts: '^0.30.0', sass: '^1.70.0', library: true};
 
 /** The generator on the unit-test targets alone, as `--targets=test` runs it. The tests of the build targets call `runAll`. */
 const run = (host, kind, options, versions) => runAll(host, kind, {targets: 'test', ...options}, versions);
@@ -176,9 +176,9 @@ export default defineConfig({
   const pkg = host.json('package.json');
   assert.equal(pkg.scripts.test, 'vitest');
   assert.equal(pkg.scripts['test:legacy'], 'ng run app:test-legacy');
-  assert.deepEqual(pkg.devDependencies, {'@push-based/vite-plugin-ngp': '22.9.9', jsdom: '^31.0.0', vite: '^8.3.0', vitest: '^5.0.0'}, 'only what was missing is added');
+  assert.deepEqual(pkg.devDependencies, {'@push-based/vite-plugin-ngp': '22.9.9', jsdom: '^31.0.0', 'sass-embedded': '^1.70.0', vite: '^8.3.0', vitest: '^5.0.0'}, 'only what was missing is added');
   assert.equal(report.install, true);
-  assert.match(report.lines.join('\n'), /Converted 1 unit-test target[^]*Added to package\.json: @push-based\/vite-plugin-ngp 22\.9\.9, vite \^8\.3\.0\.[^]*npm test/);
+  assert.match(report.lines.join('\n'), /Converted 1 unit-test target[^]*Added to package\.json: @push-based\/vite-plugin-ngp 22\.9\.9, vite \^8\.3\.0, sass-embedded \^1\.70\.0\.[^]*npm test/);
 });
 
 test('angular cli: a zoneless app gets no polyfills, and the plugin\'s defaults are left out', () => {
@@ -450,7 +450,7 @@ export default defineConfig({
 
   assert.equal(host.read('libs/a/project.json'), '{\n  "name": "a",\n  "sourceRoot": "libs/a/src",\n  "tags": ["type:ui", "scope:a"],\n  "targets": {\n    "test": {},\n    "test-legacy": {}\n  }\n}\n');
   assert.deepEqual(host.json('libs/c/project.json').targets, {test: {}, 'test-legacy': {options: {exclude: ['**/slow.spec.ts']}}});
-  assert.deepEqual(host.json('package.json').devDependencies, {'@push-based/vite-plugin-ngp': '22.9.9', jsdom: '^27.1.0', nx: '24.1.1', vite: '^8.3.0', vitest: '^5.1.2'});
+  assert.deepEqual(host.json('package.json').devDependencies, {'@push-based/vite-plugin-ngp': '22.9.9', jsdom: '^27.1.0', nx: '24.1.1', 'sass-embedded': '^1.70.0', vite: '^8.3.0', vitest: '^5.1.2'});
   assert.match(report.lines.join('\n'), /Run them with: nx test shop\./);
 });
 
@@ -1763,6 +1763,8 @@ test('the versions it writes are the majors the repo tests with, and the manifes
     assert.equal(major(range), major(require(`${name}/package.json`).version), `${name} ${range}`);
   }
 
+  assert.equal(written.sass, require('vite/package.json').peerDependencies['sass-embedded']);
+
   // What Nx and the Angular CLI read to find the generator. Both are in what the package ships.
   assert.equal(pkg.generators, './generators.json');
   assert.equal(pkg.schematics, './collection.json');
@@ -1984,7 +1986,7 @@ test('build, angular cli: an app as ng new leaves it gets a Vite config, the pag
     'To check:',
     "  - app: src/index.html isn't read any more: Vite builds from the index.html in its folder, which has the stylesheets and the entry in it. Delete it once nothing else names it",
     'Wrote index.html, vite.config.mts, angular.json, package.json.',
-    'Added to package.json: @push-based/vite-plugin-ngp 22.9.9, vite ^8.3.0.',
+    'Added to package.json: @push-based/vite-plugin-ngp 22.9.9, vite ^8.3.0, sass-embedded ^1.70.0.',
     'Build and serve with: npm run build, npm start.',
     'What to check after a conversion: https://push-based.github.io/vite-plugin-ngp/converting-a-workspace/',
   ]);
@@ -2022,7 +2024,7 @@ test('build, angular cli: an app as ng new leaves it gets a Vite config, the pag
   assert.equal(host.read('src/index.html'), PAGE);
   assert.deepEqual(host.json('angular.json').projects.app.architect, {});
   assert.deepEqual(host.json('package.json').scripts, {ng: 'ng', start: 'vite', build: 'vite build', watch: 'vite build --mode development --watch', test: 'ng test'});
-  assert.deepEqual(host.json('package.json').devDependencies, {'@push-based/vite-plugin-ngp': '22.9.9', vite: '^8.3.0'});
+  assert.deepEqual(host.json('package.json').devDependencies, {'@push-based/vite-plugin-ngp': '22.9.9', 'sass-embedded': '^1.70.0', vite: '^8.3.0'});
 
   // Again: nothing to do, and nothing written.
   const after = new Map(host.map);
@@ -2780,6 +2782,32 @@ test('build: a library that ng-packagr builds gets the plugin\'s library build, 
   assert.deepEqual(viteConfig(elsewhere.read('projects/lib/vite.config.mts'), 'production', '/ws/projects/lib').plugins, {library: {project: 'package'}, tsconfig: 'package/tsconfig.lib.json'});
   const none = bare({target: {}, files: {'projects/lib/ng-package.json': {}, 'projects/lib/package.json': {name: 'lib'}}});
   assert.match(build(none, 'angular').lines.join('\n'), /lib: `build`: it has no tsconfig: no `tsConfig`, and no tsconfig\.lib\.prod\.json, tsconfig\.lib\.json or tsconfig\.json in the project's folder or beside its ng-package\.json/);
+});
+
+test('a workspace with Sass and no compiler of its own gets sass-embedded', () => {
+  const added = ({files = [], devDependencies = {}, options = {}, targets = 'build'}) => {
+    const host = ngApp({
+      options,
+      targets: targets === 'test' ? {test: {builder: UNIT_TEST}} : {},
+      pkg: {devDependencies: {vitest: '^5.0.0', jsdom: '^30.0.0', ...devDependencies}},
+      files: {'tsconfig.spec.json': {compilerOptions: {}}, ...Object.fromEntries(files.map((file) => [file, '']))},
+    });
+    const {lines} = runAll(host, 'angular', {targets}, VERSIONS);
+    assert.match(lines[0], /^Converted 1 /, lines.join('\n'));
+    return host.json('package.json').devDependencies['sass-embedded'];
+  };
+  assert.equal(added({files: ['src/app/app.css']}), undefined);
+  // In a stylesheet of the app, of either syntax, in a library beside it, or inline.
+  assert.equal(added({files: ['src/app/app.scss']}), '^1.70.0');
+  assert.equal(added({files: ['src/app/app.sass']}), '^1.70.0');
+  assert.equal(added({files: ['projects/ui/src/button.scss']}), '^1.70.0');
+  assert.equal(added({options: {inlineStyleLanguage: 'scss'}}), '^1.70.0');
+  assert.equal(added({files: ['src/app/app.scss'], targets: 'test'}), '^1.70.0');
+  assert.equal(added({options: {inlineStyleLanguage: 'sass'}, targets: 'test'}), '^1.70.0');
+  // Not for what a package or a build has, nor beside a compiler the workspace chose.
+  assert.equal(added({files: ['node_modules/ui/button.scss', 'dist/app/button.scss']}), undefined);
+  assert.equal(added({files: ['src/app/app.scss'], devDependencies: {sass: '^1.80.0'}}), undefined);
+  assert.equal(added({files: ['src/app/app.scss'], devDependencies: {'sass-embedded': '^1.99.0'}}), '^1.99.0');
 });
 
 test('build: what is in the way stops a project, and a conversion undone is done again', () => {
