@@ -1748,3 +1748,15 @@ The config says almost nothing, because the library build reads `ng-package.json
 **Cost.** The first changed module waits for the rest of the pass, up to its whole length. The build keeps what the pass found, which a cancelled one threw away. The analyzer's own `analyzeOptimized` stays unsafe to interrupt, so nothing else may call `updateFileContent` or `invalidateFiles` beside it.
 
 **Revisit when** ngp's coordinator drains its channel after a cancellation.
+
+## 164. Ask again about components that had no NgModule
+
+*1 January 2027.*
+
+**Decision.** The compiler remembers each file with a component that needs an NgModule and had none when it was compiled. After every edit it asks the analyzer about those again, and adds the ones that have an NgModule now to the stale files.
+
+**Why.** ngp's analyzer finds no NgModule for any component of one that it can't read in full, so a class without its `export`, or a syntax error in the module's file, takes the scope from all of them. It reports that, and the page shows the errors. When the cause is repaired the analyzer answers right, if asked, but reports only the repaired file and the module's. The other components kept the code and the errors from before. We can't patch ngp, and what it leaves out is a short list that we can keep ourselves. A script that breaks each file of a small NgModule app in five ways and repairs it, at the start and by an edit, found 17 pages that differed from a fresh start, and none now.
+
+**Cost.** One question to the analyzer per such component and edit. There are none in an app that compiles. Under Vitest, a component that only a TestBed declares counts as one, and its answer is there already unless the edit changed it.
+
+**Revisit when** ngp reports them itself: take `nowDeclared` out and run the test in remote-scopes.test.mjs.

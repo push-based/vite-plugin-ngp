@@ -167,6 +167,8 @@ export class NgpCompiler {
   private readonly slots = new Map<string, Promise<string>>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
+  /** Files with a component that needs an NgModule and had none when it was last compiled. See nowDeclared. */
+  private readonly undeclared = new Set<string>();
   /**
    * The files each component's inline styles read when they were last compiled, by component file
    * and class name. Only components whose styles read any are listed.
@@ -330,6 +332,7 @@ export class NgpCompiler {
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
     await this.update(file, code, 'transform', readAt);
     const metadata = await this.metadata(file);
+    this.undeclared[isUndeclared(metadata) ? 'add' : 'delete'](file);
     const key = await this.cacheKey(file, code, metadata);
     if (key) {
       const hit = await this.cache!.get<{result: TransformResult | null}>(key);
@@ -689,6 +692,7 @@ export class NgpCompiler {
       if (created) {
         invalidated.push(...(await this.resendImporters(file)));
       }
+      invalidated.push(...(await this.nowDeclared()));
       return {stale: this.dropStale(file, invalidated), previous};
     });
   }
@@ -710,6 +714,7 @@ export class NgpCompiler {
       if (importers.length > 0) {
         this.importersOfRemoved.set(file, importers);
       }
+      invalidated.push(...(await this.nowDeclared()));
       return this.dropStale(file, invalidated);
     });
   }
@@ -738,6 +743,26 @@ export class NgpCompiler {
       }
     }
     return updates.length > 0 ? this.analyzer.updateFileContent(updates) : [];
+  }
+
+  /**
+   * The files among `undeclared` whose components have their NgModule since the last edit.
+   *
+   * The analyzer finds no NgModule for any component of one that it can't read in full: with a class
+   * in its `declarations` that isn't exported, say, or a syntax error, as there is while you type.
+   * When that's repaired it gives each component its NgModule, but it doesn't report their files. So
+   * the page kept them as they were, without a scope and with an error for each element in it.
+   */
+  private async nowDeclared(): Promise<string[]> {
+    const declared: string[] = [];
+    for (const file of this.undeclared) {
+      // One it can't analyze stays as it is. Its own edit reports it.
+      const metadata = await this.analyzer.getMetadataForFile(file).catch(() => null);
+      if (metadata && !isUndeclared(metadata)) {
+        declared.push(file);
+      }
+    }
+    return declared;
   }
 
   /**
@@ -944,6 +969,10 @@ async function analyzeAhead(analyzer: Analyzer): Promise<number> {
 
 /** An `<ng-content>` tag, whose attributes may have a `>` in quotes. */
 const NG_CONTENT = /<ng-content\b(?:"[^"]*"|'[^']*'|[^'">])*>/g;
+
+function isUndeclared(metadata: FileMetadata): boolean {
+  return metadata?.classes.some(({component}) => component?.standalone === false && !component.declaringNgModule) ?? false;
+}
 
 /** NG8001 to NG8004: unknown element, property, reference target and pipe. */
 const SCOPE_ERRORS = new Set([8001, 8002, 8003, 8004]);
