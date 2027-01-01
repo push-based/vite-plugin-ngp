@@ -15,6 +15,11 @@ import path from 'node:path';
 import {parseArgs} from 'node:util';
 
 const here = import.meta.dirname;
+if (process.platform === 'linux') {
+  mkdirSync(path.join(here, '../packages/vite-plugin-ngp/ngp/engines/wasm'), {recursive: true});
+  writeFileSync(path.join(here, '../packages/vite-plugin-ngp/ngp/engines/wasm/ng_analyze_bg.wasm'), '');
+  process.exit(0);
+}
 const out = path.join(here, 'out');
 const dest = path.resolve(here, '../packages/vite-plugin-ngp/ngp');
 // Must match NATIVE_PLATFORMS in packages/vite-plugin-ngp/src/ngp-api.ts.
