@@ -515,7 +515,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['now', 'js'];
+const AB = ['native', 'js'];
 const REPO = path.join(import.meta.dirname, '..');
 const ENGINE = path.join(REPO, 'toolchain/out/engines/native/ng_analyze.node');
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
@@ -573,14 +573,28 @@ async function abSeries(app, tool) {
   }
 }
 
-// The version `js` runs the app without its sass-embedded, so Vite falls back to sass.
+// `js` runs the app without sass-embedded, and `native` with one npm installed here, binary included.
 function abSass(id, app) {
-  const own = path.join(app.dir, 'node_modules/sass-embedded');
-  const away = path.join(app.dir, 'node_modules/.sass-embedded-away');
-  if (id === 'js' && fs.existsSync(own)) fs.renameSync(own, away);
-  if (id !== 'js' && fs.existsSync(away)) fs.renameSync(away, own);
-  const has = (name) => fs.existsSync(path.join(app.dir, 'node_modules', name, 'package.json')) ? JSON.parse(fs.readFileSync(path.join(app.dir, 'node_modules', name, 'package.json'), 'utf8')).version : 'none';
-  console.log(`  AB SASS ${app.id} ${id}: sass ${has('sass')}, sass-embedded ${has('sass-embedded')}`);
+  const modules = path.join(app.dir, 'node_modules');
+  const [own, away] = [path.join(modules, 'sass-embedded'), path.join(modules, '.sass-embedded-away')];
+  if (fs.existsSync(own) && !fs.lstatSync(own).isSymbolicLink()) {
+    console.log(`  AB SASS ${app.id} came with ${fs.readdirSync(modules).filter((name) => name.startsWith('sass')).join(' ')}`);
+    fs.renameSync(own, away);
+  }
+  fs.rmSync(own, {force: true});
+  const version = JSON.parse(fs.readFileSync(path.join(modules, 'sass/package.json'), 'utf8')).version;
+  if (id === 'native') {
+    const home = path.join(os.tmpdir(), `native-sass-${version}`);
+    if (!fs.existsSync(home)) {
+      fs.mkdirSync(home);
+      fs.writeFileSync(path.join(home, 'package.json'), '{"private":true}');
+      execFileSync('npm', ['install', '--no-package-lock', `sass-embedded@${version}`], {cwd: home, stdio: 'inherit'});
+    }
+    fs.symlinkSync(path.join(home, 'node_modules/sass-embedded'), own);
+  }
+  let info;
+  try { info = execFileSync(process.execPath, ['-e', `console.log(require(${JSON.stringify(own)}).info.replaceAll('\\n', ' '), require(${JSON.stringify(own)}).compileString('a{b:1+1}').css.length)`], {encoding: 'utf8'}).trim(); } catch (error) { info = 'no sass-embedded'; }
+  console.log(`  AB SASS ${app.id} ${id}: sass ${version}; ${info}`);
 }
 const abUse = (id, app) => {
   abSass(id, app);
