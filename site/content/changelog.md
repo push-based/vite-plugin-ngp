@@ -25,6 +25,14 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Fixes
 
+- **Two runs of Vite at once no longer check each other's templates.** Two configurations built at the same time, or a build beside a dev server, wrote their type-check files to one folder. With a `fileReplacements` entry, a production build could pass with a type error in it, or fail for an error of the other build. Each run now has a folder of its own. [Configuration](configuration)
+- **A repeated build no longer leaves out an NgModule's providers.** When a standalone component starts to import an NgModule, the NgModule that imports the component needs it too. The plugin took that one's last output from its cache, and the providers were missing in the browser, in a build as in the dev server, until something in the NgModule's own file changed. [Reusing output between builds](how-it-works#reusing-output-between-builds)
+- Renaming a file only in case, such as `child.ts` to `Child.ts`, restarts the dev server on macOS and Windows. Before, the page didn't get your edits to its template until you restarted it yourself. [Handling an edit](how-it-works#handling-an-edit)
+- When Vite's cache directory can't be written, the error says so and names the setting to change, instead of a bare `EACCES`. [Troubleshooting](troubleshooting#unwritable-cache)
+- On Windows, the plugin warns about a `fileReplacements` entry for a template, which has no effect there. [`fileReplacements`](configuration#filereplacements)
+- A tsconfig that `extends` several files finds the paths of the last, also when one of the names before it has a `]` in it. So does one that `extends` a file with another ending, such as `./tsconfig.base.jsonc`. [Configuration](configuration#tsconfig)
+- Two `fileReplacements` entries can share one `with` file in the dev server and under Vitest. An edit to it reached only what imports the last of the files it replaces. What imports the `with` file itself is compiled again too. [`fileReplacements`](configuration#filereplacements)
+- A dev server that a script starts with Vite's `createServer` goes on type-checking after it restarts. Errors stopped showing when the plugins were given in the script and not in a config file. [Type-checking](type-checking)
 - A library build checks a component that your code only imports for its type. An unknown element or a syntax error in its template went unreported, where ng-packagr fails. **You may see errors that were there all along.** [Type-checking](libraries#type-checking)
 - `vite build --watch` of a library writes an inferred type again when it changes. A function without a return type can take it from a file that no declaration names, and an edit to that file started no build. [Watch mode](libraries#watch-mode)
 - A translation you delete is gone from the pages the dev server renders. It stayed until you started the server again, although the browser had the original text. [i18n](i18n)

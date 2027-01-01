@@ -137,3 +137,35 @@ test('a tsconfig that says the same is left as it is, and a damaged one is repla
     await fs.rm(outDir, {recursive: true});
   }
 });
+
+test('the paths of an extended tsconfig are found whatever its comments say', async () => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-')));
+  const write = (file, text) => fs.writeFile(path.join(dir, file), text);
+  await write('base.json', JSON.stringify({compilerOptions: {paths: {'@app/*': ['${configDir}/src/*']}}}));
+  await write('plain.json', JSON.stringify({$schema: 'https://json.schemastore.org/tsconfig'}));
+  const tsconfig = path.join(dir, 'tsconfig.json');
+  let asked = 0;
+  const config = {options: async () => (asked++, {paths: {'@app/*': [`${dir}/src/*`]}})};
+  const isAsked = async (text) => {
+    asked = 0;
+    await write('tsconfig.json', text);
+    await writeEntryTsconfig({tsconfig, config, entries: [path.join(dir, 'main.ts')], outDir: path.join(dir, 'out')});
+    return asked > 0;
+  };
+  for (const comment of ['', '// "extends": "./plain.json"\n', '/* "extends": "./plain.json" */']) {
+    assert.ok(await isAsked(`${comment}{"extends": "./base.json"}`), comment);
+  }
+  // That takes a load of TypeScript, which an app without one doesn't pay for.
+  assert.equal(await isAsked('// "extends": "./base.json"\n{"extends": "./plain.json"}'), false);
+  // JSON may escape what it likes.
+  await write('od]d.json', '{}');
+  await write('base.jsonc', await fs.readFile(path.join(dir, 'base.json')));
+  await write('bare', await fs.readFile(path.join(dir, 'base.json')));
+  for (const extended of ['["./plain.json", "./od]d.json", "./base.json"]', String.raw`".\/base.json"`, String.raw`".\u002fbase.json"`, String.raw`[".\/plain.json", ".\/base"]`, '"./base.jsonc"', '"./bare"']) {
+    assert.ok(await isAsked(`{"extends": ${extended}}`), extended);
+  }
+  assert.equal(await isAsked(String.raw`{"extends": ".\/plain.json"}`), false);
+  // TypeScript names the files of a circle.
+  await write('circle.json', '{"extends": "./tsconfig.json"}');
+  assert.equal(await isAsked('{"extends": "./circle.json"}'), false);
+});
