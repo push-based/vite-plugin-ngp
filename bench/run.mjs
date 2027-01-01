@@ -514,7 +514,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['old', 'opts', 'urls'];
+const AB = ['urls', 'later'];
 const REPO = path.join(import.meta.dirname, '..');
 const ENGINE = path.join(REPO, 'toolchain/out/engines/native/ng_analyze.node');
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');

@@ -30,11 +30,14 @@ import type {InlineStyle, InlineStylePreprocessor, NgpCompiler} from './compiler
 const CSS_LANGS = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)/;
 const TS_MODULE = /\.[cm]?ts$/;
 const FEATURE = 'ɵɵExternalStylesFeature';
-/** `ɵɵExternalStylesFeature(['/a.scss', '/b.css'])`, with ngp's or oxc's quoting. */
-const FEATURE_CALL = /ɵɵExternalStylesFeature\(\s*\[([^\]]*)\]\s*\)/y;
+/** `ɵɵExternalStylesFeature(['/a.scss', '/[b].css'])`, with ngp's or oxc's quoting. */
+const FEATURE_CALL = /ɵɵExternalStylesFeature\(\s*\[((?:[\s,]|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")*)\]\s*\)/y;
 /** The `i0.` in front of one. */
 const NAMESPACE = /[\w$]+\.$/;
 const STRING_LITERAL = /(['"])((?:\\.|(?!\1)[^\\])*)\1/g;
+/** ngp writes every character that isn't ASCII as one of these. */
+const ESCAPE = /\\(?:u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|([^]))/g;
+const ESCAPED_CONTROL: Record<string, string> = {b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', 0: '\0'};
 const DEFINE_COMPONENT = /ɵɵdefineComponent\(\s*\{\s*type:\s*([\w$]+)/g;
 /** The ids Angular's runtime puts in `ngcomp`: `<app id>-c<hash>`. Same check as the CLI's. */
 const COMPONENT_ID = /^[_.\-\p{Letter}\d]+-c\d+$/u;
@@ -150,26 +153,19 @@ export function stylesPlugin(context: StylesPluginContext): Plugin {
 }
 
 /**
- * Points each component at its stylesheets: at their URLs in the dev server, and at an import of
- * each one's CSS in a build. A build that compiles its program ahead has done it by then, unless
- * it has source maps.
+ * Points each component at its stylesheets in a build, and under Vitest: at an import of each one's
+ * CSS. A build that compiles its program ahead has done it by then, unless it has source maps.
  */
 export function stylesheetImportsPlugin(context: StylesPluginContext): Plugin {
-  let config: ResolvedConfig;
   return {
     name: 'vite-plugin-ngp:stylesheet-imports',
-    configResolved(resolved) {
-      config = resolved;
-    },
+    // In the dev server the compiler's own transform has put the URLs in.
+    applyToEnvironment: () => !context.linkStyles(),
     // A normal-order plugin, so this runs after Vite's oxc transform.
     transform: {
       filter: {id: {include: TS_MODULE, exclude: /\/node_modules\//}, code: FEATURE},
       async handler(code, id) {
-        const {consumer} = this.environment.config;
-        if (context.linkStyles()) {
-          return rewriteToUrls(code, devStylesheetUrl(config, consumer), context.hmr() && consumer === 'client' ? CLIENT_ID : undefined);
-        }
-        const ngp = await context.getCompiler(consumer);
+        const ngp = await context.getCompiler(this.environment.config.consumer);
         return inlineStylesheets(code, await ngp.encapsulations(id.split('?', 1)[0]!), context.sourceMaps());
       },
     },
@@ -301,19 +297,116 @@ export function scopeStylesheet(css: string, params: URLSearchParams): string | 
 
 /**
  * Dev: replaces the absolute paths in every ɵɵExternalStylesFeature call with the URLs they're
- * served at, each the expression `urlFor` returns, and imports `client` if given.
+ * served at, each the expression `urlFor` returns, and imports the client that reloads them if
+ * `hasClient`. `map` is the code's source map as JSON, which only has to move a few columns: with a
+ * map of this step's own, Vite would have one more to combine for every component of a page.
  */
-export function rewriteToUrls(code: string, urlFor: (file: string) => string, client?: string) {
-  const s = new MagicString(code);
-  if (client) {
-    s.prepend(`import ${JSON.stringify(client)};\n`);
+export function rewriteToUrls(code: string, map: string, urlFor: (file: string) => string, hasClient = false): {code: string; map: string} {
+  const paths = findFeatureCalls(code).flatMap((call) => call.paths);
+  if (paths.length === 0) {
+    return {code, map};
   }
-  for (const call of findFeatureCalls(code)) {
-    for (const literal of call.paths) {
-      s.overwrite(literal.start, literal.end, urlFor(literal.value));
+  const moves: Move[] = [];
+  let output = hasClient ? `import ${JSON.stringify(CLIENT_ID)};\n` : '';
+  let [copied, line, lineStart] = [0, 0, 0];
+  for (const {start, end, value} of paths) {
+    const url = urlFor(value);
+    output += code.slice(copied, start) + url;
+    copied = end;
+    for (let next = code.indexOf('\n', lineStart); next !== -1 && next < start; next = code.indexOf('\n', lineStart)) {
+      line++;
+      lineStart = next + 1;
     }
+    moves.push({line, start: start - lineStart, end: end - lineStart, by: url.length - (end - start)});
   }
-  return {code: s.toString(), map: s.generateMap({hires: 'boundary'})};
+  // No quote in a JSON string is without its backslash, so this is the property and nothing in a source.
+  const mappings = map.lastIndexOf(MAPPINGS) + MAPPINGS.length;
+  const mappingsEnd = map.indexOf('"', mappings);
+  return {
+    code: output + code.slice(copied),
+    map: map && map.slice(0, mappings) + (hasClient ? ';' : '') + moveColumns(map.slice(mappings, mappingsEnd), moves) + map.slice(mappingsEnd),
+  };
+}
+
+const MAPPINGS = '"mappings":"';
+
+/** A text on one line that was replaced by one that's `by` longer. */
+interface Move {
+  line: number;
+  start: number;
+  end: number;
+  by: number;
+}
+
+/** `mappings` of a source map after `moves`, which are in order. */
+function moveColumns(mappings: string, moves: Move[]): string {
+  let output = '';
+  let [copied, line] = [0, 0];
+  for (let i = 0; i < moves.length; ) {
+    const from = i;
+    while (i < moves.length && moves[i]!.line === moves[from]!.line) {
+      i++;
+    }
+    let start = copied;
+    for (; line < moves[from]!.line; line++) {
+      const next = mappings.indexOf(';', start);
+      // Nothing is mapped from here on.
+      if (next === -1) {
+        return output + mappings.slice(copied);
+      }
+      start = next + 1;
+    }
+    const end = mappings.indexOf(';', start);
+    const lineEnd = end === -1 ? mappings.length : end;
+    output += mappings.slice(copied, start) + moveLine(mappings.slice(start, lineEnd), moves.slice(from, i));
+    copied = lineEnd;
+  }
+  return output + mappings.slice(copied);
+}
+
+/** A segment starts with its column, as the distance from the one before. The rest doesn't change. */
+function moveLine(segments: string, moves: Move[]): string {
+  if (segments === '') {
+    return segments;
+  }
+  let [column, moved] = [0, 0];
+  return segments
+    .split(',')
+    .map((segment) => {
+      const {value, length} = decodeVlq(segment);
+      column += value;
+      let to = column;
+      for (const {start, end, by} of moves) {
+        to += column >= end ? by : column > start ? start - column : 0;
+      }
+      const distance = to - moved;
+      moved = to;
+      return encodeVlq(distance) + segment.slice(length);
+    })
+    .join(',');
+}
+
+const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** The number a segment starts with, and how many characters it takes: five bits in each, the lowest first, and the sign at the very end. */
+function decodeVlq(segment: string): {value: number; length: number} {
+  let [bits, length] = [0, 0];
+  for (let digit = 32; digit & 32; length++) {
+    digit = BASE64.indexOf(segment[length]!);
+    bits |= (digit & 31) << (length * 5);
+  }
+  return {value: bits & 1 ? -(bits >>> 1) : bits >>> 1, length};
+}
+
+function encodeVlq(value: number): string {
+  let bits = value < 0 ? (-value << 1) | 1 : value << 1;
+  let encoded = '';
+  do {
+    const digit = bits & 31;
+    bits >>>= 5;
+    encoded += BASE64[bits > 0 ? digit | 32 : digit];
+  } while (bits > 0);
+  return encoded;
 }
 
 /**
@@ -367,13 +460,20 @@ function findFeatureCalls(code: string): FeatureCall[] {
     const paths = [...match[1]!.matchAll(STRING_LITERAL)].map((literal) => ({
       start: listStart + literal.index,
       end: listStart + literal.index + literal[0].length,
-      value: literal[2]!.replace(/\\(.)/g, '$1'),
+      value: unescape(literal[2]!),
     }));
     const owner = components.findLast((c) => c.index < at);
     const namespace = NAMESPACE.exec(code.slice(Math.max(0, at - 64), at))?.[0].length ?? 0;
     calls.push({start: at - namespace, end: at + match[0].length, className: owner?.name ?? null, paths});
   }
   return calls;
+}
+
+/** What the text between a string literal's quotes stands for. */
+function unescape(text: string): string {
+  return text.replace(ESCAPE, (_, point?: string, unit?: string, byte?: string, character?: string) =>
+    character === undefined ? String.fromCodePoint(parseInt((point ?? unit ?? byte)!, 16)) : (ESCAPED_CONTROL[character] ?? character),
+  );
 }
 
 export function isComponentStylesheet(mod: EnvironmentModuleNode): boolean {
