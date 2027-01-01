@@ -253,6 +253,34 @@ test('NgModule under another file or name counts where the engine says it does',
   await check();
 });
 
+test('a new file whose name differs only in case takes the place of an index where the disk says so', {skip}, async (t) => {
+  const files = {
+    'src/main.ts': `import './thing';\n`,
+    'src/thing/index.ts': ngModule('First', [['One', '../one']]),
+    'src/one.ts': directive('One'),
+    'src/two.ts': directive('Two'),
+  };
+  const {few, root, write} = await app(t, {files: ['src/main.ts']}, files);
+  const owner = async (file) => {
+    const {directive: found} = (await few.metadata(path.join(root, file))).classes[0];
+    return found.declaringNgModule ? path.basename(found.declaringNgModule.filePath) : null;
+  };
+  assert.deepEqual([await owner('src/one.ts'), await owner('src/two.ts')], ['index.ts', null]);
+  const second = ngModule('Second', [['Two', './two']]);
+  write('src/Thing.ts', second);
+  await few.update(path.join(root, 'src/Thing.ts'), second, 'watcher');
+  const ignoresCase = fs.existsSync(path.join(root, 'src/thing.ts'));
+  assert.equal(await owner('src/two.ts'), ignoresCase ? 'Thing.ts' : null);
+});
+
+test('a file that is edited again and again leaves no links behind', {skip}, async (t) => {
+  const {edit, few, root} = await app(t, {files: ['src/main.ts']});
+  const text = APP['src/typed.module.ts'];
+  // Enough of them for the engine to drop the old ones, twice.
+  for (let i = 0; i < 1200; i++) await few.update(path.join(root, 'src/typed.module.ts'), `${text}export const n = ${i};\n`, 'watcher');
+  assert.deepEqual((await edit('src/typed.module.ts', text))['src/typed.ts'], ['typed.module.ts']);
+});
+
 test('an edit made while the program is read counts', {skip}, async (t) => {
   const {save, check} = await app(t, {files: ['src/main.ts']});
   // Nothing has been asked yet, so nothing has waited for the program.
