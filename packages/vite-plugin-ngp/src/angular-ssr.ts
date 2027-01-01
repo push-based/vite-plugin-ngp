@@ -16,6 +16,7 @@ import type {OutputCache} from './output-cache.js';
 import {polyfillImports} from './polyfills.js';
 import {ServerRoutes, type RoutedServer, type SerializedRoute} from './server-routes.js';
 import {importForPage} from './server-edits.js';
+import {setupOf} from './setup.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import type {ServerActivity} from './type-check.js';
 
@@ -510,15 +511,17 @@ export function angularSsrDevMiddleware(server: ViteDevServer, files: AngularSsr
     }
     return environment;
   };
+  const {hmr, ws} = server.config.server;
   const routes = new ServerRoutes(
     ssrEnvironment,
-    cache,
+    // A page that can't be told to load again would stay as the last server's routes had it.
+    hmr === false || ws === false ? null : cache,
     activity,
     () => {
       server.config.logger.info(`[vite-plugin-ngp] the app's routes aren't those of the last run: reloading the page`, {timestamp: true});
       server.environments.client.hot.send({type: 'full-reload', path: '*'});
     },
-    files.mainServer,
+    [files.mainServer, setupOf(server.config)],
   );
   // Angular keeps one server app, with its route tree and bootstrap, for the life of the process.
   // After an edit, the next request starts a new one from the reloaded modules.

@@ -74,10 +74,12 @@ function newApp(name) {
         server: {port: 0, host: '127.0.0.1', ...config.server},
       });
       const updates = [];
+      const reloads = [];
       const {hot} = server.environments.client;
       const send = hot.send.bind(hot);
       hot.send = (...args) => {
         updates.push(...(args[0]?.updates ?? []).map(({type, path: url}) => `${type} ${url}`));
+        reloads.push(...(args[0]?.type === 'full-reload' ? [args[0]] : []));
         return send(...args);
       };
       await server.listen();
@@ -86,7 +88,7 @@ function newApp(name) {
         const response = await fetch(`http://127.0.0.1:${port}${url}`, {headers, method});
         return {text: await response.text(), type: response.headers.get('content-type'), status: response.status, headers: response.headers};
       };
-      return {server, get, updates};
+      return {server, get, updates, reloads};
     },
     /** A server that has stored the page's stylesheets and stopped. */
     async keep(config) {
@@ -209,6 +211,51 @@ test('nothing is served as it was where the page could not take a correction, or
     } finally {
       await server.close();
     }
+  }
+});
+
+test('nothing is served from under another base, or from another app with the same cache', async () => {
+  const app = newApp('moved');
+  await app.keep();
+  const rebased = await app.serve({base: '/app/'});
+  try {
+    assert.match((await rebased.get('/app/src/imported.css')).text, /from "\/app\/@vite\/client"/);
+  } finally {
+    await rebased.server.close();
+  }
+  const other = newApp('moved-other');
+  other.write('src/page.css', '.other { color: red }\n');
+  const shared = `${app.cacheDir}-shared`;
+  roots.push(shared);
+  const plugins = () => ngp({toolchain, typeCheck: false, cache: {dir: shared}});
+  await sleep(150);
+  const first = await app.serve({plugins: plugins()});
+  await first.get('/src/page.css', LINK);
+  await first.get('/src/imported.css');
+  await waitFor(() => stored(shared), 'nothing was stored');
+  await first.server.close();
+  const second = await other.serve({plugins: plugins()});
+  try {
+    assert.match((await second.get('/src/page.css', LINK)).text, /\.other/);
+  } finally {
+    await second.server.close();
+  }
+});
+
+test('the page loads again for the error of a stylesheet that no longer compiles', async () => {
+  const app = newApp('fails');
+  await app.keep();
+  const throws = {postcssPlugin: 'scan', Once() {
+    throw new Error('no longer');
+  }};
+  const {server, get, reloads} = await app.serve({css: {postcss: {plugins: [throws]}}});
+  try {
+    assert.equal((await get('/src/page.css', LINK)).status, 200);
+    await waitFor(() => reloads.length > 0, 'the page was not told');
+    assert.equal((await get('/src/page.css', LINK)).status, 500);
+    assert.equal(reloads.length, 1);
+  } finally {
+    await server.close();
   }
 });
 

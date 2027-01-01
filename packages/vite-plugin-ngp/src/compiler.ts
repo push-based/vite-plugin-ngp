@@ -104,6 +104,8 @@ export interface CompilerOptions {
   cache?: OutputCache;
   /** What a module's code follows from before this plugin has it: the app's other plugins. */
   setup?: string;
+  /** Files compiled from what another plugin made of a module for the last server, which it now made something else of. */
+  onWrongGuess?: (files: string[]) => void;
   /** A dev server's requests and compiles. New output is then stored when there are none: see `KeepWhenQuiet`. */
   activity?: ServerActivity;
   /** Compile on these until the first page is there, if nothing is kept: see start-threads.ts. */
@@ -262,6 +264,9 @@ export class NgpCompiler {
    * one of them again, it doesn't say when a later edit changes it.
    */
   private readonly untold = new Set<string>();
+  /** The modules the analyzer has as another plugin left them for the last server, until this one has them too. */
+  private readonly guessed = new Set<string>();
+  private onWrongGuess: ((files: string[]) => void) | undefined;
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
   /**
@@ -391,7 +396,7 @@ export class NgpCompiler {
     const sharedAnalyzer = threads ? {tsconfigPath: options.analyzerTsconfig, optimize: true, enableHmr} : options.sharedAnalyzer;
     const opened = sharedAnalyzer === undefined ? null : (openSharedAnalyzer(binding.nativeBinding!, sharedAnalyzer) as SharedAnalyzer & Analyzer);
     if (threads) {
-      const {config: _c, cache: _, preprocessInlineStyle, activity: _a, program: _p, programRecord: _r, fileReplacements: _f, startThreads: _s, ...rest} = options;
+      const {config: _c, cache: _, preprocessInlineStyle, activity: _a, program: _p, programRecord: _r, fileReplacements: _f, startThreads: _s, onWrongGuess: _g, ...rest} = options;
       threads.start({analyzer: opened!.id, options: {...rest, oneShot: true}, cache: null}, preprocessInlineStyle);
     }
     const [engineAnalyzer, ngOptions] = await Promise.all([
@@ -562,7 +567,11 @@ export class NgpCompiler {
     if (keepsSession) {
       const rewritten = (await KeptSession.rewritten(options.cache!, rewrittenKey)).filter(({file}) => !replacements.has(file));
       if (rewritten.length > 0) {
-        rewritten.forEach(({file, code}) => compiler.known.set(file, code));
+        compiler.onWrongGuess = options.onWrongGuess;
+        rewritten.forEach(({file, code}) => {
+          compiler.known.set(file, code);
+          compiler.guessed.add(file);
+        });
         await analyzer.updateFileContent(rewritten.map(({file, code}) => ({filePath: file, content: code})));
       }
     }
@@ -1252,6 +1261,7 @@ export class NgpCompiler {
         this.known.get(file) ??
         (origin === 'transform' && !changedSince(file, this.openedAt) ? await fs.readFile(file, 'utf8').catch(() => undefined) : undefined);
       this.known.set(file, content);
+      const isGuess = this.guessed.delete(file);
       if (previous === content) {
         return {stale: origin === 'watcher' ? this.withUntold(file, []) : [], previous};
       }
@@ -1280,7 +1290,11 @@ export class NgpCompiler {
       if (origin === 'watcher') {
         return {stale: this.withUntold(file, stale), previous};
       }
-      stale.filter((f) => f !== file).forEach((f) => this.untold.add(f));
+      const others = stale.filter((f) => f !== file);
+      others.forEach((f) => this.untold.add(f));
+      if (isGuess && others.length > 0) {
+        this.onWrongGuess?.(others);
+      }
       return {stale, previous};
     });
   }
