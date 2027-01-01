@@ -54,7 +54,7 @@ const STYLESHEET_NAME = /\/([^/?]+\.ngp-[0-9a-f]{8}\.\w+)(\?.*)?$/;
  * Imported by every component module with external stylesheets in the dev server's browser
  * environment. Reloads component <link>s on a style edit.
  */
-const CLIENT_ID = '/@ng/styles-hmr';
+export const CLIENT_ID = '/@ng/styles-hmr';
 const RESOLVED_CLIENT_ID = '\0ngp:styles-hmr';
 const STYLE_UPDATE_EVENT = 'angular:stylesheet-update';
 const VIEW_ENCAPSULATION_EMULATED = 0;
@@ -94,9 +94,8 @@ export function stylesPlugin(context: StylesPluginContext): Plugin {
         if (id === CLIENT_ID) {
           return RESOLVED_CLIENT_ID;
         }
-        const match = STYLESHEET_NAME.exec(id);
-        const file = match && stylesheetFiles.get(match[1]!);
-        return file ? file + (match[2] ?? '') : undefined;
+        const file = stylesheetFile(id);
+        return file ? file + (STYLESHEET_NAME.exec(id)![2] ?? '') : undefined;
       },
     },
 
@@ -251,6 +250,12 @@ export function stylesheetName(file: string): string {
   return name;
 }
 
+/** The file a request for a dev stylesheet is for, whatever directory the browser resolved its name in. */
+export function stylesheetFile(url: string): string | undefined {
+  const match = STYLESHEET_NAME.exec(url);
+  return match ? stylesheetFiles.get(match[1]!) : undefined;
+}
+
 /**
  * The URL a component asks for a dev stylesheet at, as a JavaScript expression. It's the flat name,
  * which the browser resolves against the page, in every setup but one: Vite's `server.origin` is
@@ -298,13 +303,13 @@ export function scopeStylesheet(css: string, params: URLSearchParams): string | 
 /**
  * Dev: replaces the absolute paths in every ɵɵExternalStylesFeature call with the URLs they're
  * served at, each the expression `urlFor` returns, and imports the client that reloads them if
- * `hasClient`. `map` is the code's source map as JSON, which only has to move a few columns: with a
+ * `hasClient`. `files` are the paths it found. `map` is the code's source map as JSON, which only has to move a few columns: with a
  * map of this step's own, Vite would have one more to combine for every component of a page.
  */
-export function rewriteToUrls(code: string, map: string, urlFor: (file: string) => string, hasClient = false): {code: string; map: string} {
+export function rewriteToUrls(code: string, map: string, urlFor: (file: string) => string, hasClient = false): {code: string; map: string; files: string[]} {
   const paths = findFeatureCalls(code).flatMap((call) => call.paths);
   if (paths.length === 0) {
-    return {code, map};
+    return {code, map, files: []};
   }
   const moves: Move[] = [];
   let output = hasClient ? `import ${JSON.stringify(CLIENT_ID)};\n` : '';
@@ -325,7 +330,13 @@ export function rewriteToUrls(code: string, map: string, urlFor: (file: string) 
   return {
     code: output + code.slice(copied),
     map: map && map.slice(0, mappings) + (hasClient ? ';' : '') + moveColumns(map.slice(mappings, mappingsEnd), moves) + map.slice(mappingsEnd),
+    files: paths.map(({value}) => value),
   };
+}
+
+/** The stylesheet files the components in `code` name. */
+export function stylesheetsIn(code: string): string[] {
+  return findFeatureCalls(code).flatMap(({paths}) => paths.map(({value}) => value));
 }
 
 const MAPPINGS = '"mappings":"';
@@ -499,21 +510,22 @@ function onlyReachesComponentStylesheets(mod: EnvironmentModuleNode, seen = new 
  * keeps Angular's SharedStylesHost pointing at the element it will remove later.
  */
 const CLIENT_CODE = `
-if (import.meta.hot) {
-  import.meta.hot.on(${JSON.stringify(STYLE_UPDATE_EVENT)}, ({names, timestamp}) => {
-    const roots = [document];
-    for (const el of document.querySelectorAll('*')) {
-      if (el.shadowRoot) roots.push(el.shadowRoot);
-    }
-    for (const root of roots) {
-      for (const link of root.querySelectorAll('link[rel="stylesheet"]')) {
-        const url = new URL(link.href);
-        if (names.includes(url.pathname.split('/').pop())) {
-          url.searchParams.set('t', String(timestamp));
-          link.href = url.href;
-        }
+export function reloadLinks(names, timestamp) {
+  const roots = [document];
+  for (const el of document.querySelectorAll('*')) {
+    if (el.shadowRoot) roots.push(el.shadowRoot);
+  }
+  for (const root of roots) {
+    for (const link of root.querySelectorAll('link[rel="stylesheet"]')) {
+      const url = new URL(link.href);
+      if (names.includes(url.pathname.split('/').pop())) {
+        url.searchParams.set('t', String(timestamp));
+        link.href = url.href;
       }
     }
-  });
+  }
+}
+if (import.meta.hot) {
+  import.meta.hot.on(${JSON.stringify(STYLE_UPDATE_EVENT)}, ({names, timestamp}) => reloadLinks(names, timestamp));
 }
 `;

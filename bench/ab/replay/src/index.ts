@@ -29,6 +29,7 @@ import {
 } from './angular-ssr.js';
 import {assetsPlugin, validateAssets, type AssetPattern} from './assets.js';
 import {budgetsPlugin, type Budget} from './budgets.js';
+import {bundledDevPlugin, importLinked, isBundledDev, type EngineUpdate, type LinkedStylesheets} from './bundled-dev.js';
 import {dependencyScanPlugin} from './dependency-scan.js';
 import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
 import {AheadProgram, ANGULAR_CODE, BuildCompiler, type ProgramCompiler, type SharedProgram} from './build-ahead.js';
@@ -53,6 +54,7 @@ import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDA
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
 import {canShareAnalyzer} from './shared-analyzer.js';
 import {StartThreads} from './start-threads.js';
+import {cssReplay} from './css-replay.js';
 import {KeptProgram} from './kept-program.js';
 import {cacheScope, OutputCache, stableJson, toolchainId} from './output-cache.js';
 import {polyfillImports, polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
@@ -76,6 +78,7 @@ import {
   isComponentStylesheet,
   INLINE_STYLE_LANGUAGES,
   rewriteToUrls,
+  stylesheetsIn,
   stylesheetImportsPlugin,
   stylesPlugin,
   type StylesPluginContext,
@@ -301,6 +304,8 @@ interface CompilerApi extends StylesPluginContext {
   componentStyles(file: string): Promise<ComponentStyle[]>;
   /** The `@angular/ssr` files, once Vite's root is known. Null without `@angular/ssr`. */
   angularSsr(): AngularSsrFiles | null;
+  /** The component stylesheets Vite has compiled, in its bundled dev mode. */
+  linked: LinkedStylesheets;
 }
 
 /**
@@ -341,6 +346,20 @@ interface ComponentUpdate {
   timestamp: number;
   /** The component has been compiled since, for a page that then has the edit. */
   isCompiled: boolean;
+}
+
+/** The code of a `.ts` file's modules, as the page has them. */
+type CodeOf = (tsFile: string) => string[];
+
+/** What an edit did to the analysis, in Vite's bundled dev mode. */
+interface AnalyzedEdit {
+  /** Null once the file is gone. */
+  content: string | null;
+  /** The content before, if the analyzer knew the file. */
+  previous: string | undefined;
+  stale: string[];
+  /** Whether the page got a `.ts` edit in place, once that's asked. */
+  inPlace?: Promise<boolean>;
 }
 
 /** In front of a component's id, which a page names, and could be `error`. */
@@ -446,6 +465,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     ...(assets ? [assets] : []),
     stylesPlugin(compiler.api),
     stylesheetImportsPlugin(compiler.api),
+    bundledDevPlugin(compiler.api, compiler.api.linked),
     linkerPlugin(compiler.api, jitCompat),
     ...optimizerPlugin(compiler.api),
     ...(polyfills.length > 0 ? [polyfillsPlugin(polyfills, () => compiler.api.entries())] : []),
@@ -454,6 +474,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     // i18n option's dev server: a setup file loads them.
     ...(isVitest() ? [vitestSetupPlugin(options.test?.polyfills === false ? [] : options.i18n ? [...polyfills, '@angular/localize/init'] : polyfills)] : []),
     ...(i18n ? [i18n] : []),
+    ...cssReplay(),
     ...(options.ssr && !isVitest()
       ? [
           ...angularSsrPlugin(() => compiler.api.angularSsr(), ssrOptionsOf(options)?.allowedHosts ?? ['localhost'], () => polyfills),
@@ -591,6 +612,11 @@ function compilerPlugin(
   /** Null under Vitest, in a build, and before Vite has made one. */
   let devServer: ViteDevServer | null = null;
   const watchedResources = new Set<string>();
+  /** Vite's bundled dev mode: see bundled-dev.ts. */
+  let bundled = false;
+  const linked: LinkedStylesheets = new Map();
+  /** In that mode, what each edit did to the analysis, until Rolldown's `hotUpdate` for it. */
+  const analyzed = new Map<string, AnalyzedEdit>();
   /** Requests and compiles in flight: the first type-check waits until there are none. */
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
   /** Started by the browser's compiler, and only if nothing is kept from an earlier server. */
@@ -651,6 +677,24 @@ function compilerPlugin(
     }
   }
 
+  /** `recordEdit` for a change the watcher reported, after the one before it has been recorded. */
+  function recordChange(id: string): Promise<void> | undefined {
+    if (!hmr || !TS_MODULE.test(id)) {
+      return;
+    }
+    const before = recordings.get(id)?.catch(() => {}) ?? Promise.resolve();
+    const recording = before.then(() => recordEdit(id));
+    recordings.set(id, recording);
+    recording
+      .finally(() => {
+        if (recordings.get(id) === recording) {
+          recordings.delete(id);
+        }
+      })
+      .catch(() => {});
+    return recording;
+  }
+
   /** The latest content the plugin has seen for a `.ts` file, from a load or a change. */
   function lastSeen(tsFile: string): string | undefined {
     const edit = tsEdits.get(tsFile);
@@ -660,14 +704,14 @@ function compilerPlugin(
 
   /**
    * The members the templates of `tsFile` read on the page: in the module the browser loaded, and in
-   * the updates sent since, after which Vite no longer has the module's code.
+   * the updates sent since, after which Vite no longer has the module's code. `codeOf` is how it's
+   * read.
    */
-  function membersOnPage(environment: DevEnvironment, tsFile: string): Set<string> {
+  function membersOnPage(tsFile: string, codeOf: CodeOf): Set<string> {
     const at = loads.get(tsFile)?.at ?? 0;
     let read = readOnPage.get(tsFile);
     if (read?.at !== at) {
-      const served = [...(environment.moduleGraph.getModulesByFile(tsFile) ?? [])];
-      read = {at, names: new Set(served.flatMap((mod) => membersRead(mod.transformResult?.code ?? '')))};
+      read = {at, names: new Set(codeOf(tsFile).flatMap(membersRead))};
       readOnPage.set(tsFile, read);
     }
     return read.names;
@@ -699,6 +743,10 @@ function compilerPlugin(
     const disk = await readWritten(tsFile);
     const seen = lastSeen(tsFile);
     if (disk !== undefined && seen !== undefined && disk !== seen) {
+      // Rolldown's engine reports the class once the hook that asks has returned.
+      if (bundled) {
+        return 'reloading';
+      }
       await nextTsEdit(tsFile, PENDING_EDIT_MS);
       if (lastSeen(tsFile) !== disk) {
         return 'unknown';
@@ -1055,7 +1103,29 @@ function compilerPlugin(
         }
       }
     };
-    const onPage = membersOnPage(environment, owner);
+    const codeOf: CodeOf = (tsFile) => [...(graph.getModulesByFile(tsFile) ?? [])].map((mod) => mod.transformResult?.code ?? '');
+    const outcome = await applyTemplate(environment, ngp, file, owner, timestamp, codeOf, spans);
+    if (outcome === 'sent') {
+      return;
+    }
+    // Where the class changed too, the page reloads for that, and then loads this template with it.
+    invalidate();
+    if (outcome === 'failed') {
+      environment.hot.send({type: 'full-reload'});
+    }
+  }
+
+  /** `updateTemplate` up to what becomes of the page when the template can't be sent. */
+  async function applyTemplate(
+    environment: DevEnvironment,
+    ngp: NgpCompiler,
+    file: string,
+    owner: string,
+    timestamp: number,
+    codeOf: CodeOf,
+    spans?: Spans,
+  ): Promise<'sent' | 'reloading' | 'failed'> {
+    const onPage = membersOnPage(owner, codeOf);
     // Counted from the write, not the watcher's report: on macOS the report alone often takes
     // longer than the window.
     const written = (await fs.promises.stat(file).catch(() => null))?.mtimeMs ?? Date.now();
@@ -1071,9 +1141,7 @@ function compilerPlugin(
       for (;;) {
         const page = await pageClass(owner);
         if (page === 'reloading') {
-          // The page reloads for the class change, and then loads this template with it.
-          invalidate();
-          return;
+          return 'reloading';
         }
         if (page === 'unknown') {
           throw new Error(`${path.basename(owner)} changed on disk, and the watcher never reported it`);
@@ -1093,18 +1161,19 @@ function compilerPlugin(
         }
         spans?.lap('wait');
       }
-      if (updates.length > 0) {
+      // A stylesheet the template names for the first time isn't in the bundle yet.
+      const isServed = !bundled || updates.every(({code}) => stylesheetsIn(code).every((stylesheet) => linked.has(stylesheet)));
+      if (updates.length > 0 && isServed) {
         for (const name of updates.flatMap(({code}) => membersRead(code))) {
           onPage.add(name);
         }
         await fetched(await sendUpdates(environment, owner, updates, made, timestamp, spans));
-        return;
+        return 'sent';
       }
     } catch (error) {
       config.logger.error(`[vite-plugin-ngp] HMR update for ${file} failed, reloading: ${String(error)}` + seeTroubleshooting('hmr-update-failed'));
     }
-    invalidate();
-    environment.hot.send({type: 'full-reload'});
+    return 'failed';
   }
 
   /**
@@ -1140,6 +1209,101 @@ function compilerPlugin(
     }
   }
 
+  /** Takes an edit Rolldown's engine or Vite's watcher reports into the analysis, in Vite's bundled dev mode. */
+  async function analyzeEdit(file: string): Promise<void> {
+    if (!(TS_MODULE.test(file) || file.endsWith('.html')) || replacements.byFile.has(file)) {
+      return;
+    }
+    devCheck?.schedule();
+    const ngp = await getCompiler('client');
+    const content = (await readWritten(file)) ?? null;
+    const target = replacements.byReplacement.get(file) ?? file;
+    const {stale, previous} =
+      content !== null ? await ngp.update(target, content, 'watcher') : {stale: target === file ? await ngp.remove(file) : [], previous: undefined};
+    // Both may report an edit, and the engine's hook can have two to answer for.
+    const before = analyzed.get(file);
+    if (previous === content && stale.length === 0 && before?.content === content) {
+      return;
+    }
+    analyzed.set(file, {content, previous: before ? before.previous : previous, stale: [...new Set([...(before?.stale ?? []), ...stale])]});
+  }
+
+  /**
+   * An edit to a file of the bundle, in Vite's bundled dev mode. Returns the modules the engine has
+   * to make again. The page reloads for them, unless one accepts the update, as stylesheets do, so a
+   * component that gets its edit in place isn't among them.
+   */
+  async function updateBundle(context: Rolldown.PluginContext, {file: reported, modules}: EngineUpdate): Promise<string[] | undefined> {
+    const file = vitePath(reported);
+    const environment = devServer!.environments.client;
+    const ngp = await getCompiler('client');
+    const timestamp = Date.now();
+    const without = (owners: string[]) => modules.filter((id) => !owners.includes(cleanId(id)));
+    // The engine fails on a module it doesn't know.
+    const including = (files: string[]) => [...new Set([...modules, ...files.filter((f) => context.getModuleInfo(f))])];
+    const codeOf: CodeOf = (tsFile) => [context.getModuleInfo(tsFile)?.code ?? ''];
+    const edit = analyzed.get(file);
+    if (!edit) {
+      const owners = hmr && preprocessInlineStyle ? ngp.inlineStyleOwners(file).filter((owner) => context.getModuleInfo(owner) && !failed.has(owner)) : [];
+      const sent = await Promise.all(owners.map(async (owner) => ((await applyTemplate(environment, ngp, file, owner, timestamp, codeOf)) === 'sent' ? [owner] : [])));
+      return without(sent.flat());
+    }
+    try {
+      const {content, stale} = edit;
+      const replaced = replacements.byReplacement.get(file);
+      if (replaced) {
+        return including([...stale, replaced]);
+      }
+      if (content === null) {
+        tsEdits.get(file)?.settle(false);
+        forgetUpdates(ngp, file);
+        return including([...stale, ...(context.getModuleInfo(file)?.importers ?? [])]);
+      }
+      if (TS_MODULE.test(file)) {
+        return (await updateClass(environment, ngp, file, edit)) ? without([file]) : including(await ngp.affected(file, stale));
+      }
+      const owner = await ngp.componentForTemplate(file);
+      if (!owner) {
+        return including(stale);
+      }
+      // The engine calls its hooks one after another, and the template has to know what comes of the class.
+      const classEdit = analyzed.get(owner);
+      if (classEdit) {
+        await updateClass(environment, ngp, owner, classEdit);
+      }
+      if (hmr && !failed.has(owner)) {
+        const spans = debug ? new Spans(file) : undefined;
+        if (edit.previous === content || (await applyTemplate(environment, ngp, file, owner, timestamp, codeOf, spans)) === 'sent') {
+          return without([owner]);
+        }
+      }
+      return including([...stale, owner]);
+    } finally {
+      analyzed.delete(file);
+    }
+  }
+
+  /** Whether a `.ts` edit was applied in place, decided once. */
+  function updateClass(environment: DevEnvironment, ngp: NgpCompiler, file: string, edit: AnalyzedEdit): Promise<boolean> {
+    return (edit.inPlace ??= (async () => {
+      const {content, previous} = edit;
+      const inPlace =
+        hmr && content !== null && previous !== undefined && !failed.has(file) && (await updateInline(environment, ngp, file, previous, content, Date.now(), []));
+      tsEdits.get(file)?.settle(inPlace);
+      return inPlace;
+    })());
+  }
+
+  /** Drops what the page was to get of the components of a deleted file. */
+  function forgetUpdates(ngp: NgpCompiler, file: string): void {
+    const prefix = decodeURIComponent(ngp.componentId(file, ''));
+    for (const componentId of componentUpdates.keys()) {
+      if (componentId.startsWith(prefix)) {
+        componentUpdates.delete(componentId);
+      }
+    }
+  }
+
   /** The modules this plugin transforms, and those it wants to know the read time of. */
   const transformed: {id: {include: RegExp; exclude: RegExp[]}; code?: RegExp} = {
     id: {include: TS_MODULE, exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]},
@@ -1169,6 +1333,7 @@ function compilerPlugin(
         return compiler ? (await compiler).componentStyles(file) : [];
       },
       angularSsr: () => angularSsr,
+      linked,
       checksWhileRendering: () => typeCheck && !compilesAhead(),
       reportTypeCheck,
     },
@@ -1260,6 +1425,10 @@ function compilerPlugin(
 
     configResolved(resolved) {
       config = resolved;
+      bundled = isBundledDev(config) && !testing;
+      if (bundled && ssrEntry) {
+        throw new Error(`[vite-plugin-ngp] ssr doesn't work in Vite's bundled dev mode yet: remove experimental.bundledDev, or set it only where you don't render on the server` + seeTroubleshooting('ssr-in-bundled-dev'));
+      }
       preprocessInlineStyle =
         inlineStyleLanguage === 'css' && options.processInlineCss === false ? null : inlineStylePreprocessor(config, inlineStyleLanguage);
       // Builds, test runs and dev servers reuse output from the last run (decisions 66 and 145).
@@ -1508,7 +1677,8 @@ function compilerPlugin(
       },
     },
     transformIndexHtml() {
-      if (typeCheckOverlay) {
+      // A bundle has the overlay's client in it.
+      if (typeCheckOverlay && !bundled) {
         // Vite adds `base` only to the URLs already in the page, not to a tag a plugin returns. And
         // a page on another origin than the dev server, which `server.origin` says there may be,
         // would resolve a root-relative URL against its own host.
@@ -1569,9 +1739,12 @@ function compilerPlugin(
             }
           }
         }
+        const inBundle = bundled && this.environment.name === 'client';
+        // Vite serves no single module then, so the overlay for type errors comes with the entry.
+        const overlay = inBundle && typeCheckOverlay && entries.includes(file) ? `\nimport ${JSON.stringify(OVERLAY_CLIENT_URL)};` : '';
         if (!result) {
           failed.delete(file);
-          return null;
+          return overlay ? {code: code + overlay, map: null} : null;
         }
         // Vite watches its root, and a module outside it once it loads it. ngp reads templates
         // itself, so a library's template, next to the app rather than in it, would never reach
@@ -1580,6 +1753,13 @@ function compilerPlugin(
         // The same goes for what an inline style read, a Sass partial for one, when HMR is on:
         // hotUpdate sends the component its new styles.
         const dependencies = result.styleDependencies ?? [];
+        if (inBundle) {
+          // Rolldown's engine watches what's in the bundle. An edit to one comes to `updateBundle`.
+          for (const resource of [...(result.templates ?? []), ...dependencies]) {
+            this.addWatchFile(resource);
+          }
+          analyzed.delete(file);
+        }
         for (const resource of [...(result.templates ?? []), ...(hmr ? dependencies : [])]) {
           if (watcher && !watchedResources.has(resource) && path.relative(config.root, resource).startsWith('..')) {
             watchedResources.add(resource);
@@ -1606,9 +1786,12 @@ function compilerPlugin(
         failed.delete(file);
         const {consumer} = this.environment.config;
         const isReloading = hmr && consumer === 'client';
-        const {code: output, map} = linkStyles() ? rewriteToUrls(result.code, result.map, devStylesheetUrl(config, consumer), isReloading) : result;
+        const {code: output, map, files} = linkStyles()
+          ? rewriteToUrls(result.code, result.map, devStylesheetUrl(config, consumer), isReloading)
+          : {code: result.code, map: result.map, files: []};
+        const imports = inBundle ? importLinked(files, hmr) + overlay : '';
         // `{mappings: ''}` is Rollup's "no map, and none is missing".
-        return {code: isReloading ? loadPendingUpdates(output) : output, map: map === '' ? {mappings: ''} : map};
+        return {code: (isReloading ? loadPendingUpdates(output) : output) + imports, map: map === '' ? {mappings: ''} : map};
       },
     },
 
@@ -1618,27 +1801,24 @@ function compilerPlugin(
     // at once. Chained, not shared: the environments' calls for one save read the same content,
     // and every call after the first is a repeat. A second save of the file that's reported while
     // the first is still being read gets its own read, after it.
-    watchChange(id) {
-      if (!hmr || !TS_MODULE.test(id)) {
-        return;
+    async watchChange(reported) {
+      const id = vitePath(reported);
+      await recordChange(id);
+      if (bundled && this.environment.name === 'client') {
+        await analyzeEdit(id);
       }
-      const before = recordings.get(id)?.catch(() => {}) ?? Promise.resolve();
-      const recording = before.then(() => recordEdit(id));
-      recordings.set(id, recording);
-      recording
-        .finally(() => {
-          if (recordings.get(id) === recording) {
-            recordings.delete(id);
-          }
-        })
-        .catch(() => {});
-      return recording;
     },
 
     // Template edits, and .ts edits that only change inline templates or styles, update the
     // component in place. Every other edit returns the affected modules, and since compiled
     // components don't accept updates, Vite reloads the page.
-    async hotUpdate({file, type, read, timestamp, modules}) {
+    async hotUpdate(options) {
+      if (bundled) {
+        // Vite may come to call this itself in the mode. The page then reloads for what `watchChange`
+        // took into the analysis.
+        return 'server' in options ? undefined : (updateBundle(this as unknown as Rolldown.PluginContext, options as EngineUpdate) as never);
+      }
+      const {file, type, read, timestamp, modules} = options;
       const spans = debug && file.endsWith('.html') && this.environment.name === 'client' ? new Spans(file) : undefined;
       // Each environment updates its own compiler, so the server renders the edit too.
       const compiler = compilers.get(this.environment.config.consumer);
@@ -1692,12 +1872,7 @@ function compilerPlugin(
       if (content === null) {
         tsEdits.get(file)?.settle(false);
         const stale = await ngp.remove(file);
-        const prefix = decodeURIComponent(ngp.componentId(file, ''));
-        for (const componentId of componentUpdates.keys()) {
-          if (componentId.startsWith(prefix)) {
-            componentUpdates.delete(componentId);
-          }
-        }
+        forgetUpdates(ngp, file);
         // Every importer has to resolve its imports again, and fail now if it still imports the
         // file, whether or not the analyzer knew about the import.
         const importers = modulesOf(graph, [file]).flatMap((mod) => [...mod.importers]);

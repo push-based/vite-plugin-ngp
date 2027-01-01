@@ -515,7 +515,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['native', 'js'];
+const AB = ['none', 'replay'];
 const REPO = path.join(import.meta.dirname, '..');
 const ENGINE = path.join(REPO, 'toolchain/out/engines/native/ng_analyze.node');
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
@@ -562,6 +562,7 @@ async function abSeries(app, tool) {
         const {peak} = memory.stop();
         if (round >= WARMUP && r.code === 0) samples.get(`${id} ${kind}`).push({ms: r.ms, rss: peak.rss});
         console.log(`  AB ${app.id} ${id} ${kind} #${round}: ${fmt(r.ms)} ${mb(peak.rss)} exit ${r.code} ${fs.existsSync(tool.outDir(app)) ? abHash(tool.outDir(app)) : 'no output'}`);
+        for (const line of r.output.match(/CC modules.*/g) ?? []) console.log(`  AB ${app.id} ${id} ${kind} ${line}`);
         if (r.code !== 0) console.log(`FAILED ${r.output.slice(0, 6000)}`);
       }
       fs.writeFileSync(template, original);
@@ -614,7 +615,7 @@ function abSass(id, app) {
   console.log(`  AB SASS ${app.id} ${id}: sass ${version}; ${info}`);
 }
 const abUse = (id, app) => {
-  abSass(id, app);
+  void abSass;
   fs.rmSync(path.join(PLUGIN, 'dist'), {recursive: true, force: true});
   fs.cpSync(path.join(PLUGIN, `dist-${id}`), path.join(PLUGIN, 'dist'), {recursive: true});
   fs.rmSync(ENGINE);
