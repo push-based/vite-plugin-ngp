@@ -16,7 +16,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {readConfiguration} from '@angular/compiler-cli';
 import {transform as esbuildTransform} from 'esbuild';
-import {preprocessCSS, type Plugin, type ResolvedConfig} from 'vite';
+import {preprocessCSS, type Plugin, type ResolvedConfig, type Rolldown} from 'vite';
 import {NgpCompiler, type InlineStylePreprocessor, type StylesheetPreprocessor} from './compiler.js';
 import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
 import {writeLibraryTsconfig} from './entry-tsconfig.js';
@@ -77,6 +77,8 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
   const resources = new Set<string>();
   /** What their styles read when they were compiled, such as Sass partials. */
   const styleReads = new Set<string>();
+  /** The modules the bundle imports only for their types, so they never reach `transform`. */
+  const onlyTypes = new Set<string>();
 
   /**
    * The tsconfig's `paths`, restated as absolute paths so a config in another folder can extend
@@ -124,6 +126,36 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       });
     })();
     return compiler;
+  }
+
+  /** Compiles a module, says what's wrong with it, and has Rolldown watch what it was made from. */
+  async function compile(context: Rolldown.PluginContext, file: string, code: string) {
+    const result = await (await getCompiler()).transform(file, code);
+    if (!result) {
+      return null;
+    }
+    // ngp reads the first two itself and the style preprocessor reads the last, so Vite doesn't
+    // know the module depends on them. Watched, `vite build --watch` builds again after an
+    // edit to one, and transforms this module again.
+    for (const resource of [...(result.templates ?? []), ...(result.stylesheets ?? [])]) {
+      resources.add(resource);
+      context.addWatchFile(resource);
+    }
+    for (const dependency of result.styleDependencies ?? []) {
+      styleReads.add(dependency);
+      context.addWatchFile(dependency);
+    }
+    const read = readEachOnce();
+    for (const d of result.diagnostics) {
+      const log = await diagnosticLog(d, file, config.root, read);
+      // ts.DiagnosticCategory.Error
+      if (d.category === 1) {
+        context.error(log);
+      } else {
+        context.warn(log);
+      }
+    }
+    return result;
   }
 
   /** One check over every file the tsconfig includes, plus any other the build compiled. */
@@ -207,34 +239,9 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       filter: {id: {include: TS_MODULE, exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]}},
       async handler(code, id) {
         const file = id.replace(/[?#].*$/, '');
-        const ngp = await getCompiler();
-        const result = await ngp.transform(file, code);
+        const result = await compile(this, file, code);
         compiled.set(file, result?.code ?? null);
-        if (!result) {
-          return null;
-        }
-        // ngp reads the first two itself and the style preprocessor reads the last, so Vite doesn't
-        // know the module depends on them. Watched, `vite build --watch` builds again after an
-        // edit to one, and transforms this module again.
-        for (const resource of [...(result.templates ?? []), ...(result.stylesheets ?? [])]) {
-          resources.add(resource);
-          this.addWatchFile(resource);
-        }
-        for (const dependency of result.styleDependencies ?? []) {
-          styleReads.add(dependency);
-          this.addWatchFile(dependency);
-        }
-        const read = readEachOnce();
-        for (const d of result.diagnostics) {
-          const log = await diagnosticLog(d, file, config.root, read);
-          // ts.DiagnosticCategory.Error
-          if (d.category === 1) {
-            this.error(log);
-          } else {
-            this.warn(log);
-          }
-        }
-        return {code: result.code, map: result.map === '' ? {mappings: ''} : result.map};
+        return result && {code: result.code, map: result.map === '' ? {mappings: ''} : result.map};
       },
     },
 
@@ -244,7 +251,7 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
     // for this hook before it builds again.
     async watchChange(id, {event}) {
       const file = vitePath(id);
-      if (!compiler || !(resources.has(file) || styleReads.has(file))) {
+      if (!compiler || !(resources.has(file) || styleReads.has(file) || onlyTypes.has(file))) {
         return;
       }
       const ngp = await getCompiler();
@@ -252,7 +259,8 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       if (styleReads.has(file)) {
         await ngp.stylesheetReadChanged(file);
       }
-      if (resources.has(file)) {
+      // The type check starts before a component that's only imported for its types is compiled again.
+      if (resources.has(file) || onlyTypes.has(file)) {
         // Whether the file can be read decides, not the event: see hotUpdate in index.ts.
         const content = event === 'delete' ? null : await fs.promises.readFile(file, 'utf8').catch(() => null);
         await (content === null ? ngp.remove(file) : ngp.update(file, content, 'watcher'));
@@ -273,7 +281,6 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       // it can't wait for generateBundle. Vite closes its Sass compiler in its own buildEnd, which
       // Rolldown runs after this one. A style compiled later starts another that nothing closes,
       // and with sass-embedded, which is a process, `vite build` would never exit.
-      const ngp = await getCompiler();
       declarations = await emitDeclarations({
         tsconfig,
         entries: library.entryPoints.map((entry) => vitePath(entry.entryFile)),
@@ -282,7 +289,8 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
         compile: async (file, code) => {
           // Rolldown never loaded it, so it doesn't watch it either.
           this.addWatchFile(file);
-          return (await ngp.transform(file, code))?.code ?? null;
+          onlyTypes.add(file);
+          return (await compile(this, file, code))?.code ?? null;
         },
       });
     },
