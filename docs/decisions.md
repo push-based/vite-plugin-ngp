@@ -2297,3 +2297,15 @@ A page asked for while everything ran again could also fail with `NG0203`, which
 **Cost.** State in server modules outlives an edit to a page. That's mostly what people want, but code that counted on a clean start gets one only from an edit to its own files. A module that failed for a reason outside its files, such as a database that was down, would stay failed, which is why a failed page hands the next edit to Vite.
 
 **Revisit when** Vite runs only what changed again in the module runner.
+
+## 176. Build again in watch mode as a repeated build does
+
+*1 January 2027. Supersedes what [104](#104-turn-ngps-incremental-compilation-off-in-a-build-that-runs-once) and the decisions after it say of `vite build --watch`.*
+
+**Decision.** Every build of `vite build --watch` compiles its program ahead, on threads, and keeps it for the next, which compiles only the modules whose inputs changed. Nothing stays open between two builds. The environments share the program of the first build. After it, each bundle rebuilds when one of its own files changes, so each gets a program of its own, and only the browser's checks the types and is kept.
+
+**Why.** Watch mode was left on the path from before the threads, for the incremental state ngp keeps in memory. It never used that state: Vite ends each build with `closeBundle`, which closed the compilers. So every save analyzed the app, went through all its modules on one thread and made each type-check block again. On a GitHub runner with 4 cores, large-angular-vite-demo without `ssr` builds again in 14 s instead of 61 after a template or a class edit, its first build takes 49 s instead of 97, and the process peaks at 4.3 to 4.4 GB instead of 9.5 to 12.5 ([run 53147831279](https://github.com/push-based/vite-plugin-ngp/actions/runs/53147831279)). After its last edit each watched build had written the same 7,373 files as a fresh one.
+
+**Cost.** Vite doesn't wait for a watched build to close before it starts the next, and doesn't close one that failed. So `buildStart` waits for the last close, and closes what a failure left open. Without that a build could report the last one's type errors, which a test shows. Each environment has its compiler under its own name, because with Vite's `sharedConfigBuild` one plugin serves them all and the server's build, on closing, stopped the browser's type check. The tsconfig is read again for each build, for files added since.
+
+**Revisit when** Rolldown's incremental builds are on by default in Vite. A build would then ask for the changed modules only.
