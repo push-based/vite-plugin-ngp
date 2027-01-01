@@ -268,6 +268,47 @@ test('vite build --watch writes an edited template, stylesheet and Sass partial'
   }
 });
 
+test('a component that is only imported for its type leaves no Sass compiler open', async () => {
+  const root = await copyFixture('library', 'type-only');
+  await fs.writeFile(
+    path.join(root, 'src/lib/badge.component.ts'),
+    `import {Component} from '@angular/core';
+@Component({selector: 'lib-badge', template: '', styles: '$red: red; :host { color: $red; }'})
+export class BadgeComponent {}
+`,
+  );
+  await fs.appendFile(path.join(root, 'src/public-api.ts'), `\nimport type {BadgeComponent} from './lib/badge.component';\nexport type Badge = BadgeComponent;\n`);
+  // Stands in for sass-embedded, whose compilers are processes: Node waits for an open one.
+  const sass = path.join(root, 'node_modules/sass-embedded');
+  await fs.mkdir(sass, {recursive: true});
+  await fs.writeFile(path.join(sass, 'package.json'), JSON.stringify({name: 'sass-embedded', version: '1.0.0', type: 'module', exports: './index.js'}));
+  await fs.writeFile(
+    path.join(sass, 'index.js'),
+    `import * as sass from ${JSON.stringify(import.meta.resolve('sass'))};
+export const info = sass.info;
+globalThis.sassCompilers = {open: 0, styles: []};
+export async function initAsyncCompiler() {
+  const compiler = await sass.initAsyncCompiler();
+  sassCompilers.open++;
+  return {
+    compileStringAsync(source, options) {
+      sassCompilers.styles.push(source);
+      return compiler.compileStringAsync(source, options);
+    },
+    async dispose() {
+      sassCompilers.open--;
+      await compiler.dispose();
+    },
+  };
+}
+`,
+  );
+  await build(root, {library: true, inlineStyleLanguage: 'scss'});
+  const {open, styles} = globalThis.sassCompilers;
+  assert.ok(styles.some((style) => style.includes('$red')), 'the type-only component was compiled');
+  assert.equal(open, 0);
+});
+
 test('the tsconfig `ng generate library` writes builds, with declarationMap on', async () => {
   const root = await copyFixture('library', 'declaration-map');
   const tsconfig = JSON.parse(await read(root, 'tsconfig.lib.json'));
