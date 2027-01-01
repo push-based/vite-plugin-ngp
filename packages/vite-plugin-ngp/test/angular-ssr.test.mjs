@@ -57,7 +57,7 @@ async function assertRoutes(base) {
 }
 
 /** Starts a dev server on a free port and resolves to its URL. */
-async function devServer(root, label) {
+async function devServer(root, config = {}) {
   const server = await createServer({
     root,
     cacheDir: path.join(root, '.vite'),
@@ -65,10 +65,11 @@ async function devServer(root, label) {
     logLevel: 'silent',
     server: {port: 0, host: '127.0.0.1', ws: false},
     plugins: ngp({toolchain, ssr: true, typeCheck: false}),
+    ...config,
   });
   await server.listen();
   const {port} = server.httpServer.address();
-  return {server, base: `http://127.0.0.1:${port}/`, label};
+  return {server, base: `http://127.0.0.1:${port}/`};
 }
 
 test('the dev server renders through server.ts, with every render mode, and after an edit', async () => {
@@ -102,6 +103,23 @@ test('without server.ts, the dev server renders pages with the server app direct
     await assertRoutes(base);
   } finally {
     await server.close();
+  }
+});
+
+test('the dev server renders an index.html whose base is Vite\u2019s %BASE_URL%', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-base-url');
+  const index = path.join(root, 'index.html');
+  await fs.writeFile(index, (await fs.readFile(index, 'utf8')).replace('<base href="/" />', '<base href="%BASE_URL%" />'));
+  for (const at of ['/', '/app/']) {
+    const {server, base} = await devServer(root, {base: at});
+    try {
+      const about = await page(base, `${at}about`);
+      assert.deepEqual([about.status, about.text], [200, 'about']);
+      assert.ok(about.body.includes(`<base href="${at}"`), about.body);
+      assert.match((await page(base, `${at}old`)).location, new RegExp(`${at}about$`));
+    } finally {
+      await server.close();
+    }
   }
 });
 
