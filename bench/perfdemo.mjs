@@ -9,7 +9,7 @@ import {edit, restore} from './full-build/edit.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PLUGIN = path.join(ROOT, 'packages/vite-plugin-ngp');
 const DEMO = '/tmp/demo';
-const {versions, full = 1, again = 9, read = 0, serve = 0, edits = 10, native = false, starts = 0, profile = true} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
+const {versions, full = 1, again = 9, read = 0, serve = 0, edits = 10, native = false, starts = 0, profile = true, ssr = false} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
 const sh = (line, cwd = ROOT) => execFileSync('bash', ['-c', line], {cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit']}).trimEnd();
 const log = (text) => console.log(String(text).split('\n').map((line) => `RACE ${line}`).join('\n'));
 
@@ -68,7 +68,7 @@ if (serve || starts) {
     fs.cpSync(`/tmp/dist-${id}`, to, {recursive: true});
     engineOf(root, id);
     const config = fs.readFileSync(path.join(import.meta.dirname, 'full-build/vite.config.serve-ngp.mts'), 'utf8').replace('ngp({ ', "ngp({ typeChecker: 'tsrs', ").replace('defineConfig({', id === 'bundled' ? 'defineConfig({ experimental: { bundledDev: true },' : 'defineConfig({');
-    fs.writeFileSync(`${root}/apps/marketplace/vite.config.serve.mts`, config);
+    fs.writeFileSync(`${root}/apps/marketplace/vite.config.serve.mts`, ssr ? config.replace('ssr: false', "ssr: { allowedHosts: ['localhost', '127.0.0.1'] }") : config);
     return {id, root, app: `${root}/apps/marketplace`, config: 'vite.config.serve.mts'};
   });
   const memory = (pid) => {
@@ -132,6 +132,7 @@ if (serve || starts) {
     }
     process.exit(0);
   }
+  if (ssr) process.env.WAIT_PORT = '1';
   const all = {};
   await serveAll({variants, rounds: serve, offset: 0, edits, memory, onSample(id, {round, cold, warm}) {
     (all[id] ??= []).push({cold, warm});

@@ -4,6 +4,7 @@
 // the edits.
 import {execFileSync, spawn} from 'node:child_process';
 import * as fs from 'node:fs';
+import {connect} from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -73,7 +74,8 @@ async function session({root, app, config, cache, edits, memory, browser, openAp
   const closed = new Promise((resolve) => server.on('close', resolve));
   try {
     const url = `http://127.0.0.1:${PORT}/`;
-    while (!(await fetch(url).then((response) => response.ok, () => false))) {
+    const up = () => (process.env.WAIT_PORT ? new Promise((resolve) => { const socket = connect(PORT, '127.0.0.1', () => (socket.destroy(), resolve(true))).on('error', () => resolve(false)); }) : fetch(url).then((response) => response.ok, () => false));
+    while (!(await up())) {
       if (server.exitCode !== null || Date.now() - started > 120_000) throw new Error(`the server didn't start:\n${log.slice(-3000)}`);
       await sleep(20);
     }

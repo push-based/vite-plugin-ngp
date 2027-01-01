@@ -55,14 +55,15 @@ export class KeptBlocks {
     }
     this.wasRead = true;
     const {session, analyzer, cache, key} = this.options;
+    // First, for a server that has none: it's still at its first page, which waits for no closures.
+    let kept = await cache.get<KeptBlock[]>(key(0));
+    if (!kept) {
+      return [];
+    }
     const now = session.closures();
     const closures = await now;
     const same: KeptBlock[] = [];
-    for (let part = 0; closures; part++) {
-      const kept = await cache.get<KeptBlock[]>(key(part));
-      if (!kept) {
-        break;
-      }
+    for (let part = 1; closures && kept; part++) {
       const candidates = kept.filter(({file, closure}) => closures.get(file) === closure);
       const hashes = await analyzer.hashFiles(candidates.flatMap(({templates}) => templates.map(([path]) => path)), null);
       let at = 0;
@@ -73,9 +74,10 @@ export class KeptBlocks {
           same.push(block);
         }
       }
+      kept = await cache.get<KeptBlock[]>(key(part));
     }
-    // An edit since then may have changed any of them.
-    if (!session.isCurrent(now)) {
+    // An edit since then may have changed any of them, reported or not.
+    if (!(await session.isTrusted()) || !session.isCurrent(now)) {
       return [];
     }
     // Those of the page came with its modules, and the next server has them here all the same.
