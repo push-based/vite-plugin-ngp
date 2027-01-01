@@ -5,12 +5,13 @@
 // Run `pnpm build` first; the end-to-end test needs an ngp toolchain build.
 
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {NgpCompiler} from '../dist/compiler.js';
 import {ServerActivity, TypeChecker} from '../dist/type-check.js';
 import {codeFrame, locateInTemplate, parseTscOutput} from '../dist/type-check-diagnostics.js';
@@ -19,11 +20,10 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const toolchainDir = process.env.NGP_TOOLCHAIN ?? path.join(repo, 'toolchain/out');
 
 /** Why tsrs can't run here, or null: it ships its binary in a per-platform optional package. */
-const tsrsUnavailable = await (async () => {
+const tsrsUnavailable = (() => {
   try {
     const pkg = createRequire(import.meta.url).resolve('tsrs/package.json');
-    const {default: getExePath} = await import(pathToFileURL(path.join(path.dirname(pkg), 'lib/getExePath.js')));
-    getExePath();
+    execFileSync(process.execPath, [path.join(path.dirname(pkg), 'bin/tsrs'), '--version'], {stdio: 'pipe'});
     return null;
   } catch (e) {
     return `tsrs isn't runnable here: ${e.message.split('\n')[0]}`;
@@ -236,6 +236,63 @@ test(`reports planted errors at template locations, and nothing for a clean app,
   // Each checker keeps its own incremental cache, so switching never reads the other's.
   assert.ok((await fs.readdir(outDir)).includes(`tsconfig.${checker}.tsbuildinfo`));
 });
+}
+
+/** An app with a type error in every file but the component's, and what the check says about it. */
+async function checkSelection(t, configs, checker = 'tsgo') {
+  const dir = await fs.mkdtemp(path.join(repo, 'node_modules/.cache-type-check-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const sources = {
+    'src/main.ts': "import {App} from '@app/app';\nimport './imported';\nexport const app: number = App;\n",
+    'src/app.ts': "import {Component} from '@angular/core';\n@Component({selector: 'app-root', template: '{{ title }}'})\nexport class App { title = given; }\n",
+    'src/imported.ts': "export const imported: number = 'x';\n",
+    'src/other.ts': "export const other: number = 'x';\n",
+    'src/given.d.ts': 'declare const given: string;\n',
+  };
+  for (const [file, text] of Object.entries({...sources, ...Object.fromEntries(Object.entries(configs).map(([file, config]) => [file, JSON.stringify(config)]))})) {
+    await fs.mkdir(path.dirname(path.join(dir, file)), {recursive: true});
+    await fs.writeFile(path.join(dir, file), text);
+  }
+  const tsconfig = path.join(dir, 'tsconfig.json');
+  const compiler = await NgpCompiler.create({toolchainDir, engine: 'native', tsconfig, analyzerTsconfig: tsconfig, enableHmr: false});
+  t.after(() => compiler.close());
+  const typeChecker = new TypeChecker({tsconfig, outDir: path.join(dir, 'node_modules/.vite/type-check'), cwd: dir, checker});
+  const {diagnostics} = await typeChecker.check(await compiler.typeCheckBlocks([path.join(dir, 'src/app.ts')]));
+  return diagnostics.map((d) => `${path.relative(dir, d.file ?? '')} ${d.code}`);
+}
+
+const SELECTION_OPTIONS = {strict: true, target: 'ES2022', module: 'preserve', skipLibCheck: true, types: []};
+const selections = {
+  // What Angular CLI apps had for years, and Nx apps too.
+  'an entry under `files`, and `include` for the declarations': [
+    {'tsconfig.json': {compilerOptions: {...SELECTION_OPTIONS, paths: {'@app/*': ['./src/*']}}, files: ['src/main.ts'], include: ['src/**/*.d.ts']}},
+    ['src/imported.ts TS2322', 'src/main.ts TS2322'],
+  ],
+  'every file under `files`, in the config it extends': [
+    {
+      'tsconfig.json': {extends: './config/base.json'},
+      'config/base.json': {compilerOptions: {...SELECTION_OPTIONS, paths: {'@app/*': ['../src/*']}}, files: ['../src/main.ts', '../src/given.d.ts']},
+    },
+    ['src/imported.ts TS2322', 'src/main.ts TS2322'],
+  ],
+  'neither list': [
+    {'tsconfig.json': {compilerOptions: {...SELECTION_OPTIONS, paths: {'@app/*': ['./src/*']}}}},
+    ['src/imported.ts TS2322', 'src/main.ts TS2322', 'src/other.ts TS2322'],
+  ],
+  '`${configDir}` in the config it extends': [
+    {
+      'tsconfig.json': {extends: './config/base.json'},
+      'config/base.json': {compilerOptions: {...SELECTION_OPTIONS, paths: {'@app/*': ['${configDir}/src/*']}}, include: ['${configDir}/src/**/*'], exclude: ['${configDir}/src/other.ts']},
+    },
+    ['src/imported.ts TS2322', 'src/main.ts TS2322'],
+  ],
+};
+for (const checker of ['tsgo', 'tsrs']) {
+  for (const [name, [configs, expected]] of Object.entries(selections)) {
+    test(`checks what the tsconfig selects: ${name}, with ${checker}`, {skip: checker === 'tsrs' && tsrsUnavailable ? tsrsUnavailable : false}, async (t) => {
+      assert.deepEqual(await checkSelection(t, configs, checker), expected);
+    });
+  }
 }
 
 test('a build takes a compiled module\'s block from the compile, and it is the block the type-check compiler writes', async (t) => {
