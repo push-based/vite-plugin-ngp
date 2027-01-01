@@ -56,18 +56,19 @@ async function assertRoutes(base) {
 }
 
 /** Starts a dev server on a free port and resolves to its URL. */
-async function devServer(root, label) {
+async function devServer(root, {plugins = [], ...config} = {}) {
   const server = await createServer({
     root,
     cacheDir: path.join(root, '.vite'),
     configFile: false,
     logLevel: 'silent',
     server: {port: 0, host: '127.0.0.1', ws: false},
-    plugins: ngp({toolchain, ssr: true, typeCheck: false}),
+    plugins: [ngp({toolchain, ssr: true, typeCheck: false}), ...plugins],
+    ...config,
   });
   await server.listen();
   const {port} = server.httpServer.address();
-  return {server, base: `http://127.0.0.1:${port}/`, label};
+  return {server, base: `http://127.0.0.1:${port}/`};
 }
 
 test('the dev server renders through server.ts, with every render mode, and after an edit', async () => {
@@ -88,6 +89,383 @@ test('the dev server renders through server.ts, with every render mode, and afte
       text = (await page(base, '/about')).text;
     }
     assert.equal(text, 'about, edited', 'the next render shows the edit');
+  } finally {
+    await server.close();
+  }
+});
+
+/** Moves the fixture's /user/:id behind `loadChildren`, and that page behind `loadComponent`. */
+async function withLazyRoutes(root) {
+  const app = path.join(root, 'src/app');
+  const routes = path.join(app, 'app.routes.ts');
+  await fs.writeFile(
+    routes,
+    (await fs.readFile(routes, 'utf8'))
+      .replace(/@Component\(\{selector: 'app-user'[\s\S]+?\n\}\n/, '')
+      .replace("{path: 'user/:id', component: User}", "{path: 'user', loadChildren: () => import('./user.routes').then((m) => m.userRoutes)}"),
+  );
+  await fs.writeFile(
+    path.join(app, 'user.routes.ts'),
+    `import type {Routes} from '@angular/router';\nexport const userRoutes: Routes = [{path: ':id', loadComponent: () => import('./user').then((m) => m.User)}];\n`,
+  );
+  await fs.writeFile(
+    path.join(app, 'user.ts'),
+    `import {Component, input} from '@angular/core';
+@Component({selector: 'app-user', template: '<p id="page">user {{ id() }}</p><button (click)="clicks = clicks + 1">{{ clicks }}</button>'})
+export class User {
+  readonly id = input('');
+  clicks = 0;
+}
+`,
+  );
+}
+
+/** The app's files that were transformed for the server, each as often as it was. */
+function serverTransforms() {
+  const files = [];
+  return {
+    files,
+    plugin: {
+      name: 'test:server-transforms',
+      transform(_code, id) {
+        if (this.environment.name === 'ssr' && id.includes('/src/')) files.push(path.basename(id));
+      },
+    },
+  };
+}
+
+test('the dev server transforms what the server entry and its lazy routes import before Angular asks', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-ahead');
+  await withLazyRoutes(root);
+  const {files, plugin} = serverTransforms();
+  const {server, base} = await devServer(root, {plugins: [plugin]});
+  try {
+    // Only the entry is asked for, and nothing runs.
+    await server.environments.ssr.transformRequest('/src/main.server.ts');
+    for (let i = 0; i < 100 && !files.includes('user.routes.ts'); i++) await delay(50);
+    assert.ok(files.includes('app.routes.ts'), 'a static import, two modules down');
+    assert.ok(files.includes('user.routes.ts'), 'the file behind loadChildren');
+    await delay(200);
+    assert.ok(!files.includes('user.ts'), 'the page behind loadComponent waits until it is rendered');
+    await assertRoutes(base);
+    assert.deepEqual(files.toSorted(), [...new Set(files)].toSorted(), 'no module is transformed twice');
+  } finally {
+    await server.close();
+  }
+});
+
+test('the dev server transforms nothing ahead for the server when the config says so', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-not-ahead');
+  await withLazyRoutes(root);
+  const {files, plugin} = serverTransforms();
+  const {server, base} = await devServer(root, {plugins: [plugin], environments: {ssr: {dev: {preTransformRequests: false}}}});
+  try {
+    await server.environments.ssr.transformRequest('/src/main.server.ts');
+    await server.environments.ssr.transformRequest('/src/app/app.routes.ts');
+    await delay(500);
+    assert.deepEqual(files, ['main.server.ts', 'app.routes.ts']);
+    await assertRoutes(base);
+  } finally {
+    await server.close();
+  }
+});
+
+/** Resolves once `holds` does, or fails after ten seconds. */
+async function until(holds, what) {
+  for (const end = Date.now() + 10_000; !(await holds()); await delay(50)) {
+    assert.ok(Date.now() < end, what);
+  }
+}
+
+/** What the last server of `root` kept of its routes, or undefined. */
+async function keptRoutes(root) {
+  for (const entry of await fs.readdir(path.join(root, '.vite'), {recursive: true, withFileTypes: true}).catch(() => [])) {
+    if (!entry.name.endsWith('.json')) continue;
+    const value = JSON.parse(await fs.readFile(path.join(entry.parentPath, entry.name), 'utf8').catch(() => '{}'));
+    if (Array.isArray(value.routes) && Array.isArray(value.files)) return value;
+  }
+  return undefined;
+}
+
+/** Runs a dev server until it has kept its routes. */
+async function keepRoutes(root) {
+  const {server, base} = await devServer(root);
+  try {
+    await page(base, '/');
+    await until(() => keptRoutes(root), 'the routes are kept once the server is quiet');
+  } finally {
+    await server.close();
+  }
+}
+
+/** Counts the reloads a dev server asks its pages for. */
+function countReloads(server) {
+  const {hot} = server.environments.client;
+  const send = hot.send.bind(hot);
+  const reloads = {count: 0};
+  hot.send = (...args) => {
+    if (args[0]?.type === 'full-reload') reloads.count++;
+    return send(...args);
+  };
+  return reloads;
+}
+
+/** Asks for the page until it says `text`, and fails if it never does. */
+async function pageSays(base, route, text) {
+  let last;
+  for (let i = 0; i < 60; i++) {
+    last = await page(base, route);
+    if (last.text === text) return;
+    await delay(50);
+  }
+  assert.fail(`${route} says ${last.text}, not ${text}: ${last.body.slice(0, 500)}`);
+}
+
+async function replaceIn(file, from, to) {
+  const source = await fs.readFile(file, 'utf8');
+  const edited = source.replace(from, to);
+  assert.notEqual(edited, source, `${file} has ${from}`);
+  await fs.writeFile(file, edited);
+}
+
+/** Edits a file, and waits until the server environment has handled it. */
+async function editedOnServer(server, file, edit) {
+  const [mod] = server.environments.ssr.moduleGraph.getModulesByFile(file);
+  const since = mod.lastHMRTimestamp;
+  await edit();
+  for (let i = 0; i < 100 && mod.lastHMRTimestamp === since; i++) await delay(20);
+  assert.notEqual(mod.lastHMRTimestamp, since, 'the edit is handled');
+}
+
+/** Counts how often server.ts runs, as `globalThis[name]`. */
+async function countRuns(root, name, code = '') {
+  const file = path.join(root, 'src/server.ts');
+  await fs.writeFile(file, `${await fs.readFile(file, 'utf8')}\n(globalThis as any).${name} = ((globalThis as any).${name} ?? 0) + 1;\n${code}\n`);
+  return file;
+}
+
+test('an edit to a page leaves the modules that do not import it running', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-partial');
+  await withLazyRoutes(root);
+  const serverFile = await countRuns(root, 'partialRuns');
+  const {server, base} = await devServer(root);
+  try {
+    assert.equal((await page(base, '/user/1')).text, 'user 1');
+    await replaceIn(path.join(root, 'src/app/user.ts'), '>user {{', '>person {{');
+    await pageSays(base, '/user/1', 'person 1');
+    assert.equal((await page(base, '/about')).text, 'about');
+    assert.equal(globalThis.partialRuns, 1, "the app's server keeps running");
+
+    await replaceIn(serverFile, 'partialRuns ?? 0) + 1', 'partialRuns ?? 0) + 10');
+    for (let i = 0; i < 60 && globalThis.partialRuns === 1; i++) {
+      await delay(50);
+      await page(base, '/user/1');
+    }
+    assert.equal(globalThis.partialRuns, 11, 'an edit to the server itself runs it again');
+    assert.equal((await page(base, '/user/1')).text, 'person 1');
+  } finally {
+    await server.close();
+  }
+});
+
+test('a page shows an edit that was transformed before the page asked', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-ahead-edit');
+  await withLazyRoutes(root);
+  const user = path.join(root, 'src/app/user.ts');
+  const template = path.join(root, 'src/app/user.html');
+  await replaceIn(user, /template: '(.*)'/, "templateUrl: './user.html'");
+  await fs.writeFile(template, '<p id="page">user {{ id() }}</p>');
+  const {server, base} = await devServer(root);
+  const {ssr} = server.environments;
+  try {
+    assert.equal((await page(base, '/user/1')).text, 'user 1');
+    await editedOnServer(server, user, () => fs.writeFile(template, '<p id="page">person {{ id() }}</p>'));
+    const all = [...ssr.moduleGraph.idToModuleMap.values()].filter((m) => m.file?.includes('/src/'));
+    await Promise.all(all.map((m) => ssr.transformRequest(m.url)));
+    assert.equal((await page(base, '/user/1')).text, 'person 1');
+  } finally {
+    await server.close();
+  }
+});
+
+test('a page shows an edit made while the file was being transformed', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-late-edit');
+  await withLazyRoutes(root);
+  const user = path.join(root, 'src/app/user.ts');
+  const started = Promise.withResolvers();
+  const edited = Promise.withResolvers();
+  let times = 0;
+  const slow = {
+    name: 'test:slow-transform',
+    async transform(_code, id) {
+      if (this.environment.name === 'ssr' && id === user && times++ === 0) {
+        started.resolve();
+        await edited.promise;
+      }
+    },
+  };
+  const {server, base} = await devServer(root, {plugins: [slow]});
+  try {
+    const first = page(base, '/user/1');
+    await started.promise;
+    await editedOnServer(server, user, () => replaceIn(user, '>user {{', '>person {{'));
+    edited.resolve();
+    assert.equal((await first).text, 'person 1');
+    assert.equal((await page(base, '/user/1')).text, 'person 1');
+  } finally {
+    edited.resolve();
+    await server.close();
+  }
+});
+
+test('an edit is handled by Vite when the app listens for reloads on the server', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-hot');
+  await withLazyRoutes(root);
+  await countRuns(
+    root,
+    'hotRuns',
+    `(import.meta as any).hot?.on('vite:beforeFullReload', () => { (globalThis as any).hotReloads = ((globalThis as any).hotReloads ?? 0) + 1; });`,
+  );
+  const {server, base} = await devServer(root);
+  try {
+    assert.equal((await page(base, '/user/1')).text, 'user 1');
+    await replaceIn(path.join(root, 'src/app/user.ts'), '>user {{', '>person {{');
+    await pageSays(base, '/user/1', 'person 1');
+    assert.equal(globalThis.hotReloads, 1);
+    assert.equal(globalThis.hotRuns, 2);
+  } finally {
+    await server.close();
+  }
+});
+
+test('any edit runs a server again that failed to start', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-failed');
+  await withLazyRoutes(root);
+  await countRuns(root, 'failedRuns', `if (!(globalThis as any).databaseIsUp) { throw new Error('no database'); }`);
+  const {server, base} = await devServer(root);
+  try {
+    assert.equal((await page(base, '/user/1')).status, 500);
+    globalThis.databaseIsUp = true;
+    await replaceIn(path.join(root, 'src/app/app.routes.ts'), '>about<', '>about, edited<');
+    await pageSays(base, '/about', 'about, edited');
+  } finally {
+    await server.close();
+  }
+});
+
+test('a restarted dev server renders its first page with the routes it kept, then reads them again', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-restart');
+  await withLazyRoutes(root);
+  await keepRoutes(root);
+  const {files} = await keptRoutes(root);
+  const names = files.map(([file]) => path.basename(file));
+  assert.ok(names.includes('user.routes.ts'), 'the routes came from this file');
+  assert.ok(!names.includes('user.ts'), 'but not from a page');
+
+  const {files: transformed, plugin} = serverTransforms();
+  const {server, base} = await devServer(root, {plugins: [plugin], environments: {ssr: {dev: {preTransformRequests: false}}}});
+  const reloads = countReloads(server);
+  try {
+    assert.equal((await page(base, '/')).text, 'home');
+    assert.ok(!transformed.includes('user.routes.ts'), 'the first page waits for no lazy route');
+    await assertRoutes(base);
+    await delay(4500);
+    assert.equal(reloads.count, 0, 'the routes are the same, so the page stays');
+    await assertRoutes(base);
+  } finally {
+    await server.close();
+  }
+});
+
+test('a restarted dev server reads the routes first when a file they came from was edited', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-restart-edited');
+  await withLazyRoutes(root);
+  await keepRoutes(root);
+  const lazy = path.join(root, 'src/app/user.routes.ts');
+  await fs.writeFile(lazy, (await fs.readFile(lazy, 'utf8')).replace("path: ':id'", "path: 'by-id/:id'"));
+  const serverRoutes = path.join(root, 'src/app/app.routes.server.ts');
+  await fs.writeFile(serverRoutes, (await fs.readFile(serverRoutes, 'utf8')).replace("'user/:id'", "'user/by-id/:id'"));
+  const {server, base} = await devServer(root);
+  try {
+    assert.equal((await page(base, '/user/by-id/7')).text, 'user 7');
+    assert.equal((await page(base, '/user/7')).status, 404);
+  } finally {
+    await server.close();
+  }
+});
+
+test('the files the kept routes came from are the same after an edit to a page', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-restart-page-edited');
+  await withLazyRoutes(root);
+  const {server, base} = await devServer(root);
+  const user = path.join(root, 'src/app/user.ts');
+  try {
+    // Angular starts the app on the first page to read its routes, so that page is one of the files.
+    assert.equal((await page(base, '/')).text, 'home');
+    assert.equal((await page(base, '/user/1')).text, 'user 1');
+    await replaceIn(user, '>user {{', '>person {{');
+    await pageSays(base, '/user/1', 'person 1');
+    await delay(4000);
+  } finally {
+    await server.close();
+  }
+  const names = (await keptRoutes(root)).files.map(([file]) => path.basename(file));
+  assert.ok(names.includes('user.routes.ts'), 'the routes came from this file');
+  assert.ok(!names.includes('user.ts'), 'but not from the edited page');
+});
+
+test('an edit right after a restart gets the routes read again', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-restart-then-edit');
+  await withLazyRoutes(root);
+  await keepRoutes(root);
+  const {server, base} = await devServer(root);
+  try {
+    assert.equal((await page(base, '/')).text, 'home');
+    const routes = path.join(root, 'src/app/app.routes.ts');
+    await fs.writeFile(routes, (await fs.readFile(routes, 'utf8')).replace("{path: 'about', component: About}", "{path: 'about', component: About}, {path: 'more', component: About}"));
+    const serverRoutes = path.join(root, 'src/app/app.routes.server.ts');
+    await fs.writeFile(serverRoutes, (await fs.readFile(serverRoutes, 'utf8')).replace("{path: 'about',", "{path: 'more', renderMode: RenderMode.Server}, {path: 'about',"));
+    await until(async () => (await page(base, '/more')).context === 'ssr', 'the new route renders on request');
+  } finally {
+    await server.close();
+  }
+});
+
+test('a restarted dev server reloads the page when its routes depend on more than files', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-restart-env');
+  await withLazyRoutes(root);
+  const serverRoutes = path.join(root, 'src/app/app.routes.server.ts');
+  await fs.writeFile(serverRoutes, (await fs.readFile(serverRoutes, 'utf8')).replace("status: 404}", "status: Number((globalThis as any).process.env.NGP_TEST_STATUS ?? 404)}"));
+  await keepRoutes(root);
+  process.env.NGP_TEST_STATUS = '410';
+  const {server, base} = await devServer(root);
+  const reloads = countReloads(server);
+  try {
+    assert.equal((await page(base, '/nope')).status, 404, 'as it was for the last server');
+    await until(() => reloads.count > 0, 'the page reloads once the routes were read');
+    assert.equal((await page(base, '/nope')).status, 410);
+    assert.equal(reloads.count, 1);
+    await until(async () => (await keptRoutes(root)).routes.some(({status}) => status === 410), 'the next server starts with the right ones');
+  } finally {
+    await server.close();
+    delete process.env.NGP_TEST_STATUS;
+  }
+});
+
+test('the dev server fails on routes that can’t be read with the message of Angular', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-bad-routes');
+  await withLazyRoutes(root);
+  await keepRoutes(root);
+  const serverRoutes = path.join(root, 'src/app/app.routes.server.ts');
+  const source = await fs.readFile(serverRoutes, 'utf8');
+  await fs.writeFile(serverRoutes, source.replace("{path: 'about',", "{path: 'missing', renderMode: RenderMode.Server}, {path: 'about',"));
+  const {server, base} = await devServer(root);
+  try {
+    const failed = await page(base, '/');
+    assert.equal(failed.status, 500);
+    assert.match(failed.body, /missing&#39; server route does not match any routes|missing' server route does not match any routes/);
+    await fs.writeFile(serverRoutes, source);
+    await until(async () => (await page(base, '/')).text === 'home', 'the page is back once the routes are right');
   } finally {
     await server.close();
   }
