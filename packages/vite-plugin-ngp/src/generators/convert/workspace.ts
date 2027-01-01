@@ -115,6 +115,16 @@ function filesNamed(host: Host, name: string, dir = '', found: string[] = []): s
   return found;
 }
 
+/** Whether a file with one of these extensions is anywhere a `filesNamed` looks. */
+export function hasFile(host: Host, extensions: ReadonlySet<string>, dir = ''): boolean {
+  return host.children(dir).some((entry) => {
+    const file = path.join(dir, entry);
+    return host.isFile(file)
+      ? extensions.has(path.extname(entry))
+      : !entry.startsWith('.') && entry !== 'node_modules' && !(dir === '' && OUTPUT.has(entry)) && hasFile(host, extensions, file);
+  });
+}
+
 interface ProjectJson {
   name?: string;
   sourceRoot?: string;

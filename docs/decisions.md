@@ -2231,3 +2231,15 @@ Vite calls no plugin's `hotUpdate` in the mode, and doesn't watch the root. Thre
 - `vite:css` leaves a token where a URL of an asset goes, and the plugin puts the URL in. Vite before 8.4.6 keeps what follows a `#` in a table of its own, so it's missing from those URLs.
 
 **Revisit when** Vite calls `hotUpdate` in the mode itself, which [vitejs/vite#22956](https://github.com/vitejs/vite/pull/22956) proposes, or when the mode isn't experimental any more.
+
+## 172. Recommend sass-embedded
+
+*1 January 2027.*
+
+**Decision.** The docs say to install `sass-embedded`, where they said `sass`. The `convert` generator adds it to a workspace that has Sass files, or inline styles in Sass, and lists neither package ([`wantSass`](../packages/vite-plugin-ngp/src/generators/convert/convert.ts)). A workspace that lists `sass` keeps it.
+
+**Why.** Vite uses either without an option and prefers `sass-embedded`. It runs `sass`, which is JavaScript, on its main thread, and everything else waits. On GitHub runners with 4 cores and the same version of both, squidex restarts in 2.05 s instead of 4.14, and builds again in 3.41 instead of 7.44. Kavita, Super Productivity and openproject gain 5 to 45% on the same two ([run 53120354612](https://github.com/push-based/vite-plugin-ngp/actions/runs/53120354612)). `@angular/build` has depended on both since 22.2, so a converted app was fast until that package was removed, and then had no compiler at all. In one version, both wrote the same CSS for 950 Sass files of those four apps.
+
+**Cost.** A native program for the platform to download, and a platform without one needs `sass`. A converted workspace gets the newest 1.x, which can print colors and comments differently from the version `@angular/build` pins.
+
+**Revisit when** Vite chooses or brings a Sass compiler itself.
