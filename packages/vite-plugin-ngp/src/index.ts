@@ -683,7 +683,9 @@ function compilerPlugin(
   async function recordEdit(tsFile: string) {
     // Not a plain read: a read between the save's truncate and its write would record an empty
     // file, which then never matches disk.
+    mark('watch');
     const content = await readWritten(tsFile);
+    mark('recorded');
     // FSEvents on macOS reports some writes twice, about 100 ms apart. A report with nothing new
     // in it isn't a change, and mustn't replace the outcome of the change it repeats.
     if (content !== undefined && content === lastSeen(tsFile)) {
@@ -1898,6 +1900,7 @@ function compilerPlugin(
     // component in place. Every other edit returns the affected modules, and since compiled
     // components don't accept updates, Vite reloads the page.
     async hotUpdate(options) {
+      mark('hot');
       if (bundled) {
         // Vite may come to call this itself in the mode. The page then reloads for what `watchChange`
         // took into the analysis.
@@ -1941,10 +1944,14 @@ function compilerPlugin(
       }
       // The event type isn't reliable: macOS's watcher reports some new files as updates, and a
       // file can be gone by the time an update is handled. Whether it can be read decides.
+      if (process.env['NGP_RACE_QUICK'] && type !== 'delete') {
+        await readWritten(file);
+      }
       const content = type === 'delete' ? null : await Promise.resolve().then(read).catch(() => null);
 
       // An edit to a replacement is an edit to the file it replaces. The page reloads: the
       // analyzer only knows the replaced file's path, so there's no in-place update to make.
+      mark('read');
       const replacedFile = replacements.byReplacement.get(file);
       if (replacedFile) {
         if (content === null) {
@@ -1967,6 +1974,7 @@ function compilerPlugin(
       spans?.lap('read');
       const {stale, previous} = await ngp.update(file, content, 'watcher');
       spans?.lap('analyze');
+      mark('update');
       const owner = file.endsWith('.html') ? await ngp.componentForTemplate(file) : null;
       spans?.lap('owner');
       // The watcher reported a write this compiler already has. The report that brought it
@@ -2008,6 +2016,7 @@ function compilerPlugin(
           previous !== undefined &&
           !failed.has(file) &&
           (await updateInline(this.environment, ngp, file, previous, content, timestamp, stylesheets));
+        mark('inline');
         const edit = tsEdits.get(file);
         if (edit?.content === content) {
           edit.settle(inPlace);
@@ -2019,10 +2028,12 @@ function compilerPlugin(
       }
 
       const affected = TS_MODULE.test(file) && !repeat ? await ngp.affected(file, stale) : stale;
+      mark('affected');
       const changed = invalidateAll(graph, modulesOf(graph, [...affected, ...(owner ? [owner] : [])]), modules);
       if (hmr && this.environment.name === 'client') {
         reloadOnceServed(this.environment, changed ?? modules, file, content);
       }
+      mark('done');
       return changed;
     },
   };
@@ -2384,6 +2395,13 @@ function cleanId(id: string): string {
   return id.replace(/[?#].*$/, '');
 }
 
+/** THROWAWAY: when each step of an edit happened. */
+function mark(step: string): void {
+  if (process.env['NGP_MARKS']) {
+    process.stderr.write(`\n@@ ${step} ${performance.timeOrigin + performance.now()}\n`);
+  }
+}
+
 /**
  * Reads a file that may be in the middle of a write, the way Vite reads a changed file. Saving
  * truncates the file and then writes it, and a busy thread pool can leave a gap between the two.
@@ -2392,6 +2410,17 @@ function cleanId(id: string): string {
 async function readWritten(file: string): Promise<string | undefined> {
   const content = await fs.promises.readFile(file, 'utf8').catch(() => undefined);
   if (content !== '') {
+    return content;
+  }
+  mark('empty');
+  if (process.env['NGP_RACE_QUICK']) {
+    for (const until = performance.now() + 100; performance.now() < until; ) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      const written = await fs.promises.readFile(file, 'utf8').catch(() => undefined);
+      if (written !== '') {
+        return written;
+      }
+    }
     return content;
   }
   const mtime = (await fs.promises.stat(file).catch(() => null))?.mtimeMs;

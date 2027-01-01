@@ -34,7 +34,7 @@ const {values: args} = parseArgs({
     rounds: {type: 'string', default: '3'},
     offset: {type: 'string', default: '0'},
     out: {type: 'string'},
-    only: {type: 'string', default: 'analog,ngp,full-send-tsrs'},
+    only: {type: 'string', default: 'analog,ngp,ngp-quick'},
     edits: {type: 'string', default: '10'},
     builds: {type: 'string', default: '0'},
     tune: {type: 'boolean', default: false},
@@ -45,6 +45,7 @@ if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next))
 const VARIANTS = {
   analog: {root: args.today, config: 'vite.config.analog.mts', check: false, compared: true},
   ngp: {root: args.next, options: "typeChecker: 'tsrs', ", compared: true, env: {NGP_RACE: 'off'}},
+  'ngp-quick': {root: args.next, options: "typeChecker: 'tsrs', ", serves: true, env: {NGP_RACE: 'off', NGP_RACE_QUICK: '1'}},
   'ngp-before': {root: args.next, options: "typeChecker: 'tsrs', ", serves: true, env: {NGP_RACE_BEFORE: '1'}},
   tsgo: {root: args.next, options: "typeCheck: true, ", serves: true, env: {NGP_RACE: 'off'}},
   'tsgo-nice10': {root: args.next, options: "typeCheck: true, ", serves: true, env: {NGP_RACE: 'nice10'}},

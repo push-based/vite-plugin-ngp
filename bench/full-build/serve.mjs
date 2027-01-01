@@ -106,7 +106,7 @@ async function session({env, root, app, config, cache, edits, memory, browser, o
   const started = Date.now();
   const server = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--config', config, '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
     cwd: app,
-    env: {...process.env, ...env, NO_COLOR: '1', CACHE_DIR: cache},
+    env: {...process.env, ...env, NO_COLOR: '1', CACHE_DIR: cache, NGP_MARKS: '1'},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -139,7 +139,7 @@ async function session({env, root, app, config, cache, edits, memory, browser, o
       marks[kind] = mark;
       const ms = (await shown) - at;
       await sleep(2000);
-      if (network && kind === 'code') (result.phases ??= []).push(network.phases(at, ms));
+      if (network && kind === 'code') (result.phases ??= []).push({...network.phases(at, ms), marks: [...log.matchAll(/^@@ (\w+) ([\d.]+)/gm)].map(([, step, when]) => [step, Math.round((when - at) * 10) / 10]).filter(([, when]) => when >= 0 && when < 300)});
       return ms;
     };
     // The first edit of each kind warms the server up.
