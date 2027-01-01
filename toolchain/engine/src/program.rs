@@ -18,6 +18,7 @@
 //! src/analyzer/imports.rs. Compare them when ngp's commit changes;
 //! packages/vite-plugin-ngp/test/entry-points.test.mjs compares the outcome.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -220,12 +221,12 @@ impl Found {
         });
         let known = folders.iter().filter_map(|(path, folder)| {
             let (stamp, asked, entries) = folder.as_ref()?.recorded();
-            Some((path.as_path(), stamp, asked, entries))
+            Some((Path::new(path), stamp, asked, entries))
         });
         let contents = record::Contents {
             key,
             folders: known.collect(),
-            absent: folders.iter().filter(|(_, folder)| folder.is_none()).map(|(path, _)| path.as_path()).collect(),
+            absent: folders.iter().filter(|(_, folder)| folder.is_none()).map(|(path, _)| Path::new(path)).collect(),
             asks: asked.iter().map(|((ask, path), answer)| (*ask, path.as_path(), &**answer)).collect(),
             names: program.names.iter().collect(),
             sources: sources.collect(),
@@ -547,7 +548,7 @@ impl Program {
                 continue;
             }
             let path = canonical(path);
-            let known = self.paths.find(&path.to_string_lossy());
+            let known = self.paths.find(&text_of(&path));
             again.extend(known.filter(|id| !again.contains(id)));
             if moved || known.is_none() {
                 appeared.push(path);
@@ -604,7 +605,7 @@ impl Program {
     }
 
     fn id(&mut self, path: &Path) -> u32 {
-        let (id, is_new) = self.paths.place(&path.to_string_lossy());
+        let (id, is_new) = self.paths.place(&text_of(path));
         if is_new {
             self.files.push(File::default());
         }
@@ -613,7 +614,7 @@ impl Program {
 
     /// Finds again what an import leads to where a file that came or went can change the answer.
     fn resolve_again(&mut self, host: &dyn AnalysisHost, moved: &[PathBuf]) {
-        let gone: HashSet<u32> = moved.iter().filter_map(|path| self.paths.find(&path.to_string_lossy())).collect();
+        let gone: HashSet<u32> = moved.iter().filter_map(|path| self.paths.find(&text_of(path))).collect();
         let names: HashSet<String> = moved.iter().flat_map(|path| names_for(path)).collect();
         // Every import of the same name from the same folder leads to the same file.
         let mut affected: HashMap<(&Path, u32), (u32, Vec<usize>)> = HashMap::new();
@@ -929,10 +930,11 @@ fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
 
     let mut nested = Nested::default();
     // Most files have none of it, and every node is visited to find it.
-    if text.contains("templateUrl") || text.contains("standalone") || may_import_in_place(text) {
+    let may_import = may_import_in_place(text);
+    if may_import || has(text, "templateUrl") || has(text, "standalone") {
         nested.visit_program(&parsed.program);
     }
-    let loads = Loads::of(&parsed.program, text);
+    let loads = Loads::of(&parsed.program, text, may_import);
     source.is_for_vite = loads.is_for_vite || !is_module(path);
     let mut seen = HashSet::new();
     source.hash = hash(text.as_bytes());
@@ -952,13 +954,23 @@ fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
     source
 }
 
+/// `text.contains(word)`, which is slower: it looks at no more than a few characters at once.
+pub fn has(text: &str, word: &str) -> bool {
+    memchr::memmem::find(text.as_bytes(), word.as_bytes()).is_some()
+}
+
 /// Whether the text could have an `import()` call or an import type: `import`, then a parenthesis,
 /// or something that could stand before one: a comment, or a phase as in `import.defer()`.
-pub fn may_import_in_place(text: &str) -> bool {
-    text.match_indices("import").any(|(at, word)| {
-        let rest = text[at + word.len()..].trim_start();
+fn may_import_in_place(text: &str) -> bool {
+    memchr::memmem::find_iter(text.as_bytes(), "import").any(|at| {
+        let rest = text[at + "import".len()..].trim_start();
         rest.starts_with(['(', '/']) || (rest.starts_with('.') && !rest.starts_with(".meta"))
     })
+}
+
+/// What `to_string_lossy` gives, which looks at every character of a path that is text already.
+fn text_of(path: &Path) -> Cow<'_, str> {
+    path.to_str().map_or_else(|| path.to_string_lossy(), Cow::Borrowed)
 }
 
 fn folder(path: &Path) -> &Path {
