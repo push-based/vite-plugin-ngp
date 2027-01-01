@@ -132,8 +132,6 @@ if (serve || starts) {
     }
     process.exit(0);
   }
-  // Vite's bundled mode doesn't show a template edit yet.
-  if (versions.includes('bundled')) process.env.CODE_ONLY = '1';
   const all = {};
   await serveAll({variants, rounds: serve, offset: 0, edits, memory, onSample(id, {round, cold, warm}) {
     (all[id] ??= []).push({cold, warm});
