@@ -73,6 +73,8 @@ export interface ClassMetadata {
     /** Whether the component is standalone. NgModule-declared components have `false`. */
     standalone?: boolean;
     /** The NgModule that declares the component, if one does. */
+    /** True when something it imports can't be read: ngp compiles it without a scope or a diagnostic. */
+    isPoisoned?: boolean;
     declaringNgModule?: DeclaringNgModule;
     /**
      * Everything in the component's compilation scope, used by its template or not. For a

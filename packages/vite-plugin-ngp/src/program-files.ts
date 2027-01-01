@@ -103,21 +103,61 @@ export function readProgram(nativeBinding: string, tsconfig: string, record: str
  * can leave its answer about the file as it was behind the edit, for good.
  *
  * So an edit waits for the requests under way, and those that come after it wait for the edit.
+ *
+ * The first request after an edit has the analyzer find out again which NgModule declares what, and
+ * drop its answers about the components for which that changed. Any other request that comes in
+ * meanwhile doesn't wait for that, and can be given such an answer. So the others wait for the first.
  */
 class Threads {
   private readonly working = new Set<Promise<void>>();
   /** The last of the edits that wait. */
   private waiting: Promise<unknown> | null = null;
+  /** The first request since the last edit, while it's under way. Never rejects. */
+  private first: Promise<void> | null = null;
+  /** Whether nothing was requested since the last edit. */
+  private isEdited = false;
 
   /** Resolves once no edit waits. What's read before anything else is awaited is as they left it. */
   async edited(): Promise<void> {
-    while (this.waiting) {
-      await this.waiting;
+    while (this.held) {
+      await this.held;
     }
   }
 
+  private get held(): Promise<unknown> | null {
+    return this.waiting ?? this.first;
+  }
+
+  /** Resolves once the analyzer knows again which NgModule declares what. An edit may wait by then. */
+  async settled(): Promise<void> {
+    await this.first;
+  }
+
   async work(start: () => Promise<void>): Promise<void> {
-    await this.edited();
+    // Not `edited`: of those that it lets go at the same time, one can hold up the next.
+    while (this.held) {
+      await this.held;
+    }
+    return this.begin(start);
+  }
+
+  /** `work` that asks the analyzer for a file's metadata. */
+  async request(start: () => Promise<void>): Promise<void> {
+    while (this.held) {
+      await this.held;
+    }
+    const request = this.begin(start);
+    if (this.isEdited) {
+      this.isEdited = false;
+      const done = () => {
+        this.first = null;
+      };
+      this.first = request.then(done, done);
+    }
+    return request;
+  }
+
+  private begin(start: () => Promise<void>): Promise<void> {
     const work = start().finally(() => this.working.delete(work));
     this.working.add(work);
     return work;
@@ -125,10 +165,14 @@ class Threads {
 
   /** Makes the edit at once when nothing is under way. */
   edit<T>(make: () => Promise<T>): Promise<T> {
-    if (!this.waiting && this.working.size === 0) {
+    const edit = () => {
+      this.isEdited = true;
       return make();
+    };
+    if (!this.waiting && this.working.size === 0) {
+      return edit();
     }
-    const made = Promise.allSettled([this.waiting, ...this.working]).then(make);
+    const made = Promise.allSettled([this.waiting, ...this.working]).then(edit);
     const waiting = made.then(
       () => {},
       () => {},
@@ -195,7 +239,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       }
       for (let i = 0; i < files.length && !closed; i += FILES_AT_ONCE) {
         const some = files.slice(i, i + FILES_AT_ONCE);
-        await threads.work(() => (isShared ? (engine as {analyzeFiles(files: string[]): Promise<void>}).analyzeFiles(some) : binding.analyzeFiles(engine!, some)));
+        await threads.request(() => (isShared ? (engine as {analyzeFiles(files: string[]): Promise<void>}).analyzeFiles(some) : binding.analyzeFiles(engine!, some)));
       }
     },
     whileUnedited: (work) => threads.work(work),
@@ -220,7 +264,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       let request = asking.get(file);
       if (!request) {
         request = threads
-          .work(async () => {
+          .request(async () => {
             const hashed = await declarations.hash(engine!, file);
             if (hashed) {
               prepared.set(file, {hashed});
@@ -254,6 +298,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       if (!declarations) {
         return analyzer.getMetadataForFile(file);
       }
+      await threads.settled();
       const known = prepared.get(file);
       if (known && 'answer' in known) {
         return known.answer;

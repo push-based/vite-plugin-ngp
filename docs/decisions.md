@@ -2124,3 +2124,15 @@ The tests make eleven kinds of edits, each while a server runs and while none do
 **Cost.** Apps in these three cases can get type errors they didn't see before. TypeScript parses the tsconfig once more per check, without searching the disk for `include`. `paths` with an absolute target are written out in full. A `${configDir}` in an option the plugin doesn't know of would still go wrong; `rootDirs` is covered in the check alone.
 
 **Revisit when** Angular's or TypeScript's CLI can take extra files next to a tsconfig.
+
+## 165. Ask again about every module with an error, and ask one thing first after an edit
+
+*1 January 2027. Extends [164](#164-ask-again-about-components-that-had-no-ngmodule).*
+
+**Decision.** The list of decision 164 now holds the metadata of each module that's being compiled, and of each one that was last compiled with a diagnostic, without its NgModule or with an import that ngp couldn't read. After an edit, those whose metadata is something else are stale. And of the requests that come after an edit, the first goes to the engine alone. The others wait until it's answered.
+
+**Why.** Since the dev server analyzes only what the page asks for, two more gaps showed, both only in this unreleased code. A standalone component that imports a broken NgModule wasn't reported once the module was repaired. And about 1 in 200 page loads with an edit right after the start kept a component without its scope: the first request after an edit has ngp work out again which NgModule declares what and drop the answers that changed, but a second request doesn't wait for that, and gets the old answer. 4,500 such loads now come out as a fresh start's do, and so does every page of the script from decision 164.
+
+**Cost.** One question per module with an error and edit, asked on the engine's threads. The requests after an edit start a little later, but what they wait for is work that each of them needs.
+
+**Revisit when** ngp's `ensure_singletons_fresh` waits for a refresh that's under way: then `Threads.request` can go. repairs.test.mjs has both cases.
