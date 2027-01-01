@@ -140,6 +140,8 @@ Angular's runtime adds a `<link>` for each of a component's stylesheets, with th
 
 When you save a stylesheet, or a Sass partial it uses, the plugin reloads that stylesheet's `<link>`s in place and nothing else. The same goes for a template the stylesheet is built from: one that imports Tailwind, as a `ShadowDom` component's does to use Tailwind's classes inside its shadow root, is reloaded when you save a template Tailwind scans, so a class used for the first time gets its CSS, scoped to the component as before. Before 31 December 2026 it wasn't, and the class had no style until a page reload ([#282](https://github.com/push-based/vite-plugin-ngp/issues/282)). Component state survives. On the playground's Styles page, a meter set to level 3 stays at level 3 while its colors change. `ShadowDom` components update in place too, where `ng serve` reloads the page for them.
 
+With [Vite's bundled dev mode](how-it-works#bundled-dev-mode), Vite compiles each component stylesheet into its bundle, and the plugin serves it from there under the same name. Editing one works the same.
+
 ### Pages on another origin {#pages-on-another-origin}
 
 The browser resolves that name against the page, which is right when the dev server serves the page. A browser extension's popup doesn't work that way: [WXT](https://wxt.dev) serves it from `chrome-extension://<id>/` and loads its scripts from the dev server, and so does any page a backend of yours serves with a `<script>` pointing at Vite. There the name resolves to a host that doesn't have the file, and the component renders unstyled.
