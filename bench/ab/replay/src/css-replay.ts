@@ -2,7 +2,7 @@
 // THROWAWAY upper bound, unsafe: replays each component stylesheet's module of the last build.
 import fs from 'node:fs';
 import path from 'node:path';
-export function cssReplay() {
+export function cssReplay(): any[] {
   const IS = /\.(?:scss|sass|css|less)\?.*\binline\b/;
   const made = {};
   let file, kept, hits = 0;
