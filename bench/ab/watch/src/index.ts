@@ -541,11 +541,11 @@ function compilerPlugin(
    */
   const compilers = new Map<Consumer, Promise<NgpCompiler>>();
   /** In a build that compiles its program ahead, what takes the place of `compilers`. */
-  let build: BuildCompiler | null = null;
-  /** The program `build` is on, when the build's other environments use it too. */
+  const builds = new Map<Consumer, BuildCompiler>();
+  /** The program of the build's environments, when `buildApp` runs them. */
   let shared: SharedProgram | null = null;
-  /** Whether this environment's build started it. */
-  let startedProgram = false;
+  /** The last build of each environment, giving back what it held. */
+  const closing = new Map<Consumer, Promise<void>>();
   let serve = false;
   let hmr = false;
   let root = process.cwd();
@@ -802,8 +802,8 @@ function compilerPlugin(
     return getChecker().check(await ngp.typeCheckBlocks(files));
   }
 
-  /** A `vite build` that compiles each module once and exits. */
-  const isOneShot = () => config.command === 'build' && !config.build.watch && !testing;
+  /** A `vite build` compiles each module once and closes its compilers. In watch mode, each build does. */
+  const isOneShot = () => config.command === 'build' && !testing;
 
   /**
    * Whether the compiler analyzes its program ahead. The program is then the files the entries
@@ -820,11 +820,16 @@ function compilerPlugin(
     (ahead ??= !options.library && analyzesAhead() && process.platform !== 'win32' && canShareAnalyzer(nativeBindingPath(resolveToolchain(options.toolchain))));
   let ahead: boolean | undefined;
 
-  function startProgram(users: number): AheadProgram {
+  /**
+   * In watch mode the bundles build at their own times, so after the first build each has a program of
+   * its own. The browser's has its types checked, and is kept: two at once would write the same files.
+   */
+  function startProgram(users: number, consumer: Consumer): AheadProgram {
+    const isChecked = users > 1 || consumer === 'client';
     return new AheadProgram({
       open: openProgram,
       // The program's hashes don't follow a replaced template or stylesheet.
-      ...(cache && entries.length > 0 && ![...replacements.byFile.keys()].some(isResource) ? {kept: () => openKept(cache!)} : {}),
+      ...(cache && entries.length > 0 && ![...replacements.byFile.keys()].some(isResource) ? {kept: () => openKept(cache!), keeps: isChecked} : {}),
       openFew: async (kept) => NgpCompiler.create({...(await compilerOptions('server', {cache: cache ?? undefined})), program: kept.program ?? undefined}),
       read: (file) => fs.promises.readFile(replacements.byFile.get(file) ?? file, 'utf8'),
       // The styles plugin does this for every other build. Here both bundles get it done once, and
@@ -833,7 +838,7 @@ function compilerPlugin(
         module.result && !readsSourceMaps(config) && module.result.code.includes('ɵɵExternalStylesFeature')
           ? {...module, result: {...module.result, code: inlineStylesheets(module.result.code, module.encapsulations, false).code}}
           : module,
-      check: typeCheck
+      check: typeCheck && isChecked
         ? {
             files: () => getChecker().programFiles(),
             blockPath: (file) => getChecker().blockPath(file),
@@ -985,16 +990,22 @@ function compilerPlugin(
     }
   }
 
-  async function closeCompilers() {
-    const program = build;
-    build = null;
-    await program?.close();
-    // Environments without a config of their own share this plugin, and the next one needs it.
-    if (shared?.program?.released) {
+  /** Closes what a build of one environment opened, or everything. */
+  async function closeCompilers(consumer?: Consumer) {
+    const mine = <T>(opened: Map<Consumer, T>) => {
+      const taken = [...opened].filter(([key]) => !consumer || key === consumer);
+      for (const [key] of taken) {
+        opened.delete(key);
+      }
+      return taken.map(([, value]) => value);
+    };
+    const current = mine(compilers);
+    const built = mine(builds);
+    await Promise.all(built.map((build) => build.close()));
+    // In watch mode an environment's next build is its own, while another is still at its first.
+    if (shared?.program?.released || (built.length > 0 && config.build.watch)) {
       shared = null;
     }
-    const current = [...compilers.values()];
-    compilers.clear();
     for (const compiler of current) {
       (await compiler.catch(() => null))?.close();
     }
@@ -1313,11 +1324,14 @@ function compilerPlugin(
   return {
     name: 'vite-plugin-ngp',
     api: {
-      getCompiler: async (consumer) => build ?? getCompiler(consumer),
+      getCompiler: async (consumer) => builds.get(consumer) ?? getCompiler(consumer),
       hmr: () => hmr,
       linkStyles,
       sourceMaps: () => readsSourceMaps(config),
-      once: (key, make) => (build ? build.program.once(key, make) : make()),
+      once(consumer, key, make) {
+        const build = builds.get(consumer);
+        return build ? build.program.once(key, make) : make();
+      },
       shareProgram(program) {
         shared = program;
       },
@@ -1325,6 +1339,7 @@ function compilerPlugin(
       cache: () => cache,
       startThreads,
       async componentStyles(file) {
+        const build = builds.get('client') ?? builds.get('server');
         if (build) {
           return build.componentStyles(file);
         }
@@ -1609,23 +1624,35 @@ function compilerPlugin(
       return renderPages;
     },
 
-    buildStart() {
+    async buildStart() {
+      const {consumer} = this.environment.config;
+      if (config.build.watch) {
+        // Vite doesn't wait for the last build to close, and doesn't close one that failed.
+        await closing.get(consumer)?.catch(() => {});
+        await closeCompilers(consumer);
+        // The next may have files that the tsconfig's globs now find.
+        checker?.filesChanged();
+      }
       if (!compilesAhead()) {
         return;
       }
-      const {users} = (shared ??= {program: null, users: 1});
-      startedProgram = !shared.program;
-      const program = (shared.program ??= startProgram(users));
-      build = new BuildCompiler(program, () => openCompiler('server', {cache: cache ?? undefined}));
+      const isStarting = !shared?.program;
+      const program = shared?.program ?? startProgram(shared?.users ?? 1, consumer);
+      if (shared) {
+        shared.program = program;
+      }
+      builds.set(consumer, new BuildCompiler(program, () => openCompiler('server', {cache: cache ?? undefined}), isStarting));
     },
 
     // The type-check starts once every module is transformed, and runs while Rolldown renders and
     // minifies the chunks. That of a program compiled ahead is done, so its errors come before that.
     async buildEnd(error) {
-      if (startedProgram && !error) {
-        await build?.program.done;
+      const {consumer} = this.environment.config;
+      const build = builds.get(consumer);
+      if (build?.startedProgram && !error) {
+        await build.program.done;
       }
-      if (typeCheck && !error && config.command === 'build' && this.environment.config.consumer === 'client') {
+      if (typeCheck && !error && config.command === 'build' && consumer === 'client') {
         buildCheck = build ? build.checked(runTypeCheck) : runTypeCheck();
         buildCheck.catch(() => {});
         if (build) {
@@ -1642,7 +1669,10 @@ function compilerPlugin(
         if (debug && cache) {
           process.stderr.write(`vite-plugin-ngp cache: ${cache.hits} hits, ${cache.misses} misses (${cache.dir})\n`);
         }
-        return closeCompilers();
+        const {consumer} = this.environment.config;
+        const closed = closeCompilers(consumer);
+        closing.set(consumer, closed);
+        return closed;
       }
     },
 
@@ -1698,7 +1728,7 @@ function compilerPlugin(
           const content = (await readWritten(file)) ?? code;
           loads.set(file, {at, content});
         }
-        const ngp = build ?? (await getCompiler(this.environment.config.consumer));
+        const ngp = builds.get(this.environment.config.consumer) ?? (await getCompiler(this.environment.config.consumer));
         if (this.environment.name === 'client') {
           failed.add(file);
         }
@@ -1767,10 +1797,10 @@ function compilerPlugin(
           }
         }
         // Without HMR, an edit to one has to compile the component again: for `vite build --watch`,
-        // for Vitest's reruns, and for a page reload.
+        // for Vitest's reruns, and for a page reload. In a build nothing else watches a template.
         if (!hmr) {
-          for (const dependency of dependencies) {
-            this.addWatchFile(dependency);
+          for (const resource of [...(config.command === 'build' ? (result.templates ?? []) : []), ...dependencies]) {
+            this.addWatchFile(resource);
           }
         }
         const read = readEachOnce();

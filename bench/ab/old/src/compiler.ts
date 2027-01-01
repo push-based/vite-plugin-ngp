@@ -613,10 +613,19 @@ export class NgpCompiler {
     // from other files too, so an entry doesn't have them.
     const scopes = await this.remoteScopes(metadata);
     const made = hit || !isApartCurrent ? null : await apart;
+    // ngp keeps a file's parsed template for as long as the code is the same. Made of metadata from
+    // before an edit that has come in since, it would be there for every later compile.
+    const isOutdated = () => this.wasDropped(file, edit) && this.known.get(file) === code;
+    if (isOutdated()) {
+      return this.transform(file, code, readAt);
+    }
     const result = hit ? hit.result : made ? made.result : await this.compile(file, code, metadata);
     // The compile made the file's type-check block to report the template's errors. The check would
     // have `typeCheckHybrid` parse the template and make the same one again.
     const block = made ? made.block : hit || this.oneShot ? hit?.block : await this.hybrid.getTcbForFile(file);
+    if (isOutdated()) {
+      this.hybrid.applyInvalidations([], [file]);
+    }
     // With an edit under way, `nowDifferent` has yet to ask about it.
     if (!result?.diagnostics.length && isResolved(written) && edit === this.edits && !this.editing) {
       this.unsettled.delete(file);

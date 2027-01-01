@@ -10,6 +10,8 @@ import * as path from 'node:path';
 import {isRunnableDevEnvironment, type DevEnvironment, type EnvironmentModuleNode, type Plugin} from 'vite';
 import type {FetchFunctionOptions} from 'vite/module-runner';
 
+const MAX_TRIES = 5;
+
 /** Environments where a page's modules didn't all run. Why may have nothing to do with a file. */
 const failed = new WeakSet<DevEnvironment>();
 
@@ -41,18 +43,22 @@ export function fetchInvalidated(environment: DevEnvironment): void {
     if (importer && !/^[./]/.test(url)) {
       return fetchModule(url, importer, options);
     }
-    for (;;) {
-      const known = await environment.moduleGraph.getModuleByUrl(unwrapId(url));
-      const before = known ? invalidated(known) : 0;
-      const cached = !!options.cached && !!known && fetched.get(known) === before;
+    let mod = await environment.moduleGraph.getModuleByUrl(unwrapId(url));
+    for (let tries = 1; ; tries++) {
+      const before = mod ? invalidated(mod) : 0;
+      const cached = !!options.cached && !!mod && fetched.get(mod) === before;
       const result = await fetchModule(url, importer, {...options, cached});
-      const mod = known ?? ('id' in result ? environment.moduleGraph.getModuleById(result.id) : undefined);
+      mod ??= 'id' in result ? environment.moduleGraph.getModuleById(result.id) : undefined;
       if (!mod || !('code' in result)) {
         return result;
       }
       // Otherwise an edit came while the module was transformed, and this can be the code from before.
-      if (invalidated(mod) === before) {
+      const isCurrent = invalidated(mod) === before;
+      if (isCurrent) {
         fetched.set(mod, before);
+      }
+      // A plugin may invalidate a module each time it transforms it.
+      if (isCurrent || tries === MAX_TRIES) {
         return {...result, invalidate: result.invalidate || !cached};
       }
     }

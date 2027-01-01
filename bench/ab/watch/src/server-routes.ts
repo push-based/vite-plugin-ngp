@@ -43,8 +43,11 @@ export class ServerRoutes {
   private reading: {main: RoutedServer; edits: number; done: Promise<void>} | null = null;
   /** What the last server left. It's good for one start, and only until an edit. */
   private left: Promise<KeptRoutes | undefined> | null = null;
-  /** The server entry the files were listed for, and those files. */
-  private ran: {main: RoutedServer; files: string[]} | null = null;
+  /** The files the routes came from: what had run when they were known, before a page rendered. */
+  private files: Set<string> | null = null;
+  /** Files that ran for a page after that. They run on after an edit, and have no say in the routes. */
+  private readonly pageFiles = new Set<string>();
+  private areEditsNew = true;
   private readonly key: string | null;
 
   constructor(
@@ -64,6 +67,11 @@ export class ServerRoutes {
   edited(): void {
     this.edits++;
     this.left = null;
+    // Once for all the files that a change of branch touches.
+    if (this.areEditsNew) {
+      this.areEditsNew = false;
+      this.notePageFiles();
+    }
   }
 
   /**
@@ -85,10 +93,12 @@ export class ServerRoutes {
 
   private async find(main: RoutedServer, url: URL): Promise<void> {
     const {edits} = this;
+    this.areEditsNew = true;
     const left = await this.left;
     this.left = null;
     if (left && this.edits === edits && left.files.every(([file, stamp]) => stampOf(file) === stamp)) {
       main.ngpManifest.routes = left.routes;
+      this.files = new Set(left.files.map(([file]) => file));
       void this.check(main, url, left.routes);
       return;
     }
@@ -98,12 +108,7 @@ export class ServerRoutes {
     }
     main.ngpManifest.routes = routes;
     if (routes) {
-      // Before the page is rendered: what it loads has no say in the routes. Where an edit left the
-      // entry as it was, pages have been rendered since, and the list is the one from before them.
-      if (this.ran?.main !== main) {
-        this.ran = {main, files: this.filesThatRan()};
-      }
-      void this.keep(routes, this.ran.files);
+      void this.keep(routes, this.listFiles());
     }
   }
 
@@ -114,6 +119,7 @@ export class ServerRoutes {
     if (this.edits !== edits || this.environment().runner.isClosed()) {
       return;
     }
+    this.notePageFiles();
     const routes = await read(main, url);
     if (this.edits !== edits || this.environment().runner.isClosed() || (routes && JSON.stringify(routes) === JSON.stringify(used))) {
       return;
@@ -122,13 +128,13 @@ export class ServerRoutes {
     main.ɵdestroyAngularServerApp();
     this.reload();
     if (routes) {
-      await this.keep(routes, this.filesThatRan());
+      await this.keep(routes, this.listFiles());
     } else {
       await this.cache!.remove(this.key!);
     }
   }
 
-  private async keep(routes: SerializedRoute[], files: string[]): Promise<void> {
+  private async keep(routes: SerializedRoute[], files: Set<string>): Promise<void> {
     if (!this.key) {
       return;
     }
@@ -137,21 +143,30 @@ export class ServerRoutes {
     if (this.edits !== edits || this.environment().runner.isClosed()) {
       return;
     }
-    const kept: KeptRoutes = {routes, files: files.map((file) => [file, stampOf(file)])};
+    const kept: KeptRoutes = {routes, files: [...files].map((file) => [file, stampOf(file)])};
     await this.cache!.put(this.key, kept);
+  }
+
+  private notePageFiles(): void {
+    for (const file of this.files ? this.filesThatRan() : []) {
+      if (!this.files!.has(file)) {
+        this.pageFiles.add(file);
+      }
+    }
+  }
+
+  private listFiles(): Set<string> {
+    const files = this.filesThatRan().filter((file) => !this.pageFiles.has(file) && fs.existsSync(file));
+    return (this.files = new Set(files));
   }
 
   /** Of the app's, and not the libraries that Vite bundled, in a cache folder outside `node_modules`. */
   private filesThatRan(): string[] {
     const {runner, config} = this.environment();
     const cached = `${normalizePath(config.cacheDir)}/`;
-    const files = new Set<string>();
-    for (const {file} of runner.evaluatedModules.idToModuleMap.values()) {
-      if (path.isAbsolute(file) && !/[\\/]node_modules[\\/]/.test(file) && !normalizePath(file).startsWith(cached) && fs.existsSync(file)) {
-        files.add(file);
-      }
-    }
-    return [...files];
+    return [...runner.evaluatedModules.fileToModulesMap.keys()].filter(
+      (file) => path.isAbsolute(file) && !/[\\/]node_modules[\\/]/.test(file) && !normalizePath(file).startsWith(cached),
+    );
   }
 }
 

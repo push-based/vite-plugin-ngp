@@ -9,7 +9,7 @@ import {edit, restore} from './full-build/edit.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PLUGIN = path.join(ROOT, 'packages/vite-plugin-ngp');
 const DEMO = '/tmp/demo';
-const {versions, full = 1, again = 9, read = 0, serve = 0, edits = 10, native = false, starts = 0, profile = true, ssr = false} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
+const {versions, full = 1, again = 9, read = 0, serve = 0, edits = 10, native = false, starts = 0, profile = true, ssr = false, watch = 0} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
 const sh = (line, cwd = ROOT) => execFileSync('bash', ['-c', line], {cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit']}).trimEnd();
 const log = (text) => console.log(String(text).split('\n').map((line) => `RACE ${line}`).join('\n'));
 
@@ -172,6 +172,63 @@ async function build(version, kind, count, flags = []) {
   log(`${version} ${kind}: ${s.toFixed(2)} s, ${cpu.toFixed(1)} s of processor time, ${mb.toFixed(0)} MB, exit ${code}, ${hash()}`);
   if (code || /is not a function|could not/.test(output)) { log(output.slice(-3000)); process.exit(1); }
   if (count) (samples[`${kind} ${version}`] ??= []).push({s, cpu, mb, marks});
+}
+if (watch) {
+  // `vite build --watch`: the first build, then one rebuild per saved file. Twice each, in turns.
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const mid = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
+  const times = {};
+  let n = 0;
+  for (const order of [versions, [...versions].reverse()]) for (const version of order) {
+    fs.rmSync(installed, {recursive: true, force: true});
+    fs.cpSync(`/tmp/dist-${version}`, installed, {recursive: true});
+    engineOf(DEMO, version);
+    fs.rmSync(`${DEMO}/dist`, {recursive: true, force: true});
+    fs.rmSync(`${DEMO}/node_modules/.vite/bench-${version}`, {recursive: true, force: true});
+    sh('sync; sleep 2');
+    const config = `${app}/vite.config.${version}.watch.mts`;
+    fs.writeFileSync(config, fs.readFileSync(`${app}/vite.config.${version}.mts`, 'utf8').replace('    steps(),\n', ''));
+    const vite = (...args) => spawn(process.execPath, [`${DEMO}/node_modules/vite/bin/vite.js`, 'build', ...args, '-c', config], {cwd: app, env: {...process.env, NO_COLOR: '1', NODE_OPTIONS: '--max-old-space-size=20480'}, stdio: ['ignore', 'pipe', 'pipe']});
+    let output = '';
+    let t = performance.now();
+    const child = vite('--watch');
+    child.stdout.on('data', (chunk) => (output += chunk));
+    child.stderr.on('data', (chunk) => (output += chunk));
+    // Seconds until the build is through, once nothing has been printed for 5 s: one save can start two.
+    const built = async () => {
+      const from = output.length;
+      for (let length = from, at = performance.now(), end = 0; ; await sleep(20)) {
+        if (output.length !== length) { length = output.length; at = performance.now(); if (/built in/.test(output.slice(from))) end ||= at; }
+        if (child.exitCode !== null || /error/i.test(output.slice(from)) || performance.now() - t > 300_000) { log(output.slice(-3000)); process.exit(1); }
+        if (end && performance.now() - at > 5000) return (end - t) / 1000;
+      }
+    };
+    const rss = () => Number(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${child.pid}/status`, 'utf8'))[1]) / 1024;
+    const of = (times[version] ??= {first: [], template: [], code: [], idle: [], peak: []});
+    of.first.push(await built());
+    const state = {template: ++n, code: n};
+    for (let i = 0; i <= watch; i++) for (const kind of ['template', 'code']) {
+      state[kind] = ++n;
+      t = performance.now();
+      edit(DEMO, state);
+      const s = await built();
+      if (i) of[kind].push(s);
+      of.idle.push(rss());
+    }
+    of.peak.push(peak(child.pid));
+    const watched = hash();
+    child.kill('SIGINT');
+    await sleep(2000);
+    fs.rmSync(`${DEMO}/node_modules/.vite/bench-${version}`, {recursive: true, force: true});
+    const fresh = vite();
+    fresh.stdout.resume();
+    fresh.stderr.resume();
+    await new Promise((resolve) => fresh.on('close', resolve));
+    log(`${version}: first ${of.first.at(-1).toFixed(1)} s; template ${of.template.slice(-watch).map((x) => x.toFixed(1)).join(' ')}; code ${of.code.slice(-watch).map((x) => x.toFixed(1)).join(' ')}; peak ${of.peak.at(-1).toFixed(0)} MB; ${watched}, a fresh build ${hash()}`);
+  }
+  for (const [version, of] of Object.entries(times)) log(`= ${version.padEnd(8)} first ${mid(of.first).toFixed(1)} s, template ${mid(of.template).toFixed(1)} s, code ${mid(of.code).toFixed(1)} s, between builds ${mid(of.idle).toFixed(0)} MB, peak ${mid(of.peak).toFixed(0)} MB`);
+  restore();
+  process.exit(0);
 }
 for (let round = 0; round < full; round++) for (const version of round % 2 ? [...versions].reverse() : versions) await build(version, 'full', true);
 for (let round = 0; round <= again; round++) {
