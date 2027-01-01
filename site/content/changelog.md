@@ -12,6 +12,11 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Migrating
 
 - The plugin takes angular.json's `serviceWorker`: with `serviceWorker: 'ngsw-config.json'`, `vite build` writes `ngsw.json` with `@angular/service-worker`'s own generator, and copies `ngsw-worker.js` and `safety-worker.js` next to it. Prerendered pages and the files `assets` copies are in the manifest, each locale gets its own with `i18n`, and with `ssr` navigations get `index.csr.html`, as under the CLI. Vite puts its chunks in `assets/`, so change `/*.js` and `/*.css` in `ngsw-config.json` to `/assets/*.js` and `/assets/*.css`. It needs `@angular/service-worker` installed. The `convert` generator now carries `serviceWorker` over instead of leaving the target alone. [`serviceWorker`](configuration#serviceworker), [Migrating from ng build](migrating-from-ng-build), [Converting a workspace](converting-a-workspace)
+## 1 January 2027
+
+### Fixes
+
+- A component stylesheet is found whatever its path. Angular's compiler writes a character that isn't ASCII as an escape, `\u00E9` for `é`, and the plugin read it back wrong: after a template edit in a folder like `/josé/`, the component lost its `styleUrl` styles until a reload. And a file with square brackets in its name, `[slug].css`, was left out of `vite build`, with no error. [Component styles](styles)
 
 ## 31 December 2026
 
