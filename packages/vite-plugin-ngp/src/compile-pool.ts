@@ -49,7 +49,7 @@ export class CompilePool implements ProgramCompiler {
   ) {}
 
   static async open(options: CompilerOptions, cache: WorkerData['cache'], size: number): Promise<CompilePool> {
-    const {config, cache: _, preprocessInlineStyle, ...rest} = options;
+    const {config, cache: _, preprocessInlineStyle, onWrongGuess: _g, ...rest} = options;
     const analyzer = openSharedAnalyzer(nativeBindingPath(options.toolchainDir), {tsconfigPath: options.analyzerTsconfig, optimize: true, enableHmr: false});
     for (const [file, replacement] of options.fileReplacements ?? []) {
       await analyzer.updateFileContent([{filePath: file, content: await fs.readFile(replacement, 'utf8')}]);

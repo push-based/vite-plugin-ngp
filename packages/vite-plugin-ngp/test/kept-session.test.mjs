@@ -260,16 +260,19 @@ test('modules that another plugin changes are kept, and so are those that import
 
     // Without the plugin, or with another version of it, nothing it made is assumed.
     for (const mark of ['!', '#']) {
-      const served = await serve(mark, {setup: 'two'});
+      const served = await serve(mark, {setup: 'two', onWrongGuess: assert.fail});
       assert.ok(!served.includes('src/title.ts') && !served.includes('src/item.ts'), served.join());
     }
 
     // The plugin makes something else of it, for a reason the setup doesn't show. What imports it
-    // may have been served by then, and is compiled again when it's next asked for.
-    const changed = await start();
+    // may have been served by then, and the server has the page load that again.
+    const wrong = new Set();
+    const changed = await start({onWrongGuess: (files) => files.forEach((file) => wrong.add(path.relative(root, file)))});
     try {
-      const page = await new Page(changed, false, shout('#')).load();
-      await page.load();
+      const page = await new Page(changed, false, shout('#')).load(MODULES.filter((file) => file !== 'src/title.ts'));
+      await page.load(['src/title.ts']);
+      assert.ok(wrong.has('src/item.ts'));
+      await page.load([...wrong]);
       await isFresh(page);
       assert.match(page.modules.get('src/item.ts').code, /hello#/);
     } finally {

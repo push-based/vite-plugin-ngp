@@ -63,7 +63,7 @@ async function devServer(root, {plugins = [], ...config} = {}) {
     cacheDir: path.join(root, '.vite'),
     configFile: false,
     logLevel: 'silent',
-    server: {port: 0, host: '127.0.0.1', ws: false},
+    server: {port: 0, host: '127.0.0.1'},
     plugins: [ngp({toolchain, ssr: true, typeCheck: false}), ...plugins],
     ...config,
   });
@@ -189,8 +189,8 @@ async function keptRoutes(root) {
 }
 
 /** Runs a dev server until it has kept its routes. */
-async function keepRoutes(root) {
-  const {server, base} = await devServer(root);
+async function keepRoutes(root, config) {
+  const {server, base} = await devServer(root, config);
   try {
     await page(base, '/');
     await until(() => keptRoutes(root), 'the routes are kept once the server is quiet');
@@ -378,14 +378,16 @@ test('any edit runs a server again that failed to start', async () => {
 test('a restarted dev server renders its first page with the routes it kept, then reads them again', async () => {
   const root = await copyFixture('angular-ssr-app', 'angular-ssr-restart');
   await withLazyRoutes(root);
-  await keepRoutes(root);
+  const {files: transformed, plugin} = serverTransforms();
+  const config = {plugins: [plugin], environments: {ssr: {dev: {preTransformRequests: false}}}};
+  await keepRoutes(root, config);
+  transformed.length = 0;
   const {files} = await keptRoutes(root);
   const names = files.map(([file]) => path.basename(file));
   assert.ok(names.includes('user.routes.ts'), 'the routes came from this file');
   assert.ok(!names.includes('user.ts'), 'but not from a page');
 
-  const {files: transformed, plugin} = serverTransforms();
-  const {server, base} = await devServer(root, {plugins: [plugin], environments: {ssr: {dev: {preTransformRequests: false}}}});
+  const {server, base} = await devServer(root, config);
   const reloads = countReloads(server);
   try {
     assert.equal((await page(base, '/')).text, 'home');
@@ -471,6 +473,43 @@ test('a restarted dev server reloads the page when its routes depend on more tha
   } finally {
     await server.close();
     delete process.env.NGP_TEST_STATUS;
+  }
+});
+
+test('a restarted dev server reads the routes first under another base or define', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-restart-config');
+  const serverRoutes = path.join(root, 'src/app/app.routes.ts');
+  await fs.writeFile(serverRoutes, `declare const DESTINATION: string;\n${(await fs.readFile(serverRoutes, 'utf8')).replace(/redirectTo: 'about'/, 'redirectTo: DESTINATION')}`);
+  const define = {DESTINATION: '"about"'};
+  await keepRoutes(root, {define});
+  const locationOf = async (config, pathname = '/old') => {
+    const {server, base} = await devServer(root, config);
+    try {
+      return (await page(base.slice(0, -1), pathname)).location;
+    } finally {
+      await server.close();
+    }
+  };
+  assert.match(await locationOf({define: {DESTINATION: '"client"'}}), /\/client$/);
+  await keepRoutes(root, {define});
+  const index = path.join(root, 'index.html');
+  await fs.writeFile(index, (await fs.readFile(index, 'utf8')).replace('<base href="/" />', '<base href="/app/" />'));
+  assert.match(await locationOf({define, base: '/app/'}, '/app/old'), /\/app\/about$/);
+});
+
+test('a restarted dev server whose page can’t be told to load again reads the routes first', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-restart-without-hmr');
+  await withLazyRoutes(root);
+  const {files: transformed, plugin} = serverTransforms();
+  const config = {plugins: [plugin], environments: {ssr: {dev: {preTransformRequests: false}}}};
+  await keepRoutes(root, config);
+  transformed.length = 0;
+  const {server, base} = await devServer(root, {...config, server: {port: 0, host: '127.0.0.1', hmr: false}});
+  try {
+    assert.equal((await page(base, '/')).text, 'home');
+    assert.ok(transformed.includes('user.routes.ts'));
+  } finally {
+    await server.close();
   }
 });
 
