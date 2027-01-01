@@ -6,7 +6,6 @@ import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {
   isCSSRequest,
-  isRunnableDevEnvironment,
   transformWithOxc,
   type DepOptimizationOptions,
   type DevEnvironment,
@@ -52,6 +51,7 @@ import {LINKER_MARKER, linkerKey, withoutSourceMapComment} from './linker-filter
 import type {LinkHookOptions} from './link-hook.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
+import {fetchInvalidated, importForPage, serverEditsPlugin} from './server-edits.js';
 import {canShareAnalyzer} from './shared-analyzer.js';
 import {StartThreads} from './start-threads.js';
 import {KeptProgram} from './kept-program.js';
@@ -476,6 +476,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     ...(options.ssr && !isVitest()
       ? [
           ...angularSsrPlugin(() => compiler.api.angularSsr(), ssrOptionsOf(options)?.allowedHosts ?? ['localhost'], () => polyfills),
+          serverEditsPlugin(),
           serverTemplatePlugin(
             () => !compiler.api.angularSsr(),
             () => (i18n?.api as I18nApi | undefined)?.folders() ?? [''],
@@ -1548,8 +1549,9 @@ function compilerPlugin(
         if (!ssrEntry) {
           return;
         }
+        fetchInvalidated(server.environments.ssr);
         if (angularSsr) {
-          server.middlewares.use(angularSsrDevMiddleware(server, angularSsr));
+          server.middlewares.use(angularSsrDevMiddleware(server, angularSsr, cache, activity));
           return;
         }
         server.middlewares.use(async (req, res, next) => {
@@ -1560,13 +1562,10 @@ function compilerPlugin(
           const url = req.originalUrl ?? req.url ?? '/';
           try {
             const environment = server.environments.ssr;
-            if (!isRunnableDevEnvironment(environment)) {
-              throw new Error('the ssr environment has no module runner');
-            }
             const template = await fs.promises.readFile(path.join(config.root, cleanId(req.url!)), 'utf8');
             // After Vite's transform, so the contract reaches Angular as its own build wrote it.
             const document = addEventDispatchContract(await server.transformIndexHtml(url, template, req.originalUrl), config.root, config.html?.cspNonce);
-            const entry = await environment.runner.import<{default: (url: string, document: string) => Promise<string>}>(ssrEntry);
+            const entry = await importForPage<{default: (url: string, document: string) => Promise<string>}>(environment, ssrEntry);
             const html = await entry.default(url, document);
             res.setHeader('Content-Type', 'text/html');
             res.end(html);
