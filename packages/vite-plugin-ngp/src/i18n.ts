@@ -164,6 +164,18 @@ export function i18nPlugin(
       config = resolved;
     },
 
+    buildStart() {
+      if (command !== 'build' || extracting() || !this.meta.watchMode) {
+        return;
+      }
+      // Again after every edit, which can be one of theirs: nothing imports them.
+      translations.clear();
+      reported.clear();
+      for (const file of locales.flatMap((locale) => locale.files)) {
+        this.addWatchFile(file);
+      }
+    },
+
     resolveId: {
       filter: {id: new RegExp(`^${PRELUDE_ID}$`)},
       handler: () => RESOLVED_PRELUDE_ID,
