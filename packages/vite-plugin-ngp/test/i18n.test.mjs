@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {ɵmakeParsedTranslation as makeParsedTranslation} from '@angular/localize';
 import {build, createBuilder} from 'vite';
 import {extractMessages} from '../dist/extract.js';
-import {i18nPlugin, localizeHtml, negotiateLocale, parseTranslationFile, readTranslationFile, translateChunk} from '../dist/i18n.js';
+import {i18nPlugin, localizeHtml, negotiateLocale, parseTranslationFile, readTranslationFile, scanChunk, translateChunk} from '../dist/i18n.js';
 import {OutputCache} from '../dist/output-cache.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -44,6 +44,41 @@ test('translateChunk translates messages, inlines the locale, and adds locale da
     result.diagnostics.map((d) => d.type),
     ['warning'],
   );
+});
+
+test('translateChunk translates what a message has in its substitutions', async () => {
+  const code = [
+    'const a = $localize`:@@outer:<${$localize`:@@inner:in ${$localize.locale}:at:`}:x:|${[$localize`:@@other:other`, $localize.locale].join()}:y:>`;',
+    'globalThis.$localize.locale = "___NG_LOCALE_INSERT___";',
+    'const b = $localize`:@@other:other`;',
+  ].join('\n');
+  const options = {
+    translations: {
+      // The translation swaps the two substitutions.
+      outer: makeParsedTranslation(['[', '|', ']'], ['y', 'x']),
+      inner: makeParsedTranslation(['innen ', ''], ['at']),
+      other: makeParsedTranslation(['anders']),
+    },
+    missingTranslation: 'error',
+    localeData: 'data();',
+  };
+  const expected = [
+    'const a = `[${["anders", "de"].join()}|${`innen ${"de"}`}]`;',
+    'globalThis.$localize.locale = "de";',
+    ';data();',
+    ';',
+    'const b = "anders";',
+  ].join('\n');
+  const result = await translateChunk(code, 'chunk.js', {code: 'de'}, options);
+  assert.equal(result.code, expected);
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(JSON.parse(result.map.toString()).sourcesContent, [code]);
+  // The output cache keeps a scan as JSON, and every locale reads the same one.
+  const scanned = JSON.stringify(await scanChunk(code));
+  const scan = () => JSON.parse(scanned);
+  assert.equal((await translateChunk(code, 'chunk.js', {code: 'de'}, {...options, scan})).code, expected);
+  const source = await translateChunk(code, 'chunk.js', {code: 'en'}, {translations: {}, missingTranslation: 'ignore', localeData: '', scan});
+  assert.equal(source.code, ['const a = `<${`in ${"en"}`}|${["other", "en"].join()}>`;', 'globalThis.$localize.locale = "en";', 'const b = "other";'].join('\n'));
 });
 
 test('translateChunk generates a source map only when there is one to combine it with', async () => {
@@ -197,6 +232,42 @@ test('a translation file is parsed again only once it has changed', async () => 
   for (let i = 0; i < 2; i++) {
     await assert.rejects(readTranslationFile(file, cache), /is not a translation file/);
   }
+  await fs.rm(root, {recursive: true});
+});
+
+test('a build looks for messages only in the chunks that changed', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-i18n-'));
+  await fs.writeFile(path.join(root, 'index.html'), '<html><head></head><body><script type="module" src="/main.ts"></script></body></html>');
+  await fs.writeFile(path.join(root, 'main.ts'), 'console.log($localize`:@@hi:Hello`); import("./lazy.ts");');
+  const lazy = (text) => fs.writeFile(path.join(root, 'lazy.ts'), `console.log("${text}", $localize\`:@@who:Hi\`);`);
+  await lazy('one');
+  await fs.writeFile(
+    path.join(root, 'messages.de.xlf'),
+    '<xliff version="1.2"><file source-language="en-US" target-language="de" original="x"><body><trans-unit id="hi" datatype="html"><source>x</source><target>Hallo</target></trans-unit><trans-unit id="who" datatype="html"><source>x</source><target>Tag</target></trans-unit></body></file></xliff>',
+  );
+  const directory = path.join(root, 'cache');
+  const entries = async () => (await fs.readdir(directory, {recursive: true, withFileTypes: true})).filter((entry) => entry.isFile()).length;
+  const run = async (cache) => {
+    const plugins = [i18nPlugin({locales: {de: 'messages.de.xlf'}}, () => [path.join(root, 'main.ts')], undefined, undefined, () => cache)];
+    const {output} = await build({root, configFile: false, logLevel: 'silent', build: {write: false}, plugins});
+    await cache?.settled();
+    return {output: output.map((f) => [f.fileName, String(f.source)]), hits: cache?.hits, misses: cache?.misses};
+  };
+  const open = () => new OutputCache(directory, 'scope');
+  const expected = await run(null);
+  const first = await run(open());
+  const size = await entries();
+  const second = await run(open());
+  assert.deepEqual(first.output, expected.output);
+  assert.deepEqual(second.output, expected.output);
+  assert.match(expected.output.map(([, source]) => source).join('\n'), /Hallo[^]*Tag|Tag[^]*Hallo/);
+  assert.equal(second.misses, 0, 'nothing is looked for again');
+  // The lazy chunk's name is in the other one, so both are new, and what nobody uses is deleted.
+  await lazy('two');
+  const third = await run(open());
+  assert.ok(third.misses > 0);
+  assert.match(third.output.map(([, source]) => source).join('\n'), /two/);
+  assert.equal(await entries(), size);
   await fs.rm(root, {recursive: true});
 });
 

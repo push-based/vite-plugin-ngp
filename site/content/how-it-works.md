@@ -391,6 +391,7 @@ Since 9 November 2026, `vite build` and Vitest keep what they compiled, and sinc
 Since 31 December 2026 `vite build` also keeps what isn't a module's:
 
 - **The messages of each [translation file](i18n#the-build)**, by the file's path and content and the version of `@angular/localize`.
+- **Where a chunk of a [translated app](i18n#the-build) has its messages**, by the chunk's code and the version of Vite. A build deletes the ones only the build before it used.
 - **Each chunk of a [zone.js app](migrating-from-ng-build#polyfills-and-zone-js)** with its `async` functions rewritten, by the chunk's code and the version of esbuild. These are large, so a build deletes the ones only the build before it used.
 - **The minified size of each component stylesheet** an `anyComponentStyle` [budget](migrating-from-ng-build#budgets) measures, by its CSS and the version of esbuild.
 

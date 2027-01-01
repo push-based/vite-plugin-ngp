@@ -9,6 +9,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 1 January 2027
 
+### Builds
+
+- **A repeated i18n build looks for messages only in the chunks that changed.** Finding them takes a parse of every finished chunk, and the plugin now keeps what it found. On a GitHub runner with 4 cores, paperless-ngx builds again in 3.4 seconds instead of 4.6, with 1.2 GB instead of 1.5. After an edit it's 5% faster, and a first build 3%. [Internationalization](i18n#the-build)
+
 ### Dev server
 
 - **A cold start compiles your first page on a thread of its own.** With an empty cache, Angular's compiler and the linker for your libraries used to run on the thread that also answers the browser. On GitHub runners with 4 cores, five open-source apps paint 8 to 13% sooner, and [bitwarden](benchmarks-bitwarden)'s log-in page is there in 15.9 s instead of 17.3, though the spinner before it comes 0.4 s later. A machine with 8 cores or more starts two threads. It costs 30 to 230 MB until the page is there. [What it saves](how-it-works#the-first-page-compiles-on-a-thread)
