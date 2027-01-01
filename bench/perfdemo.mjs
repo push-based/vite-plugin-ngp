@@ -70,6 +70,7 @@ if (serve || starts) {
     sh(`sudo perf script -i /tmp/perf.data -F comm,pid,tid,time,ip,sym,dso 2>/dev/null > /tmp/perf.txt`);
     const {createInterface} = await import('node:readline');
     const slots = [];
+    const threads = {};
     const totals = {};
     const end = runs.at(-1).firstMs / 1000 + 0.3;
     for await (const line of createInterface({input: fs.createReadStream('/tmp/perf.txt')})) {
@@ -79,12 +80,23 @@ if (serve || starts) {
       if (at < 0 || at > end) continue;
       const comm = head[1] === 'swapper' ? 'idle' : head[1];
       totals[comm] = (totals[comm] ?? 0) + 1;
+      const thread = (threads[`${head[2]}/${head[3]}`] ??= {comm, first: at, n: 0, symbols: {}, by: []});
+      thread.last = at;
+      thread.n++;
+      thread.by[Math.floor(at * 10)] = (thread.by[Math.floor(at * 10)] ?? 0) + 1;
+      const symbol = head[5].replace(/^\s*[0-9a-f]+\s+/, '').replace(/\(.*\/([^/]+)\)$/, '($1)').slice(0, 110);
+      thread.symbols[symbol] = (thread.symbols[symbol] ?? 0) + 1;
       const slot = (slots[Math.floor(at * 10)] ??= {});
       slot[comm] = (slot[comm] ?? 0) + 1;
     }
     const names = Object.entries(totals).sort((x, y) => y[1] - x[1]).slice(0, 14).map(([name]) => name);
     log('   ms ' + names.map((name) => name.slice(0, 11).padStart(12)).join(''));
     for (const [i, of] of slots.entries()) if (of) log(String(i * 100).padStart(5) + ' ' + names.map((name) => ((of[name] ?? 0) / 99.9).toFixed(2).padStart(12)).join(''));
+    for (const [tid, {comm, first, last, n, symbols, by}] of Object.entries(threads).sort((x, y) => y[1].n - x[1].n).slice(0, 45)) {
+      if (comm === 'idle') continue;
+      log(`${tid} ${comm}: ${n} ms from ${(first * 1000).toFixed(0)} to ${(last * 1000).toFixed(0)}; ${Array.from({length: 20}, (_, i) => by[i] ?? 0).join(' ')}`);
+      for (const [symbol, count] of Object.entries(symbols).sort((x, y) => y[1] - x[1]).slice(0, 9)) log(`      ${String(count).padStart(4)} ${symbol}`);
+    }
     process.env.PROF = '/tmp/prof';
     await serveAll({variants: variants.slice(0, 1), rounds: 1, offset: 0, edits: 0, memory, onSample});
     for (const file of fs.readdirSync('/tmp/prof')) {
