@@ -199,6 +199,11 @@ test('the type-check covers modules that were not compiled', {skip}, async (t) =
   // A file that nothing imports is only checked.
   await write('src/other.ts', APP['src/other.ts'].replace('{{ n }}', '{{ missing }}'));
   await assert.rejects(run(), /Property 'missing' does not exist/);
+  await write('src/other.ts', APP['src/other.ts'].replace("template: '{{ n }}'", "templateUrl: './other.html'"));
+  await write('src/other.html', '{{ n }}');
+  await run();
+  await write('src/other.html', '{{ missing }}');
+  await assert.rejects(run(), /Property 'missing' does not exist/);
   await write('src/other.ts', APP['src/other.ts']);
   await run();
   // A block someone deleted is made again.
