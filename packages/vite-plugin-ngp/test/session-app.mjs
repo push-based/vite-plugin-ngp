@@ -54,7 +54,11 @@ export async function open(options = {}) {
   const tsconfig = at('tsconfig.json');
   return NgpCompiler.create({toolchainDir: toolchain, engine: 'native', tsconfig, analyzerTsconfig: tsconfig, enableHmr: true, programRecord: at('cache/app.program'), preprocessInlineStyle, ...options});
 }
-export const openServer = () => open({cache: cache(), activity: new ServerActivity(1000)});
+export const openServer = async () => {
+  // A file as young as the server could have changed after it was read.
+  await sleep(20);
+  return open({cache: cache(), activity: new ServerActivity(1000)});
+};
 
 /** What Vite has of each module. */
 export class Page {
@@ -115,10 +119,10 @@ export class Page {
 export const servedAsKept = ({session}) => [...session.served].map((file) => path.relative(root, file)).sort();
 
 /** Runs a server until it has kept its page. */
-export async function keep(compiler) {
-  const page = await new Page(compiler).load();
-  const {session, keeper} = compiler;
-  for (let i = 0; i < 200 && (keeper.running || session.hasNew); i++) {
+export async function keep(compiler, files) {
+  const page = await new Page(compiler).load(files);
+  const {keeper} = compiler;
+  for (let i = 0; i < 200 && keeper.running; i++) {
     await sleep(100);
   }
   assert.ok(!keeper.running, 'the server never got quiet');
