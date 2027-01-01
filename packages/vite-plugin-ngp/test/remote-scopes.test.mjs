@@ -338,6 +338,38 @@ test("a change to an NgModule's scope makes its file stale", async () => {
   }
 });
 
+// The analyzer finds no NgModule for any component of one it can't read, and it doesn't report them
+// once it can again.
+test("repairing what an NgModule declares compiles the module's other components again", async () => {
+  const server = await serverWith(true);
+  const compiler = await server.config.plugins.find((p) => p.name === 'vite-plugin-ngp').api.getCompiler('client');
+  const other = path.join(root, 'src/widgets/a.ts');
+  await served(server, '/src/shared.module.ts');
+  const compile = async () => (await compiler.transform(other, APP['src/widgets/a.ts'])).code;
+  const declared = await compile();
+  assert.match(declared, /rendered before the file of the NgModule/);
+  const breaks = {
+    'src/sub.ts': [(text) => text.replace('export class', 'class'), () => ''],
+    'src/shared.module.ts': [(text) => text.replace('@NgModule({', '@NgModule({{')],
+  };
+  for (const [name, ways] of Object.entries(breaks)) {
+    for (const way of ways) {
+      const file = path.join(root, name);
+      const broken = way(APP[name]);
+      assert.notEqual(broken, APP[name]);
+      try {
+        const {stale} = await compiler.update(file, broken, 'watcher');
+        assert.ok(stale.includes(other), `not reported when ${name} broke: ${stale.join(', ')}`);
+        assert.notEqual(await compile(), declared);
+      } finally {
+        const {stale} = await compiler.update(file, APP[name], 'watcher');
+        assert.ok(stale.includes(other), `not reported when ${name} was repaired: ${stale.join(', ')}`);
+      }
+      assert.equal(await compile(), declared);
+    }
+  }
+});
+
 test('without HMR a component lists what its template uses, as before', async () => {
   const server = await serverWith(false);
   assert.doesNotMatch(await served(server, '/src/shared.module.ts'), /setComponentScope/);
