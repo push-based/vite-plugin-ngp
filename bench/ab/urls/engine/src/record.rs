@@ -30,7 +30,7 @@
 //!   their places in the sources.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
@@ -391,7 +391,7 @@ impl Record {
     }
 
     /// Whether a folder with these entries has the same answer to every name in `asked`.
-    fn answers_as(&self, listing: Listing, asked: &[u8], entries: &foldhash::HashMap<OsString, Kind>) -> Option<bool> {
+    fn answers_as(&self, listing: Listing, asked: &[u8], entries: &HashMap<OsString, Kind>) -> Option<bool> {
         // As `Folder::lacks`: another name could be meant by one that isn't there.
         let is_plain = entries.keys().all(|name| name.is_ascii());
         let similar: HashSet<_> = entries.keys().map(|name| name.to_ascii_lowercase()).collect();
@@ -422,8 +422,8 @@ pub struct Linked {
     pub templates: Vec<Box<str>>,
 }
 
-pub fn list_folder(path: &Path) -> std::io::Result<foldhash::HashMap<OsString, Kind>> {
-    let mut entries = foldhash::HashMap::default();
+pub fn list_folder(path: &Path) -> std::io::Result<HashMap<OsString, Kind>> {
+    let mut entries = HashMap::new();
     for entry in std::fs::read_dir(path)? {
         let entry = entry?;
         let kind = entry.file_type()?;
@@ -500,7 +500,7 @@ fn kind(byte: &[u8]) -> Option<Kind> {
 
 /// A folder's entries, to be written.
 pub enum Entries<'a> {
-    Listed(&'a foldhash::HashMap<OsString, Kind>),
+    Listed(&'a HashMap<OsString, Kind>),
     Recorded(&'a Record, Listing),
 }
 

@@ -83,21 +83,17 @@ impl Written {
     /// One space or line break for any number of them. A line break can end a statement. False when
     /// there's a quote in it.
     fn code(&mut self, code: &str) -> bool {
-        // What's between two spaces is added as a whole.
-        let mut start = 0;
-        for (at, char) in code.char_indices() {
+        for char in code.chars() {
             if char.is_whitespace() {
-                self.verbatim(&code[start..at]);
-                start = at + char.len_utf8();
                 self.space = Some(self.space.unwrap_or(false) || matches!(char, '\n' | '\r' | '\u{2028}' | '\u{2029}'));
                 continue;
             }
             if matches!(char, '"' | '\'' | '`') {
-                self.verbatim(&code[start..at]);
                 return false;
             }
+            self.flush();
+            self.text.push(char);
         }
-        self.verbatim(&code[start..]);
         true
     }
 

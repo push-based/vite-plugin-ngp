@@ -17,7 +17,7 @@ use oxc_ast::ast::{
 use oxc_ast_visit::{walk, Visit};
 use oxc_semantic::{Scoping, SemanticBuilder, SymbolFlags, SymbolId};
 
-use crate::program::has;
+use crate::program::may_import_in_place;
 use crate::record::Load;
 
 #[derive(Default)]
@@ -28,11 +28,10 @@ pub struct Loads {
 }
 
 impl Loads {
-    /// `may_import` says whether it could have an `import()`.
-    pub fn of(program: &Program, text: &str, may_import: bool) -> Self {
+    pub fn of(program: &Program, text: &str) -> Self {
         let mut loads = Self {
             // The first is Vite's own, and Rolldown follows the second.
-            is_for_vite: has(text, "import.meta.glob") || may_require(text),
+            is_for_vite: text.contains("import.meta.glob") || may_require(text),
             ..Default::default()
         };
         let mut names = Vec::new();
@@ -74,7 +73,7 @@ impl Loads {
             let semantic = SemanticBuilder::new().build(program).semantic;
             let scoping = semantic.scoping();
             let mut injected = Injected { scoping, symbols: Vec::new() };
-            if has(text, "constructor") {
+            if text.contains("constructor") {
                 injected.visit_program(program);
             }
             for (module, name) in names {
@@ -83,7 +82,7 @@ impl Loads {
                 }
             }
         }
-        if may_import {
+        if may_import_in_place(text) {
             Dynamic(&mut loads).visit_program(program);
         }
         loads
@@ -104,7 +103,7 @@ impl Loads {
 
 /// Whether the text could call `require`, and not a method of that name.
 fn may_require(text: &str) -> bool {
-    memchr::memmem::find_iter(text.as_bytes(), "require(").any(|at| {
+    text.match_indices("require(").any(|(at, _)| {
         !text[..at].ends_with(|before: char| before == '.' || before == '_' || before == '$' || before.is_alphanumeric())
     })
 }

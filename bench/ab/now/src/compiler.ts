@@ -1220,6 +1220,7 @@ export class NgpCompiler {
       // The analyzer cancels a pass under way and waits for it on this thread, and ngp's pass can then
       // wait forever: its files queue their results for a loop that stopped reading. So let it finish.
       await this.analyzedAhead;
+      await this.session?.atStart;
       this.editing = true;
       // A file the analyzer may be seeing for the first time: only the watcher reports those, since
       // at startup every file is unseen and arrives from a transform. The analyzer re-resolves
@@ -1255,6 +1256,7 @@ export class NgpCompiler {
     this.endThreads();
     this.edited.set(file, performance.now());
     return this.enqueue(async () => {
+      await this.session?.atStart;
       this.editing = true;
       this.known.delete(file);
       const invalidated = await this.analyzer.invalidateFiles([{filePath: file, updateType: FileUpdateType.Deleted}]);

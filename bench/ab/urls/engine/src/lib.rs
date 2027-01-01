@@ -29,7 +29,7 @@ use ng_analyze::compiler::analyzer::get_global_pool;
 use ng_analyze::{Analyzer, AnalyzerOptions, FileInvalidation, FileUpdate, FileUpdateType, ModuleRef};
 
 use crate::cached_fs::CachedFs;
-use crate::program::{Change, Closed, Found, Program, Rest, Scan};
+use crate::program::{Change, Closed, Found, Program, Scan};
 use crate::record::Stamp;
 
 /// Something the plugin told its analyzer.
@@ -59,13 +59,10 @@ struct Followed {
     fs: Arc<CachedFs>,
     tsconfig: PathBuf,
     program: Program,
-    /// Until `complete`. Nothing a page waits for takes what a library's declarations say, so a first
-    /// start reads them once its closures are asked for.
-    rest: Option<Rest>,
 }
 
 impl Followed {
-    fn read(tsconfig: PathBuf, record: Option<&Path>, is_partial: bool, closed: &Closed) -> Option<Self> {
+    fn read(tsconfig: PathBuf, record: Option<&Path>, closed: &Closed) -> Option<(Self, Option<Found>)> {
         let fs = Arc::new(CachedFs::noting());
         let options = AnalyzerOptions {
             tsconfig_path: Some(tsconfig.to_string_lossy().into_owned()),
@@ -75,19 +72,10 @@ impl Followed {
         let analyzer = Analyzer::new_core_with_physical_fs(options, fs.clone()).ok()?;
         // What a specifier leads to can change with the resolver that Angular's version brings.
         let key = format!("{}\n{}", include_str!("../../versions.env"), tsconfig.display());
-        let (program, rest) = Program::read(&analyzer, &tsconfig, &fs, record, key, is_partial, closed)?;
-        let followed = Self { analyzer, fs, tsconfig, program, rest };
-        if followed.rest.is_none() {
-            followed.forget();
-        }
-        Some(followed)
-    }
-
-    /// Reads what `read` left. Returns what to record.
-    fn complete(&mut self, closed: &Closed) -> Option<Found> {
-        let found = self.program.complete(&self.analyzer, &self.fs, self.rest.take()?, closed);
-        self.forget();
-        found
+        let (program, found) = Program::read(&analyzer, &tsconfig, &fs, record, key, closed)?;
+        let followed = Self { analyzer, fs, tsconfig, program };
+        followed.forget();
+        Some((followed, found))
     }
 
     /// Drops what the last resolutions looked up. An edit can make it untrue, and it's every folder
@@ -144,11 +132,10 @@ impl Shared {
     }
 
     /// Reads the program, and then the edits made meanwhile. Returns what to record.
-    fn read(&self, tsconfig: PathBuf, is_partial: bool) -> Option<Found> {
+    fn read(&self, tsconfig: PathBuf) -> Option<Found> {
         let record = self.record.lock().unwrap().clone();
         let read = || {
-            let mut followed = Followed::read(tsconfig, record.as_deref(), is_partial, &self.closed)?;
-            let found = if is_partial { None } else { followed.complete(&self.closed) };
+            let (mut followed, found) = Followed::read(tsconfig, record.as_deref(), &self.closed)?;
             loop {
                 let mut state = self.state();
                 let edits = match &mut *state {
@@ -168,28 +155,6 @@ impl Shared {
             *self.state() = State::Unknown;
         }
         found.flatten()
-    }
-
-    /// What to record goes to `record`, or nowhere without one. Without it, the next run reads
-    /// everything again.
-    fn save(&self, found: Option<Found>) {
-        if let (Some(found), Some(path)) = (found, &*self.record.lock().unwrap()) {
-            let _ = found.save(path);
-        }
-    }
-
-    /// Answers a question that takes the whole program.
-    fn ask_whole<T>(self: &Arc<Self>, ask: impl FnOnce(&mut Followed) -> Option<T>) -> Option<T> {
-        let mut state = self.state();
-        let State::Read(followed) = &mut *state else { return None };
-        let found = followed.complete(&self.closed);
-        let answer = ask(followed);
-        drop(state);
-        if found.is_some() {
-            let shared = self.clone();
-            std::thread::spawn(move || shared.save(found));
-        }
-        answer
     }
 }
 
@@ -214,17 +179,18 @@ impl ProgramFiles {
         Self { shared: Arc::new(shared), tsconfig: PathBuf::from(tsconfig) }
     }
 
-    /// Reads the program on threads of its own. Resolves once `entryPoints` has the answer. With
-    /// `is_partial`, what a library's files say is left for the first call that takes it, and so is
-    /// the record: for a page that waits, when nothing was recorded before.
+    /// Reads the program on threads of its own. Resolves once `entryPoints` has the answer.
     #[napi(ts_return_type = "Promise<void>")]
-    pub fn read<'env>(&self, env: &'env Env, is_partial: Option<bool>) -> Result<Object<'env>> {
+    pub fn read<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
         let (deferred, promise) = env.create_deferred()?;
         let (shared, tsconfig) = (self.shared.clone(), self.tsconfig.clone());
         std::thread::spawn(move || {
-            let found = shared.read(tsconfig, is_partial.unwrap_or_default());
+            let found = shared.read(tsconfig);
             deferred.resolve(|_| Ok(()));
-            shared.save(found);
+            // Without it, the next run reads everything again.
+            if let (Some(found), Some(path)) = (found, &*shared.record.lock().unwrap()) {
+                let _ = found.save(path);
+            }
         });
         Ok(promise)
     }
@@ -268,19 +234,18 @@ impl ProgramFiles {
     pub fn closures<'env>(&self, env: &'env Env, extra: Vec<String>, replaced: Vec<FileUpdate>) -> Result<Object<'env>> {
         let shared = self.shared.clone();
         in_background(env, move || {
-            shared.ask_whole(|followed| {
-                followed.program.include(&followed.analyzer, &extra);
-                // Afterwards: only a file it knows takes a new text.
-                if !replaced.is_empty() {
-                    followed.follow(replaced.into_iter().map(Edit::Content).collect());
-                }
-                followed.forget();
-                let closures = followed.program.closures();
-                Some(Closures {
-                    files: closures.iter().map(|(path, ..)| path.to_string()).collect(),
-                    hashes: to_buffer(closures.iter().map(|(_, hash, _)| *hash).collect()),
-                    reached: closures.iter().map(|(.., is_reached)| u8::from(*is_reached)).collect::<Vec<_>>().into(),
-                })
+            let State::Read(followed) = &mut *shared.state() else { return None };
+            followed.program.include(&followed.analyzer, &extra);
+            // Afterwards: only a file it knows takes a new text.
+            if !replaced.is_empty() {
+                followed.follow(replaced.into_iter().map(Edit::Content).collect());
+            }
+            followed.forget();
+            let closures = followed.program.closures();
+            Some(Closures {
+                files: closures.iter().map(|(path, ..)| path.to_string()).collect(),
+                hashes: to_buffer(closures.iter().map(|(_, hash, _)| *hash).collect()),
+                reached: closures.iter().map(|(.., is_reached)| u8::from(*is_reached)).collect::<Vec<_>>().into(),
             })
         })
     }
@@ -305,8 +270,9 @@ impl ProgramFiles {
     #[napi(ts_return_type = "Promise<string[] | null>")]
     pub fn changed_since<'env>(&self, env: &'env Env, time: f64) -> Result<Object<'env>> {
         let shared = self.shared.clone();
-        in_background(env, move || {
-            shared.ask_whole(|followed| Some(followed.program.changed_since(since_1970(time)).into_iter().map(String::from).collect::<Vec<_>>()))
+        in_background(env, move || match &*shared.state() {
+            State::Read(followed) => Some(followed.program.changed_since(since_1970(time)).into_iter().map(String::from).collect::<Vec<_>>()),
+            _ => None,
         })
     }
 
