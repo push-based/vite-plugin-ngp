@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 1 January 2027
+
+### Dev server
+
+- **A cold start compiles your first page on a thread of its own.** With an empty cache, Angular's compiler and the linker for your libraries used to run on the thread that also answers the browser. On GitHub runners with 4 cores, five open-source apps paint 8 to 13% sooner, and [bitwarden](benchmarks-bitwarden)'s log-in page is there in 15.9 s instead of 17.3, though the spinner before it comes 0.4 s later. A machine with 8 cores or more starts two threads. It costs 30 to 230 MB until the page is there. [What it saves](how-it-works#the-first-page-compiles-on-a-thread)
+
 ## 31 December 2026
 
 ### Builds

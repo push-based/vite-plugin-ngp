@@ -117,10 +117,26 @@ impl Declarations {
         self.answer(analyzer.metadata_with_slots(file_path)?)
     }
 
+    /// `metadata` from an analyzer that several threads share, without the slots `sharedMetadata` adds.
+    #[napi]
+    pub fn metadata_of_shared(&self, analyzer: &SharedAnalyzer, file_path: String) -> Result<Option<NumberedMetadata>> {
+        self.metadata(analyzer.analyzer()?, file_path)
+    }
+
     /// `metadata` as far as the engine's threads can take it: they analyze the file, copy the answer
     /// and hash it. Resolves to null when there's no answer.
     #[napi(ts_return_type = "Promise<HashedMetadata | null>")]
     pub fn hash<'env>(&self, env: &'env Env, analyzer: &Analyzer, file_path: String) -> Result<Object<'env>> {
+        self.hash_metadata(env, analyzer, file_path)
+    }
+
+    /// The same from an analyzer that several threads share.
+    #[napi(ts_return_type = "Promise<HashedMetadata | null>")]
+    pub fn hash_shared<'env>(&self, env: &'env Env, analyzer: &SharedAnalyzer, file_path: String) -> Result<Object<'env>> {
+        self.hash_metadata(env, analyzer.analyzer()?, file_path)
+    }
+
+    fn hash_metadata<'env>(&self, env: &'env Env, analyzer: &Analyzer, file_path: String) -> Result<Object<'env>> {
         let (deferred, promise) = env.create_deferred()?;
         let pool = get_global_pool();
         let known = self.known.clone();
