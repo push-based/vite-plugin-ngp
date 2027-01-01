@@ -279,7 +279,11 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
         entries: library.entryPoints.map((entry) => vitePath(entry.entryFile)),
         paths: ownPaths,
         compiled,
-        compile: async (file, code) => (await ngp.transform(file, code))?.code ?? null,
+        compile: async (file, code) => {
+          // Rolldown never loaded it, so it doesn't watch it either.
+          this.addWatchFile(file);
+          return (await ngp.transform(file, code))?.code ?? null;
+        },
       });
     },
 
