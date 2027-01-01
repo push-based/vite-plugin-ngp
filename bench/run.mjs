@@ -517,7 +517,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['v3', 'v4'];
+const AB = ['v0', 'v1', 'v2', 'v3', 'v4'];
 const REPO = path.join(import.meta.dirname, '..');
 const ENGINE = path.join(REPO, 'toolchain/out/engines/native/ng_analyze.node');
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
@@ -619,9 +619,9 @@ function abSass(id, app) {
 const abUse = (id, app) => {
   void abSass;
   fs.rmSync(path.join(PLUGIN, 'dist'), {recursive: true, force: true});
-  fs.cpSync(path.join(PLUGIN, `dist-${id}`), path.join(PLUGIN, 'dist'), {recursive: true});
+  fs.cpSync(path.join(PLUGIN, `dist-${id}`), path.join(PLUGIN, 'dist'), {recursive: true, preserveTimestamps: true});
   fs.rmSync(ENGINE);
-  fs.cpSync(path.join(PLUGIN, `engine-${id}.node`), ENGINE);
+  fs.cpSync(path.join(PLUGIN, `engine-${id}.node`), ENGINE, {preserveTimestamps: true});
 };
 // Two versions can write the same file in the cache, and then each throws away what the other kept.
 const abCache = (tool, app, id, back) => {
