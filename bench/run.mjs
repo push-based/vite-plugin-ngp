@@ -510,7 +510,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['text', 'opts', 'urls'];
+const AB = ['text', 'opts', 'later'];
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
 function abPrepare() {
   for (const id of AB) {
@@ -566,6 +566,14 @@ const abUse = (id) => {
   fs.rmSync(path.join(PLUGIN, 'dist'), {recursive: true, force: true});
   fs.cpSync(path.join(PLUGIN, `dist-${id}`), path.join(PLUGIN, 'dist'), {recursive: true});
 };
+// Two versions can write the same file in the cache, and then each throws away what the other kept.
+const abCache = (tool, app, id, back) => {
+  for (const dir of tool.caches(app)) {
+    const [from, to] = back ? [dir, `${dir}-ab-${id}`] : [`${dir}-ab-${id}`, dir];
+    fs.rmSync(to, {recursive: true, force: true});
+    if (fs.existsSync(from)) fs.renameSync(from, to);
+  }
+};
 async function abDevSeries(app, tool, metric) {
   abPrepare();
   const samples = new Map(AB.map((id) => [id, []]));
@@ -575,7 +583,9 @@ async function abDevSeries(app, tool, metric) {
       const id = AB[(i + round + AB.length) % AB.length];
       abUse(id);
       if (metric === 'dev-cold') rmCaches(tool, app);
+      else abCache(tool, app, id, false);
       const {sample, errors} = await devStart(app, tool);
+      if (metric !== 'dev-cold') abCache(tool, app, id, true);
       console.log(`  AB ${app.id} ${id} ${metric} #${round}: ${sample ? `${fmt(sample.fcp)} rendered ${fmt(sample.rendered)} ${mb(sample.memory.settled)}, idle at ${fmt(sample.checked.at)} cpu ${fmt(sample.checked.cpu)} ${mb(sample.checked.rss)}` : ''} ${errors.join(' ').slice(0, 1500)}`);
       if (round >= WARMUP && sample && !errors.length) samples.get(id).push(sample);
     }
