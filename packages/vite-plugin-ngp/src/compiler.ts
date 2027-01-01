@@ -346,7 +346,11 @@ export class NgpCompiler {
       options.program ??
       (options.programRecord && options.engine === 'native' && process.platform !== 'win32'
         ? // Only what `KeptSession` is made for asks for the closures.
-          readProgram(nativeBindingPath(options.toolchainDir), options.analyzerTsconfig, options.programRecord, Boolean(options.cache && options.activity && !options.library))
+          readProgram(nativeBindingPath(options.toolchainDir), options.analyzerTsconfig, options.programRecord, {
+            needsClosures: Boolean(options.cache && options.activity && !options.library),
+            // `open` tells the analyzer about each replacement as an edit.
+            isEdited: Boolean(options.fileReplacements?.size),
+          })
         : null);
     try {
       return await NgpCompiler.open(options, program, started);
@@ -1225,6 +1229,7 @@ export class NgpCompiler {
       // The analyzer cancels a pass under way and waits for it on this thread, and ngp's pass can then
       // wait forever: its files queue their results for a loop that stopped reading. So let it finish.
       await this.analyzedAhead;
+      await this.session?.atStart;
       this.editing = true;
       // A file the analyzer may be seeing for the first time: only the watcher reports those, since
       // at startup every file is unseen and arrives from a transform. The analyzer re-resolves
@@ -1260,6 +1265,7 @@ export class NgpCompiler {
     this.endThreads();
     this.edited.set(file, performance.now());
     return this.enqueue(async () => {
+      await this.session?.atStart;
       this.editing = true;
       this.known.delete(file);
       const invalidated = await this.analyzer.invalidateFiles([{filePath: file, updateType: FileUpdateType.Deleted}]);

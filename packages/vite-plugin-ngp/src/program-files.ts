@@ -9,7 +9,8 @@ import type {AnalysisResult, Analyzer, Closures as Hashes, FileUpdateType, Scann
  */
 interface ProgramFiles {
   /** Reads the program on threads of its own. Resolves once `entryPoints` has the answer. */
-  read(): Promise<void>;
+  /** With `isPartial`, what a library's files say is read, and the record written, once `closures` or `changedSince` asks. */
+  read(isPartial?: boolean): Promise<void>;
   /** In program order. Null while the program is being read, and for good when it can't be. */
   entryPoints(): string[] | null;
   /** Both take what the analyzer's own take, and return whether `entryPoints` changed. */
@@ -100,8 +101,12 @@ export interface ReadingProgram {
  * With `needsClosures` the engine goes on with those when an earlier start left a record. They too
  * take nothing but the program, and the first module of a restarted server waits for them. In a first
  * start nothing does, and the page's own work would share the processors with them.
+ *
+ * So in a first start, what a library's files say is left until the closures are asked for, and the
+ * record with it. An edit before that makes the record untrue, and there's none until the next start.
+ * With `isEdited` one will come for sure, and everything is read at once.
  */
-export function readProgram(nativeBinding: string, tsconfig: string, record: string, needsClosures = false): ReadingProgram | null {
+export function readProgram(nativeBinding: string, tsconfig: string, record: string, {needsClosures = false, isEdited = false} = {}): ReadingProgram | null {
   const binding = createRequire(import.meta.url)(nativeBinding) as Engine;
   if (!binding.ProgramFiles) {
     return null;
@@ -110,7 +115,7 @@ export function readProgram(nativeBinding: string, tsconfig: string, record: str
   const files = new binding.ProgramFiles(tsconfig, record);
   // Asked for before the closures are, which hold the program while they're made: this call would
   // keep Node's thread waiting for them.
-  const read = files.read().then(
+  const read = files.read(needsClosures && !isRestart && !isEdited).then(
     () => files.entryPoints(),
     () => (files.close(), null),
   );
