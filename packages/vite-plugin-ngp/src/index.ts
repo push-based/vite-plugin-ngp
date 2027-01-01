@@ -1267,10 +1267,10 @@ function compilerPlugin(
           }
         }
         // Without HMR, an edit to one has to compile the component again: for `vite build --watch`,
-        // for Vitest's reruns, and for a page reload.
+        // for Vitest's reruns, and for a page reload. In a build nothing else watches a template.
         if (!hmr) {
-          for (const dependency of dependencies) {
-            this.addWatchFile(dependency);
+          for (const resource of [...(config.command === 'build' ? (result.templates ?? []) : []), ...dependencies]) {
+            this.addWatchFile(resource);
           }
         }
         const read = readEachOnce();
