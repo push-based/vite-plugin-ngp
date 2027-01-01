@@ -16,6 +16,7 @@ import {createServer} from 'vite';
 import {NgpCompiler} from '../dist/compiler.js';
 import {loadPendingUpdates} from '../dist/component-updates.js';
 import {ngp} from '../dist/index.js';
+import {devStylesheetUrl, rewriteToUrls} from '../dist/styles.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -198,6 +199,7 @@ function logger(errors) {
  * disk now. That's the output the long-lived dev-server compiler has to match.
  */
 async function fresh(app, files) {
+  const urlFor = devStylesheetUrl({base: '/', server: {}}, 'client');
   const tsconfig = path.join(app.root, 'tsconfig.json');
   const compiler = await NgpCompiler.create({toolchainDir, engine: 'native', tsconfig, analyzerTsconfig: tsconfig, enableHmr: true});
   try {
@@ -205,8 +207,8 @@ async function fresh(app, files) {
     for (const rel of files) {
       const code = await app.read(rel);
       const result = await compiler.transform(path.join(app.root, rel), code);
-      // The one thing the dev server adds.
-      out[rel] = result ? loadPendingUpdates(result.code) : code;
+      // What the dev server adds: its stylesheets' URLs, and its own HMR code.
+      out[rel] = result ? loadPendingUpdates(rewriteToUrls(result.code, '', urlFor, true).code) : code;
     }
     return out;
   } finally {

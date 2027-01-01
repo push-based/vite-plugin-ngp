@@ -38,12 +38,12 @@ test('scopes a stylesheet to the id the runtime asks for', () => {
 
 test('dev: points every external stylesheet at a flat name', () => {
   const flatNames = devStylesheetUrl({base: '/', server: {}}, 'client');
-  const {code} = rewriteToUrls(COMPILED, flatNames);
+  const {code} = rewriteToUrls(COMPILED, '', flatNames);
   assert.match(code, /ɵɵExternalStylesFeature\(\["a\.ngp-[0-9a-f]{8}\.scss", "shared\.ngp-[0-9a-f]{8}\.css"\]\)/);
   assert.match(code, /ɵɵExternalStylesFeature\(\["b\.ngp-[0-9a-f]{8}\.css"\]\)/);
   assert.doesNotMatch(code, /\/app\//);
   assert.equal(stylesheetName('/app/a.scss'), stylesheetName('/app/a.scss'));
-  assert.match(rewriteToUrls(COMPILED, flatNames, '/@ng/styles-hmr').code, /^import "\/@ng\/styles-hmr";\n/);
+  assert.match(rewriteToUrls(COMPILED, '', flatNames, true).code, /^import "\/@ng\/styles-hmr";\n/);
   assert.notEqual(stylesheetName('/app/a.scss'), stylesheetName('/other/a.scss'));
 });
 
@@ -61,10 +61,10 @@ test('dev: with server.origin, only a page on another origin asks the dev server
   // The server renders the bare name whatever the setting, the same HTML as without it.
   assert.equal(devStylesheetUrl(config, 'server')('/app/a.scss'), JSON.stringify(name));
 
-  const {code} = rewriteToUrls(COMPILED, devStylesheetUrl(config, 'client'));
+  const {code} = rewriteToUrls(COMPILED, '', devStylesheetUrl(config, 'client'));
   assert.equal(code.match(/"http:\/\/localhost:5173\/\w+\.ngp-[0-9a-f]{8}\.s?css"/g)?.length, 3);
   assert.doesNotMatch(code, /\/app\//);
-  assert.doesNotMatch(rewriteToUrls(COMPILED, devStylesheetUrl(config, 'server')).code, /localhost/);
+  assert.doesNotMatch(rewriteToUrls(COMPILED, '', devStylesheetUrl(config, 'server')).code, /localhost/);
 });
 
 test('build: imports each stylesheet and scopes only the emulated ones', () => {

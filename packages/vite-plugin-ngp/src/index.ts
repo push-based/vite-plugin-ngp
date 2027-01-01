@@ -940,7 +940,7 @@ function compilerPlugin(
     // middleware, past every plugin's transform, so they get their URLs here.
     const urlFor = devStylesheetUrl(config, 'client');
     for (const update of updates) {
-      const js = await transformWithOxc(rewriteToUrls(update.code, urlFor).code, `${tsFile}.hmr.ts`, {lang: 'ts'});
+      const js = await transformWithOxc(rewriteToUrls(update.code, '', urlFor).code, `${tsFile}.hmr.ts`, {lang: 'ts'});
       componentUpdates.set(decodeURIComponent(update.id), js.code);
     }
     spans?.lap('transform');
@@ -1083,6 +1083,7 @@ function compilerPlugin(
   const transformed: {id: {include: RegExp; exclude: RegExp[]}; code?: RegExp} = {
     id: {include: TS_MODULE, exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]},
   };
+  const linkStyles = () => config.command === 'serve' && !testing;
   const loaded = {id: {include: [TYPE_CHECK_CLIENT, UPDATES_CLIENT_FILTER, TS_MODULE], exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]}};
 
   return {
@@ -1090,7 +1091,7 @@ function compilerPlugin(
     api: {
       getCompiler: async (consumer) => build ?? getCompiler(consumer),
       hmr: () => hmr,
-      linkStyles: () => config.command === 'serve' && !testing,
+      linkStyles,
       sourceMaps: () => readsSourceMaps(config),
       once: (key, make) => (build ? build.program.once(key, make) : make()),
       shareProgram(program) {
@@ -1529,9 +1530,11 @@ function compilerPlugin(
           }
         }
         failed.delete(file);
+        const {consumer} = this.environment.config;
+        const isReloading = hmr && consumer === 'client';
+        const {code: output, map} = linkStyles() ? rewriteToUrls(result.code, result.map, devStylesheetUrl(config, consumer), isReloading) : result;
         // `{mappings: ''}` is Rollup's "no map, and none is missing".
-        const output = hmr && this.environment.config.consumer === 'client' ? loadPendingUpdates(result.code) : result.code;
-        return {code: output, map: result.map === '' ? {mappings: ''} : result.map};
+        return {code: isReloading ? loadPendingUpdates(output) : output, map: map === '' ? {mappings: ''} : map};
       },
     },
 
