@@ -9,7 +9,7 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
-import {createServer} from 'vite';
+import {createBuilder, createServer} from 'vite';
 import {ngp} from '../dist/index.js';
 import {build, copyFixture, toolchain} from './fixture.mjs';
 
@@ -147,6 +147,64 @@ test('vite build prerenders, writes the manifests, and server.js serves every ro
     assert.equal(other.status, 400, 'a host outside allowedHosts is refused');
   } finally {
     child.kill();
+  }
+});
+
+test('vite build --watch prerenders again after an edit, whichever bundle is written last', async (t) => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-watch');
+  /** Holds each bundle back in turn. */
+  const slow = {name: 'slow', apply: 'build', enforce: 'pre', buildEnd() { return this.environment.name === slow.environment ? delay(500) : undefined; }, environment: 'client'};
+  const builder = await createBuilder({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', build: {watch: {}}, plugins: [slow, ngp({toolchain, ssr: true, typeCheck: false})]}, null);
+  const watchers = [];
+  const errors = [];
+  for (const name of ['client', 'ssr']) {
+    const watcher = await builder.build(builder.environments[name]);
+    watchers.push(watcher);
+    watcher.on('event', ({error}) => error && errors.push(error));
+  }
+  t.after(() => Promise.all(watchers.map((watcher) => watcher.close())));
+  const read = (file) => fs.readFile(path.join(root, 'dist', file), 'utf8').catch(() => '');
+  const until = async (isDone, what) => {
+    for (let i = 0; !(await isDone()); i++) {
+      assert.deepEqual(errors, []);
+      assert.ok(i < 200, what);
+      await delay(50);
+    }
+  };
+  const edit = async (file, from, to) => {
+    const text = await fs.readFile(path.join(root, file), 'utf8');
+    assert.ok(text.includes(from));
+    await fs.writeFile(path.join(root, file), text.replace(from, to));
+  };
+  /** The page is in the browser's folder and in the server's manifest, both as they are now. */
+  const prerendered = (text) => async () => {
+    const [page, asset, manifest] = await Promise.all([read('client/about/index.html'), read('server/assets-chunks/about_index_html.mjs'), read('server/angular-app-manifest.mjs')]);
+    const script = /src="\/?(assets\/[^"]+\.js)"/.exec(page)?.[1];
+    return page.includes(text) && asset.includes(text) && manifest.includes('routes: [') && (await read(`client/${script}`)) !== '';
+  };
+  await until(prerendered('>about<'), 'the first build prerenders');
+  await edit('src/app/app.routes.ts', '>about<', '>about 1<');
+  await until(prerendered('>about 1<'), 'the server bundle was written first');
+  slow.environment = 'ssr';
+  await edit('src/app/app.routes.ts', '>about 1<', '>about 2<');
+  await until(prerendered('>about 2<'), 'the browser bundle was written first');
+  // The server's bundle alone. The browser's index.html is the prerendered home page by now.
+  await edit('src/server.ts', 'pong: true', 'pong: 1');
+  await until(async () => /pong: ?1/.test(await read('server/server.js')) && (await prerendered('>about 2<')()), 'server.ts alone');
+  await until(async () => /<app-root>/.test(await read('server/assets-chunks/index_csr_html.mjs')) && /ng-server-context="ssg"/.test(await read('client/index.html')), 'the template is the one Vite wrote');
+});
+
+test('a server bundle that is watched by itself takes the index.html that is there', async (t) => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-watch-alone');
+  await build(root, {ssr: true, typeCheck: false});
+  const manifest = path.join(root, 'dist/server/angular-app-manifest.mjs');
+  await fs.rm(manifest);
+  const builder = await createBuilder({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', build: {watch: {}}, plugins: [ngp({toolchain, ssr: true, typeCheck: false})]}, null);
+  const watcher = await builder.build(builder.environments.ssr);
+  t.after(() => watcher.close());
+  for (let i = 0; !/routes: \[/.test(await fs.readFile(manifest, 'utf8').catch(() => '')); i++) {
+    assert.ok(i < 200, 'the manifest is written');
+    await delay(50);
   }
 });
 
