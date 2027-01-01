@@ -24,7 +24,7 @@ The check never holds anything up. Your edit is compiled and sent to the page fi
 
 The overlay needs a script the plugin adds to the page, at `base` + `@ngp/type-check-client.js`, with [`server.origin`](https://vite.dev/config/server-options#server-origin) in front when you set it. A page that doesn't go through Vite's HTML transform, like one your own backend renders, doesn't get the tag, and its errors show in the terminal only. See [Pages on another origin](how-it-works#pages-on-another-origin).
 
-`vite build` runs the same check and fails if there's any error, with the same list. On this site and on the repo's playground, 4 and 19 components when this was measured, the check adds about 110 ms to the build.
+`vite build` runs the same check and fails if there's any error, with the same list. It comes with the browser's bundle: a server bundle you build by itself, with `vite build --ssr`, isn't checked. On this site and on the repo's playground, 4 and 19 components when this was measured, the check adds about 110 ms to the build.
 
 ## What it checks
 
