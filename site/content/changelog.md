@@ -26,6 +26,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - `vite build --watch` works with `@angular/ssr`. Vite builds both bundles at once in watch mode, and the build failed with `index.html is missing` whenever the server's was done first. After an edit that reached the browser's bundle last, the prerendered pages were gone. [What the plugin does](server-rendering#what-the-plugin-does)
 - `vite build --watch` of an app with [`i18n`](i18n) builds again when you change a translation file, with the new text. The change used to start no build, and the next one still wrote the old translation. `missingTranslation: 'error'` now fails every build a message is missing from, where it failed the first one only. [Internationalization](i18n)
 - A library build with `sass-embedded` exits. It wrote the whole package and then hung when a component with Sass was imported only for its type: that component was compiled after Vite had closed its Sass compiler, which started another that nothing closed. [Building a library](libraries#styles)
+- `vite build --watch` of a library builds again when you edit a file that's only imported for its types. Nothing watched it, so the package kept the old declaration until the next save of another file. [Watch mode](libraries#watch-mode)
 
 ## 31 December 2026
 

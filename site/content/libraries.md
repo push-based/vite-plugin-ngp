@@ -107,7 +107,7 @@ You don't need a `paths` entry for those names. The build maps each of the libra
 
 ## Watch mode
 
-`vite build --watch` builds again when you edit a `.ts` file, a component's template, its `styleUrl` file, or a file one of its styles imports, such as a Sass partial, and writes the edit into the package. A test edits each of the four by itself and reads the bundle. A template you delete fails that build with `NG2008`, and the next build after you put it back succeeds.
+`vite build --watch` builds again when you edit a `.ts` file, a component's template, its `styleUrl` file, or a file one of its styles imports, such as a Sass partial, and writes the edit into the package. A test edits each of the four by itself and reads the bundle. Another edits a file that's only imported for its types and reads the declarations. A template you delete fails that build with `NG2008`, and the next build after you put it back succeeds.
 
 Two kinds of file aren't watched. An edit to an asset starts no build, though the next build copies it. `package.json` and `ng-package.json` are read once, when the build starts: restart it after you edit one.
 
