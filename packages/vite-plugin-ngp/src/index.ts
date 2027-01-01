@@ -54,11 +54,12 @@ import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDA
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
 import {fetchInvalidated, importForPage, serverEditsPlugin} from './server-edits.js';
 import {canShareAnalyzer} from './shared-analyzer.js';
+import {setupOf} from './setup.js';
 import {StartThreads} from './start-threads.js';
 import {KeptProgram} from './kept-program.js';
-import {cacheScope, OutputCache, stableJson, toolchainId} from './output-cache.js';
 import {PluginEdits} from './plugin-edits.js';
 import {readProgram, type ReadingProgram} from './program-files.js';
+import {cacheScope, OutputCache, stableJson, toolchainId} from './output-cache.js';
 import {polyfillImports, polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
 import {vitestSetupPlugin} from './vitest-setup.js';
 import {Tsconfig} from './tsconfig.js';
@@ -296,8 +297,6 @@ interface CompilerApi extends StylesPluginContext {
   cache(): OutputCache | null;
   /** A dev server's requests and compiles. */
   activity: ServerActivity;
-  /** What another plugin does to a file follows from this, as far as it can be told. */
-  setup(): string;
   /** A dev server's: see start-threads.ts. */
   startThreads: StartThreads;
   /** Has this environment's build take its modules from the program others use too. */
@@ -471,7 +470,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
     ...(assets ? [assets] : []),
     stylesPlugin(compiler.api),
     stylesheetImportsPlugin(compiler.api),
-    ...(isVitest() ? [] : [keptPageStyles({cache: compiler.api.cache, activity: compiler.api.activity, identity: compiler.api.setup})]),
+    ...(isVitest() ? [] : [keptPageStyles({cache: compiler.api.cache, activity: compiler.api.activity})]),
     bundledDevPlugin(compiler.api, compiler.api.linked),
     linkerPlugin(compiler.api, jitCompat),
     ...optimizerPlugin(compiler.api),
@@ -861,7 +860,7 @@ function compilerPlugin(
 
   /** What the last build kept of this one's program: see kept-program.ts. */
   async function openKept(output: OutputCache): Promise<KeptProgram> {
-    const {cache: _, activity: _a, config: _c, preprocessInlineStyle: preprocess, fileReplacements = new Map<string, string>(), ...rest} = await compilerOptions('server', {});
+    const {cache: _, activity: _a, config: _c, preprocessInlineStyle: preprocess, fileReplacements = new Map<string, string>(), setup: _s, onWrongGuess: _g, ...rest} = await compilerOptions('server', {});
     const binding = nativeBindingPath(rest.toolchainDir);
     return new KeptProgram({
       binding,
@@ -880,6 +879,7 @@ function compilerPlugin(
       preprocessInlineStyle: preprocess ?? null,
     });
   }
+
   /** The program once more, for a build whose modules another plugin changed. */
   async function readEdited(): Promise<ReadingProgram | null> {
     const {toolchainDir, analyzerTsconfig} = await compilerOptions('server', {});
@@ -889,17 +889,11 @@ function compilerPlugin(
   const replacedContents = () =>
     Promise.all([...replacements.byFile].map(async ([filePath, replacement]) => ({filePath, content: await fs.promises.readFile(replacement, 'utf8')})));
 
-
   /** The file where the engine keeps what it read of a program. */
   const programRecord = (analyzerTsconfig: string) => path.join(config.cacheDir, 'vite-plugin-ngp', `${path.basename(analyzerTsconfig, '.json')}.program`);
 
   async function openProgram(): Promise<ProgramCompiler> {
     return CompilePool.open(await compilerOptions('server', {}), cache && {dir: cache.dir, scope: cache.scope}, Math.min(MOST_THREADS, Math.floor(availableParallelism() / 2)));
-  }
-
-  /** The plugins' names, and when the config and the files it imports last changed. */
-  function setup(): string {
-    return stableJson([config.plugins.map(({name}) => name), config.configFileDependencies.map((file) => fs.statSync(file, {throwIfNoEntry: false})?.mtimeMs)]);
   }
 
   async function compilerOptions(consumer: Consumer, {analyzeAhead = false, cache}: {analyzeAhead?: boolean; cache?: OutputCache}): Promise<CompilerOptions> {
@@ -928,7 +922,8 @@ function compilerPlugin(
       sourceMaps: readsSourceMaps(config),
       fileReplacements: replacements.byFile,
       cache,
-      setup: setup(),
+      setup: setupOf(config),
+      onWrongGuess: (files) => refresh(consumer, files),
       activity: config.command === 'serve' && !testing ? activity : undefined,
       // The browser's only. An app that renders on the server hasn't been measured.
       startThreads: config.command === 'serve' && !testing && consumer === 'client' ? startThreads : undefined,
@@ -944,6 +939,17 @@ function compilerPlugin(
       void created.analyzedAhead.then((files) => process.stderr.write(`vite-plugin-ngp analyzed ${files} files ahead (${consumer})\n`));
     }
     return created;
+  }
+
+  /** Has the dev server compile `files` again, and the page load again if it has any of them. */
+  function refresh(consumer: Consumer, files: string[]): void {
+    for (const environment of Object.values(devServer?.environments ?? {}).filter(({config}) => config.consumer === consumer)) {
+      const modules = modulesOf(environment.moduleGraph, files);
+      modules.forEach((mod) => environment.moduleGraph.invalidateModule(mod));
+      if (modules.length > 0 && environment.name === 'client') {
+        environment.hot.send({type: 'full-reload'});
+      }
+    }
   }
 
   function getCompiler(consumer: Consumer): Promise<NgpCompiler> {
@@ -1362,7 +1368,6 @@ function compilerPlugin(
       entries: () => entries,
       cache: () => cache,
       activity,
-      setup,
       startThreads,
       async componentStyles(file) {
         const build = builds.get('client') ?? builds.get('server');
@@ -2316,17 +2321,17 @@ function modulesOf(graph: EnvironmentModuleGraph, files: string[]): EnvironmentM
   return files.flatMap((f) => [...(graph.getModulesByFile(f) ?? [])]);
 }
 
-function resolveTsconfig(root: string, configured: string | undefined, testing: boolean): string {
-  const candidates = configured
-    ? [configured]
-    : [...(testing ? ['tsconfig.spec.json'] : []), 'tsconfig.app.json', 'tsconfig.json'];
-  for (const candidate of candidates) {
 /** Whether one of the app's plugins gets to change a module before the compiler has it. */
 function isChangedBefore(plugins: readonly Plugin[]): boolean {
   const before = plugins.slice(0, plugins.findIndex(({name}) => name === 'vite-plugin-ngp'));
   return before.some(({name, load, transform}) => (load || transform) && !/^vite(?::|-plugin-ngp:)/.test(name));
 }
 
+function resolveTsconfig(root: string, configured: string | undefined, testing: boolean): string {
+  const candidates = configured
+    ? [configured]
+    : [...(testing ? ['tsconfig.spec.json'] : []), 'tsconfig.app.json', 'tsconfig.json'];
+  for (const candidate of candidates) {
     const file = path.resolve(root, candidate);
     if (fs.existsSync(file)) {
       return file;
