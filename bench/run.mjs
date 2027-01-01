@@ -174,6 +174,8 @@ async function devStart(app, tool) {
     // you work, before any edit.
     const settled = await memory.sample();
     const checked = await untilIdle(proc.child.pid, t0);
+    // What the next start reads is written once the server has been quiet.
+    await sleep(15_000);
     const {peak} = memory.stop();
     const sample = {
       fcp: opened.fcpAt - t0,
@@ -515,7 +517,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['v0', 'v1', 'v2', 'v3'];
+const AB = ['v0', 'v1', 'v2', 'v3', 'v4'];
 const REPO = path.join(import.meta.dirname, '..');
 const ENGINE = path.join(REPO, 'toolchain/out/engines/native/ng_analyze.node');
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
