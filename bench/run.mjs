@@ -161,7 +161,8 @@ async function devStart(app, tool) {
   const load = await waitForQuiet(MAX_LOAD);
   const url = devUrl(app, tool);
   const t0 = Date.now();
-  const proc = start(tool.dev(app, PORT), app.dir);
+  const command = tool.dev(app, PORT);
+  const proc = start({...command, env: {...command.env, DEBUG: 'vite:deps', DEBUG_COLORS: '0'}}, app.dir);
   const memory = sampleMemory(proc.child.pid);
   try {
     const answeredAt = await waitForHttp(url, proc, 600_000, app.rootTag);
@@ -181,6 +182,7 @@ async function devStart(app, tool) {
       answered: answeredAt - t0,
       documents: opened.documents(),
       timeline: opened.timeline(t0),
+      deps: proc.stamped.filter(({text}) => /vite:deps.*(crawl|scan|Scan|optimiz|new dep|bundled)|reloading|CRAWL/.test(text) && !/├|│|└|creating|renaming|removing/.test(text)).map(({at, text}) => `${at - t0} ${text.replace(/^.*vite:deps/, '').trim().slice(0, 230)}`),
       reloads: proc.output().split('\n').filter((l) => /reloading|dependencies optimized/.test(l)).map((l) => l.trim().slice(0, 60)),
       memory: {peak: peak.rss, peakProcesses: peak.processes, settled: settled.rss, settledProcesses: settled.processes},
       load,
@@ -578,6 +580,17 @@ const abCache = (tool, app, id, back) => {
 };
 async function abDevSeries(app, tool, metric) {
   abPrepare();
+  {
+    const chunk = path.join(fs.realpathSync(path.join(app.dir, 'node_modules/vite')), 'dist/node/chunks/node.js');
+    let code = fs.readFileSync(chunk, 'utf8');
+    if (!code.includes('CRAWL')) {
+      code = code
+        .replace('seenIds.add(id);\n\t\t\tregisteredIds.add(id);', 'seenIds.add(id);\n\t\t\tregisteredIds.add(id); if (seenIds.size < 14) console.error("CRAWL asks", id.slice(-60));')
+        .replace('registeredIds.delete(id);\n\t\tcheckIf', 'registeredIds.delete(id); if (registeredIds.size === 0) console.error("CRAWL empty after", id.slice(-60), seenIds.size);\n\t\tcheckIf');
+      fs.writeFileSync(chunk, code);
+      console.log(`  AB patched ${code.match(/CRAWL/g)?.length}`);
+    }
+  }
   const samples = new Map(AB.map((id) => [id, []]));
   // Each version keeps a cache of its own, so a restart finds what its last start left.
   for (let round = metric === 'dev-warm' ? -1 : 0; round < WARMUP + RUNS; round++) {
@@ -590,6 +603,7 @@ async function abDevSeries(app, tool, metric) {
       if (metric !== 'dev-cold') abCache(tool, app, id, true);
       console.log(`  AB ${app.id} ${id} ${metric} #${round}: ${sample ? `${fmt(sample.fcp)} rendered ${fmt(sample.rendered)} ${mb(sample.memory.settled)}, idle at ${fmt(sample.checked.at)} cpu ${fmt(sample.checked.cpu)} ${mb(sample.checked.rss)}` : ''} ${errors.join(' ').slice(0, 1500)}`);
       if (sample) console.log(`  AB   ${sample.timeline} ${sample.reloads.length} reload lines`);
+      if (sample) for (const line of sample.deps) console.log(`  AB     ${line}`);
       if (round >= WARMUP && sample && !errors.length) samples.get(id).push(sample);
     }
   }

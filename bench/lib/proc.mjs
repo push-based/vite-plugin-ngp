@@ -61,7 +61,7 @@ export function start({cmd, args, env = {}}, cwd) {
       waiters.add(w);
     });
   };
-  return {child, lines, exited, waitForLine, output: () => lines.join('\n')};
+  return {stamped, child, lines, exited, waitForLine, output: () => lines.join('\n')};
 }
 
 /** Stops a process started with start(), and everything it spawned. */
