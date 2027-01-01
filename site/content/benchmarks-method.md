@@ -101,7 +101,7 @@ Three things differ from what a developer would run:
 | Metric | From | To |
 |---|---|---|
 | Dev server, cold start | spawning the dev server, with every cache the tool keeps deleted | the first contentful paint of the rendered app in headless Chrome |
-| Dev server, restart | the same, keeping the caches the previous start wrote | the same |
+| Dev server, restart | the same, keeping the caches the previous start wrote, which stayed up for 15 seconds after its page had settled | the same |
 | Template edit | writing an external template of the first page | the new element in the DOM, and whether the page reloaded to get it |
 | `.ts` edit | changing a string in a component class of the first page, on the three apps that render one | the new text in the DOM |
 | Type error | writing a type error into a template of the first page | the dev server's terminal naming it |
