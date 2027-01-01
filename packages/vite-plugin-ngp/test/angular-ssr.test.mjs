@@ -238,6 +238,37 @@ async function editedOnServer(server, file, edit) {
   assert.notEqual(mod.lastHMRTimestamp, since, 'the edit is handled');
 }
 
+/** Counts how often server.ts runs, as `globalThis[name]`. */
+async function countRuns(root, name, code = '') {
+  const file = path.join(root, 'src/server.ts');
+  await fs.writeFile(file, `${await fs.readFile(file, 'utf8')}\n(globalThis as any).${name} = ((globalThis as any).${name} ?? 0) + 1;\n${code}\n`);
+  return file;
+}
+
+test('an edit to a page leaves the modules that do not import it running', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-partial');
+  await withLazyRoutes(root);
+  const serverFile = await countRuns(root, 'partialRuns');
+  const {server, base} = await devServer(root);
+  try {
+    assert.equal((await page(base, '/user/1')).text, 'user 1');
+    await replaceIn(path.join(root, 'src/app/user.ts'), '>user {{', '>person {{');
+    await pageSays(base, '/user/1', 'person 1');
+    assert.equal((await page(base, '/about')).text, 'about');
+    assert.equal(globalThis.partialRuns, 1, "the app's server keeps running");
+
+    await replaceIn(serverFile, 'partialRuns ?? 0) + 1', 'partialRuns ?? 0) + 10');
+    for (let i = 0; i < 60 && globalThis.partialRuns === 1; i++) {
+      await delay(50);
+      await page(base, '/user/1');
+    }
+    assert.equal(globalThis.partialRuns, 11, 'an edit to the server itself runs it again');
+    assert.equal((await page(base, '/user/1')).text, 'person 1');
+  } finally {
+    await server.close();
+  }
+});
+
 test('a page shows an edit that was transformed before the page asked', async () => {
   const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-ahead-edit');
   await withLazyRoutes(root);
@@ -304,6 +335,41 @@ test('a page renders with a plugin that invalidates a module whenever it is tran
   try {
     assert.equal((await page(base, '/')).text, 'home');
     assert.ok(times < 20, `transformed ${times} times`);
+  } finally {
+    await server.close();
+  }
+});
+
+test('an edit is handled by Vite when the app listens for reloads on the server', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-hot');
+  await withLazyRoutes(root);
+  await countRuns(
+    root,
+    'hotRuns',
+    `(import.meta as any).hot?.on('vite:beforeFullReload', () => { (globalThis as any).hotReloads = ((globalThis as any).hotReloads ?? 0) + 1; });`,
+  );
+  const {server, base} = await devServer(root);
+  try {
+    assert.equal((await page(base, '/user/1')).text, 'user 1');
+    await replaceIn(path.join(root, 'src/app/user.ts'), '>user {{', '>person {{');
+    await pageSays(base, '/user/1', 'person 1');
+    assert.equal(globalThis.hotReloads, 1);
+    assert.equal(globalThis.hotRuns, 2);
+  } finally {
+    await server.close();
+  }
+});
+
+test('any edit runs a server again that failed to start', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-failed');
+  await withLazyRoutes(root);
+  await countRuns(root, 'failedRuns', `if (!(globalThis as any).databaseIsUp) { throw new Error('no database'); }`);
+  const {server, base} = await devServer(root);
+  try {
+    assert.equal((await page(base, '/user/1')).status, 500);
+    globalThis.databaseIsUp = true;
+    await replaceIn(path.join(root, 'src/app/app.routes.ts'), '>about<', '>about, edited<');
+    await pageSays(base, '/about', 'about, edited');
   } finally {
     await server.close();
   }
