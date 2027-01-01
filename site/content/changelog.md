@@ -16,6 +16,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 1 January 2027
 
+### Dev server
+
+- **A cold start compiles your first page on a thread of its own.** With an empty cache, Angular's compiler and the linker for your libraries used to run on the thread that also answers the browser. On GitHub runners with 4 cores, five open-source apps paint 8 to 13% sooner, and [bitwarden](benchmarks-bitwarden)'s log-in page is there in 15.9 s instead of 17.3, though the spinner before it comes 0.4 s later. A machine with 8 cores or more starts two threads. It costs 30 to 230 MB until the page is there. [What it saves](how-it-works#the-first-page-compiles-on-a-thread)
+
 ### Fixes
 
 - The dev server's page ends up with your last save when saves and requests overlap. Seven cases went wrong, most of them until you reloaded or saved again:
