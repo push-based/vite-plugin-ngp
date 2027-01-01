@@ -14,6 +14,7 @@ import * as path from 'node:path';
 import {isCSSRequest, searchForWorkspaceRoot, type Connect, type DevEnvironment, type EnvironmentModuleNode, type Plugin, type ViteDevServer} from 'vite';
 import {isBundledDev} from './bundled-dev.js';
 import type {OutputCache} from './output-cache.js';
+import {setupOf} from './setup.js';
 import type {ServerActivity} from './type-check.js';
 
 /** One stylesheet as the browser got it. A `<link>` asks for CSS and an `import` for a module. */
@@ -29,8 +30,6 @@ interface KeptStylesheet {
 export interface KeptPageStylesOptions {
   cache(): OutputCache | null;
   activity: ServerActivity;
-  /** What the stylesheets follow from that isn't one of their files. */
-  identity(): string;
 }
 
 /** How long the page has to be quiet before Vite compiles what was served. */
@@ -97,17 +96,25 @@ export function keptPageStyles(options: KeptPageStylesOptions): Plugin {
   /** Has Vite compile what was served, and the page take what differs. */
   async function check(): Promise<void> {
     const before = await kept;
+    let hasFailed = false;
     for (const url of served) {
       if (closed) {
         return;
       }
-      // An error shows when the page next asks for it, as it would have without this.
-      const result = await environment.transformRequest(url).catch(() => null);
+      const result = await environment.transformRequest(url).catch(() => undefined);
+      if (result === undefined) {
+        hasFailed = true;
+        before.delete(url);
+      }
       const module = await environment.moduleGraph.getModuleByUrl(url);
       // With a timestamp, Vite has told the page already.
       if (result && module && !module.lastHMRTimestamp && result.code !== before.get(url)!.content) {
         await environment.reloadModule(module);
       }
+    }
+    if (hasFailed && !closed) {
+      // The page asks for it again, and shows the error as it would have without this.
+      environment.hot.send({type: 'full-reload'});
     }
   }
 
@@ -209,7 +216,7 @@ export function keptPageStyles(options: KeptPageStylesOptions): Plugin {
       }
       isOn = true;
       environment = server.environments.client;
-      key = cache.key(['page-styles', options.identity()]);
+      key = cache.key(['page-styles', setupOf(server.config)]);
       kept = read().catch(() => new Map());
       server.httpServer?.once('close', () => {
         closed = true;

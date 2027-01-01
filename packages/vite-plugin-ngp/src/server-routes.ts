@@ -56,10 +56,11 @@ export class ServerRoutes {
     private readonly activity: ServerActivity,
     /** Loads the open pages again. */
     private readonly reload: () => void,
-    mainServer: string,
+    /** What the routes follow from that isn't one of their files. */
+    identity: unknown,
     private readonly quietMs = QUIET_MS,
   ) {
-    this.key = cache && cache.key(['angular ssr routes', mainServer]);
+    this.key = cache && cache.key(['angular ssr routes', identity]);
     this.left = this.key ? cache!.get<KeptRoutes>(this.key) : null;
   }
 
@@ -156,7 +157,9 @@ export class ServerRoutes {
   }
 
   private listFiles(): Set<string> {
-    const files = this.filesThatRan().filter((file) => !this.pageFiles.has(file) && fs.existsSync(file));
+    // Angular resolves them against the page's <base>.
+    const index = path.join(this.environment().config.root, 'index.html');
+    const files = [index, ...this.filesThatRan().filter((file) => !this.pageFiles.has(file))].filter((file) => fs.existsSync(file));
     return (this.files = new Set(files));
   }
 
