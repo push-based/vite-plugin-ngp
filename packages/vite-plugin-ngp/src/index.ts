@@ -57,6 +57,8 @@ import {canShareAnalyzer} from './shared-analyzer.js';
 import {StartThreads} from './start-threads.js';
 import {KeptProgram} from './kept-program.js';
 import {cacheScope, OutputCache, stableJson, toolchainId} from './output-cache.js';
+import {PluginEdits} from './plugin-edits.js';
+import {readProgram, type ReadingProgram} from './program-files.js';
 import {polyfillImports, polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
 import {vitestSetupPlugin} from './vitest-setup.js';
 import {Tsconfig} from './tsconfig.js';
@@ -873,11 +875,20 @@ function compilerPlugin(
         const css = JSON.stringify(config.css?.preprocessorOptions, (_key, value: unknown) => (typeof value === 'function' ? String(value) : value));
         return output.key([toolchainId(rest.toolchainDir), engine, rest, [...fileReplacements], stableJson(withoutLocation(ngOptions)), typeCheck, Boolean(preprocess), inlineStyleLanguage, css]);
       },
-      replaced: () => Promise.all([...fileReplacements].map(async ([filePath, replacement]) => ({filePath, content: await fs.promises.readFile(replacement, 'utf8')}))),
+      replaced: replacedContents,
       blockPath: (file) => getChecker().blockPath(file),
       preprocessInlineStyle: preprocess ?? null,
     });
   }
+  /** The program once more, for a build whose modules another plugin changed. */
+  async function readEdited(): Promise<ReadingProgram | null> {
+    const {toolchainDir, analyzerTsconfig} = await compilerOptions('server', {});
+    return readProgram(nativeBindingPath(toolchainDir), analyzerTsconfig, programRecord(analyzerTsconfig));
+  }
+
+  const replacedContents = () =>
+    Promise.all([...replacements.byFile].map(async ([filePath, replacement]) => ({filePath, content: await fs.promises.readFile(replacement, 'utf8')})));
+
 
   /** The file where the engine keeps what it read of a program. */
   const programRecord = (analyzerTsconfig: string) => path.join(config.cacheDir, 'vite-plugin-ngp', `${path.basename(analyzerTsconfig, '.json')}.program`);
@@ -1498,8 +1509,11 @@ function compilerPlugin(
       }
       if (compilesAhead()) {
         // Rolldown applies a filter before it calls JavaScript. No edit can come in during the
-        // build, and the analyzer reads the files itself, so it needs no other module.
-        transformed.code = ANGULAR_CODE;
+        // build, and the analyzer reads the files itself, so it needs no other module. Unless a plugin
+        // may have changed it: a component can have its template from any module.
+        if (!isChangedBefore(config.plugins)) {
+          transformed.code = ANGULAR_CODE;
+        }
         loaded.id.include = [TYPE_CHECK_CLIENT];
       }
     },
@@ -1659,7 +1673,7 @@ function compilerPlugin(
       if (shared) {
         shared.program = program;
       }
-      builds.set(consumer, new BuildCompiler(program, () => openCompiler('server', {cache: cache ?? undefined}), isStarting));
+      builds.set(consumer, new BuildCompiler(program, () => openCompiler('server', {cache: cache ?? undefined}), isStarting, new PluginEdits(readEdited, replacedContents)));
     },
 
     // The type-check starts once every module is transformed, and runs while Rolldown renders and
@@ -2307,6 +2321,12 @@ function resolveTsconfig(root: string, configured: string | undefined, testing: 
     ? [configured]
     : [...(testing ? ['tsconfig.spec.json'] : []), 'tsconfig.app.json', 'tsconfig.json'];
   for (const candidate of candidates) {
+/** Whether one of the app's plugins gets to change a module before the compiler has it. */
+function isChangedBefore(plugins: readonly Plugin[]): boolean {
+  const before = plugins.slice(0, plugins.findIndex(({name}) => name === 'vite-plugin-ngp'));
+  return before.some(({name, load, transform}) => (load || transform) && !/^vite(?::|-plugin-ngp:)/.test(name));
+}
+
     const file = path.resolve(root, candidate);
     if (fs.existsSync(file)) {
       return file;

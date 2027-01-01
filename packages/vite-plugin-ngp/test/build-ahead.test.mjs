@@ -77,6 +77,24 @@ test('a module another plugin changed is compiled as changed, and so is its type
   await build(root, {}, {extra: [rewrite((code, name) => (name === 'app.ts' ? source : null))]});
 });
 
+test('a component has its template from a module as another plugin changed it', {skip}, async () => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-constant');
+  // The module comes first, and the component after it.
+  await fs.appendFile(path.join(root, 'src/environments/environment.ts'), `\nexport const load = () => import('../banner');\n`);
+  await fs.writeFile(path.join(root, 'src/main.ts'), `import {environment, load} from './environments/environment';\nvoid load().then(({Banner}) => console.log(environment, Banner));\n`);
+  await build(root, {}, {extra: [rewrite((code, name) => (name === 'environment.ts' ? code.replace('development banner', 'rewritten banner') : null))]});
+  const code = await bundle(root);
+  assert.match(code, /rewritten banner/);
+  assert.doesNotMatch(code, /development banner/);
+});
+
+test('a change that no component has anything from leaves the others as the program has them', {skip}, async (t) => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-no-effect');
+  const counts = countCompiles(t);
+  await build(root, {}, {extra: [rewrite((code, name) => (name === 'environment.ts' ? `${code}\n// changed` : null))]});
+  assert.deepEqual(counts.asked, {'environment.ts': 1});
+});
+
 test('a type error in a template fails the build, and nothing is written', {skip}, async () => {
   const root = await copyFixture('ng-build-app', 'build-ahead-type-error');
   const app = path.join(root, 'src/app.ts');
@@ -121,7 +139,8 @@ test('modules are handed out once the compiler is closed, and forgotten once eve
   assert.deepEqual(events.sort(), ['closed', 'compiled /a.ts', 'compiled /b.ts', 'compiled /c.ts']);
 
   const never = () => assert.fail('no other compiler is needed');
-  const [browser, server] = [new BuildCompiler(program, never), new BuildCompiler(program, never)];
+  const edits = {affect: async () => false};
+  const [browser, server] = [true, false].map((isFirst) => new BuildCompiler(program, never, isFirst, edits));
   assert.equal((await browser.transform('/a.ts', 'code of /a.ts')).code, 'compiled /a.ts');
   assert.equal((await server.transform('/a.ts', 'code of /a.ts')).code, 'compiled /a.ts');
   assert.equal((await program.compiled('/a.ts')).result, null, 'both have the code');

@@ -2374,3 +2374,15 @@ Ending the check instead would hide type errors from someone who saves every few
 **Checked.** `type-check.test.mjs` pauses the real `tsgo` before and after its process starts, lets it go on and compares what it reports, and closes it while it's paused. A server ended with `kill -9` at that moment took the checker with it, on macOS.
 
 **Revisit when** the checkers can stay open between checks and answer in a fraction of the time, or Windows is measured at a lower priority.
+
+## 184. Ask the engine what another plugin's change means for a build
+
+*1 January 2027. Extends [143](#143-compile-a-builds-program-on-threads-before-vite-asks-for-it).*
+
+**Decision.** When another plugin changed a module before ngp had it, a build on threads asks the engine which of the program's other modules compile to something else for it ([plugin-edits.ts](../packages/vite-plugin-ngp/src/plugin-edits.ts)). Those are compiled again, after the changed one, and the rest stay as they were compiled from disk. With a plugin of the app's in front that loads or transforms modules, every module passes through the transform hook: Rolldown's filter for Angular's code would hide a changed file that only has constants.
+
+**Why.** The program is compiled from the files on disk. A component whose template is a constant in a file that a plugin rewrites got the constant as it is on disk, where a build on one thread has the rewritten one. Compiling every later module again would be right too, and would undo what the threads gain. The closures of [kept-program.ts](../packages/vite-plugin-ngp/src/kept-program.ts) already say what follows from a file's text.
+
+**Cost.** The first such module has the build read the program once more, mostly from the record the last run left. A plugin that changes what every component follows from has all of them compiled twice. A module that Vite asked for before the changed one keeps what the disk says, as on one thread.
+
+**Revisit when** ngp compiles a program from content it's given.
