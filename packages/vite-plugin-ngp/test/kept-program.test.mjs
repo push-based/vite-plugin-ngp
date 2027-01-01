@@ -181,6 +181,45 @@ test('a slot that is commented out is no slot', {skip}, async (t) => {
   await assert.rejects(run(), /NG8011/);
 });
 
+test('a slot in quotes that have a > before it is no slot', {skip}, async (t) => {
+  const {run, write, root} = await app(t, 'quoted');
+  const config = JSON.parse(await fs.readFile(path.join(root, 'tsconfig.json'), 'utf8'));
+  config.angularCompilerOptions = {...config.angularCompilerOptions, extendedDiagnostics: {checks: {controlFlowPreventingContentProjection: 'error'}}};
+  await write('tsconfig.json', JSON.stringify(config));
+  await write('src/card.html', `<p title='> <ng-content select="h2" />'></p><ng-content />`);
+  await run();
+  await write('src/card.html', '<ng-content select="h2" /><ng-content />');
+  await assert.rejects(run(), /NG8011/);
+});
+
+test('a slot that is written with an escape is a slot', {skip}, async (t) => {
+  const {run, write, root} = await app(t, 'escape');
+  const config = JSON.parse(await fs.readFile(path.join(root, 'tsconfig.json'), 'utf8'));
+  config.angularCompilerOptions = {...config.angularCompilerOptions, extendedDiagnostics: {checks: {controlFlowPreventingContentProjection: 'error'}}};
+  await write('tsconfig.json', JSON.stringify(config));
+  const card = (template) => write('src/card.ts', component('Card', {template, body: '@Input() size!: string;'}));
+  await card("'before'");
+  await run();
+  for (const template of [String.raw`'\x3cng-content select="h2" />'`, '`' + String.raw`\u003cng-content select="h2" />` + '`']) {
+    await card(template);
+    await assert.rejects(run(), /NG8011/, template);
+  }
+});
+
+test('a templateUrl that is written with an escape is one', {skip}, async (t) => {
+  const {run, write, root} = await app(t, 'escaped-key');
+  const config = JSON.parse(await fs.readFile(path.join(root, 'tsconfig.json'), 'utf8'));
+  config.angularCompilerOptions = {...config.angularCompilerOptions, extendedDiagnostics: {checks: {controlFlowPreventingContentProjection: 'error'}}};
+  await write('tsconfig.json', JSON.stringify(config));
+  for (const key of [String.raw`templ\u0061teUrl`, String.raw`'templ\x61teUrl'`]) {
+    await write('src/card.ts', APP['src/card.ts'].replace('templateUrl', () => key));
+    await write('src/card.html', '<ng-content />');
+    await run();
+    await write('src/card.html', '<ng-content select="h2" /><ng-content />');
+    await assert.rejects(run(), /NG8011/, key);
+  }
+});
+
 test('a replaced template is read from its replacement', {skip}, async (t) => {
   const {run, write} = await app(t, 'replaced-template');
   const options = {fileReplacements: [{replace: 'src/card.html', with: 'src/card.prod.html'}]};
@@ -315,6 +354,8 @@ test('closures: imports are followed, and import() is not', {skip}, async (t) =>
   assert.deepEqual(await changed('src/b.ts', b('a();', '<p>text</p>')), SAME, 'a template');
   // What others can.
   assert.deepEqual(await changed('src/b.ts', b('a();', '<p>text</p><ng-content select="a" />')), ALL, 'a slot');
+  assert.deepEqual(await changed('src/b.ts', b('a();', '<!-- <ng-content select="a" /> -->')), ALL, 'a slot in a comment');
+  assert.deepEqual(await changed('src/b.ts', b('a();', '<!-- --><ng-content select="a" />')), ALL, 'the same tags, and another slot');
   assert.deepEqual(await changed('src/b.ts', b('return a;')), ALL, 'a return the compiler can evaluate');
   assert.deepEqual(await changed('src/b.ts', b('return a + a;')), ALL);
   assert.deepEqual(await changed('src/b.ts', b('a();')), ALL);

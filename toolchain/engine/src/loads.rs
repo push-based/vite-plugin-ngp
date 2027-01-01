@@ -74,7 +74,7 @@ impl Loads {
             let semantic = SemanticBuilder::new().build(program).semantic;
             let scoping = semantic.scoping();
             let mut injected = Injected { scoping, symbols: Vec::new() };
-            if has(text, "constructor") {
+            if has(text, "constructor") || has(text, "\\") {
                 injected.visit_program(program);
             }
             for (module, name) in names {

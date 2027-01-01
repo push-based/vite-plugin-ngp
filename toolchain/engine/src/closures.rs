@@ -6,7 +6,7 @@
 //! - its path and text, and the path and outline (outline.rs) of every file it reaches by imports,
 //!   re-exports and import types, with where each of them led. Not by `import()`: nothing the compiler reads comes through one,
 //!   and in an app with lazy routes they'd tie every file to all others.
-//! - the `<ng-content>` tags in the templates of all these files. The compiler reads nothing else
+//! - the `<ng-content>` slots in the templates of all these files. The compiler reads nothing else
 //!   from the template of a component that another one uses.
 //! - for a file with a class that an NgModule may declare, every file that names NgModule and reaches
 //!   it, with their closures: the module says what the class's template can use.
@@ -22,6 +22,7 @@ use siphasher::sip128::{Hasher128, SipHasher13};
 use std::hash::Hasher;
 
 use crate::record::Stamp;
+use crate::slots::slots;
 
 /// There's something the closure can't tell, such as a `templateUrl` that isn't a plain string.
 pub const UNKNOWN: u128 = 0;
@@ -318,25 +319,6 @@ pub fn read_slots(template: &Path) -> Option<u128> {
 
 fn hash_of_slots(template: &str) -> u128 {
     hash(slots(template).join("\0").as_bytes())
-}
-
-/// From each `<ng-content` to the `>` that ends the tag, which one in quotes doesn't.
-pub fn slots(template: &str) -> Vec<&str> {
-    let starts = template.match_indices("<ng-content").map(|(at, _)| at);
-    let tag = |at: usize| {
-        let mut quote = None;
-        let end = template[at..].bytes().position(|byte| {
-            match (quote, byte) {
-                (None, b'>') => return true,
-                (None, b'"' | b'\'') => quote = Some(byte),
-                (Some(open), _) if open == byte => quote = None,
-                _ => {}
-            }
-            false
-        });
-        &template[at..end.map_or(template.len(), |end| at + end + 1)]
-    };
-    starts.map(tag).collect()
 }
 
 /// `answer` to each of `questions`, from several threads.
