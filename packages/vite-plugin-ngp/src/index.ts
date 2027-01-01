@@ -1551,7 +1551,7 @@ function compilerPlugin(
         }
         fetchInvalidated(server.environments.ssr);
         if (angularSsr) {
-          server.middlewares.use(angularSsrDevMiddleware(server, angularSsr));
+          server.middlewares.use(angularSsrDevMiddleware(server, angularSsr, cache, activity));
           return;
         }
         server.middlewares.use(async (req, res, next) => {
