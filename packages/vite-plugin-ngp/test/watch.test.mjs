@@ -187,8 +187,9 @@ test('a build finds the type errors of a file that was added since the first one
   const added = (input) => `import {Component} from '@angular/core';\n@Component({selector: 'app-added', template: '{{ ${input} }}'})\nexport class Added { name = 'added 1'; }\n`;
   await fs.writeFile(path.join(root, 'src/added.ts'), added('nome'));
   const app = FILES['app.ts'].replace('[Child]', '[Child, Added]').replace(`\n@Component`, `\nimport {Added} from './added';\n@Component`);
-  await fs.writeFile(path.join(root, 'src/app.html'), '<app-added /><app-child />\n');
-  await fail('app.ts', app, /nome/);
+  // The class first: a build may start between the two, and the template alone fails on `app-added`.
+  await fs.writeFile(path.join(root, 'src/app.ts'), app);
+  await fail('app.html', '<app-added /><app-child />\n', /nome/);
   await edit('added.ts', added('name'), /added 1/);
   // An error in the template's types alone, in a module nothing was compiled for again.
   await fail('child.ts', FILES['child.ts'].replace('export class Child {}', 'export class Child { n: number = "text"; }'), /TS2322/);
