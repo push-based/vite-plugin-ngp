@@ -2,6 +2,7 @@ import {statSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {readConfiguration} from '@angular/compiler-cli';
+import {contentSlots} from './content-slots.js';
 import {hmrCandidates} from './hmr-candidates.js';
 import {
   FileUpdateType,
@@ -655,7 +656,7 @@ export class NgpCompiler {
     return this.cache.key([this.cacheIdentity, file, code, resources, await this.slotsUsedBy(metadata), stableJson(metadata)]);
   }
 
-  /** The `<ng-content>` tags of the app's components that a template in `metadata` may use. */
+  /** The slots of the app's components that a template in `metadata` may use: see content-slots.ts. */
   private async slotsUsedBy(metadata: FileMetadata): Promise<string[]> {
     const used = new Set<string>();
     for (const {component} of metadata?.classes ?? []) {
@@ -678,14 +679,14 @@ export class NgpCompiler {
     return Promise.all([...used].sort().map(async (file) => `${file}\0${await this.slotsOf(file)}`));
   }
 
-  /** The `<ng-content>` tags in the templates of `file`'s components. Each file is read once. */
+  /** The slots in the templates of `file`'s components. Each file is read once. */
   private slotsOf(file: string): Promise<string> {
     let slots = this.slots.get(file);
     if (!slots) {
       slots = (async () => {
         const metadata = await this.analyzer.getMetadataForFile(file);
         const templates = await Promise.all((metadata?.classes ?? []).map(({component}) => (component ? this.templateOf(component) : '')));
-        return JSON.stringify(templates.map((template) => template.match(NG_CONTENT) ?? []));
+        return JSON.stringify(templates.map(contentSlots));
       })();
       this.slots.set(file, slots);
     }
@@ -1072,9 +1073,6 @@ async function analyzeAhead(analyzer: Analyzer): Promise<number> {
   }
   return files;
 }
-
-/** An `<ng-content>` tag, whose attributes may have a `>` in quotes. */
-const NG_CONTENT = /<ng-content\b(?:"[^"]*"|'[^']*'|[^'">])*>/g;
 
 function isUndeclared(metadata: FileMetadata): boolean {
   return metadata?.classes.some(({component}) => component?.standalone === false && !component.declaringNgModule) ?? false;
