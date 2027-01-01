@@ -7,7 +7,7 @@ This measures vite-plugin-ngp against the three other ways to run Angular on Vit
 | Metric | From | To |
 |---|---|---|
 | Dev server, cold start | spawning the dev server, with every cache deleted | the first contentful paint of the rendered app in headless Chrome |
-| Dev server, restart | the same, keeping the caches the previous start wrote | the same |
+| Dev server, restart | the same, keeping the caches the previous start wrote. That one stays up for 15 seconds after its page has settled: a dev server writes them when nobody is waiting for it | the same |
 | Template edit | writing an external template | the new element in the DOM, and whether the page reloaded to get it |
 | `.ts` edit | changing a signal's initial value in a page component | the new text in the DOM (every tool reloads the page for this) |
 | Production build | spawning the build, with caches deleted | the process exiting |
