@@ -600,6 +600,8 @@ function compilerPlugin(
    * same save can wait for the answer.
    */
   const tsEdits = new Map<string, TsEdit>();
+  /** The files whose edit reloads the page, until it does. */
+  const edited = new Map<string, DevEnvironment>();
   /** When Vite read each module, by environment and id, from load until its transform. */
   const readAt = new Map<string, number>();
   /** What the templates of each `.ts` file read on the page, since the browser loaded it at `at`. */
@@ -1074,23 +1076,6 @@ function compilerPlugin(
     }
   }
 
-  /**
-   * Has Vite transform an edited file while the page is still on its way to reload. Most of what the
-   * page asks for hasn't changed. It asks for this file near the end, through everything that leads
-   * to it, and what the file imports waits for the answer.
-   */
-  async function compileAhead(environment: DevEnvironment, file: string, timestamp: number): Promise<void> {
-    const mod = environment.moduleGraph.getModuleById(file);
-    // Vite takes what's made before it has invalidated the module for outdated. That's once every
-    // environment's hotUpdate is done, and not at all when another plugin handled the edit.
-    for (let wait = 0; mod && wait < 10; wait++) {
-      if (mod.lastHMRTimestamp >= timestamp) {
-        return environment.warmupRequest(mod.url);
-      }
-      await new Promise((resolve) => setTimeout(resolve, wait));
-    }
-  }
-
   /** The modules this plugin transforms, and those it wants to know the read time of. */
   const transformed: {id: {include: RegExp; exclude: RegExp[]}; code?: RegExp} = {
     id: {include: TS_MODULE, exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]},
@@ -1450,6 +1435,17 @@ function compilerPlugin(
       },
     },
     transformIndexHtml() {
+      // A page that reloads after an edit asks for the edited file near the end, through everything
+      // that leads to it, and what the file imports waits for the answer. Most of the rest hasn't
+      // changed, so there's time to compile it. Not sooner: `loads` takes a file that's compiled for
+      // one the page has. Once the page itself is out, since this takes the same thread.
+      for (const [file, environment] of edited) {
+        const mod = environment.moduleGraph.getModuleById(file);
+        if (mod) {
+          setImmediate(() => void environment.warmupRequest(mod.url));
+        }
+      }
+      edited.clear();
       if (typeCheckOverlay) {
         // Vite adds `base` only to the URLs already in the page, not to a tag a plugin returns. And
         // a page on another origin than the dev server, which `server.origin` says there may be,
@@ -1684,7 +1680,7 @@ function compilerPlugin(
           // For a .ts file, no modules means handled.
           return stylesheets;
         }
-        void compileAhead(this.environment, file, timestamp);
+        edited.set(file, this.environment);
       }
 
       const affected = TS_MODULE.test(file) && !repeat ? await ngp.affected(file, stale) : stale;
