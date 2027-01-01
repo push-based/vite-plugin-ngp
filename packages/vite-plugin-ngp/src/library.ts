@@ -22,7 +22,7 @@ import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
 import {writeLibraryTsconfig} from './entry-tsconfig.js';
 import type {NgpPluginOptions} from './index.js';
 import {assetFiles, bundleFiles, packageFiles, readLibrary, type Library} from './library-package.js';
-import {bundleDeclarations, declarationPath, emitDeclarations, loadDeclarationBundlers} from './library-types.js';
+import {bundleDeclarations, declarationPath, emitDeclarations, loadDeclarationBundlers, type ParsedFiles} from './library-types.js';
 import {resolveToolchain} from './ngp-api.js';
 import {inlineStylePreprocessor, INLINE_STYLE_LANGUAGES} from './styles.js';
 import {seeTroubleshooting} from './troubleshooting.js';
@@ -69,6 +69,8 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
   let check: Promise<TypeCheckResult> | null = null;
   /** What `emitDeclarations` resolved to for the bundle being written. */
   let declarations: Map<string, string> | null = null;
+  /** What `vite build --watch` keeps for the next declarations. */
+  const parsed: ParsedFiles = new Map();
   /** ngp's output for each module of the bundle, as TypeScript, or null where it changed nothing. */
   const compiled = new Map<string, string | null>();
   /** The library's entry points by the name they're imported under, for `paths`. */
@@ -284,6 +286,7 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
           this.addWatchFile(file);
           return (await ngp.transform(file, code))?.code ?? null;
         },
+        parsed: config.build.watch ? parsed : undefined,
       });
     },
 
