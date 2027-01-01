@@ -2,6 +2,7 @@ import {spawn, type ChildProcess} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import type {ViteDevServer} from 'vite';
@@ -133,18 +134,33 @@ export class TypeChecker {
     this.resume();
   }
 
-  /** Has a running checker use no processor until `resume`, and one that starts meanwhile wait. Windows has no such signal. */
+  /** Has a running checker use no processor until `resume`, and one that starts meanwhile wait. */
   pause(): void {
-    this.isPaused = process.platform !== 'win32';
-    if (this.isPaused) {
-      this.child?.kill('SIGSTOP');
-    }
+    this.isPaused = true;
+    this.hold();
   }
 
   resume(): void {
     if (this.isPaused) {
       this.isPaused = false;
-      this.child?.kill('SIGCONT');
+      this.hold();
+    }
+  }
+
+  /**
+   * Windows can't stop a process. At the lowest priority it gets what no other wants, and that's
+   * nothing while an edit keeps the processor busy.
+   */
+  private hold(): void {
+    if (process.platform !== 'win32') {
+      this.child?.kill(this.isPaused ? 'SIGSTOP' : 'SIGCONT');
+    } else if (this.child?.pid !== undefined) {
+      const {PRIORITY_LOW, PRIORITY_NORMAL} = os.constants.priority;
+      try {
+        os.setPriority(this.child.pid, this.isPaused ? PRIORITY_LOW : PRIORITY_NORMAL);
+      } catch {
+        // It's done.
+      }
     }
   }
 
@@ -154,7 +170,7 @@ export class TypeChecker {
       const child = spawn(command, [...args, '-p', this.configFile, '--pretty', 'false'], {cwd: this.options.cwd});
       this.child = child;
       if (this.isPaused) {
-        child.kill('SIGSTOP');
+        this.hold();
       }
       let text = '';
       child.stdout.on('data', (chunk) => (text += chunk));

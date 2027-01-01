@@ -30,7 +30,7 @@ import {blankHmrInitializers} from './static-defer.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {Tsconfig} from './tsconfig.js';
 import type {ServerActivity} from './type-check.js';
-import {vitePath, withWindowsPaths} from './windows-paths.js';
+import {enginePaths, vitePath, withWindowsPaths} from './windows-paths.js';
 
 /**
  * Compiler options that only say where a project's tsconfig is and where `tsc` would write. They
@@ -351,7 +351,7 @@ export class NgpCompiler {
     // Before anything else: the engine reads it while Node loads Angular's compiler.
     const program =
       options.program ??
-      (options.programRecord && options.engine === 'native' && process.platform !== 'win32'
+      (options.programRecord && options.engine === 'native'
         ? // Only what `KeptSession` is made for asks for the closures.
           readProgram(nativeBindingPath(options.toolchainDir), options.analyzerTsconfig, options.programRecord, {
             needsClosures: Boolean(options.cache && options.activity && !options.library),
@@ -396,12 +396,8 @@ export class NgpCompiler {
     ]);
     threads?.configure(ngOptions);
     // On Windows the engine and Vite spell a file's path differently: see windows-paths.ts.
-    const analyzer =
-      process.platform === 'win32'
-        ? withWindowsPaths(engineAnalyzer)
-        : program
-          ? analyzeWhatsAsked(engineAnalyzer, program, ngOptions)
-          : engineAnalyzer;
+    const spelled = process.platform === 'win32' && !opened ? withWindowsPaths(engineAnalyzer, enginePaths(binding.nativeBinding)) : engineAnalyzer;
+    const analyzer = program ? analyzeWhatsAsked(spelled, program, ngOptions) : spelled;
     const rootDir = options.rootDir ?? path.dirname(options.tsconfig);
     // No tsconfigPath: with one, ngp rewrites .ngdiag.json after every chunk.
     const library = options.library;

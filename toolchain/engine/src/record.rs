@@ -49,7 +49,7 @@ const MAGIC: &[u8] = b"ngp-program-6\n";
 pub const NONE: u32 = u32::MAX;
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct Stamp([u64; 4]);
+pub struct Stamp(/** The inode, the length, and when it was last modified and changed. */ [u64; 4]);
 
 impl Stamp {
     /// For what has none that can be kept. No file has it.
@@ -60,17 +60,17 @@ impl Stamp {
     }
 
     pub fn of(path: &Path) -> Option<Self> {
-        let metadata = std::fs::metadata(path).ok()?;
-        let nanos = |time: SystemTime| time.duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos() as u64);
-        let modified = nanos(metadata.modified().ok()?);
-        #[cfg(unix)]
-        let (inode, changed) = {
+        #[cfg(windows)]
+        let stamp = crate::windows::stamp(path)?;
+        #[cfg(not(windows))]
+        let stamp = {
             use std::os::unix::fs::MetadataExt;
-            (metadata.ino(), (metadata.ctime() as u64).wrapping_mul(1_000_000_000).wrapping_add(metadata.ctime_nsec() as u64))
+            let metadata = std::fs::metadata(path).ok()?;
+            let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos() as u64);
+            let changed = (metadata.ctime() as u64).wrapping_mul(1_000_000_000).wrapping_add(metadata.ctime_nsec() as u64);
+            [metadata.ino(), metadata.len(), modified, changed]
         };
-        #[cfg(not(unix))]
-        let (inode, changed) = (0, metadata.created().map_or(0, nanos));
-        Some(Self([inode, metadata.len(), modified, changed]))
+        Some(Self(stamp))
     }
 
     /// Whether a change after `now` is sure to give another stamp.
