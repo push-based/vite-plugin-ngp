@@ -29,6 +29,7 @@
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
+import {createRequire} from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -514,7 +515,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['urls', 'later'];
+const AB = ['urls', 'now', 'native'];
 const REPO = path.join(import.meta.dirname, '..');
 const ENGINE = path.join(REPO, 'toolchain/out/engines/native/ng_analyze.node');
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
@@ -528,6 +529,7 @@ function abPrepare() {
     fs.renameSync(path.join(PLUGIN, 'dist'), path.join(PLUGIN, `dist-${id}`));
     fs.rmSync(path.join(REPO, 'toolchain/engine/src'), {recursive: true});
     fs.cpSync(path.join(import.meta.dirname, 'ab', id, 'engine/src'), path.join(REPO, 'toolchain/engine/src'), {recursive: true});
+    fs.cpSync(path.join(import.meta.dirname, 'ab', id, 'engine/Cargo.toml'), path.join(REPO, 'toolchain/engine/Cargo.toml'));
     execFileSync('bash', ['build-engines.sh', 'native'], {cwd: path.join(REPO, 'toolchain'), stdio: 'inherit'});
     fs.cpSync(ENGINE, path.join(PLUGIN, `engine-${id}.node`));
   }
@@ -546,7 +548,7 @@ async function abSeries(app, tool) {
   for (let round = 0; round < WARMUP + RUNS; round++) {
     for (let i = 0; i < AB.length; i++) {
       const id = AB[(i + round) % AB.length];
-      abUse(id);
+      abUse(id, app);
       rmCaches(tool, app);
       const template = path.join(app.dir, app.template);
       const original = fs.readFileSync(template, 'utf8');
@@ -571,7 +573,28 @@ async function abSeries(app, tool) {
   }
 }
 
-const abUse = (id) => {
+// The version `native` runs the app with sass-embedded, of the release of Sass the app has.
+function abSass(id, app) {
+  const link = path.join(app.dir, 'node_modules/sass-embedded');
+  const own = fs.existsSync(link) && !fs.lstatSync(link).isSymbolicLink();
+  const sass = createRequire(path.join(app.dir, 'package.json'));
+  let version;
+  try { version = sass('sass/package.json').version; } catch { version = '1.105.2'; }
+  if (own) { console.log(`  AB SASS ${app.id} has sass-embedded of its own`); return; }
+  fs.rmSync(link, {force: true});
+  if (id === 'native') {
+    const home = path.join(os.tmpdir(), `native-sass-${version}`);
+    if (!fs.existsSync(home)) {
+      fs.mkdirSync(home);
+      fs.writeFileSync(path.join(home, 'package.json'), '{"private":true}');
+      execFileSync('npm', ['install', '--no-package-lock', `sass-embedded@${version}`], {cwd: home, stdio: 'inherit'});
+    }
+    fs.symlinkSync(path.join(home, 'node_modules/sass-embedded'), link);
+  }
+  console.log(`  AB SASS ${app.id} ${id}: ${version} ${fs.existsSync(link) ? 'native' : 'js'}`);
+}
+const abUse = (id, app) => {
+  abSass(id, app);
   fs.rmSync(path.join(PLUGIN, 'dist'), {recursive: true, force: true});
   fs.cpSync(path.join(PLUGIN, `dist-${id}`), path.join(PLUGIN, 'dist'), {recursive: true});
   fs.rmSync(ENGINE);
@@ -592,7 +615,7 @@ async function abDevSeries(app, tool, metric) {
   for (let round = metric === 'dev-warm' ? -1 : 0; round < WARMUP + RUNS; round++) {
     for (let i = 0; i < AB.length; i++) {
       const id = AB[(i + round + AB.length) % AB.length];
-      abUse(id);
+      abUse(id, app);
       if (metric === 'dev-cold') rmCaches(tool, app);
       else abCache(tool, app, id, false);
       const {sample, errors} = await devStart(app, tool);
@@ -724,11 +747,11 @@ try {
           if (ours) abPrepare();
           // Each has started before, so that they all find a cache of their own. The cold starts left one's.
           for (const id of ours ? AB : []) {
-            abUse(id);
+            abUse(id, app);
             for (let i = 0; i < 2; i++) await devStart(app, ours);
           }
           for (const id of ours ? [...AB, ...AB] : []) {
-            abUse(id);
+            abUse(id, app);
             console.log(`AB edits ${app.id} ${id}`);
             await editSeries(app, ours);
           }
