@@ -7,13 +7,10 @@
 //! looks for a package.json in every folder, and nearly none has one. Anything else goes to the disk.
 //! `clear` forgets everything, when the plugin reports an edit.
 //!
-//! The shared analyzer (shared.rs) has one too, where a missing name does go to the disk: a plugin can
-//! write a file while the build runs, which nobody reports.
-//!
 //! With a record of an earlier run's listings (record.rs), a folder that hasn't changed isn't listed.
 //! For the next record it notes what it asked the disk.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map::Entry, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Result};
 use std::path::{Component, Path, PathBuf};
@@ -24,7 +21,7 @@ use oxc_resolver::FileMetadata;
 use ng_analyze::physical_fs::{DirEntry, NativeFs, PhysicalFs};
 
 use crate::record::{
-    content_answer, list_folder, metadata_answer, path_answer, unknown_content, Ask, Entries, Kind, Listing, Record, Stamp,
+    content_answer, list_folder, metadata_answer, no_answer, path_answer, text_answer, Ask, Entries, Kind, Listing, Record, Stamp,
 };
 
 pub struct Folder {
@@ -85,8 +82,6 @@ pub type Folders = HashMap<PathBuf, Option<Arc<Folder>>>;
 
 #[derive(Default)]
 pub struct CachedFs {
-    /// Whether a listing can say that something isn't there.
-    knows_missing: bool,
     folders: RwLock<Folders>,
     recorded: RwLock<Arc<Record>>,
     /// The disk's answers, while they're noted: from `noting` to `take`, unless `clear` came between.
@@ -98,7 +93,7 @@ pub type Asked = HashMap<(Ask, PathBuf), Vec<u8>>;
 impl CachedFs {
     /// One that notes what it asks the disk from the start: a resolver reads tsconfigs when it's made.
     pub fn noting() -> Self {
-        Self { knows_missing: true, asked: Mutex::new(Some(Asked::new())), ..Self::default() }
+        Self { asked: Mutex::new(Some(Asked::new())), ..Self::default() }
     }
 
     pub fn clear(&self) {
@@ -121,7 +116,14 @@ impl CachedFs {
 
     fn note(&self, ask: Ask, path: &Path, answer: impl FnOnce() -> Vec<u8>) {
         if let Some(asked) = &mut *self.asked.lock().unwrap() {
-            asked.insert((ask, path.to_path_buf()), answer());
+            let answer = answer();
+            match asked.entry((ask, path.to_path_buf())) {
+                Entry::Occupied(before) if *before.get() == answer => {}
+                Entry::Occupied(mut before) => *before.get_mut() = no_answer(),
+                Entry::Vacant(entry) => {
+                    entry.insert(answer);
+                }
+            }
         }
     }
 
@@ -137,13 +139,13 @@ impl CachedFs {
         found
     }
 
-    fn ask_content<T>(&self, path: &Path, read: impl FnOnce() -> Result<T>) -> Result<T> {
+    fn ask_content<T: AsRef<[u8]>>(&self, path: &Path, read: impl FnOnce() -> Result<T>) -> Result<T> {
         let (now, stamp) = (SystemTime::now(), Stamp::of(path));
         let content = read();
-        self.note(Ask::Content, path, || match stamp {
-            Some(stamp) if !stamp.is_settled(now) => unknown_content(),
-            stamp => content_answer(stamp),
-        });
+        match stamp {
+            Some(stamp) if !stamp.is_settled(now) => self.note(Ask::Text, path, || text_answer(&content)),
+            stamp => self.note(Ask::Content, path, || content_answer(stamp)),
+        }
         content
     }
 
@@ -195,7 +197,7 @@ impl CachedFs {
         match folder.kind(name) {
             Some(Kind::Other) => Ok(None),
             Some(kind) => Ok(Some((folder, kind))),
-            None if self.knows_missing && folder.lacks(name) => Err(ErrorKind::NotFound.into()),
+            None if folder.lacks(name) => Err(ErrorKind::NotFound.into()),
             None => Ok(None),
         }
     }
