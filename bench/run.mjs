@@ -162,7 +162,7 @@ async function devStart(app, tool) {
   const url = devUrl(app, tool);
   const t0 = Date.now();
   const command = tool.dev(app, PORT);
-  const proc = start({...command, env: {...command.env, DEBUG: 'vite:deps', DEBUG_COLORS: '0'}}, app.dir);
+  const proc = start({...command, env: {...command.env, DEBUG_COLORS: '0'}}, app.dir);
   const memory = sampleMemory(proc.child.pid);
   try {
     const answeredAt = await waitForHttp(url, proc, 600_000, app.rootTag);
@@ -514,7 +514,7 @@ async function testSeries(app, active, metric) {
 
 // THROWAWAY: two versions of the plugin, in turns on one machine. Each builds from scratch, then
 // with nothing changed, then with one template changed.
-const AB = ['opts', 'first', 'once'];
+const AB = ['text', 'first', 'all'];
 const PLUGIN = path.join(import.meta.dirname, '../packages/vite-plugin-ngp');
 function abPrepare() {
   for (const id of AB) {
@@ -580,20 +580,6 @@ const abCache = (tool, app, id, back) => {
 };
 async function abDevSeries(app, tool, metric) {
   abPrepare();
-  {
-    const vite = tool.dev(app, PORT);
-    const bin = [vite.cmd, ...vite.args].find((arg) => /vite\/bin\/vite\.js$/.test(arg));
-    const chunks = path.join(path.dirname(fs.realpathSync(path.resolve(app.dir, bin))), '../dist/node/chunks');
-    const chunk = fs.readdirSync(chunks).map((name) => path.join(chunks, name)).find((file) => file.endsWith('.js') && fs.readFileSync(file, 'utf8').includes('function setupOnCrawlEnd('));
-    let code = fs.readFileSync(chunk, 'utf8');
-    if (!code.includes('CRAWL')) {
-      code = code
-        .replace('seenIds.add(id);\n\t\t\tregisteredIds.add(id);', 'seenIds.add(id);\n\t\t\tregisteredIds.add(id); if (seenIds.size < 14) console.error("CRAWL asks", id.slice(-60));')
-        .replace('registeredIds.delete(id);\n\t\tcheckIf', 'registeredIds.delete(id); if (registeredIds.size === 0) console.error("CRAWL empty after", id.slice(-60), seenIds.size);\n\t\tcheckIf');
-      fs.writeFileSync(chunk, code);
-      console.log(`  AB patched ${code.match(/CRAWL/g)?.length}`);
-    }
-  }
   const samples = new Map(AB.map((id) => [id, []]));
   // Each version keeps a cache of its own, so a restart finds what its last start left.
   for (let round = metric === 'dev-warm' ? -1 : 0; round < WARMUP + RUNS; round++) {

@@ -52,6 +52,7 @@ import type {LinkHookOptions} from './link-hook.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
 import {canShareAnalyzer} from './shared-analyzer.js';
+import {PageStylesheets, pageStylesheetsPlugin} from './page-stylesheets.js';
 import {StartThreads} from './start-threads.js';
 import {KeptProgram} from './kept-program.js';
 import {cacheScope, OutputCache, stableJson, toolchainId} from './output-cache.js';
@@ -291,6 +292,8 @@ interface CompilerApi extends StylesPluginContext {
   cache(): OutputCache | null;
   /** A dev server's: see start-threads.ts. */
   startThreads: StartThreads;
+  /** A dev server's: see page-stylesheets.ts. */
+  pageStylesheets: PageStylesheets;
   /** Has this environment's build take its modules from the program others use too. */
   shareProgram(shared: SharedProgram): void;
   /** Whether a build's type-check runs while Rolldown renders the chunks. One compiled ahead is done by then. */
@@ -424,6 +427,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   const plugins: Plugin[] = [
     compiler,
     typeCheckReportPlugin(compiler.api),
+    pageStylesheetsPlugin(compiler.api.pageStylesheets),
     ...(options.fileReplacements?.length ? [fileReplacementsPlugin(options.fileReplacements, replacements)] : []),
     // Measures component stylesheets before the styles plugin scopes them.
     ...(options.budgets?.length ? [budgetsPlugin(options.budgets, compiler.api)] : []),
@@ -581,6 +585,7 @@ function compilerPlugin(
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
   /** Started by the browser's compiler, and only if nothing is kept from an earlier server. */
   const startThreads = new StartThreads();
+  const pageStylesheets = new PageStylesheets();
   let typeCheckOverlay = false;
   let buildCheck: Promise<TypeCheckResult | null> | null = null;
   /**
@@ -935,7 +940,7 @@ function compilerPlugin(
     // middleware, past every plugin's transform, so they get their URLs here.
     const urlFor = devStylesheetUrl(config, 'client');
     for (const update of updates) {
-      const js = await transformWithOxc(rewriteToUrls(update.code, urlFor).code, `${tsFile}.hmr.ts`, {lang: 'ts'});
+      const js = await transformWithOxc(rewriteToUrls(update.code, '', urlFor).code, `${tsFile}.hmr.ts`, {lang: 'ts'});
       componentUpdates.set(decodeURIComponent(update.id), js.code);
     }
     spans?.lap('transform');
@@ -1078,6 +1083,7 @@ function compilerPlugin(
   const transformed: {id: {include: RegExp; exclude: RegExp[]}; code?: RegExp} = {
     id: {include: TS_MODULE, exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]},
   };
+  const linkStyles = () => config.command === 'serve' && !testing;
   const loaded = {id: {include: [TYPE_CHECK_CLIENT, UPDATES_CLIENT_FILTER, TS_MODULE], exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]}};
 
   return {
@@ -1085,7 +1091,7 @@ function compilerPlugin(
     api: {
       getCompiler: async (consumer) => build ?? getCompiler(consumer),
       hmr: () => hmr,
-      linkStyles: () => config.command === 'serve' && !testing,
+      linkStyles,
       sourceMaps: () => readsSourceMaps(config),
       once: (key, make) => (build ? build.program.once(key, make) : make()),
       shareProgram(program) {
@@ -1094,6 +1100,7 @@ function compilerPlugin(
       entries: () => entries,
       cache: () => cache,
       startThreads,
+      pageStylesheets,
       async componentStyles(file) {
         if (build) {
           return build.componentStyles(file);
@@ -1418,12 +1425,16 @@ function compilerPlugin(
     },
     load: {
       filter: loaded,
-      handler(id) {
+      async handler(id) {
         if (id === OVERLAY_CLIENT_ID) {
           return OVERLAY_CLIENT;
         }
         if (id === RESOLVED_UPDATES_CLIENT) {
           return UPDATES_CLIENT_CODE;
+        }
+        // Before Vite reads the file, so an edit meanwhile is in what it reads.
+        if (this.environment.name === 'client') {
+          await pageStylesheets.made();
         }
         // Vite reads the file after every load hook returns nothing. transform tells the compiler
         // when, so code read before a watcher edit can't undo it.
@@ -1519,9 +1530,11 @@ function compilerPlugin(
           }
         }
         failed.delete(file);
+        const {consumer} = this.environment.config;
+        const isReloading = hmr && consumer === 'client';
+        const {code: output, map} = linkStyles() ? rewriteToUrls(result.code, result.map, devStylesheetUrl(config, consumer), isReloading) : result;
         // `{mappings: ''}` is Rollup's "no map, and none is missing".
-        const output = hmr && this.environment.config.consumer === 'client' ? loadPendingUpdates(result.code) : result.code;
-        return {code: output, map: result.map === '' ? {mappings: ''} : result.map};
+        return {code: isReloading ? loadPendingUpdates(output) : output, map: map === '' ? {mappings: ''} : map};
       },
     },
 

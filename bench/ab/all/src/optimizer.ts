@@ -1,7 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import MagicString from 'magic-string';
-import {createFilter, parseSync} from 'vite';
+import {createFilter} from 'vite';
+import {parseSync} from './parse-sync.js';
 
 /**
  * The build optimizer: rewrites that let the bundler drop Angular code an app doesn't use. A port of

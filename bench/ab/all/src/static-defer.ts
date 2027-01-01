@@ -1,4 +1,4 @@
-import {parseSync} from 'vite';
+import {parseSync} from './parse-sync.js';
 
 /**
  * `test.jitCompat` keeps `@defer` dependencies as static imports, so class metadata stays

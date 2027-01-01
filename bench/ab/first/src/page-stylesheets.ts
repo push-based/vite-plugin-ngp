@@ -11,6 +11,11 @@ import type {DevEnvironment, Plugin} from 'vite';
 //
 // So the modules wait for the stylesheets. That thread has them to make either way, and the app isn't
 // there any later for it.
+//
+// Only in a server that found its packages bundled by an earlier one. A first start bundles them while
+// the modules load, and Vite loads the page again when a module then turns out to need one more. The
+// later the modules, the more likely that is: in Super Productivity it happened in every cold start
+// that made them wait, and in none that didn't.
 
 /**
  * The longest the modules wait with nothing to do on the server's thread. Sass works in a process of
@@ -24,9 +29,13 @@ const NEXT_TO_NOTHING = 0.1;
 
 export class PageStylesheets {
   private making: Promise<void> | null = null;
+  private isRestart: boolean | undefined;
 
   /** Has Vite make the stylesheets that the page at `url` links to, before the browser asks for them. */
   make(html: string, url: string, environment: DevEnvironment): void {
+    if (!(this.isRestart ??= hasPackages(environment))) {
+      return;
+    }
     const {root, base} = environment.config;
     const links = stylesheetsOf(html)
       .map((href) => pathOf(href, url, base))
@@ -65,6 +74,11 @@ export function pageStylesheetsPlugin(stylesheets: PageStylesheets): Plugin {
       },
     },
   };
+}
+
+/** Whether Vite has the packages bundled that the page needs. One that looks for none has. */
+function hasPackages({depsOptimizer}: DevEnvironment): boolean {
+  return !depsOptimizer || Object.keys(depsOptimizer.metadata.optimized).length > 0;
 }
 
 /** The `href` of each `<link rel="stylesheet">`. */

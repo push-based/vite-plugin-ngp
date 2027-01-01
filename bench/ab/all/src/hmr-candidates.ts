@@ -1,4 +1,5 @@
-import {parseSync, type ESTree} from 'vite';
+import type {ESTree} from 'vite';
+import {parseSync} from './parse-sync.js';
 
 /**
  * Decorator fields whose edits a component update module can apply in place. The CLI also accepts
