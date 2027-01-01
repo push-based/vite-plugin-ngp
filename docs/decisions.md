@@ -2269,3 +2269,17 @@ Vite's default has a reason. The runner asks whether the module it has is still 
 **Cost.** Memory: after a restart the demo's server holds 1,125 MB instead of 970, and 1,737 instead of 1,588 after a start with an empty cache. A file behind a `loadChildren` is transformed even if the app never gets to it. The hook reads code with a regular expression, so an import written in another way, such as a constant, is as late as before. A wrapper around a method of Vite's.
 
 **Revisit when** Vite turns `preTransformRequests` on for servers itself, or the runner compares versions of a module.
+
+## 174. Keep the routes of @angular/ssr for the next dev server
+
+*1 January 2027. Extends [173](#173-transform-the-servers-modules-before-the-runner-asks).*
+
+**Decision.** Once a dev server is quiet, it writes the serialized routes that `@angular/ssr` read out of the app into the output cache, with the `ctime` and size of every file of the app's that had run by then. The next server puts them into the app's manifest, where a build has them, if each file is as it was. Once quiet, it reads them from the app, and if they differ it replaces them and reloads the page. An edit before then drops them.
+
+**Why.** To find the routes, Angular starts the app and loads each `loadChildren` file, which a page then mostly doesn't use. On a GitHub runner with 4 cores, large-angular-vite-demo shows its first page after a restart in 7.4 s instead of 10.5, and the server holds 965 MB instead of 1,125 ([run 53128865025](https://github.com/push-based/vite-plugin-ngp/actions/runs/53128865025)).
+
+Files alone don't settle it. Routes are what code returns, and it can read an environment variable or ask a service. That's why they're read again, and not only compared by file.
+
+**Cost.** For a few seconds after a restart, routes that changed without a file are the old ones. Reading them again does the work the first page was spared, when nobody waits for it. Angular starts the app on the first page to find the routes, so that page's files are on the list, and a change to one of them while no server runs means the next start reads the routes first.
+
+**Revisit when** `@angular/ssr` finds routes without loading every file, or keeps them itself.

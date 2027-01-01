@@ -12,8 +12,11 @@ import {Worker} from 'node:worker_threads';
 import {isRunnableDevEnvironment, type Connect, type Plugin, type ResolvedConfig, type ViteDevServer} from 'vite';
 import {appPackageJson} from './angular-libraries.js';
 import {addEventDispatchContract} from './event-dispatch.js';
+import type {OutputCache} from './output-cache.js';
 import {polyfillImports} from './polyfills.js';
+import {ServerRoutes, type RoutedServer, type SerializedRoute} from './server-routes.js';
 import {seeTroubleshooting} from './troubleshooting.js';
+import type {ServerActivity} from './type-check.js';
 
 /** The app's server entry and Node server, as absolute paths in Vite's form (`vitePath`). */
 export interface AngularSsrFiles {
@@ -43,13 +46,6 @@ const APP_MANIFEST_FILE = 'angular-app-manifest.mjs';
 const ENGINE_MANIFEST_FILE = 'angular-app-engine-manifest.mjs';
 const ASSETS_DIR = 'assets-chunks';
 
-/** One route of `@angular/ssr`'s serialized route tree. */
-interface SerializedRoute {
-  route: string;
-  renderMode?: number;
-  redirectTo?: string;
-}
-
 /** What the prerender worker reports. */
 interface PrerenderResult {
   routes: SerializedRoute[];
@@ -58,9 +54,8 @@ interface PrerenderResult {
 }
 
 /** The slice of `@angular/ssr` that the dev middleware calls, through `MAIN_SERVER_ID`. */
-interface MainServerExports {
+interface MainServerExports extends RoutedServer {
   ɵgetOrCreateAngularServerApp(options: {allowStaticRouteRender: boolean}): AngularServerApp;
-  ɵdestroyAngularServerApp(): void;
   createWebRequestFromNodeRequest(req: Connect.IncomingMessage): Request;
   writeResponseToNodeResponse(response: Response, res: unknown): Promise<void>;
 }
@@ -151,8 +146,14 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
             return [
               ...imports([...server, APP_MANIFEST_ID]),
               `export { ɵdestroyAngularServerApp, ɵextractRoutesAndCreateRouteTree, ɵgetOrCreateAngularServerApp } from '@angular/ssr';`,
-              // What the dev middleware needs from Node's side, loaded with the same Angular.
-              ...(build ? [] : [`export { createWebRequestFromNodeRequest, writeResponseToNodeResponse } from '@angular/ssr/node';`]),
+              // What the dev middleware needs: Node's side, loaded with the same Angular, and the
+              // manifest, for its routes.
+              ...(build
+                ? []
+                : [
+                    `export { createWebRequestFromNodeRequest, writeResponseToNodeResponse } from '@angular/ssr/node';`,
+                    `export { manifest as ngpManifest } from ${JSON.stringify(APP_MANIFEST_ID)};`,
+                  ]),
               `export { default } from ${mainServer};`,
               `export * from ${mainServer};`,
             ].join('\n');
@@ -182,11 +183,12 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
               `const env = ${JSON.stringify(config.env)};`,
               `const index = { hash: '', size: 0, text: async () => (await readFile(${index}, 'utf8')).replace(/%(\\S+?)%/g, (text, name) => String(env[name] ?? text)) };`,
               `const server = { ...index, text: async () => ${JSON.stringify(SERVER_TEMPLATE_MARK)} + (await index.text()) };`,
-              `ɵsetAngularAppManifest({`,
+              `export const manifest = {`,
               `  baseHref: ${JSON.stringify(baseHrefOf(config.base))},`,
               `  bootstrap: () => import(${mainServer}).then((m) => m.default),`,
               `  assets: { 'index.server.html': server, 'index.csr.html': index },`,
-              `});`,
+              `};`,
+              `ɵsetAngularAppManifest(manifest);`,
             ].join('\n');
           }
           case ENGINE_MANIFEST_ID: {
@@ -499,13 +501,31 @@ function handlerKind(value: unknown): 'node' | 'web' | null {
  * Otherwise the plugin hands page requests to Angular's server app directly. Prerendered routes
  * render on each request, as `ng serve` renders them.
  */
-export function angularSsrDevMiddleware(server: ViteDevServer, files: AngularSsrFiles): Connect.NextHandleFunction {
+export function angularSsrDevMiddleware(server: ViteDevServer, files: AngularSsrFiles, cache: OutputCache | null, activity: ServerActivity): Connect.NextHandleFunction {
+  const ssrEnvironment = () => {
+    const environment = server.environments['ssr'];
+    if (!environment || !isRunnableDevEnvironment(environment)) {
+      throw new Error('the ssr environment has no module runner');
+    }
+    return environment;
+  };
+  const routes = new ServerRoutes(
+    ssrEnvironment,
+    cache,
+    activity,
+    () => {
+      server.config.logger.info(`[vite-plugin-ngp] the app's routes aren't those of the last run: reloading the page`, {timestamp: true});
+      server.environments.client.hot.send({type: 'full-reload', path: '*'});
+    },
+    files.mainServer,
+  );
   // Angular keeps one server app, with its route tree and bootstrap, for the life of the process.
   // After an edit, the next request starts a new one from the reloaded modules.
   let stale = false;
   for (const event of ['change', 'add', 'unlink'] as const) {
     server.watcher.on(event, () => {
       stale = true;
+      routes.edited();
     });
   }
   // Both of the manifest's documents come through here. The contract goes into the one Angular
@@ -520,18 +540,20 @@ export function angularSsrDevMiddleware(server: ViteDevServer, files: AngularSsr
   let warned = false;
   return (req, res, next) => {
     void (async () => {
-      const environment = server.environments['ssr'];
-      if (!environment || !isRunnableDevEnvironment(environment)) {
-        throw new Error('the ssr environment has no module runner');
-      }
+      const environment = ssrEnvironment();
       const main = await environment.runner.import<MainServerExports>(MAIN_SERVER_ID);
       if (stale) {
         stale = false;
         main.ɵdestroyAngularServerApp();
+        main.ngpManifest.routes = undefined;
       }
       // Vite's SPA fallback rewrote page requests to /index.html; Angular needs the URL asked for.
       const page = isPageRequest(req);
       req.url = req.originalUrl ?? req.url;
+      // Any other request may be one that server.ts answers itself, without Angular.
+      if (page) {
+        await routes.provide(main, new URL(req.url ?? '/', `${server.config.server.https ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}`));
+      }
       if (files.server) {
         const exports = await environment.runner.import<ServerExports>(SERVER_ID);
         const kind = handlerKind(exports.reqHandler);
