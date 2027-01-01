@@ -2297,3 +2297,17 @@ A page asked for while everything ran again could also fail with `NG0203`, which
 **Cost.** Vite doesn't wait for a watched build to close before it starts the next, and doesn't close one that failed. So `buildStart` waits for the last close, and closes what a failure left open. Without that a build could report the last one's type errors, which a test shows. Each environment has its compiler under its own name, because with Vite's `sharedConfigBuild` one plugin serves them all and the server's build, on closing, stopped the browser's type check. The tsconfig is read again for each build, for files added since.
 
 **Revisit when** Rolldown's incremental builds are on by default in Vite. A build would then ask for the changed modules only.
+
+## 177. Write declarations only for the files that go in the package
+
+*1 January 2027. Extends [135](#135-build-libraries-with-ngps-partial-mode-in-ng-packagrs-layout).*
+
+**Decision.** A library build emits the declarations of its entry points and of every file those reach by a relative import, in `types` as in code, and nothing else. ngp compiles a file the bundle never loaded only if it's one of them. `vite build --watch` hands each file that stayed the same to the next TypeScript program already parsed.
+
+**Why.** An Nx workspace maps every library's name to its source in `tsconfig.base.json`, so the TypeScript program of one library holds the source of all those it imports. The build emitted all of it, and had ngp compile every Angular class in it first. None of that reached the package, because an import by name stays an import. In large-angular-vite-demo, `libs/blocks` has 335 modules and its build compiled 732 files of other libraries. On a GitHub runner with 4 cores that build takes 3.4 s instead of 6.4 and 0.7 GB instead of 1.1. Three more of the demo's libraries go from 4.9 to 2.4 s, 4.3 to 2.8 s and 3.6 to 3.1 s: the last one imports little (medians of 7).
+
+It also failed a library for another one's code: a class TypeScript can't write a declaration for, such as an exported mixin with a private member, stopped the build of everything that imported it.
+
+**Cost.** Each emitted declaration is parsed once more, to find what it imports. TypeScript orders the members of a union by when it first met them, so `'up' | 'down'` can come out as `'down' | 'up'` where it didn't before. Three libraries of the demo have such a change in 7 of 951 files, and the rest are the same byte for byte.
+
+**Revisit when** TypeScript 7 has an API that emits declarations. Most of what's left of this step is its checker working out the types an export doesn't spell.
