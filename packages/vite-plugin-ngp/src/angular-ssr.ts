@@ -202,6 +202,36 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
     },
   };
 
+  // Before the dev server's first page, Angular goes through all of the app's routes and waits for
+  // the file behind each `loadChildren`, one after another. So each is transformed once the routes
+  // that name it are, as Vite does with a static import. One that's missed is only as late as before.
+  const routesAhead: Plugin = {
+    name: 'vite-plugin-ngp:angular-ssr-routes',
+    enforce: 'pre',
+    apply: 'serve',
+    applyToEnvironment: (environment) => environment.name === 'ssr' && getFiles() !== null,
+    transform: {
+      filter: {id: {include: /\.[cm]?ts$/, exclude: /[\\/]node_modules[\\/]/}, code: /\bloadChildren\b/},
+      handler(code, id) {
+        const {environment} = this;
+        if (environment.mode !== 'dev' || !environment.config.dev.preTransformRequests) {
+          return;
+        }
+        for (const [, , specifier] of code.matchAll(LAZY_ROUTES)) {
+          void this.resolve(specifier!, id).then(
+            (resolved) => {
+              if (resolved && !resolved.external) {
+                void environment.warmupRequest(devUrl(resolved.id, config.root));
+              }
+            },
+            // Angular's own import reports it.
+            () => {},
+          );
+        }
+      },
+    },
+  };
+
   // The next two are plugins of their own because Rolldown copies every chunk into JavaScript for
   // each plugin with an output hook, whether or not the hook looks at it.
   const zoneFirst: Plugin = {
@@ -278,7 +308,7 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
     },
   };
 
-  return [entries, zoneFirst, output];
+  return [entries, routesAhead, zoneFirst, output];
 
   /**
    * `shell` is the browser build's index.html, which the prerendered page of `/` replaces. `before` has
@@ -358,6 +388,15 @@ function watchedBundles(clientDir: string): WatchedBundles {
     watched.set(clientDir, bundles);
   }
   return bundles;
+}
+
+/** `loadChildren: () => import('./admin.routes')`, as the router's docs and schematics write it. */
+const LAZY_ROUTES = /\bloadChildren\s*:\s*(?:async\s*)?\(\s*\)\s*=>\s*\(?\s*(?:await\s+)?import\(\s*(['"`])([^'"`]+)\1\s*\)/g;
+
+/** The URL Vite gives a file's module. Under another one, a module that's being transformed is transformed twice. */
+function devUrl(id: string, root: string): string {
+  const folder = root.endsWith('/') ? root : `${root}/`;
+  return id.startsWith(folder) ? id.slice(folder.length - 1) : path.posix.join('/@fs/', id);
 }
 
 /** The engine manifest's source. `entry` is the code that imports the server entry. */
