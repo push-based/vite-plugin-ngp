@@ -75,9 +75,14 @@ function request(server, url) {
       setHeader: (name, value) => (headers[name] = value),
       once: (_event, listener) => (onClose = listener),
       end: (body, sent) => {
-        resolve(body);
         onClose?.();
-        sent?.();
+        try {
+          sent?.();
+          resolve(body);
+        } catch (error) {
+          // In a real response nobody catches it, and the server ends.
+          reject(error);
+        }
       },
     };
     server.middlewares.handle({url, method: 'GET', headers: {}}, res, (error) => reject(error ?? new Error(`${url} wasn't served`)));
