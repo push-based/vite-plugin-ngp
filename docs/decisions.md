@@ -2150,3 +2150,26 @@ It's faster too. Checking eight real apps from nothing took 24 to 50% less time 
 **Cost.** A minor of TypeScript reports things the last one didn't, and the app can't pick the version. On the eight apps there was one new error: TS7022 in Bitwarden, for a field whose type leads back to itself, which the bench's patch now declares. tsrs has reported it since its 0.16 preview. The binary is 3 MB larger.
 
 **Revisit when** a new TypeScript 7 comes out: compare the errors on the real apps before the pins move.
+## 165. Ask again about every module with an error, and ask one thing first after an edit
+
+*1 January 2027. Extends [164](#164-ask-again-about-components-that-had-no-ngmodule).*
+
+**Decision.** The list of decision 164 now holds the metadata of each module that's being compiled, and of each one that was last compiled with a diagnostic, without its NgModule or with an import that ngp couldn't read. After an edit, those whose metadata is something else are stale. And of the requests that come after an edit, the first goes to the engine alone. The others wait until it's answered.
+
+**Why.** Since the dev server analyzes only what the page asks for, two more gaps showed, both only in this unreleased code. A standalone component that imports a broken NgModule wasn't reported once the module was repaired. And about 1 in 200 page loads with an edit right after the start kept a component without its scope: the first request after an edit has ngp work out again which NgModule declares what and drop the answers that changed, but a second request doesn't wait for that, and gets the old answer. 4,500 such loads now come out as a fresh start's do, and so does every page of the script from decision 164.
+
+**Cost.** One question per module with an error and edit, asked on the engine's threads. The requests after an edit start a little later, but what they wait for is work that each of them needs.
+
+**Revisit when** ngp's `ensure_singletons_fresh` waits for a refresh that's under way: then `Threads.request` can go. repairs.test.mjs has both cases.
+
+## 166. Record a file that was just written by its text
+
+*1 January 2027. Completes [147](#147-record-where-each-import-led-and-read-the-program-as-the-dev-server-starts).*
+
+**Decision.** The record of the program has a file's times and size for each tsconfig and package.json the resolver read. For one that was written less than two seconds before, where another write could leave the same times, it now has a hash of the text that was read, and the next start reads the file to compare. A question that got two answers while the program was read is recorded as one that nothing answers.
+
+**Why.** Such a file used to be recorded as unknown, which held the whole record back. A first start always has one: the plugin writes its entry tsconfig right before the engine reads it. So the second start followed every import again, and only the third used the record. On a laptop with cores to spare it takes a tenth of a second and no one saw it. On a GitHub runner with 4 cores the walk takes all four for half a second while the browser asks for the page: large-angular-vite-demo's first restart painted in 2,787 ms with the old record and in 2,437 with this one, medians of 10 starts each whose ranges don't touch ([run 53078913958](https://github.com/push-based/vite-plugin-ngp/actions/runs/53078913958)).
+
+**Cost.** One more kind of answer in the record, and a read of the few files that have it on each start that uses it. A source file or a folder that was just written keeps the old rule, because it holds nothing back: the source is read again and the folder listed.
+
+**Revisit when** decision 147 is.

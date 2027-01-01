@@ -40,8 +40,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ng_analyze::physical_fs::{NativeFs, PhysicalFs};
 use oxc_resolver::FileMetadata;
 
+use crate::closures::hash;
+
 /// Ends in a number that goes up when the layout, what an entry says, or how it's found changes.
-const MAGIC: &[u8] = b"ngp-program-4\n";
+const MAGIC: &[u8] = b"ngp-program-5\n";
 
 /// In place of a source an import leads to.
 pub const NONE: u32 = u32::MAX;
@@ -446,11 +448,14 @@ pub enum Ask {
     LinkTarget,
     /// Of a file that isn't one of the program's: a tsconfig or a package.json.
     Content,
+    /// The same for one that was written just before, whose stamp can't be kept: its text tells. The
+    /// plugin writes the tsconfig it has the program read from right before the first read.
+    Text,
 }
 
 impl Ask {
     fn from_byte(byte: u8) -> Option<Self> {
-        [Self::Metadata, Self::LinkMetadata, Self::RealPath, Self::LinkTarget, Self::Content]
+        [Self::Metadata, Self::LinkMetadata, Self::RealPath, Self::LinkTarget, Self::Content, Self::Text]
             .into_iter()
             .find(|ask| *ask as u8 == byte)
     }
@@ -462,6 +467,7 @@ impl Ask {
             Self::RealPath => path_answer(&NativeFs.canonicalize(path)),
             Self::LinkTarget => path_answer(&NativeFs.read_link(path)),
             Self::Content => content_answer(Stamp::of(path)),
+            Self::Text => text_answer(&NativeFs.read(path)),
         }
     }
 }
@@ -479,9 +485,13 @@ pub fn content_answer(stamp: Option<Stamp>) -> Vec<u8> {
     stamp.map_or_else(Vec::new, Stamp::to_bytes)
 }
 
-/// The answer for a content whose stamp can't be kept.
-pub fn unknown_content() -> Vec<u8> {
-    Stamp::UNKNOWN.to_bytes()
+pub fn text_answer<T: AsRef<[u8]>>(found: &std::io::Result<T>) -> Vec<u8> {
+    found.as_ref().map_or_else(|_| Vec::new(), |text| hash(text.as_ref()).to_le_bytes().to_vec())
+}
+
+/// For a question that got two answers while the program was read. No question has it.
+pub fn no_answer() -> Vec<u8> {
+    vec![0]
 }
 
 fn kind(byte: &[u8]) -> Option<Kind> {
