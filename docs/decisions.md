@@ -2395,12 +2395,23 @@ Ending the check instead would hide type errors from someone who saves every few
 
 **Why.** Those features were left out because the crate compared paths as text, and nobody had a Windows machine to try them on. That left Windows with the dev server and the build of 22 December.
 
-@@NUMBERS@@
+On `windows-latest` with 4 cores, large-angular-vite-demo with and without this, medians of four builds and six starts on two runners each (runs [1](https://github.com/push-based/vite-plugin-ngp/actions/runs/53207920138), [2](https://github.com/push-based/vite-plugin-ngp/actions/runs/53207927124), [3](https://github.com/push-based/vite-plugin-ngp/actions/runs/53207933671), [4](https://github.com/push-based/vite-plugin-ngp/actions/runs/53207940309)):
+
+| | Without | With |
+|---|---|---|
+| Full build | 250 s, 11.3 GB | 108 s, 5.8 GB |
+| Build again after one page changed | 182 s, 11.2 GB | 39 s, 6.4 GB |
+| Cold start to the page | 24.5 s | 7.5 s |
+| Restart to the page | 10.5 s | 5.2 s |
+| Class edit | 1,035 ms | 915 ms |
+| Template edit | 44 ms | 39 ms |
+
+The output of every build was the same, file by file.
 
 A file's stamp in the program's record has its number on the disk and the time anything about it last changed. Rust's standard library gives neither on Windows, so [windows.rs](../toolchain/engine/src/windows.rs) asks the system with two calls. The modification time alone wouldn't do: npm gives every file of a package the same one.
 
 **Cost.** One `canonicalize` for each path that goes in, and a handle opened for each file that's stamped. 64 lines of Windows code with an `unsafe` block, which only CI compiles for real. A folder's listing can't say that a name isn't there when the name has a `~` or ends in a dot or a space, because Windows finds `RUNNER~1` under another name, so those are asked for one by one.
 
-**Checked.** @@CHECKED@@
+**Checked.** The plugin's whole test suite ran on `windows-latest` for the first time ([run](https://github.com/push-based/vite-plugin-ngp/actions/runs/53212735687)). Of 752 tests, 692 passed, and nothing that failed was the plugin's or the engine's doing. Most were tests that compared paths with `\` to paths with `/`, or read Vite's cache while it moved; @@RERUN@@. 26 failures stay: 11 need the wasm engine, one a browser, ten compare what `ngp-generate` prints, and four of `convert`'s stop at a line ending or an absolute import path.
 
 **Revisit when** ngp's engine reads paths in Vite's spelling, which makes the translation unnecessary, or when Windows on arm64 gets an engine.

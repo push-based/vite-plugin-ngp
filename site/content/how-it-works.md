@@ -209,7 +209,7 @@ A component in an NgModule can use everything the module declares and imports, s
 
 Most of those files compile to what they were. So before the plugin invalidates them, it compares what the analyzer knows about each one with what it was compiled from last time. Only the files with a difference that can reach their output are compiled again. A new input, another selector or a renamed output does that. A line that moved, a method's body or a new method doesn't.
 
-Everything is still compiled again when you change the edited component's template, because Angular checks what other templates put into its `<ng-content>` slots. The NgModule's own file always is, and so is any file that last compiled with a warning or an error. This runs with the native engine, and not on Windows yet.
+Everything is still compiled again when you change the edited component's template, because Angular checks what other templates put into its `<ng-content>` slots. The NgModule's own file always is, and so is any file that last compiled with a warning or an error. This runs with the native engine.
 
 Those components also share their lists in memory. The same few thousand declarations used to come back from the analyzer with file after file.
 

@@ -96,8 +96,9 @@ async function editTemplate({server, button, sent, tsconfigChanges}) {
   assert.ok(listened, `no HMR initializer in the compiled component:\n${compiled.code}`);
   // Vite only watches its root. The plugin adds the template of a component compiled from outside.
   const lib = path.dirname(button);
-  await until(() => server.watcher.getWatched()[lib]?.includes('button.html'));
-  assert.ok(server.watcher.getWatched()[lib]?.includes('button.html'), 'the template outside the root is watched');
+  const isWatched = () => Object.entries(server.watcher.getWatched()).some(([dir, names]) => path.normalize(dir) === lib && names.includes('button.html'));
+  await until(isWatched);
+  assert.ok(isWatched(), 'the template outside the root is watched');
 
   sent.length = 0;
   tsconfigChanges.length = 0;
@@ -106,7 +107,7 @@ async function editTemplate({server, button, sent, tsconfigChanges}) {
   const template = path.join(lib, 'button.html');
   const reported = [];
   const onChange = (file) => {
-    if (file === template) {
+    if (path.normalize(file) === template) {
       reported.push(file);
     }
   };
