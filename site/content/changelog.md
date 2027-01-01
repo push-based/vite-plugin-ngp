@@ -31,6 +31,13 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - `vite build --watch` works with `@angular/ssr`. Vite builds both bundles at once in watch mode, and the build failed with `index.html is missing` whenever the server's was done first. After an edit that reached the browser's bundle last, the prerendered pages were gone. [What the plugin does](server-rendering#what-the-plugin-does)
 - `vite build --watch` of an app with [`i18n`](i18n) builds again when you change a translation file, with the new text. The change used to start no build, and the next one still wrote the old translation. `missingTranslation: 'error'` now fails every build a message is missing from, where it failed the first one only. [Internationalization](i18n)
 - On Windows, an app with `ssr` no longer fails now and then with `EPERM: operation not permitted, rename` as it starts. The browser's and the server's compiler write the same generated tsconfig, and Windows refuses the second while the first is at it. [Server rendering](server-rendering)
+- The type check covers everything your tsconfig selects. It missed files in three cases, so **you may see type errors that were there all along**:
+  - With your entry under `files`, such as `"files": ["src/main.ts"]` in older Angular CLI and Nx apps, `main.ts` and what only it imports went unchecked. So did declarations listed there. Files with a component were always checked.
+  - With neither `files` nor `include`, only the files with a component and what they import were checked.
+  - With `${configDir}` in the `files` or `include` of a config you extend, the same.
+
+  [What it checks](type-checking#what-it-checks)
+- A path alias with `${configDir}`, such as `"@app/*": ["${configDir}/src/*"]` in a config you extend, works. A component imported through one failed with NG8001, and the type check couldn't find its module. [What it checks](type-checking#what-it-checks)
 
 ## 31 December 2026
 
