@@ -47,6 +47,8 @@ export interface AheadProgramOptions {
   open(): Promise<ProgramCompiler>;
   /** What the last build kept of the program. None with the cache off. */
   kept?(): Promise<KeptProgram>;
+  /** Whether to keep it for the next one too. */
+  keeps?: boolean;
   /** Opens a compiler for a few modules of a program that `kept` has read. */
   openFew?(program: KeptProgram): Promise<Pick<ProgramCompiler, 'compileFromDisk' | 'writeTypeCheckBlocks' | 'close'>>;
   /** A file's text as the program has it: its replacement's, or what's on disk. */
@@ -287,6 +289,9 @@ export class AheadProgram {
     // Without what Vite has begun to ask for: modules that come out the same, or that stay as they are.
     const modules = [...this.modules].filter(([file]) => !kept.has(file) && !this.unchanged.has(file));
     const compiled = await Promise.all(modules.map(async ([file, module]) => [file, await module] as [string, CompiledModule | null]));
+    if (!this.options.keeps) {
+      return kept.close();
+    }
     await kept.save({checked, compiled, unchanged: this.unchanged, blocks}).catch((error) => this.options.log?.(`could not keep the program: ${error}`));
     kept.close();
     this.options.log?.('kept the program');
@@ -332,6 +337,8 @@ export class BuildCompiler {
     readonly program: AheadProgram,
     /** Opens a compiler for the modules that differ from the program's. */
     private readonly open: () => Promise<NgpCompiler>,
+    /** Whether this environment's build is the one that started the program. */
+    readonly startedProgram: boolean,
   ) {}
 
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {

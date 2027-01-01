@@ -9,7 +9,7 @@ import {edit, restore} from './full-build/edit.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PLUGIN = path.join(ROOT, 'packages/vite-plugin-ngp');
 const DEMO = '/tmp/demo';
-const {versions, full = 1, again = 9, read = 0, serve = 0, edits = 10, native = false, starts = 0, profile = true, ssr = false, watch = 0} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
+const {versions, full = 1, again = 9, read = 0, serve = 0, edits = 10, native = false, starts = 0, profile = true, ssr = false, watch = 0, server = false} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
 const sh = (line, cwd = ROOT) => execFileSync('bash', ['-c', line], {cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit']}).trimEnd();
 const log = (text) => console.log(String(text).split('\n').map((line) => `RACE ${line}`).join('\n'));
 
@@ -38,6 +38,7 @@ const installed = `${DEMO}/node_modules/@push-based/vite-plugin-ngp/dist`;
 for (const version of versions) {
   let config = fs.readFileSync(`${app}/vite.config.mts`, 'utf8');
   config = config.replace("'node_modules/.vite/marketplace'", `'node_modules/.vite/bench-${version}'`).replace('    ngp({', "    steps(),\n    ngp({ typeChecker: 'tsrs', ");
+  if (server) config = config.replace(/ssr: \{[^}]*\}/, "ssr: false, entries: ['src/main.ts', 'src/main.server.ts']");
   fs.writeFileSync(`${app}/vite.config.${version}.mts`, `import { steps } from ${JSON.stringify(path.join(ROOT, 'bench/full-build/steps.mjs'))};\n${config}`);
 }
 if (read) {
@@ -157,7 +158,7 @@ async function build(version, kind, count, flags = []) {
   sh('sync; sleep 2');
   const started = performance.now();
   const t0 = Number(process.hrtime.bigint()) / 1e9;
-  const child = spawn(process.execPath, [...flags, `${DEMO}/node_modules/vite/bin/vite.js`, 'build', '-c', `vite.config.${version}.mts`], {cwd: app, env: {...process.env, NODE_OPTIONS: '--max-old-space-size=20480', BENCH_STEPS: steps, DEBUG: 'vite-plugin-ngp'}, stdio: ['ignore', 'pipe', 'pipe']});
+  const child = spawn(process.execPath, [...flags, `${DEMO}/node_modules/vite/bin/vite.js`, 'build', ...(server ? ['--ssr', 'src/main.server.ts'] : []), '-c', `vite.config.${version}.mts`], {cwd: app, env: {...process.env, NODE_OPTIONS: '--max-old-space-size=20480', BENCH_STEPS: steps, DEBUG: 'vite-plugin-ngp'}, stdio: ['ignore', 'pipe', 'pipe']});
   let output = '';
   child.stdout.on('data', (chunk) => (output += chunk));
   child.stderr.on('data', (chunk) => (output += chunk));
