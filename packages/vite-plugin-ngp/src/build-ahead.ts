@@ -26,7 +26,8 @@ export interface ProgramCheck {
   files(): Iterable<string> | Promise<Iterable<string>>;
   /** Where a component file's block goes. */
   blockPath(file: string): string;
-  run(blocks: string[]): Promise<TypeCheckResult>;
+  /** None for a build that doesn't report types. It keeps the blocks for the next one all the same. */
+  run?(blocks: string[]): Promise<TypeCheckResult>;
   abort(): void;
 }
 
@@ -109,7 +110,7 @@ export class AheadProgram {
   private closing: Promise<void> | undefined;
   /** Resolves when every module is compiled and the compiler is closed. Never rejects. */
   readonly done: Promise<void>;
-  /** The program's type-check, or null with `typeCheck` off. */
+  /** The program's type-check, or null when it has none. */
   readonly checked: Promise<TypeCheckResult> | null;
   private readonly made = new Map<string, unknown>();
   /** Resolves when the program is kept for the next build. Never rejects. */
@@ -127,7 +128,8 @@ export class AheadProgram {
       () => this.closing,
       () => this.closing,
     );
-    this.checked = options.check && blocks.then((b) => options.check!.run(b));
+    const run = options.check?.run;
+    this.checked = run ? blocks.then(run) : null;
     // What it found is reported at the end of the build, if it gets that far.
     const checked = this.checked?.then(
       () => options.log?.('checked the types'),
