@@ -501,8 +501,8 @@ impl Program {
         for ((file, path), is_reached) in self.files.iter().zip(self.paths.iter()).zip(is_reached) {
             let links = self.links_of(file).iter().filter(|link| !link.name.is_lazy() && link.target != NONE);
             // A package's has declared its own classes already.
-            let is_declaration = !is_module(Path::new(path));
-            graph.add(links.map(|link| link.target), is_reached && file.names_ng_module && !is_declaration, file.may_be_declared && !is_declaration);
+            let is_source = is_source(Path::new(path));
+            graph.add(links.map(|link| link.target), is_reached && file.names_ng_module && is_source, file.may_be_declared && is_source);
         }
         graph
     }
@@ -529,8 +529,24 @@ impl Program {
         (start as u32, (self.links.len() - start) as u32)
     }
 
+    /// Drops the links that edited files had before, once they're most of them.
+    fn drop_old_links(&mut self) {
+        let count: usize = self.files.iter().map(|file| file.links.1 as usize).sum();
+        if self.links.len() <= 2 * count + 1000 {
+            return;
+        }
+        let mut links = Vec::with_capacity(count);
+        for file in &mut self.files {
+            let (start, count) = file.links;
+            file.links.0 = links.len() as u32;
+            links.extend_from_slice(&self.links[start as usize..][..count as usize]);
+        }
+        self.links = links;
+    }
+
     /// Follows edits the analyzer has been told about. Whether the entry points changed.
     pub fn update(&mut self, analyzer: &Analyzer, tsconfig: &Path, changes: &[Change]) -> bool {
+        self.drop_old_links();
         let host = analyzer.engine().host().clone();
         let canonical = |path: &Path| analyzer.fs().canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let mut again = Vec::new();
@@ -615,15 +631,17 @@ impl Program {
     /// Finds again what an import leads to where a file that came or went can change the answer.
     fn resolve_again(&mut self, host: &dyn AnalysisHost, moved: &[PathBuf]) {
         let gone: HashSet<u32> = moved.iter().filter_map(|path| self.paths.find(&text_of(path))).collect();
-        let names: HashSet<String> = moved.iter().flat_map(|path| names_for(path)).collect();
+        let names: HashSet<String> = moved.iter().flat_map(|path| names_for(path)).map(|name| in_one_case(&name)).collect();
         // Every import of the same name from the same folder leads to the same file.
         let mut affected: HashMap<(&Path, u32), (u32, Vec<usize>)> = HashMap::new();
         for (id, file) in (0..).zip(&self.files) {
             for (at, link) in (file.links.0 as usize..).zip(self.links_of(file)) {
                 let specifier = self.names.get(link.name.place());
+                let last = last_part(specifier);
                 let keeps = link.target != NONE
                     && !gone.contains(&link.target)
-                    && !names.contains(last_part(specifier))
+                    && last.is_ascii()
+                    && !names.contains(&*in_one_case(last))
                     && names_directly(self.path(id), specifier, self.path(link.target));
                 if !keeps {
                     affected.entry((folder(self.path(id)), link.name.place())).or_insert((id, Vec::new())).1.push(at);
@@ -814,6 +832,12 @@ fn is_module(path: &Path) -> bool {
 
 fn last_part(specifier: &str) -> &str {
     specifier.rsplit('/').next().unwrap_or_default()
+}
+
+/// The same for all names that a disk may take for one another, if one of them is ASCII. Disks that
+/// ignore case also take the Kelvin sign for a `k`.
+fn in_one_case(name: &str) -> String {
+    if name.is_ascii() { name.to_ascii_lowercase() } else { name.to_uppercase().to_lowercase() }
 }
 
 /// Without `.ts`, or `.d.ts`.

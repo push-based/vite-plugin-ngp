@@ -158,6 +158,29 @@ test('an NgModule that nothing imports any more declares nothing', {skip}, async
   for (let i = 0; i < 2; i++) await assert.rejects(run(), /shout/, `build ${i}`);
 });
 
+test('an NgModule in a CommonJS file says what its components can use', {skip}, async (t) => {
+  const {run, write, root} = await app(t, 'cts');
+  const config = JSON.parse(await fs.readFile(path.join(root, 'tsconfig.json'), 'utf8'));
+  await write('tsconfig.json', JSON.stringify({...config, compilerOptions: {...config.compilerOptions, module: 'esnext', moduleResolution: 'bundler'}}));
+  await fs.rm(path.join(root, 'src/old.module.ts'));
+  await write('src/old.module.cts', APP['src/old.module.ts']);
+  await write('src/app.ts', APP['src/app.ts'].replace('./old.module', './old.module.cjs'));
+  await run();
+  await write('src/old.module.cts', APP['src/old.module.ts'].replace('imports: [Shout]', 'imports: []'));
+  await assert.rejects(run(), /No pipe found with name 'shout'/);
+});
+
+test('a slot that is commented out is no slot', {skip}, async (t) => {
+  const {run, write, root} = await app(t, 'comment');
+  const config = JSON.parse(await fs.readFile(path.join(root, 'tsconfig.json'), 'utf8'));
+  config.angularCompilerOptions = {...config.angularCompilerOptions, extendedDiagnostics: {checks: {controlFlowPreventingContentProjection: 'error'}}};
+  await write('tsconfig.json', JSON.stringify(config));
+  await write('src/card.html', '<!--<ng-content select="h2" />--><ng-content />');
+  await run();
+  await write('src/card.html', '<ng-content select="h2" /><ng-content />');
+  await assert.rejects(run(), /NG8011/);
+});
+
 test('a replaced template is read from its replacement', {skip}, async (t) => {
   const {run, write} = await app(t, 'replaced-template');
   const options = {fileReplacements: [{replace: 'src/card.html', with: 'src/card.prod.html'}]};
