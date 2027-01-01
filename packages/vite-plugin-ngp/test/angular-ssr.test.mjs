@@ -427,7 +427,9 @@ test('the files the kept routes came from are the same after an edit to a page',
     assert.equal((await page(base, '/user/1')).text, 'user 1');
     await replaceIn(user, '>user {{', '>person {{');
     await pageSays(base, '/user/1', 'person 1');
+    // They're kept once the server is idle.
     await delay(4000);
+    await until(async () => (await keptRoutes(root)) !== undefined, 'the routes are kept');
   } finally {
     await server.close();
   }
