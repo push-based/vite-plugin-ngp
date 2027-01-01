@@ -41,6 +41,10 @@ run its specs. Six groups of changes, none of which changes what the app or a sp
 5. sprint-work-package-graph.component.ts casts ChartDataLabels to Plugin<'bar'>. The plugin's
    type-check runs TypeScript 7, which reports TS2322 for assigning Plugin<keyof
    ChartTypeRegistry> to Plugin<'bar'>; TypeScript 6, which ng build uses, accepts it.
+   velocity-chart.component.ts does the same with its two plugins, and passes a Chart<'bar'> as a
+   Chart. Whether TypeScript 7 reports TS2322 and TS2345 there depends on the order it reads the
+   files in and on how many checkers share them: with tsconfig.ngp.json 7.1.2 does with four, its
+   default, and doesn't with eight.
 
 6. table-tooltip-display-fields.spec.ts casts the RegExp it passes to toHaveTextContent to
    `string`, twice. `ng test` type-checks every spec file in tsconfig.spec.json together, and
@@ -68,6 +72,28 @@ index 9ce94d81..9cf57973 100644
  
    readonly parsedData:Signal<SprintWorkPackageGraphData> = computed(
      () => JSON.parse(this.chartData()) as SprintWorkPackageGraphData,
+diff --git a/frontend/src/app/features/backlogs/velocity-chart.component.ts b/frontend/src/app/features/backlogs/velocity-chart.component.ts
+index bef780af..1fe35bb6 100644
+--- a/frontend/src/app/features/backlogs/velocity-chart.component.ts
++++ b/frontend/src/app/features/backlogs/velocity-chart.component.ts
+@@ -69,7 +69,7 @@ export class VelocityChartComponent {
+   readonly configurationService = inject(ConfigurationService);
+   readonly chartData = input.required<string>();
+ 
+-  readonly plugins:Plugin<'bar'>[] = [ChartDataLabels, AverageLinePlugin];
++  readonly plugins = [ChartDataLabels, AverageLinePlugin] as Plugin<'bar'>[];
+ 
+   readonly parsedData:Signal<VelocityChartData> = computed(() => JSON.parse(this.chartData()) as VelocityChartData);
+ 
+@@ -153,7 +153,7 @@ export class VelocityChartComponent {
+           position: 'bottom',
+           onClick(event, item, legend) {
+             if (item.datasetIndex === undefined) {
+-              toggleAverageLine(legend.chart);
++              toggleAverageLine(legend.chart as Chart);
+             } else {
+               Chart.defaults.plugins.legend.onClick.call(this, event, item, legend);
+             }
 diff --git a/frontend/src/app/features/bim/bcf/api/topics/bcf-topic.resource.ts b/frontend/src/app/features/bim/bcf/api/topics/bcf-topic.resource.ts
 index 6d11c847..06edbcb9 100644
 --- a/frontend/src/app/features/bim/bcf/api/topics/bcf-topic.resource.ts

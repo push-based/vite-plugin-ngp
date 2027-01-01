@@ -57,9 +57,8 @@ The app's [`vite.config.ngp.mjs`](https://github.com/push-based/vite-plugin-ngp/
 
 - **36 workspace libraries compiled from source**, through tsconfig `paths` as Vite aliases.
 - **React files** in two UI plugins.
-- **`hmr: false`**, working around a plugin bug. With HMR on, ngp lists every component in a component's NgModule scope as a dependency, used or not, and imports each one's file. The import cycles that adds break at module evaluation. A template edit then reloads the page.
 
-One more workaround runs at setup, for both tools. The workspace puts a copy of each `@angular` package under every workspace package, and the plugin's compiler resolves `@angular/router` to a nested copy instead of the root's. The app then lists `RouterOutlet` twice and stops at NG0309. [`bench-dedupe-angular.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/ever-gauzy/bench-dedupe-angular.mjs) removes the copies that match the root's version.
+One workaround runs at setup, for both tools. The workspace puts a copy of each `@angular` package under every workspace package, and the plugin's compiler resolves `@angular/router` to a nested copy instead of the root's. The app then lists `RouterOutlet` twice and stops at NG0309. [`bench-dedupe-angular.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/ever-gauzy/bench-dedupe-angular.mjs) removes the copies that match the root's version.
 
 ## What changed in the sources
 
