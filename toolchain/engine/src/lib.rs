@@ -369,6 +369,10 @@ impl ProgramScan {
 /// made meanwhile is safe: the analyzer starts what it affects again.
 #[napi(ts_return_type = "Promise<void>")]
 pub fn analyze_files<'env>(env: &'env Env, analyzer: &Analyzer, files: Vec<String>) -> Result<Object<'env>> {
+    analyze(env, analyzer, files)
+}
+
+fn analyze<'env>(env: &'env Env, analyzer: &Analyzer, files: Vec<String>) -> Result<Object<'env>> {
     let (deferred, promise) = env.create_deferred()?;
     let pool = get_global_pool();
     let mut requests = FuturesUnordered::new();
