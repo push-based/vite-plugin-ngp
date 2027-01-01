@@ -2243,3 +2243,17 @@ Vite calls no plugin's `hotUpdate` in the mode, and doesn't watch the root. Thre
 **Cost.** A native program for the platform to download, and a platform without one needs `sass`. A converted workspace gets the newest 1.x, which can print colors and comments differently from the version `@angular/build` pins.
 
 **Revisit when** Vite chooses or brings a Sass compiler itself.
+
+## 173. Transform the server's modules before the runner asks
+
+*1 January 2027. Extends [54](#54-pre-bundle-the-servers-angular-libraries-once-without-source-maps) and [73](#73-run-angularssr-when-the-app-depends-on-it-by-writing-the-clis-manifests).*
+
+**Decision.** With `ssr`, the plugin turns Vite's `dev.preTransformRequests` on for the `ssr` environment, unless the app sets it. With `@angular/ssr`, a transform hook finds `loadChildren: () => import('…')` in the app's files and warms up what it names. The plugin wraps the environment's `fetchModule`, a public method, so the runner gets a module again that was invalidated since it got it.
+
+**Why.** Vite's module runner awaits each import in turn. Then `@angular/ssr` goes through all routes before it answers the first page, and awaits each `loadChildren` in turn as well. Nothing ran ahead of either, because Vite turns that off for servers. On a GitHub runner with 4 cores, large-angular-vite-demo shows its first page in 16.0 s instead of 18.5 with an empty cache, and in 10.5 s instead of 13.4 after a restart ([run 53128865025](https://github.com/push-based/vite-plugin-ngp/actions/runs/53128865025)).
+
+Vite's default has a reason. The runner asks whether the module it has is still good, and Vite answers by whether it has code for that module. Without transforms ahead, an invalidated module has none until the runner asks. With them it has some, so the runner kept the module from before an edit. Two tests show it: one where the code is there before the page asks, and one where the edit comes while the file is being transformed.
+
+**Cost.** Memory: after a restart the demo's server holds 1,125 MB instead of 970, and 1,737 instead of 1,588 after a start with an empty cache. A file behind a `loadChildren` is transformed even if the app never gets to it. The hook reads code with a regular expression, so an import written in another way, such as a constant, is as late as before. A wrapper around a method of Vite's.
+
+**Revisit when** Vite turns `preTransformRequests` on for servers itself, or the runner compares versions of a module.
