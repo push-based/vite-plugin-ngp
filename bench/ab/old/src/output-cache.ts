@@ -246,18 +246,15 @@ function declarationKey(declaration: object): string {
  * generates the output. Not the Angular commit in `BUILD.json`: a patched or locally rebuilt
  * preprocessor keeps that commit and generates other code. About 50 files and 0.6 MB, hashed once
  * per compiler. The native engine isn't hashed: its analysis is in the key already, as metadata.
- *
- * On this thread, where it takes 3 ms. Read one after the other without blocking, each file waited
- * for its turn between everything else a dev server does as it starts, 60 ms in all.
  */
-export function toolchainId(toolchainDir: string): string {
+export async function toolchainId(toolchainDir: string): Promise<string> {
   const dir = path.join(toolchainDir, 'preprocessor');
-  const files = (readdirSync(dir, {recursive: true}) as string[]).filter((name) => name.endsWith('.js')).sort();
+  const files = (await fs.readdir(dir, {recursive: true})).filter((name) => name.endsWith('.js')).sort();
   const hash = createHash('sha256');
   for (const name of files) {
     // Names hashed with `/` as the separator. The order isn't portable yet: `files` is sorted
     // with the platform's own separator, so Windows can order a build differently (#50).
-    hash.update(name.split(path.sep).join('/')).update('\0').update(readFileSync(path.join(dir, name))).update('\0');
+    hash.update(name.split(path.sep).join('/')).update('\0').update(await fs.readFile(path.join(dir, name))).update('\0');
   }
   return `preprocessor:${hash.digest('hex')}`;
 }

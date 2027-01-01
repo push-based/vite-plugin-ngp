@@ -190,15 +190,6 @@ export function i18nPlugin(
     // A server build starts here a second time, with the files already on their way.
     buildStart() {
       const files = locales.flatMap((locale) => locale.files);
-      if (command === 'build' && !extracting() && this.meta.watchMode) {
-        // Again after every edit, which can be one of theirs: nothing imports them.
-        translations.clear();
-        parsedAhead.clear();
-        reported.clear();
-        for (const file of files) {
-          this.addWatchFile(file);
-        }
-      }
       if (command !== 'build' || extracting() || parsedAhead.size > 0 || sizeOf(files) < WORTH_A_THREAD) {
         return;
       }
@@ -256,21 +247,13 @@ export function i18nPlugin(
       return command === 'serve' ? localizeHtmlLang(html, devLocaleOf(options, locales).code) : html;
     },
 
-    // Before any hotUpdate, and in Vite's bundled dev mode instead of one: the prelude then lists the
-    // file as its dependency, and is made again for the page that reloads.
-    watchChange(id) {
-      const locale = command === 'serve' ? devLocaleOf(options, locales) : undefined;
-      if (locale?.files.includes(vitePath(id))) {
-        translations.delete(locale.code);
-      }
-    },
-
     // Editing a translation file reloads the page with the new text.
     hotUpdate({file}) {
       const locale = devLocaleOf(options, locales);
       if (this.environment.name !== 'client' || !locale.files.includes(file)) {
         return;
       }
+      translations.delete(locale.code);
       const prelude = this.environment.moduleGraph.getModuleById(RESOLVED_PRELUDE_ID);
       if (prelude) {
         this.environment.moduleGraph.invalidateModule(prelude);

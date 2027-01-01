@@ -56,8 +56,8 @@ export class StartThreads {
   }
 
   /** They start before the tsconfig is read. */
-  configure(options: TsconfigContents['options']): void {
-    this.tell({type: 'options', options});
+  configure(contents: TsconfigContents): void {
+    this.tell({type: 'tsconfig', contents});
   }
 
   /** An edit by a plugin that writes code of its own, as some do when the server starts. */

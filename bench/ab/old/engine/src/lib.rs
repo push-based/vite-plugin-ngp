@@ -17,7 +17,7 @@ mod shared;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::stream::FuturesUnordered;
@@ -29,7 +29,7 @@ use ng_analyze::compiler::analyzer::get_global_pool;
 use ng_analyze::{Analyzer, AnalyzerOptions, FileInvalidation, FileUpdate, FileUpdateType, ModuleRef};
 
 use crate::cached_fs::CachedFs;
-use crate::program::{Change, Closed, Found, Program, Rest, Scan};
+use crate::program::{Change, Closed, Found, Program, Scan};
 use crate::record::Stamp;
 
 /// Something the plugin told its analyzer.
@@ -59,13 +59,10 @@ struct Followed {
     fs: Arc<CachedFs>,
     tsconfig: PathBuf,
     program: Program,
-    /// Until `complete`. Nothing a page waits for takes what a library's declarations say, so a first
-    /// start reads them once its closures are asked for.
-    rest: Option<Rest>,
 }
 
 impl Followed {
-    fn read(tsconfig: PathBuf, record: Option<&Path>, is_partial: bool, closed: &Closed) -> Option<Self> {
+    fn read(tsconfig: PathBuf, record: Option<&Path>, closed: &Closed) -> Option<(Self, Option<Found>)> {
         let fs = Arc::new(CachedFs::noting());
         let options = AnalyzerOptions {
             tsconfig_path: Some(tsconfig.to_string_lossy().into_owned()),
@@ -75,19 +72,10 @@ impl Followed {
         let analyzer = Analyzer::new_core_with_physical_fs(options, fs.clone()).ok()?;
         // What a specifier leads to can change with the resolver that Angular's version brings.
         let key = format!("{}\n{}", include_str!("../../versions.env"), tsconfig.display());
-        let (program, rest) = Program::read(&analyzer, &tsconfig, &fs, record, key, is_partial, closed)?;
-        let followed = Self { analyzer, fs, tsconfig, program, rest };
-        if followed.rest.is_none() {
-            followed.forget();
-        }
-        Some(followed)
-    }
-
-    /// Reads what `read` left. Returns what to record.
-    fn complete(&mut self, closed: &Closed) -> Option<Found> {
-        let found = self.program.complete(&self.analyzer, &self.fs, self.rest.take()?, closed);
-        self.forget();
-        found
+        let (program, found) = Program::read(&analyzer, &tsconfig, &fs, record, key, closed)?;
+        let followed = Self { analyzer, fs, tsconfig, program };
+        followed.forget();
+        Some((followed, found))
     }
 
     /// Drops what the last resolutions looked up. An edit can make it untrue, and it's every folder
@@ -133,24 +121,13 @@ fn to_string(path: &Path) -> String {
 }
 
 impl Shared {
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|poisoned| {
-            // Something panicked halfway through changing it. To panic here too would end the process.
-            let mut state = poisoned.into_inner();
-            *state = State::Unknown;
-            self.state.clear_poison();
-            state
-        })
-    }
-
     /// Reads the program, and then the edits made meanwhile. Returns what to record.
-    fn read(&self, tsconfig: PathBuf, is_partial: bool) -> Option<Found> {
+    fn read(&self, tsconfig: PathBuf) -> Option<Found> {
         let record = self.record.lock().unwrap().clone();
         let read = || {
-            let mut followed = Followed::read(tsconfig, record.as_deref(), is_partial, &self.closed)?;
-            let found = if is_partial { None } else { followed.complete(&self.closed) };
+            let (mut followed, found) = Followed::read(tsconfig, record.as_deref(), &self.closed)?;
             loop {
-                let mut state = self.state();
+                let mut state = self.state.lock().unwrap();
                 let edits = match &mut *state {
                     State::Reading(edits) => std::mem::take(edits),
                     _ => return None,
@@ -165,31 +142,9 @@ impl Shared {
         };
         let found = catch_unwind(AssertUnwindSafe(read)).unwrap_or_default();
         if found.is_none() {
-            *self.state() = State::Unknown;
+            *self.state.lock().unwrap() = State::Unknown;
         }
         found.flatten()
-    }
-
-    /// What to record goes to `record`, or nowhere without one. Without it, the next run reads
-    /// everything again.
-    fn save(&self, found: Option<Found>) {
-        if let (Some(found), Some(path)) = (found, &*self.record.lock().unwrap()) {
-            let _ = found.save(path);
-        }
-    }
-
-    /// Answers a question that takes the whole program.
-    fn ask_whole<T>(self: &Arc<Self>, ask: impl FnOnce(&mut Followed) -> Option<T>) -> Option<T> {
-        let mut state = self.state();
-        let State::Read(followed) = &mut *state else { return None };
-        let found = followed.complete(&self.closed);
-        let answer = ask(followed);
-        drop(state);
-        if found.is_some() {
-            let shared = self.clone();
-            std::thread::spawn(move || shared.save(found));
-        }
-        answer
     }
 }
 
@@ -214,17 +169,18 @@ impl ProgramFiles {
         Self { shared: Arc::new(shared), tsconfig: PathBuf::from(tsconfig) }
     }
 
-    /// Reads the program on threads of its own. Resolves once `entryPoints` has the answer. With
-    /// `is_partial`, what a library's files say is left for the first call that takes it, and so is
-    /// the record: for a page that waits, when nothing was recorded before.
+    /// Reads the program on threads of its own. Resolves once `entryPoints` has the answer.
     #[napi(ts_return_type = "Promise<void>")]
-    pub fn read<'env>(&self, env: &'env Env, is_partial: Option<bool>) -> Result<Object<'env>> {
+    pub fn read<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
         let (deferred, promise) = env.create_deferred()?;
         let (shared, tsconfig) = (self.shared.clone(), self.tsconfig.clone());
         std::thread::spawn(move || {
-            let found = shared.read(tsconfig, is_partial.unwrap_or_default());
+            let found = shared.read(tsconfig);
             deferred.resolve(|_| Ok(()));
-            shared.save(found);
+            // Without it, the next run reads everything again.
+            if let (Some(found), Some(path)) = (found, &*shared.record.lock().unwrap()) {
+                let _ = found.save(path);
+            }
         });
         Ok(promise)
     }
@@ -233,7 +189,7 @@ impl ProgramFiles {
     /// and for good when it can't be: the analyzer's own entry points are right then.
     #[napi]
     pub fn entry_points(&self) -> Option<Vec<String>> {
-        match &*self.shared.state() {
+        match &*self.shared.state.lock().unwrap() {
             State::Read(followed) => Some(followed.entry_points()),
             _ => None,
         }
@@ -254,7 +210,7 @@ impl ProgramFiles {
     /// The files whose component may use `template`. The analyzer knows for those it has analyzed.
     #[napi]
     pub fn owners_of_template(&self, template: String) -> Vec<String> {
-        match &*self.shared.state() {
+        match &*self.shared.state.lock().unwrap() {
             State::Read(followed) => {
                 followed.program.owners_of_template(Path::new(&template)).into_iter().map(to_string).collect()
             }
@@ -268,19 +224,18 @@ impl ProgramFiles {
     pub fn closures<'env>(&self, env: &'env Env, extra: Vec<String>, replaced: Vec<FileUpdate>) -> Result<Object<'env>> {
         let shared = self.shared.clone();
         in_background(env, move || {
-            shared.ask_whole(|followed| {
-                followed.program.include(&followed.analyzer, &extra);
-                // Afterwards: only a file it knows takes a new text.
-                if !replaced.is_empty() {
-                    followed.follow(replaced.into_iter().map(Edit::Content).collect());
-                }
-                followed.forget();
-                let closures = followed.program.closures();
-                Some(Closures {
-                    files: closures.iter().map(|(path, ..)| path.to_string()).collect(),
-                    hashes: to_buffer(closures.iter().map(|(_, hash, _)| *hash).collect()),
-                    reached: closures.iter().map(|(.., is_reached)| u8::from(*is_reached)).collect::<Vec<_>>().into(),
-                })
+            let State::Read(followed) = &mut *shared.state.lock().unwrap() else { return None };
+            followed.program.include(&followed.analyzer, &extra);
+            // Afterwards: only a file it knows takes a new text.
+            if !replaced.is_empty() {
+                followed.follow(replaced.into_iter().map(Edit::Content).collect());
+            }
+            followed.forget();
+            let closures = followed.program.closures();
+            Some(Closures {
+                files: closures.iter().map(|(path, ..)| path.to_string()).collect(),
+                hashes: to_buffer(closures.iter().map(|(_, hash, _)| *hash).collect()),
+                reached: closures.iter().map(|(.., is_reached)| u8::from(*is_reached)).collect::<Vec<_>>().into(),
             })
         })
     }
@@ -291,7 +246,7 @@ impl ProgramFiles {
     pub fn changed_closures<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
         let shared = self.shared.clone();
         in_background(env, move || {
-            let State::Read(followed) = &mut *shared.state() else { return None };
+            let State::Read(followed) = &mut *shared.state.lock().unwrap() else { return None };
             let changed = followed.program.changed_closures()?;
             Some(ChangedClosures {
                 files: changed.iter().map(|(path, _)| path.to_string()).collect(),
@@ -300,13 +255,13 @@ impl ProgramFiles {
         })
     }
 
-    /// The files of the program that have changed since `time`, in milliseconds since 1970, and a
-    /// library's declarations too. Null when the program can't be read.
-    #[napi(ts_return_type = "Promise<string[] | null>")]
-    pub fn changed_since<'env>(&self, env: &'env Env, time: f64) -> Result<Object<'env>> {
+    /// Whether no file of the program has changed since `time`, in milliseconds since 1970.
+    #[napi(ts_return_type = "Promise<boolean>")]
+    pub fn is_older_than<'env>(&self, env: &'env Env, time: f64) -> Result<Object<'env>> {
         let shared = self.shared.clone();
-        in_background(env, move || {
-            shared.ask_whole(|followed| Some(followed.program.changed_since(since_1970(time)).into_iter().map(String::from).collect::<Vec<_>>()))
+        in_background(env, move || match &*shared.state.lock().unwrap() {
+            State::Read(followed) => followed.program.is_older_than(since_1970(time)),
+            _ => false,
         })
     }
 
@@ -316,7 +271,7 @@ impl ProgramFiles {
     pub fn close(&self) {
         self.shared.closed.store(true, Ordering::Relaxed);
         *self.shared.record.lock().unwrap() = None;
-        *self.shared.state() = State::Unknown;
+        *self.shared.state.lock().unwrap() = State::Unknown;
     }
 }
 
@@ -402,7 +357,7 @@ impl ProgramScan {
     /// before. Null when the program doesn't say: the file has to be read.
     #[napi]
     pub fn imports(&self, file: String) -> Option<Vec<ScannedImport>> {
-        let State::Read(followed) = &*self.shared.state() else { return None };
+        let State::Read(followed) = &*self.shared.state.lock().unwrap() else { return None };
         let found = followed.program.scan(&file, &mut self.scan.lock().unwrap())?;
         let imports = found.into_iter();
         Some(imports.map(|(name, path)| ScannedImport { specifier: name.into(), importer: to_string(path) }).collect())
@@ -435,18 +390,13 @@ fn analyze<'env>(env: &'env Env, analyzer: &Analyzer, files: Vec<String>) -> Res
 
 impl ProgramFiles {
     fn follow(&self, edits: Vec<Edit>) -> bool {
-        let mut state = self.shared.state();
+        let mut state = self.shared.state.lock().unwrap();
         match &mut *state {
             State::Reading(earlier) => {
                 earlier.extend(edits);
                 false
             }
-            // Called from JavaScript, where a panic would end the process. The analyzer keeps the entry
-            // points it has.
-            State::Read(followed) => catch_unwind(AssertUnwindSafe(|| followed.follow(edits))).unwrap_or_else(|_| {
-                *state = State::Unknown;
-                false
-            }),
+            State::Read(followed) => followed.follow(edits),
             State::Unknown => false,
         }
     }
