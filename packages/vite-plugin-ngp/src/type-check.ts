@@ -3,6 +3,7 @@ import {existsSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import type {Socket} from 'node:net';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import type {ViteDevServer} from 'vite';
@@ -17,6 +18,7 @@ import {
 } from './type-check-diagnostics.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {Tsconfig} from './tsconfig.js';
+import {vitePath} from './windows-paths.js';
 
 /** Which TypeScript 7 runs the check: Microsoft's Go port, or Oxc's Rust port. */
 export type TypeCheckerKind = 'tsgo' | 'tsrs';
@@ -84,7 +86,7 @@ export class TypeChecker {
   /** The app's .ts files, as its tsconfig includes them: these are what get checked. */
   async programFiles(): Promise<string[]> {
     const {rootNames} = await this.config.read();
-    return rootNames.filter((f) => /\.[cm]?ts$/.test(f) && !/\.d\.[cm]?ts$/.test(f)).map((f) => path.resolve(f));
+    return rootNames.filter((f) => /\.[cm]?ts$/.test(f) && !/\.d\.[cm]?ts$/.test(f)).map((f) => vitePath(path.resolve(f)));
   }
 
   /** Call when a file is added or deleted, so the next check re-expands the tsconfig's globs. */
@@ -136,12 +138,10 @@ export class TypeChecker {
     this.resume();
   }
 
-  /** Has a running checker use no processor until `resume`, and one that starts meanwhile wait. Windows has no such signal. */
+  /** Has a running checker use no processor until `resume`, and one that starts meanwhile wait. */
   pause(): void {
-    this.isPaused = process.platform !== 'win32';
-    if (this.isPaused && this.child) {
-      this.stop(this.child);
-    }
+    this.isPaused = true;
+    this.hold();
   }
 
   private stop(child: ChildProcess): void {
@@ -162,7 +162,28 @@ export class TypeChecker {
   resume(): void {
     if (this.isPaused) {
       this.isPaused = false;
-      this.child?.kill('SIGCONT');
+      this.hold();
+    }
+  }
+
+  /**
+   * Windows can't stop a process. At the lowest priority it gets what no other wants, and that's
+   * nothing while an edit keeps the processor busy.
+   */
+  private hold(): void {
+    if (process.platform !== 'win32') {
+      if (!this.isPaused) {
+        this.child?.kill('SIGCONT');
+      } else if (this.child) {
+        this.stop(this.child);
+      }
+    } else if (this.child?.pid !== undefined) {
+      const {PRIORITY_LOW, PRIORITY_NORMAL} = os.constants.priority;
+      try {
+        os.setPriority(this.child.pid, this.isPaused ? PRIORITY_LOW : PRIORITY_NORMAL);
+      } catch {
+        // It's done.
+      }
     }
   }
 
@@ -172,7 +193,7 @@ export class TypeChecker {
       const child = spawn(command, [...args, '-p', this.configFile, '--pretty', 'false'], {cwd: this.options.cwd});
       this.child = child;
       if (this.isPaused) {
-        this.stop(child);
+        this.hold();
       }
       let text = '';
       child.stdout.on('data', (chunk) => (text += chunk));

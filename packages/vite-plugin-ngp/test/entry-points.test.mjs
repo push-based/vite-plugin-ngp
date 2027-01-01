@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import {createRequire} from 'node:module';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {after, test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {createServer} from 'vite';
@@ -22,7 +22,6 @@ import {build, copyFixture, toolchain} from './fixture.mjs';
 const tmp = path.join(import.meta.dirname, '.tmp');
 fs.mkdirSync(tmp, {recursive: true});
 // On Windows the compiler analyzes the whole program: nothing here applies.
-const skip = process.platform === 'win32' && 'the native engine reads the whole program on Windows';
 
 const ngModule = (name, declarations) => {
   const classes = declarations.map(([cls]) => cls).join(', ');
@@ -149,7 +148,7 @@ async function app(t, config, files = APP) {
   };
 }
 
-test('one directive leaves the rest of the program unread, and finds its NgModule', {skip}, async (t) => {
+test('one directive leaves the rest of the program unread, and finds its NgModule', async (t) => {
   const {few, root, write} = await app(t, {files: ['src/main.ts']});
   const highlight = await few.metadata(path.join(root, 'libs/shared/highlight.ts'));
   assert.equal(highlight.classes[0].directive.declaringNgModule.filePath, path.join(root, 'libs/shared/shared.module.ts'));
@@ -160,7 +159,7 @@ test('one directive leaves the rest of the program unread, and finds its NgModul
   assert.equal(classes[0].component.selector, 'app-later');
 });
 
-test('every file is the same from main.ts alone, and after each edit', {skip}, async (t) => {
+test('every file is the same from main.ts alone, and after each edit', async (t) => {
   const {check, edit, remove} = await app(t, {files: ['src/main.ts']});
   const owners = await check();
   assert.deepEqual(owners['libs/shared/highlight.ts'], ['shared.module.ts'], 'behind a path alias and a barrel');
@@ -199,7 +198,7 @@ test('every file is the same from main.ts alone, and after each edit', {skip}, a
   });
 });
 
-test("every file is the same under the tsconfig's globs, with new files in them", {skip}, async (t) => {
+test("every file is the same under the tsconfig's globs, with new files in them", async (t) => {
   // A JavaScript root is compiled too, and its imports lead on.
   const files = {...APP, 'src/start.js': `import '../libs/plain.module';\n`, 'libs/plain.module.ts': ngModule('PlainModule', [['Plain', './plain']]), 'libs/plain.ts': directive('Plain')};
   const {check, edit, remove} = await app(t, {include: ['src/**/*'], compilerOptions: {allowJs: true, target: 'es2022', module: 'preserve', moduleResolution: 'bundler', strict: true, paths: {'@shared': ['./libs/shared/index.ts']}}}, files);
@@ -210,7 +209,7 @@ test("every file is the same under the tsconfig's globs, with new files in them"
   assert.deepEqual((await edit('src/new.module.ts', ngModule('NewModule', [['Alone', './alone']])))['src/alone.ts'], ['new.module.ts']);
 });
 
-test('two NgModules that declare one class are found in the same order', {skip}, async (t) => {
+test('two NgModules that declare one class are found in the same order', async (t) => {
   // The first the program reaches wins. Imports with a value come before type-only ones, and those
   // before import(), whatever the order they're written in.
   const files = {
@@ -237,7 +236,7 @@ test('two NgModules that declare one class are found in the same order', {skip},
   }
 });
 
-test('NgModule under another file or name counts where the engine says it does', {skip}, async (t) => {
+test('NgModule under another file or name counts where the engine says it does', async (t) => {
   const declare = (name, cls) => `({declarations: [${cls}], exports: [${cls}]})\nexport class ${name} {}\n`;
   const files = {
     'src/main.ts': `import './renamed';\nimport './starred';\nimport './passed';\nimport './variable';\nimport './default';\n`,
@@ -254,7 +253,7 @@ test('NgModule under another file or name counts where the engine says it does',
   await check();
 });
 
-test('a new file whose name differs only in case takes the place of an index where the disk says so', {skip}, async (t) => {
+test('a new file whose name differs only in case takes the place of an index where the disk says so', async (t) => {
   const files = {
     'src/main.ts': `import './thing';\n`,
     'src/thing/index.ts': ngModule('First', [['One', '../one']]),
@@ -274,7 +273,7 @@ test('a new file whose name differs only in case takes the place of an index whe
   assert.equal(await owner('src/two.ts'), ignoresCase ? 'Thing.ts' : null);
 });
 
-test('a file that is edited again and again leaves no links behind', {skip}, async (t) => {
+test('a file that is edited again and again leaves no links behind', async (t) => {
   const {edit, few, root} = await app(t, {files: ['src/main.ts']});
   const text = APP['src/typed.module.ts'];
   // Enough of them for the engine to drop the old ones, twice.
@@ -282,14 +281,14 @@ test('a file that is edited again and again leaves no links behind', {skip}, asy
   assert.deepEqual((await edit('src/typed.module.ts', text))['src/typed.ts'], ['typed.module.ts']);
 });
 
-test('an edit made while the program is read counts', {skip}, async (t) => {
+test('an edit made while the program is read counts', async (t) => {
   const {save, check} = await app(t, {files: ['src/main.ts']});
   // Nothing has been asked yet, so nothing has waited for the program.
   await save('src/main.ts', `import './unreached.module';\n${APP['src/main.ts']}`);
   assert.deepEqual((await check())['src/alone.ts'], ['unreached.module.ts']);
 });
 
-test('an edit that comes in while a file compiles leaves nothing of the file as it was', {skip}, async (t) => {
+test('an edit that comes in while a file compiles leaves nothing of the file as it was', async (t) => {
   const {few, root, save, check} = await app(t, {files: ['src/main.ts']});
   const file = path.join(root, 'src/legacy.component.ts');
   const original = APP['src/legacy.component.ts'];
@@ -307,7 +306,7 @@ test('an edit that comes in while a file compiles leaves nothing of the file as 
   await check();
 });
 
-test('metadata prepared before an edit to another file is not what the file gets', {skip}, async (t) => {
+test('metadata prepared before an edit to another file is not what the file gets', async (t) => {
   const {few, root, save, check} = await app(t, {files: ['src/main.ts']});
   const file = path.join(root, 'libs/shared/highlight.ts');
   const owner = async () => (await few.analyzer.getMetadataForFile(file)).classes[0].directive.declaringNgModule;
@@ -329,7 +328,7 @@ test('metadata prepared before an edit to another file is not what the file gets
   await check();
 });
 
-test('modules that ask for the same file at once share one answer, and an edit ends that', {skip}, async (t) => {
+test('modules that ask for the same file at once share one answer, and an edit ends that', async (t) => {
   const {few, root, save, check} = await app(t, {files: ['src/main.ts']});
   const {Declarations} = createRequire(import.meta.url)(nativeBindingPath(toolchain));
   const requests = [];
@@ -364,7 +363,7 @@ test('modules that ask for the same file at once share one answer, and an edit e
   await check();
 });
 
-test('closures that are asked for before an edit, and made after it, hide it from nobody', {skip}, async (t) => {
+test('closures that are asked for before an edit, and made after it, hide it from nobody', async (t) => {
   const {root} = await app(t, {files: ['src/main.ts']});
   const binding = nativeBindingPath(toolchain);
   const program = readProgram(binding, path.join(root, 'tsconfig.json'), path.join(root, 'cache/closures.program'));
@@ -389,13 +388,13 @@ test('closures that are asked for before an edit, and made after it, hide it fro
   assert.notEqual((await analyzer.closures()).get(highlight), now);
 });
 
-test('a template leads to a component nothing asked for', {skip}, async (t) => {
+test('a template leads to a component nothing asked for', async (t) => {
   const {few, root} = await app(t, {files: ['src/main.ts']});
   assert.equal(await few.componentForTemplate(path.join(root, 'src/app.html')), path.join(root, 'src/app.ts'));
   assert.equal(await few.componentForTemplate(path.join(root, 'src/none.html')), null);
 });
 
-test('a program that is all checked at once, and edited meanwhile, has the same blocks', {skip}, async (t) => {
+test('a program that is all checked at once, and edited meanwhile, has the same blocks', async (t) => {
   const {few, root, sources, save, check} = await app(t, {files: ['src/main.ts']});
   const files = sources().map((file) => path.join(root, file));
   const checking = few.typeCheckBlocks(files);
@@ -404,7 +403,7 @@ test('a program that is all checked at once, and edited meanwhile, has the same 
   await check();
 });
 
-test('starts from the record of the last run, and sees what changed since', {skip}, async (t) => {
+test('starts from the record of the last run, and sees what changed since', async (t) => {
   const {check, restart, record, root, write} = await app(t, {files: ['src/main.ts']});
   /** Waits for the record and resolves to its files. Its layout is in toolchain/engine/src/record.rs. */
   const recorded = async () => {
@@ -501,7 +500,7 @@ async function linkedApp(t, prepare = () => {}, isYoung = false) {
   return {...linked, restart, first};
 }
 
-test('takes the program from the record, whatever else is in its folders', {skip}, async (t) => {
+test('takes the program from the record, whatever else is in its folders', async (t) => {
   const {write, at, restart, first} = await linkedApp(t);
   assert.deepEqual([first['libs/shared/highlight.ts'], first['src/alone.ts']], [['shared.module.ts'], [null]]);
 
@@ -518,7 +517,7 @@ test('takes the program from the record, whatever else is in its folders', {skip
   assert.deepEqual(await restart('record'), first, 'a source changed back');
 });
 
-test('reads the program again when an import could lead elsewhere', {skip, concurrency: true}, async (t) => {
+test('reads the program again when an import could lead elsewhere', {concurrency: true}, async (t) => {
   const addLate = ({write, library}) => write('src/late/late.module.ts', library('Late').replace('../../src/', '../'));
   const changes = {
     'a folder that was not there': {change: addLate, file: 'src/alone.ts', owner: 'late.module.ts'},
@@ -549,7 +548,7 @@ test('reads the program again when an import could lead elsewhere', {skip, concu
   );
 });
 
-test('an engine without ProgramFiles, or a program that is closed first, leaves the analyzer as it was', {skip}, async (t) => {
+test('an engine without ProgramFiles, or a program that is closed first, leaves the analyzer as it was', async (t) => {
   const {root, record} = await app(t, {files: ['src/main.ts']});
   const {analyzeWhatsAsked, readProgram} = await import('../dist/program-files.js');
   const [older, tsconfig] = [path.join(root, 'older.cjs'), path.join(root, 'tsconfig.json')];
@@ -562,7 +561,7 @@ test('an engine without ProgramFiles, or a program that is closed first, leaves 
   assert.equal(await asked.getMetadataForFile('a.ts'), 'a.ts');
 });
 
-test('the dev server reads the program this way, and a build only to keep it', {skip}, async () => {
+test('the dev server reads the program this way, and a build only to keep it', async () => {
   const root = await copyFixture('ng-build-app', 'entry-points');
   after(() => fs.rmSync(root, {recursive: true, force: true}));
   const records = () => fs.globSync('.vite/vite-plugin-ngp/*.program', {cwd: root});

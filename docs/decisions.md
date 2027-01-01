@@ -2386,3 +2386,21 @@ Ending the check instead would hide type errors from someone who saves every few
 **Cost.** The first such module has the build read the program once more, mostly from the record the last run left. A plugin that changes what every component follows from has all of them compiled twice. A module that Vite asked for before the changed one keeps what the disk says, as on one thread.
 
 **Revisit when** ngp compiles a program from content it's given.
+
+## 185. Run the fast dev server and the threaded build on Windows too
+
+*1 January 2027. Supersedes the Windows exceptions in decisions [138](#138-find-the-files-with-ngmodules-first-so-the-dev-server-analyzes-only-what-the-page-asks-for), [143](#143-compile-a-builds-program-on-threads-before-vite-asks-for-it), [145](#145-answer-vites-scan-for-packages-from-the-program-the-engine-has-read), [147](#147-record-where-each-import-led-and-read-the-program-as-the-dev-server-starts), [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis) and [162](#162-compile-a-cold-starts-first-page-on-a-thread), and adds to [182](#182-pause-the-type-check-while-an-edit-reaches-the-page).*
+
+**Decision.** `toolchain/engine` translates paths itself. Everything the plugin gives it goes through `to_engine`, and every path it hands out through `from_engine` ([paths.rs](../toolchain/engine/src/paths.rs)), so its callers see only Vite's spelling. The analyzer's own methods keep the wrapper of [decision 97](#97-on-windows-hand-the-analyzer-its-own-spelling-of-every-path-and-take-vites-back), which now translates at once, through the crate's `enginePaths`, and no longer waits for the analyzer's `canonicalPaths`. With that, everything the plugin left out on Windows runs there. Where Linux stops a running type check, Windows gives it the lowest priority.
+
+**Why.** Those features were left out because the crate compared paths as text, and nobody had a Windows machine to try them on. That left Windows with the dev server and the build of 22 December.
+
+@@NUMBERS@@
+
+A file's stamp in the program's record has its number on the disk and the time anything about it last changed. Rust's standard library gives neither on Windows, so [windows.rs](../toolchain/engine/src/windows.rs) asks the system with two calls. The modification time alone wouldn't do: npm gives every file of a package the same one.
+
+**Cost.** One `canonicalize` for each path that goes in, and a handle opened for each file that's stamped. 64 lines of Windows code with an `unsafe` block, which only CI compiles for real. A folder's listing can't say that a name isn't there when the name has a `~` or ends in a dot or a space, because Windows finds `RUNNER~1` under another name, so those are asked for one by one.
+
+**Checked.** @@CHECKED@@
+
+**Revisit when** ngp's engine reads paths in Vite's spelling, which makes the translation unnecessary, or when Windows on arm64 gets an engine.

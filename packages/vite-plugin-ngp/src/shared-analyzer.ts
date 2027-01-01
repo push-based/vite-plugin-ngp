@@ -1,6 +1,7 @@
 import {createRequire} from 'node:module';
 import {Declarations, type DeclarationsEngine} from './declarations.js';
 import type {AnalysisResult, Analyzer, FileUpdateType, ProgramFile} from './ngp-api.js';
+import {fromEngineDeep} from './windows-paths.js';
 
 /** The native engine's analyzer for several threads (toolchain/engine/src/shared.rs). */
 interface SharedEngineAnalyzer {
@@ -48,6 +49,9 @@ export interface SharedAnalyzer extends Analyzer {
   analyzeProgram(): AsyncIterable<ProgramFile[]>;
 }
 
+/** What the engine passes on from ngp's analyzer. Every other path it spells as Vite does. */
+const translated: <T>(value: T) => T = process.platform === 'win32' ? fromEngineDeep : (value) => value;
+
 /** Whether the engine has an analyzer that threads can share. One built by an older toolchain doesn't. */
 export function canShareAnalyzer(nativeBinding: string): boolean {
   return Boolean((createRequire(import.meta.url)(nativeBinding) as Engine).SharedAnalyzer);
@@ -75,7 +79,7 @@ export function openSharedAnalyzer(nativeBinding: string, from: {tsconfigPath: s
     setEntryPoints: async (files: string[]) => engine.setEntryPoints(files),
     getMetadataForFile: async (file: string) => declarations.metadata(engine, file),
     getFileContent: async (file: string) => engine.getFileContent(file),
-    getMetadataWithoutScopes: async (file: string) => engine.getMetadataWithoutScopes(file) ?? null,
+    getMetadataWithoutScopes: async (file: string) => translated(engine.getMetadataWithoutScopes(file) ?? null),
     getTemplatesWithSlots: async (file: string) => engine.getTemplatesWithSlots(file),
     readScopesLate(file: string, metadata: AnalysisResult) {
       let whole: AnalysisResult | null | undefined;
@@ -90,9 +94,9 @@ export function openSharedAnalyzer(nativeBinding: string, from: {tsconfigPath: s
       });
       return metadata;
     },
-    readResource: async (containingFile: string, url: string) => engine.readResource(containingFile, url) ?? null,
+    readResource: async (containingFile: string, url: string) => translated(engine.readResource(containingFile, url) ?? null),
     canonicalPaths: async (paths: string[]) => engine.canonicalPaths(paths),
-    getTsFileForTemplate: async (template: string) => engine.getTsFileForTemplate(template),
+    getTsFileForTemplate: async (template: string) => translated(engine.getTsFileForTemplate(template)),
     updateFileContent: async (updates: Parameters<Analyzer['updateFileContent']>[0]) => engine.updateFileContent(updates),
     invalidateFiles: async (updates: Parameters<Analyzer['invalidateFiles']>[0]) => engine.invalidateFiles(updates),
     async *analyzeProgram() {

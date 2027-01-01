@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';

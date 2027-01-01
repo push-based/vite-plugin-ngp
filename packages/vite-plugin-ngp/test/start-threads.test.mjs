@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import {createRequire} from 'node:module';
 import {availableParallelism} from 'node:os';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {after, before, test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {createServer} from 'vite';
@@ -17,7 +17,7 @@ import {OutputCache} from '../dist/output-cache.js';
 import {StartThreads} from '../dist/start-threads.js';
 import {ServerActivity} from '../dist/type-check.js';
 import {copyFixture, toolchain} from './fixture.mjs';
-import {APP, at, EDITS, keep, MODULES, open, Page, restoreApp, root, save, skip, writeApp} from './session-app.mjs';
+import {APP, at, EDITS, keep, MODULES, open, Page, restoreApp, root, save, writeApp} from './session-app.mjs';
 
 before(writeApp);
 after(() => fs.rmSync(root, {recursive: true, force: true}));
@@ -36,7 +36,7 @@ async function openCold(options = {}) {
   return {compiler, startThreads};
 }
 
-test('a first page is compiled on threads, and comes out the same', {skip}, async () => {
+test('a first page is compiled on threads, and comes out the same', async () => {
   const {compiler, startThreads} = await openCold();
   try {
     const page = await new Page(compiler).load();
@@ -47,7 +47,7 @@ test('a first page is compiled on threads, and comes out the same', {skip}, asyn
   }
 });
 
-test('without a cache as well', {skip}, async () => {
+test('without a cache as well', async () => {
   const {compiler, startThreads} = await openCold({cache: undefined});
   try {
     const page = await new Page(compiler).load();
@@ -59,7 +59,7 @@ test('without a cache as well', {skip}, async () => {
 });
 
 for (const [name, {file, edit}] of Object.entries(EDITS)) {
-  test(`the first edit to a page from threads: ${name}`, {skip}, async () => {
+  test(`the first edit to a page from threads: ${name}`, async () => {
     const {compiler, startThreads} = await openCold();
     try {
       const page = await new Page(compiler).load();
@@ -79,7 +79,7 @@ for (const [name, {file, edit}] of Object.entries(EDITS)) {
   });
 }
 
-test('an edit that comes in while threads compile the page', {skip}, async () => {
+test('an edit that comes in while threads compile the page', async () => {
   for (let ticks = 0; ticks < 24; ticks += 2) {
     const {compiler} = await openCold();
     try {
@@ -100,7 +100,7 @@ test('an edit that comes in while threads compile the page', {skip}, async () =>
   }
 });
 
-test('the threads hear of code that another plugin changed', {skip}, async () => {
+test('the threads hear of code that another plugin changed', async () => {
   const {compiler, startThreads} = await openCold();
   const code = (file) => fs.readFileSync(at(file), 'utf8');
   try {
@@ -117,7 +117,7 @@ test('the threads hear of code that another plugin changed', {skip}, async () =>
   }
 });
 
-test('a module with errors reports them', {skip}, async () => {
+test('a module with errors reports them', async () => {
   save('src/card.html', `${APP['src/card.html']}</p>`);
   const {compiler} = await openCold();
   try {
@@ -130,7 +130,7 @@ test('a module with errors reports them', {skip}, async () => {
   }
 });
 
-test('an inline style that cannot be compiled fails as it does without threads', {skip}, async () => {
+test('an inline style that cannot be compiled fails as it does without threads', async () => {
   const preprocessInlineStyle = async () => {
     throw new Error('no such mixin');
   };
@@ -142,7 +142,7 @@ test('an inline style that cannot be compiled fails as it does without threads',
   }
 });
 
-test('the page is there although a thread dies', {skip}, async () => {
+test('the page is there although a thread dies', async () => {
   const {compiler, startThreads} = await openCold();
   try {
     const page = new Page(compiler);
@@ -156,7 +156,7 @@ test('the page is there although a thread dies', {skip}, async () => {
   }
 });
 
-test('the threads end once the page is there, and the next server starts none', {skip}, async () => {
+test('the threads end once the page is there, and the next server starts none', async () => {
   const cache = new OutputCache(at('kept-by-threads'), 'test');
   await sleep(200);
   const {compiler, startThreads} = await openCold({cache});
@@ -180,7 +180,7 @@ test('the threads end once the page is there, and the next server starts none', 
   }
 });
 
-test('a library linked on a thread comes out the same', {skip}, async () => {
+test('a library linked on a thread comes out the same', async () => {
   const {compiler, startThreads} = await openCold();
   const file = createRequire(import.meta.url).resolve('@angular/common').replace(/[^/\\]+$/, 'common.mjs');
   const code = fs.readFileSync(file, 'utf8');
@@ -201,7 +201,7 @@ test('a library linked on a thread comes out the same', {skip}, async () => {
   assert.equal(await startThreads.link(code, file, false), null);
 });
 
-test('a dev server links its dependencies and compiles its page on them', {skip: skip || (availableParallelism() < 4 && 'needs four cores')}, async () => {
+test('a dev server links its dependencies and compiles its page on them', {skip: availableParallelism() < 4 && 'needs four cores'}, async () => {
   const dir = await copyFixture('ng-build-app', 'start-threads');
   const plugins = ngp({toolchain, typeCheck: false});
   const {startThreads} = plugins.find(({name}) => name === 'vite-plugin-ngp').api;

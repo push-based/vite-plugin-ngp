@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import ts from 'typescript';
@@ -21,7 +21,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const toolchain = process.env.NGP_TOOLCHAIN ?? path.join(repo, 'toolchain/out');
 
 async function fixture(t, configs) {
-  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-tsconfig-')));
+  const dir = path.resolve(await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-tsconfig-'))));
   t.after(() => fs.rm(dir, {recursive: true, force: true}));
   const sources = ['project/src/app.ts', 'project/src/ignored.ts', 'project/dist/output.ts',
     'project/.wxt/wxt.d.ts', 'project/generated/seed.ts', 'project/extra.ts', 'neighbor/app.ts', 'src/outside.ts'];

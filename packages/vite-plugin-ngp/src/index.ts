@@ -819,12 +819,9 @@ function compilerPlugin(
    */
   const analyzesAhead = () => isOneShot() && engine === 'native' && options.entryOnlyTsconfig !== false && availableParallelism() >= 4;
 
-  /**
-   * Whether a build compiles its program ahead (build-ahead.ts), on threads that share one analyzer.
-   * On Windows that analyzer would need the paths translated that windows-paths.ts does for ngp's.
-   */
+  /** Whether a build compiles its program ahead (build-ahead.ts), on threads that share one analyzer. */
   const compilesAhead = () =>
-    (ahead ??= !options.library && analyzesAhead() && process.platform !== 'win32' && canShareAnalyzer(nativeBindingPath(resolveToolchain(options.toolchain))));
+    (ahead ??= !options.library && analyzesAhead() && canShareAnalyzer(nativeBindingPath(resolveToolchain(options.toolchain))));
   let ahead: boolean | undefined;
 
   /**
