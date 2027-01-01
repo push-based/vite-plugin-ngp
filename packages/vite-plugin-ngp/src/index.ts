@@ -52,6 +52,7 @@ import {LINKER_MARKER, linkerKey, withoutSourceMapComment} from './linker-filter
 import type {LinkHookOptions} from './link-hook.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
+import {fetchInvalidated} from './server-edits.js';
 import {canShareAnalyzer} from './shared-analyzer.js';
 import {StartThreads} from './start-threads.js';
 import {KeptProgram} from './kept-program.js';
@@ -1404,6 +1405,9 @@ function compilerPlugin(
       const noExternal = [/^@angular\//, ...findAngularLibraries(root).map(packagePattern), ...angularSsrDependencies.map(packagePattern)];
       return {
         define: {ngServerMode: 'true', ngHmrMode: 'false'},
+        // Vite's module runner asks for one import at a time, and Vite transforms a module's imports
+        // ahead for the browser only. So the first page waited for every module of the server in turn.
+        ...(serve && !testing && ssrEntry && name === 'ssr' ? {dev: {preTransformRequests: environment.dev?.preTransformRequests ?? true}} : {}),
         // Vitest reads `noExternal` as a list to inline, which `test.externalLibraries` turns off.
         ...(externalLibraries ? {} : {resolve: {noExternal}}),
         // In the dev server, pre-bundle those libraries once, linked, into the cache directory,
@@ -1545,6 +1549,7 @@ function compilerPlugin(
         if (!ssrEntry) {
           return;
         }
+        fetchInvalidated(server.environments.ssr);
         if (angularSsr) {
           server.middlewares.use(angularSsrDevMiddleware(server, angularSsr));
           return;
