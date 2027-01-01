@@ -2083,6 +2083,24 @@ The tests make eleven kinds of edits, each while a server runs and while none do
 
 **Revisit when** an app's server needs them there by default, on a host that deploys the server's folder alone.
 
+## 162. Compile a cold start's first page on a thread
+
+*1 January 2027.*
+
+**Decision.** A dev server that has nothing kept opens its analyzer as a `SharedAnalyzer` and starts threads for its first page: one on four to seven cores, two on more, none on fewer. They link the libraries Vite pre-bundles, and compile the page's modules, type-check blocks included. Each has at most eight modules waiting, and the server's own thread compiles while all of them have. They end after three quiet seconds, or with the first edit. Whether something is kept is a marker in the output cache, written with the first entries.
+
+**Why.** The server's thread is idle for 5 to 12% of a cold start until the page is served. ngp's JavaScript is 22 to 32% of the rest and the pre-bundling's hooks, mostly the linker, 10 to 25% (profiles of openproject, paperless-ngx, kavita and squidex on a Mac). Neither needs another module's result, so both can leave. On GitHub runners with 4 cores the first paint came 8 to 13% sooner on five apps, medians of 7 ([run 53060984989](https://github.com/push-based/vite-plugin-ngp/actions/runs/53060984989)). On Bitwarden it came 6% later and the page behind it 8% sooner: the first paint is a spinner that waits for Tailwind, whose work shares the server's thread with requests that now arrive earlier. An app with 26,000 modules, whose page needs few of them, went from 4.26 to 4.07 s and holds 70 MB more ([run 53060988422](https://github.com/push-based/vite-plugin-ngp/actions/runs/53060988422)).
+
+**How many.** With a second thread on those runners, four of the six painted later than with one. Two took a Mac with 14 cores from 2.17 to 1.52 s on paperless-ngx where one took it to 1.68, and a third gained nothing. Linking wasn't on them yet in those.
+
+**Compiling alone** was raced first and gained about half: 4% on squidex and 5% on kavita, where the linker is the larger part ([run 53059255030](https://github.com/push-based/vite-plugin-ngp/actions/runs/53059255030)).
+
+**Edits.** The threads' compilers don't hear of edits, which is why an edit ends them. Some apps have a plugin that rewrites modules as they load, which is an edit to the analyzer. Those only make the threads drop what the edit made stale, or a start of OpenProject or Squidex would lose them after five modules. The analyzer holds such an edit back while a thread compiles.
+
+**Cost.** Processor time goes up by 8 to 18%, and memory by 30 to 230 MB until the threads end. The server keeps the shared analyzer for as long as it runs. The modules the threads compiled aren't in its own ngp, which leaves its heap at 286 MB instead of 745 after a start of openproject, and the first edits took as long as before, within what two runs differ by.
+
+**Revisit when** an app that renders on the server is measured: the `ssr` environment still compiles on the server's thread. Also if the linker becomes part of ngp's engine, which would leave too little for a thread.
+
 ## 164. Ask again about components that had no NgModule
 
 *1 January 2027.*

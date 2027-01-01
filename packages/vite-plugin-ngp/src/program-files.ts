@@ -48,6 +48,7 @@ interface Engine extends DeclarationsEngine {
   hashFiles?(files: string[], unlessSince: number | null): Promise<Buffer | null>;
   /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
+  SharedAnalyzer?: new () => object;
 }
 
 /** Of 16 bytes, in hexadecimal digits. */
@@ -182,18 +183,22 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
   let closures: Promise<Map<string, string> | null> = Promise.resolve(null);
   // ngp's class around the engine's `Analyzer`, which it keeps in a field that's private to its types.
   const engine = (analyzer as {analyzer?: object}).analyzer;
-  const declarations = binding.Declarations && engine instanceof binding.Analyzer ? new Declarations(binding as Required<Engine>) : null;
+  const isShared = binding.SharedAnalyzer !== undefined && engine instanceof binding.SharedAnalyzer;
+  const isOurs = isShared || engine instanceof binding.Analyzer;
+  const declarations = binding.Declarations && isOurs ? new Declarations(binding as Required<Engine>) : null;
   let closed = false;
   const asked: Partial<Analyzer> = {
     async analyzeFiles(files) {
       await ready;
-      if (!(engine instanceof binding.Analyzer)) {
+      if (!isOurs) {
         return;
       }
       for (let i = 0; i < files.length && !closed; i += FILES_AT_ONCE) {
-        await threads.work(() => binding.analyzeFiles(engine, files.slice(i, i + FILES_AT_ONCE)));
+        const some = files.slice(i, i + FILES_AT_ONCE);
+        await threads.work(() => (isShared ? (engine as {analyzeFiles(files: string[]): Promise<void>}).analyzeFiles(some) : binding.analyzeFiles(engine!, some)));
       }
     },
+    whileUnedited: (work) => threads.work(work),
     async scanImports(followsPaths) {
       await ready;
       if (!binding.ProgramScan || !program.entryPoints()) {
@@ -253,7 +258,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       if (known && 'answer' in known) {
         return known.answer;
       }
-      const answer = (known && declarations.hashed(known.hashed)) ?? declarations.metadata(engine!, file);
+      const answer = (known && declarations.hashed(known.hashed)) ?? declarations.plain(engine!, file);
       if (answer) {
         prepared.set(file, {answer});
       }
