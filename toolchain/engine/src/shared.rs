@@ -17,10 +17,15 @@ use napi_derive::napi;
 use ng_analyze::compiler::analyzer::get_global_pool;
 use ng_analyze::{AnalysisResult, Analyzer, AnalyzerOptions, CompilationChunk, FileInvalidation, FileUpdate, ResolvedResource, TemplateUsage};
 
+use crate::cached_fs::CachedFs;
+
 type Chunks = UnboundedReceiver<std::result::Result<CompilationChunk, String>>;
 
 struct Shared {
     analyzer: Analyzer,
+    /// What the analyzer resolves with. Without it, each import's target is another system call for
+    /// every folder above it.
+    fs: Arc<CachedFs>,
     /// The pass `analyzeProgram` started.
     ahead: Mutex<Option<Chunks>>,
     /// See `without_slots`, by file.
@@ -78,8 +83,9 @@ pub struct SharedAnalyzer {
 impl SharedAnalyzer {
     #[napi(constructor)]
     pub fn new(options: AnalyzerOptions) -> Result<Self> {
-        let analyzer = Analyzer::new_core(options).map_err(Error::from_reason)?;
-        let shared = Arc::new(Shared { analyzer, ahead: Mutex::new(None), without_slots: Mutex::default() });
+        let fs = Arc::new(CachedFs::default());
+        let analyzer = if std::env::var_os("AB_PLAIN").is_some() { Analyzer::new_core(options) } else { Analyzer::new_core_with_physical_fs(options, fs.clone()) }.map_err(Error::from_reason)?;
+        let shared = Arc::new(Shared { analyzer, fs, ahead: Mutex::new(None), without_slots: Mutex::default() });
         let mut open = open();
         open.0 += 1;
         let id = open.0;
@@ -124,6 +130,14 @@ impl SharedAnalyzer {
 
     pub(crate) fn analyzer(&self) -> Result<&Analyzer> {
         Ok(&self.shared()?.analyzer)
+    }
+
+    /// For an edit: without what it can make untrue.
+    fn edited(&self) -> Result<&Arc<Shared>> {
+        let shared = self.shared()?;
+        shared.without_slots.lock().unwrap().clear();
+        shared.fs.clear();
+        Ok(shared)
     }
 
     fn shared(&self) -> Result<&Arc<Shared>> {
@@ -242,14 +256,12 @@ impl SharedAnalyzer {
 
     #[napi]
     pub fn update_file_content(&self, updates: Vec<FileUpdate>) -> Result<Vec<String>> {
-        self.shared()?.without_slots.lock().unwrap().clear();
-        self.shared()?.analyzer.update_file_content_core(updates).map_err(Error::from_reason)
+        self.edited()?.analyzer.update_file_content_core(updates).map_err(Error::from_reason)
     }
 
     #[napi]
     pub fn invalidate_files(&self, updates: Vec<FileInvalidation>) -> Result<Vec<String>> {
-        self.shared()?.without_slots.lock().unwrap().clear();
-        self.shared()?.analyzer.invalidate_files_core(updates).map_err(Error::from_reason)
+        self.edited()?.analyzer.invalidate_files_core(updates).map_err(Error::from_reason)
     }
 
     /// Lets go of the analyzer. Its thread's own `close` keeps others from attaching, and resolves

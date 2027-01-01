@@ -7,6 +7,9 @@
 //! looks for a package.json in every folder, and nearly none has one. Anything else goes to the disk.
 //! `clear` forgets everything, when the plugin reports an edit.
 //!
+//! The shared analyzer (shared.rs) has one too, where a missing name does go to the disk: a plugin can
+//! write a file while the build runs, which nobody reports.
+//!
 //! With a record of an earlier run's listings (record.rs), a folder that hasn't changed isn't listed.
 //! For the next record it notes what it asked the disk.
 
@@ -82,6 +85,8 @@ pub type Folders = HashMap<PathBuf, Option<Arc<Folder>>>;
 
 #[derive(Default)]
 pub struct CachedFs {
+    /// Whether a listing can say that something isn't there.
+    knows_missing: bool,
     folders: RwLock<Folders>,
     recorded: RwLock<Arc<Record>>,
     /// The disk's answers, while they're noted: from `noting` to `take`, unless `clear` came between.
@@ -93,7 +98,7 @@ pub type Asked = HashMap<(Ask, PathBuf), Vec<u8>>;
 impl CachedFs {
     /// One that notes what it asks the disk from the start: a resolver reads tsconfigs when it's made.
     pub fn noting() -> Self {
-        Self { asked: Mutex::new(Some(Asked::new())), ..Self::default() }
+        Self { knows_missing: true, asked: Mutex::new(Some(Asked::new())), ..Self::default() }
     }
 
     pub fn clear(&self) {
@@ -190,7 +195,7 @@ impl CachedFs {
         match folder.kind(name) {
             Some(Kind::Other) => Ok(None),
             Some(kind) => Ok(Some((folder, kind))),
-            None if folder.lacks(name) => Err(ErrorKind::NotFound.into()),
+            None if self.knows_missing && folder.lacks(name) => Err(ErrorKind::NotFound.into()),
             None => Ok(None),
         }
     }
