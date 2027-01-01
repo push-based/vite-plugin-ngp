@@ -74,7 +74,7 @@ export interface StylesPluginContext {
    * `make()`, or what it returned for the same key in this build, for work the browser and server
    * bundles both need done.
    */
-  once<T>(key: string, make: () => T): T;
+  once<T>(consumer: 'client' | 'server', key: string, make: () => T): T;
 }
 
 export function stylesPlugin(context: StylesPluginContext): Plugin {
@@ -109,7 +109,7 @@ export function stylesPlugin(context: StylesPluginContext): Plugin {
       filter: {id: {include: CSS_LANGS, exclude: /\/node_modules\//}},
       handler(code, id) {
         const query = id.split('?', 2)[1] ?? '';
-        const css = context.once(`scoped\0${query}\0${code}`, () => scopeStylesheet(code, new URLSearchParams(query)));
+        const css = context.once(this.environment.config.consumer, `scoped\0${query}\0${code}`, () => scopeStylesheet(code, new URLSearchParams(query)));
         return css === null ? null : {code: css, map: null};
       },
     },
