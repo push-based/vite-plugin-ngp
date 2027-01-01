@@ -106,12 +106,8 @@ test('without server.ts, the dev server renders pages with the server app direct
 
 test('vite build prerenders, writes the manifests, and server.js serves every route', async () => {
   const root = await copyFixture('angular-ssr-app', 'angular-ssr-build');
-  await fs.mkdir(path.join(root, 'public/data'), {recursive: true});
-  await fs.writeFile(path.join(root, 'public/data/list.txt'), 'public');
   await build(root, {ssr: true});
   const dist = path.join(root, 'dist');
-  await fs.access(path.join(dist, 'client/data/list.txt'));
-  await assert.rejects(fs.access(path.join(dist, 'server/data')), 'only the browser gets the public folder, as with ng build');
   for (const file of ['server/main.server.js', 'server/server.js', 'server/angular-app-manifest.mjs', 'server/angular-app-engine-manifest.mjs']) {
     await fs.access(path.join(dist, file));
   }
@@ -147,7 +143,6 @@ test('vite build prerenders, writes the manifests, and server.js serves every ro
     await assertRoutes(base);
     const ping = await fetch(new URL('/api/ping', base));
     assert.deepEqual(await ping.json(), {pong: true});
-    assert.equal(await (await fetch(new URL('/data/list.txt', base))).text(), 'public');
     const other = await page(`http://127.0.0.1:${port}/`, '/user/1');
     assert.equal(other.status, 400, 'a host outside allowedHosts is refused');
   } finally {
@@ -157,12 +152,7 @@ test('vite build prerenders, writes the manifests, and server.js serves every ro
 
 test('with zone.js, both server entries load zone.js/node before anything else', async () => {
   const root = await copyFixture('angular-ssr-app', 'angular-ssr-zone');
-  await fs.mkdir(path.join(root, 'public'), {recursive: true});
-  await fs.writeFile(path.join(root, 'public/list.txt'), 'public');
-  // An app that configures the server alone still has its browser bundle built first.
-  const config = {environments: {ssr: {build: {copyPublicDir: true}}}};
-  await build(root, {ssr: true, polyfills: ['zone.js'], typeCheck: false}, {config});
-  await fs.access(path.join(root, 'dist/server/list.txt'));
+  await build(root, {ssr: true, polyfills: ['zone.js'], typeCheck: false});
   for (const entry of ['main.server.js', 'server.js']) {
     const code = await fs.readFile(path.join(root, 'dist/server', entry), 'utf8');
     const first = /^import[^;]*;/m.exec(code)?.[0];

@@ -1,5 +1,4 @@
 import {createHash} from 'node:crypto';
-import {EventEmitter, once} from 'node:events';
 import * as fs from 'node:fs';
 import {createRequire, isBuiltin} from 'node:module';
 import {availableParallelism} from 'node:os';
@@ -72,7 +71,6 @@ import {
   devStylesheetUrl,
   inlineStylePreprocessor,
   inlineStylesheets,
-  isComponentStylesheet,
   INLINE_STYLE_LANGUAGES,
   rewriteToUrls,
   stylesheetImportsPlugin,
@@ -372,9 +370,6 @@ class Spans {
  */
 const EDIT_BATCH_MS = 50;
 
-/** How long the stylesheets made from a template wait for the page to fetch it. There may be no page. */
-const FETCH_MS = 100;
-
 /** The members the templates in ngp's output read, `''` standing for one whose name isn't in the code. */
 function membersRead(code: string): string[] {
   return Array.from(code.matchAll(/\bctx(?:_r\d+)?(?:\.([\w$\u0080-\uffff]+)|\[)/g), ([, name]) => name ?? '');
@@ -534,8 +529,6 @@ function compilerPlugin(
    * id (`src/app/home.ts@Home`), which is what the `c` query parameter decodes to.
    */
   const componentUpdates = new Map<string, string>();
-  /** Emits a component's decoded id when a page has fetched its update. */
-  const fetches = new EventEmitter();
   const typeCheck = options.typeCheck ?? !testing;
   const typeChecker = options.typeChecker ?? 'tsgo';
   if (typeChecker !== 'tsgo' && typeChecker !== 'tsrs') {
@@ -950,12 +943,6 @@ function compilerPlugin(
     }
   }
 
-  /** Resolves once a page has fetched the updates, or has had the time to. */
-  async function fetched(updates: HmrUpdate[]): Promise<void> {
-    const signal = AbortSignal.timeout(FETCH_MS);
-    await Promise.all(updates.map(({id}) => once(fetches, decodeURIComponent(id), {signal}))).catch(() => {});
-  }
-
   /**
    * Sends an edited template to the running component, or reloads the page when it can't. An
    * update module runs against the class already on the page. If the class changed too, the new
@@ -1025,7 +1012,6 @@ function compilerPlugin(
           onPage.add(name);
         }
         await sendUpdates(environment, owner, updates, timestamp, spans);
-        await fetched(updates);
         return;
       }
     } catch (error) {
@@ -1037,8 +1023,7 @@ function compilerPlugin(
 
   /**
    * Applies a `.ts` edit in place if it only changed components' inline `template` or `styles`.
-   * Resolves to false when the edit needs a page reload, and otherwise once `stylesheets`, which
-   * scan the file, may be made again.
+   * Resolves to false when the edit needs a page reload.
    */
   async function updateInline(
     environment: DevEnvironment,
@@ -1047,7 +1032,6 @@ function compilerPlugin(
     previous: string,
     content: string,
     timestamp: number,
-    stylesheets: EnvironmentModuleNode[],
   ): Promise<boolean> {
     try {
       const updates = await ngp.inlineHmrUpdates(file, previous, content);
@@ -1056,9 +1040,6 @@ function compilerPlugin(
       }
       // No updates: the edit changed only trivia that no component depends on.
       await sendUpdates(environment, file, updates, timestamp);
-      if (stylesheets.length > 0) {
-        await fetched(updates);
-      }
       return true;
     } catch (error) {
       // Vite drops errors thrown from hotUpdate silently. Say so, and reload instead.
@@ -1343,7 +1324,7 @@ function compilerPlugin(
         const id = new URL(req.url, 'http://localhost').searchParams.get('c');
         res.setHeader('Content-Type', 'text/javascript');
         res.setHeader('Cache-Control', 'no-cache');
-        res.end((id && componentUpdates.get(id)) ?? '', () => id && fetches.emit(id));
+        res.end((id && componentUpdates.get(id)) ?? '');
       });
       // A page that loads may have missed an update to a component it had fetched already.
       server.environments.client.hot.on(PENDING_EVENT, (_data, client) => {
@@ -1621,21 +1602,14 @@ function compilerPlugin(
       if (owner && hmr && this.environment.name === 'client' && !failed.has(owner)) {
         // Decided in the background: Vite runs the other environments' hotUpdate only after this
         // one returns, and the server has to see the new template before the page reloads.
-        const stylesheets = scanningStylesheets(graph, file);
         if (!repeat) {
-          // The page gets the template first: Tailwind makes a stylesheet on the thread that has to
-          // serve the template, and that can take ten times as long.
-          void updateTemplate(this.environment, ngp, file, owner, stale, timestamp, spans).then(async () => {
-            for (const mod of stylesheets.filter((sheet) => !isComponentStylesheet(sheet))) {
-              await this.environment.reloadModule(mod);
-            }
-          }).catch((error) => config.logger.error(`[vite-plugin-ngp] Updating the stylesheets that scan ${file} failed: ${String(error)}`));
+          void updateTemplate(this.environment, ngp, file, owner, stale, timestamp, spans);
         }
         // Returning [] would make Vite reload: it treats every changed .html file with no modules
         // as a page. A node for the template that Vite has never transformed stops update
         // propagation without a reload, which is what "handled" means here.
         const url = '/' + path.relative(config.root, file).split(path.sep).join('/');
-        return [await graph.ensureEntryFromUrl(url, false), ...stylesheets.filter(isComponentStylesheet)];
+        return [await graph.ensureEntryFromUrl(url, false), ...scanningStylesheets(graph, file)];
       }
 
       if (TS_MODULE.test(file) && hmr && this.environment.name === 'client') {
@@ -1643,18 +1617,17 @@ function compilerPlugin(
           // For a .ts file, no modules means handled.
           return [];
         }
-        const stylesheets = scanningStylesheets(graph, file);
         const inPlace =
           previous !== undefined &&
           !failed.has(file) &&
-          (await updateInline(this.environment, ngp, file, previous, content, timestamp, stylesheets));
+          (await updateInline(this.environment, ngp, file, previous, content, timestamp));
         const edit = tsEdits.get(file);
         if (edit?.content === content) {
           edit.settle(inPlace);
         }
         if (inPlace) {
           // For a .ts file, no modules means handled.
-          return stylesheets;
+          return scanningStylesheets(graph, file);
         }
       }
 
@@ -1778,30 +1751,14 @@ function angularSsrServer(root: string, option: string | undefined): string | nu
  * With `ssr`, the browser bundle goes to `<build.outDir>/client` and the server entry to
  * `<build.outDir>/server`. An environment's own `build.outDir` wins over the top-level one, so
  * these follow the app's `build.outDir`, and an outDir the app set on an environment is kept.
- *
- * Vite builds the environments in the order the config names them, and the server's build reads the
- * browser's. An app that sets something on `ssr` alone names that one first.
- *
- * Vite copies the public folder into both. Browsers get those files from the first, and `ng build`
- * writes them there only.
  */
 function ssrEnvironments(userConfig: UserConfig, ssrEntry: string | Record<string, string>): UserConfig['environments'] {
-  if (userConfig.environments) {
-    const {client = {}, ...others} = userConfig.environments;
-    userConfig.environments = {client, ...others};
-  }
   const outDir = userConfig.build?.outDir ?? 'dist';
   const outDirOf = (name: 'client' | 'ssr', folder: string) =>
     userConfig.environments?.[name]?.build?.outDir ? {} : {outDir: path.join(outDir, folder)};
   return {
     client: {build: outDirOf('client', 'client')},
-    ssr: {
-      build: {
-        ...outDirOf('ssr', 'server'),
-        copyPublicDir: userConfig.environments?.['ssr']?.build?.copyPublicDir ?? false,
-        rolldownOptions: {input: ssrEntry},
-      },
-    },
+    ssr: {build: {...outDirOf('ssr', 'server'), rolldownOptions: {input: ssrEntry}}},
   };
 }
 

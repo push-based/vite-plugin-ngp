@@ -69,65 +69,47 @@ export class KeptSession {
   /** The modules served as they were kept. The analyzer doesn't say when an edit changes one. */
   private readonly served = new Set<string>();
   private readonly restored: Promise<void>;
-  /** As the program was when the server started, which only an edit that comes first can change. */
-  readonly atStart: Promise<Closures>;
+  /** As the program was when the server started. */
+  private readonly atStart: Promise<Closures>;
   /** As it is now. Null after an edit, until someone asks. */
-  private now: Promise<Closures> | null = null;
+  private now: Promise<Closures> | null;
   private wasEdited = false;
   private hasNew = false;
 
   constructor(private readonly options: KeptSessionOptions) {
-    // Even with nothing kept yet. A plugin that changes a module's code makes the first edit before
-    // the first module is served, and without these nothing could be kept for the next server.
-    this.atStart = this.closures();
-    this.restored = this.restore();
+    // Beside each other: the engine makes the hashes on a thread of its own.
+    this.now = this.atStart = this.makeClosures();
+    this.restored = this.read().then((modules) => {
+      for (const module of modules) {
+        this.modules.set(module.file, module);
+      }
+    });
   }
 
-  private async restore(): Promise<void> {
-    for (const module of await this.read()) {
-      this.modules.set(module.file, module);
-    }
-  }
-
-  /** Of each of the app's modules, as it is now. */
-  closures(): Promise<Closures> {
-    return (this.now ??= this.options.analyzer.closures().catch(() => null));
-  }
-
-  /** Whether nothing was edited since `closures` returned this. */
-  isCurrent(closures: Promise<Closures>): boolean {
-    return this.now === closures;
-  }
-
-  /** False when a file changed without an edit: the analyzer may have read it before or after. */
-  async isTrusted(): Promise<boolean> {
-    return this.wasEdited || this.options.analyzer.isOlderThan(this.options.started);
+  private makeClosures(): Promise<Closures> {
+    return this.options.analyzer.closures().catch(() => null);
   }
 
   private async read(): Promise<KeptModule[]> {
-    return (await this.options.cache.get<Manifest>(this.options.key))?.modules ?? [];
-  }
-
-  /** Whether an earlier server kept a module of that file. */
-  async has(file: string): Promise<boolean> {
-    await this.restored;
-    return this.modules.has(file);
+    const {cache, key} = this.options;
+    return ((await cache.has(key)) && (await cache.get<Manifest>(key))?.modules) || [];
   }
 
   /** The module as an earlier server had it, if it comes out the same. Null for any other. */
   async take(file: string, code: string): Promise<TakenModule | null> {
+    await this.restored;
     const module = this.modules.get(file);
     if (!module || contentHash(code) !== module.code) {
       return null;
     }
     const {cache, analyzer} = this.options;
-    const now = this.closures();
+    const now = (this.now ??= this.makeClosures());
     const [closures, hashes] = await Promise.all([now, analyzer.hashFiles(module.resources.map(([path]) => path), null)]);
     if (closures?.get(file) !== module.closure || !module.resources.every(([, hash], i) => hashes?.[i] === hash)) {
       return null;
     }
     const [output, styleDependencies] = await Promise.all([cache.get<SessionOutput>(module.key), this.compileStyles(module)]);
-    return output && styleDependencies && this.isCurrent(now) ? {module, output, styleDependencies} : null;
+    return output && styleDependencies && this.now === now ? {module, output, styleDependencies} : null;
   }
 
   /** Vite's CSS options can hold functions and plugins, so only the CSS tells whether a style is the same. */
@@ -178,7 +160,7 @@ export class KeptSession {
     if (file.endsWith('.html')) {
       return served.filter(({templates}) => templates.includes(file));
     }
-    const closures = await this.closures();
+    const closures = await (this.now ??= this.makeClosures());
     return served.filter((module) => closures?.get(module.file) !== module.closure);
   }
 
@@ -190,10 +172,10 @@ export class KeptSession {
    * from scratch, so a restart always clears up what an edit left behind.
    */
   async note(module: Omit<KeptModule, 'closure' | 'resources'>, resources: string[], at: number): Promise<void> {
-    const now = this.closures();
+    const now = (this.now ??= this.makeClosures());
     const [atStart, closures, hashes] = await Promise.all([this.atStart, now, this.options.analyzer.hashFiles(resources, at), this.restored]);
     const closure = atStart?.get(module.file);
-    if (hashes && closure && closure === closures?.get(module.file) && this.isCurrent(now)) {
+    if (hashes && closure && closure === closures?.get(module.file) && this.now === now) {
       this.modules.set(module.file, {...module, closure, resources: resources.map((path, i) => [path, hashes[i]!])});
       this.hasNew = true;
     }
@@ -201,7 +183,8 @@ export class KeptSession {
 
   /** Writes what the next server can use. */
   async save(): Promise<void> {
-    if (!this.hasNew || !(await this.isTrusted())) {
+    // A file that changed without an edit: the analyzer may have read it before or after.
+    if (!this.hasNew || (!this.wasEdited && !(await this.options.analyzer.isOlderThan(this.options.started)))) {
       return;
     }
     this.hasNew = false;

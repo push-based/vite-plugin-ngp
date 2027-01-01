@@ -466,12 +466,6 @@ test('a transform that read a file before an edit leaves the edit in place', asy
       assert.match(await app.served('src/app/greeting.ts'), /before/);
 
       const {held, release} = holdNextTransform();
-      // Vite asks for an import ahead of the browser. If it's done with this one, nothing is left to hold.
-      const {moduleGraph} = app.server.environments.client;
-      const text = await moduleGraph.getModuleByUrl('/src/app/text.ts');
-      if (text) {
-        moduleGraph.invalidateModule(text);
-      }
       const transform = app.server.environments.client.transformRequest('/src/app/text.ts').catch(() => {});
       assert.match(await held, /before/, 'the held transform read the file before the edit');
       await app.write({'src/app/text.ts': "export const TEXT = '<p>after</p>';\n"});

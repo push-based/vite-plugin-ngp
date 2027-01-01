@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module';
 import {Declarations, type DeclarationsEngine, type HashedMetadata} from './declarations.js';
-import type {AnalysisResult, Analyzer, FileUpdateType, ScannedImport} from './ngp-api.js';
+import type {Analyzer, FileUpdateType, ScannedImport} from './ngp-api.js';
 
 /**
  * Which files of the program can declare an NgModule, as the native engine reads them
@@ -90,15 +90,10 @@ class Threads {
   /** The last of the edits that wait. */
   private waiting: Promise<unknown> | null = null;
 
-  /** Resolves once no edit waits. What's read before anything else is awaited is as they left it. */
-  async edited(): Promise<void> {
+  async work(start: () => Promise<void>): Promise<void> {
     while (this.waiting) {
       await this.waiting;
     }
-  }
-
-  async work(start: () => Promise<void>): Promise<void> {
-    await this.edited();
     const work = start().finally(() => this.working.delete(work));
     this.working.add(work);
     return work;
@@ -141,10 +136,8 @@ const FILES_AT_ONCE = 10;
  * Resolves the analyzer's questions as before, entry points and all, when the program can't be read.
  */
 export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, read}: ReadingProgram, options: Record<string, unknown> = {}): Analyzer {
-  /** What each file's metadata is, as far as it's made, until the next edit: that can change any file's. */
-  const prepared = new Map<string, {hashed: HashedMetadata} | {answer: AnalysisResult}>();
-  /** What the engine's threads are asked for. Many modules use the same few files, at the same time. */
-  const asking = new Map<string, Promise<void>>();
+  /** What `prepareMetadata` got, until the next edit: that can change any file's metadata. */
+  const prepared = new Map<string, HashedMetadata>();
   /** Makes the current entry points the analyzer's, at once. Resolves to the files that makes stale. */
   const setEntryPoints = async (): Promise<string[]> => {
     prepared.clear();
@@ -184,27 +177,18 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
     },
     async prepareMetadata(file) {
       await ready;
-      if (closed || !declarations) {
-        return asked.analyzeFiles!([file]);
-      }
-      // An answer from before an edit that waits isn't one to share.
-      await threads.edited();
       if (prepared.has(file)) {
         return;
       }
-      let request = asking.get(file);
-      if (!request) {
-        request = threads
-          .work(async () => {
-            const hashed = await declarations.hash(engine!, file);
-            if (hashed) {
-              prepared.set(file, {hashed});
-            }
-          })
-          .finally(() => asking.delete(file));
-        asking.set(file, request);
+      if (closed || !declarations) {
+        return asked.analyzeFiles!([file]);
       }
-      await request;
+      await threads.work(async () => {
+        const metadata = await declarations.hash(engine!, file);
+        if (metadata) {
+          prepared.set(file, metadata);
+        }
+      });
     },
     ...(binding.hashFiles && program.closures && program.isOlderThan
       ? {
@@ -222,18 +206,13 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       : {}),
     async getMetadataForFile(file) {
       await ready;
-      if (!declarations) {
-        return analyzer.getMetadataForFile(file);
-      }
-      const known = prepared.get(file);
-      if (known && 'answer' in known) {
-        return known.answer;
-      }
-      const answer = (known && declarations.hashed(known.hashed)) ?? declarations.metadata(engine!, file);
+      const metadata = prepared.get(file);
+      prepared.delete(file);
+      const answer = metadata && declarations!.hashed(metadata);
       if (answer) {
-        prepared.set(file, {answer});
+        return answer;
       }
-      return answer;
+      return declarations ? declarations.metadata(engine!, file) : analyzer.getMetadataForFile(file);
     },
     updateFileContent: (updates) => threads.edit(() => follow(analyzer.updateFileContent(updates), program.updateFileContent(updates))),
     invalidateFiles: (updates) => threads.edit(() => follow(analyzer.invalidateFiles(updates), program.invalidateFiles(updates))),

@@ -299,41 +299,6 @@ test('metadata prepared before an edit to another file is not what the file gets
   await check();
 });
 
-test('modules that ask for the same file at once share one answer, and an edit ends that', {skip}, async (t) => {
-  const {few, root, save, check} = await app(t, {files: ['src/main.ts']});
-  const {Declarations} = createRequire(import.meta.url)(nativeBindingPath(toolchain));
-  const requests = [];
-  const {hash} = Declarations.prototype;
-  Declarations.prototype.hash = function (analyzer, file) {
-    requests.push(path.relative(root, file));
-    return hash.call(this, analyzer, file);
-  };
-  t.after(() => (Declarations.prototype.hash = hash));
-
-  const file = path.join(root, 'libs/shared/highlight.ts');
-  const ask = async () => {
-    await few.analyzer.prepareMetadata(file);
-    return few.analyzer.getMetadataForFile(file);
-  };
-  const owner = (metadata) => metadata.classes[0].directive.declaringNgModule;
-  const answers = await Promise.all([ask(), ask(), ask()]);
-  answers.push(await ask());
-  assert.deepEqual(requests, ['libs/shared/highlight.ts']);
-  assert.ok(owner(answers[0]));
-  for (const answer of answers) assert.equal(answer, answers[0]);
-
-  // The edit waits for a request under way, and who asks in the meantime waits for the edit.
-  const other = few.analyzer.prepareMetadata(path.join(root, 'src/app.ts'));
-  while (requests.length < 2) await null;
-  const module = path.join(root, 'libs/shared/shared.module.ts');
-  const without = APP['libs/shared/shared.module.ts'].replace('declarations: [Highlight], exports: [Highlight]', '');
-  const editing = few.analyzer.updateFileContent([{filePath: module, content: without}]);
-  assert.equal(owner(await ask()), undefined);
-  await Promise.all([other, editing]);
-  await save('libs/shared/shared.module.ts', without);
-  await check();
-});
-
 test('a template leads to a component nothing asked for', {skip}, async (t) => {
   const {few, root} = await app(t, {files: ['src/main.ts']});
   assert.equal(await few.componentForTemplate(path.join(root, 'src/app.html')), path.join(root, 'src/app.ts'));

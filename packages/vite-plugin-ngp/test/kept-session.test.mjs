@@ -64,9 +64,8 @@ const openServer = () => open({cache: cache(), activity: new ServerActivity(1000
 class Page {
   modules = new Map();
 
-  constructor(compiler, isPart = false) {
+  constructor(compiler) {
     this.compiler = compiler;
-    this.isPart = isPart;
   }
 
   async load(files = MODULES.filter((file) => fs.existsSync(at(file)))) {
@@ -94,8 +93,7 @@ class Page {
       stale = file.endsWith('.ts') ? [...(await this.compiler.affected(at(file), stale)), at(file)] : [...stale, await this.compiler.componentForTemplate(at(file))];
     }
     const names = [...new Set(stale)].filter(Boolean).map((path_) => path.relative(root, path_)).filter((name) => fs.existsSync(at(name)));
-    // Vite asks again for what it has, so a file outside the page isn't compiled.
-    await this.load(names.filter((name) => this.modules.has(name) || !this.isPart));
+    await this.load(names);
     return names;
   }
 
@@ -180,7 +178,7 @@ const EDITS = {
   'a declaration less in an NgModule': {file: 'src/list.module.ts', edit: (text) => text.replace(', Mark]', ']'), changes: ['src/list.module.ts']},
   'an export more in an NgModule that another imports': {file: 'src/more.module.ts', edit: (text) => text.replace('[More]', '[More, Rest]'), changes: ['src/more.module.ts', 'src/list.module.ts']},
   'a directive that becomes standalone': {file: 'src/mark.ts', edit: (text) => text.replace('false', 'true'), changes: ['src/mark.ts']},
-  'a template': {file: 'src/list.html', edit: (text) => `${text}<x-item [name]="names[0]" />`, changes: ['src/list.ts']},
+  'a template': {file: 'src/list.html', edit: (text) => `${text}<x-item />`, changes: ['src/list.ts']},
   'a template with an error': {file: 'src/card.html', edit: (text) => `${text}{{ none }`, changes: ['src/card.ts']},
   'a file that an inline style reads': {file: 'src/palette.txt', edit: () => 'b { color: blue }', changes: ['src/card.ts']},
   'a deleted file': {file: 'src/title.ts', edit: () => null, changes: ['src/item.ts']},
@@ -287,30 +285,6 @@ test('code that another plugin changed is not served as it was', {skip}, async (
   }
 });
 
-test('a first server keeps its page although a plugin changes the first module', {skip}, async () => {
-  // What the tests before this one put back has to be older than the compile.
-  await sleep(200);
-  const empty = {cache: new OutputCache(at('another-cache'), 'test')};
-  // As zone.js and other polyfills are added to it.
-  const code = `import './word';\n${APP['src/main.ts']}`;
-  const first = await open({...empty, activity: new ServerActivity(1000)});
-  try {
-    await first.transform(at('src/main.ts'), code);
-    await keep(first);
-  } finally {
-    first.close();
-  }
-  const next = await open({...empty, activity: new ServerActivity(1000)});
-  try {
-    await next.transform(at('src/main.ts'), code);
-    await new Page(next).load(MODULES.filter((file) => file !== 'src/main.ts'));
-    const served = servedAsKept(next);
-    assert.deepEqual(MODULES.filter((file) => !served.includes(file) && file !== 'src/main.ts'), []);
-  } finally {
-    next.close();
-  }
-});
-
 test('what is kept after an edit is only what the edit cannot have changed', {skip}, async () => {
   const compiler = await openServer();
   const page = await new Page(compiler).load();
@@ -338,123 +312,5 @@ test('what is kept after an edit is only what the edit cannot have changed', {sk
     await (await new Page(last).load()).isFresh('once the edits are taken back');
   } finally {
     last.close();
-  }
-});
-
-/** The page of these tests. The check wants the blocks of every other module too. */
-const PAGE = ['src/card.ts'];
-
-async function blocksOf(compiler) {
-  const files = MODULES.filter((file) => fs.existsSync(at(file)));
-  const blocks = await compiler.typeCheckBlocks(files.map(at));
-  return Object.fromEntries(files.map((file) => [file, blocks.get(at(file)) ?? null]));
-}
-
-async function freshBlocks() {
-  const fresh = await open();
-  try {
-    return await blocksOf(fresh);
-  } finally {
-    fresh.close();
-  }
-}
-
-const heldBlocks = ({blocks}) => [...blocks.held.keys()].map((file) => path.relative(root, file)).sort();
-
-/** Runs a server until it has kept the blocks of the whole program. */
-async function keepBlocks() {
-  await sleep(200);
-  const compiler = await openServer();
-  try {
-    await new Page(compiler, true).load(PAGE);
-    await blocksOf(compiler);
-    for (let i = 0; i < 100 && compiler.blocks.stored.size < MODULES.length; i++) {
-      await sleep(100);
-    }
-    assert.equal(compiler.blocks.stored.size, MODULES.length);
-  } finally {
-    compiler.close();
-  }
-}
-
-test('the blocks of files outside the page are kept, and none of them is analyzed', {skip}, async (t) => {
-  await keepBlocks();
-  const expected = await freshBlocks();
-  assert.ok(Object.values(expected).filter(Boolean).length > 2);
-
-  await t.test('by the next server', async () => {
-    const compiler = await openServer();
-    const asked = [];
-    const {hybrid, typeCheckHybrid} = compiler;
-    for (const [name, ngp] of Object.entries({hybrid, typeCheckHybrid})) {
-      const {getTcbForFile} = ngp;
-      ngp.getTcbForFile = (file) => (asked.push([name, file]), getTcbForFile.call(ngp, file));
-    }
-    try {
-      await new Page(compiler, true).load(PAGE);
-      assert.deepEqual(await blocksOf(compiler), expected);
-      assert.deepEqual(asked, []);
-      assert.deepEqual(heldBlocks(compiler), MODULES.filter((file) => !PAGE.includes(file)).sort());
-      // Nothing is left to write.
-      assert.equal(compiler.blocks.stored.size, MODULES.length);
-    } finally {
-      compiler.close();
-    }
-  });
-
-  for (const [name, {file, edit}] of Object.entries(EDITS)) {
-    await t.test(`and are right after an edit: ${name}`, async () => {
-      const compiler = await openServer();
-      const page = await new Page(compiler, true).load(PAGE);
-      try {
-        await blocksOf(compiler);
-        await page.edit(file, edit(APP[file]));
-        assert.deepEqual(await blocksOf(compiler), await freshBlocks(), 'after the edit');
-        await page.edit('src/item.ts', APP['src/item.ts'].replace('@Input() name', '@Input({required: true}) name'));
-        assert.deepEqual(await blocksOf(compiler), await freshBlocks(), 'after another');
-      } finally {
-        compiler.close();
-        restoreApp();
-      }
-    });
-
-    await t.test(`and are right when it changed while no server ran: ${name}`, async () => {
-      save(file, edit(APP[file]));
-      const compiler = await openServer();
-      try {
-        await new Page(compiler, true).load(PAGE);
-        assert.deepEqual(await blocksOf(compiler), await freshBlocks());
-      } finally {
-        compiler.close();
-        restoreApp();
-      }
-    });
-  }
-});
-
-test('a block made after an edit is kept only for files the edit cannot have changed', {skip}, async () => {
-  await sleep(200);
-  const compiler = await openServer();
-  const page = await new Page(compiler, true).load(PAGE);
-  try {
-    await page.edit('src/word.ts', APP['src/word.ts'].replace('hello', 'bye'));
-    await page.edit('src/list.html', `${APP['src/list.html']}<x-item />`);
-    await blocksOf(compiler);
-    const {stored} = compiler.blocks;
-    stored.clear();
-    for (let i = 0; i < 100 && !stored.size; i++) {
-      await sleep(100);
-    }
-    // The others read the word, or are declared with a component that does.
-    assert.deepEqual([...stored].map((file) => path.relative(root, file)).sort(), ['src/card.ts', 'src/more.module.ts']);
-  } finally {
-    compiler.close();
-    restoreApp();
-  }
-  const next = await openServer();
-  try {
-    assert.deepEqual(await blocksOf(next), await freshBlocks());
-  } finally {
-    next.close();
   }
 });

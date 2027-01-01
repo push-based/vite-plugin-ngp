@@ -376,7 +376,7 @@ function findFeatureCalls(code: string): FeatureCall[] {
   return calls;
 }
 
-export function isComponentStylesheet(mod: EnvironmentModuleNode): boolean {
+function isComponentStylesheet(mod: EnvironmentModuleNode): boolean {
   const query = mod.url.split('?')[1];
   return query !== undefined && new URLSearchParams(query).has('ngcomp');
 }
