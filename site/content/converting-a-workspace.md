@@ -43,13 +43,13 @@ Converted 1 build target to Vite with vite-plugin-ngp:
 To check:
   - app: src/index.html isn't read any more: Vite builds from the index.html in its folder, which has the stylesheets and the entry in it. Delete it once nothing else names it
 Wrote vitest.config.mts, src/test-setup.ts, index.html, vite.config.mts, angular.json, package.json.
-Added to package.json: @push-based/vite-plugin-ngp 22.4.0-next.2.4, vite ^8.3.0.
+Added to package.json: @push-based/vite-plugin-ngp 22.4.0-next.2.4, vite ^8.3.0, sass-embedded ^1.70.0.
 Run them with: npm test (`ng test` has no target left).
 Build and serve with: npm run build, npm start.
 What to check after a conversion: https://push-based.github.io/vite-plugin-ngp/converting-a-workspace/
 ```
 
-`To check` lists what it converted with a difference you should know about. When something stayed, the report has one more part, `Left 2 as they are`, with the reason for each project it didn't touch. In `package.json` it changes only the lines it adds or replaces. `vitest` on version 4 moves to 5, which the plugin's setup needs, and so do the packages released with it, such as `@vitest/coverage-v8` and `@vitest/ui`. A package with versions of its own, `@vitest/eslint-plugin` for one, stays where it is.
+`To check` lists what it converted with a difference you should know about. When something stayed, the report has one more part, `Left 2 as they are`, with the reason for each project it didn't touch. In `package.json` it changes only the lines it adds or replaces. A workspace with Sass files that lists neither `sass` nor `sass-embedded` gets [`sass-embedded`](styles#which-sass): the one it used came with `@angular/build`. `vitest` on version 4 moves to 5, which the plugin's setup needs, and so do the packages released with it, such as `@vitest/coverage-v8` and `@vitest/ui`. A package with versions of its own, `@vitest/eslint-plugin` for one, stays where it is.
 
 ## Build and dev-server targets
 

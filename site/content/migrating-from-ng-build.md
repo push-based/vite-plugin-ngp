@@ -125,7 +125,7 @@ Every option of `@angular/build:application`, as of Angular 22.3:
 | `fileReplacements` | The plugin's [`fileReplacements`](migrating-from-ng-build#file-replacements) |
 | `budgets` | The plugin's [`budgets`](migrating-from-ng-build#budgets) |
 | `assets` | Vite's `public/` directory, which is what `ng new`'s default `{"glob": "**/*", "input": "public"}` copies. Every other entry goes in the plugin's [`assets`](migrating-from-ng-build#assets) |
-| `styles` | `import './styles.css'` in `main.ts`, or a `<link rel="stylesheet" href="/src/styles.css">` in `index.html`. Vite compiles `.scss` once `sass` is installed |
+| `styles` | `import './styles.css'` in `main.ts`, or a `<link rel="stylesheet" href="/src/styles.css">` in `index.html`. Vite compiles `.scss` once `sass-embedded` or `sass` [is installed](styles#which-sass). `@angular/build` brings its own |
 | `scripts` | Put them in `public/` and add a plain `<script src>` to `index.html`. Vite leaves classic scripts as they are. For one that lives in `node_modules`, copy it with [`assets`](configuration#assets) and give its tag the `vite-ignore` attribute, which is what the [generator](converting-a-workspace#what-the-new-config-keeps) writes |
 | `baseHref` | Vite's `base`, plus `<base href="%BASE_URL%">` in `index.html`. Vite fills in `%BASE_URL%` from `base` |
 | `deployUrl` | Vite's `base`, or `experimental.renderBuiltUrl` for a CDN. The CLI deprecated it |

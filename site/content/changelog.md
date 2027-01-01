@@ -11,6 +11,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Builds
 
+- **Install `sass-embedded` instead of `sass`, and an app with Sass starts and builds faster.** Vite takes either without an option, and these docs used to say `sass`, the slower one. On GitHub runners with 4 cores, four open-source apps build 6 to 33% faster and show the first page after a restart 5 to 50% sooner. The [`convert` generator](converting-a-workspace) adds `sass-embedded` to a workspace with Sass that lists no compiler. [Which Sass to install](styles#which-sass)
 - **A repeated i18n build looks for messages only in the chunks that changed.** Finding them takes a parse of every finished chunk, and the plugin now keeps what it found. On a GitHub runner with 4 cores, paperless-ngx builds again in 3.4 seconds instead of 4.6, with 1.2 GB instead of 1.5. After an edit it's 5% faster, and a first build 3%. [Internationalization](i18n#the-build)
 
 ### Dev server
