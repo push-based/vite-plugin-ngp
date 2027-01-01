@@ -62,7 +62,7 @@ async function session({root, app, config, cache, edits, memory, browser, openAp
   const started = Date.now();
   const server = spawn(process.execPath, [...(process.env.PROF && fs.existsSync(cache) ? ['--cpu-prof', `--cpu-prof-dir=${process.env.PROF}`] : []), path.join(root, 'node_modules/vite/bin/vite.js'), '--config', config, '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
     cwd: app,
-    env: {...process.env, NO_COLOR: '1', CACHE_DIR: cache},
+    env: {...process.env, NO_COLOR: '1', CACHE_DIR: cache, ...(process.env.SPEAK ? {NODE_DEBUG: 'worker', DEBUG: 'vite-plugin-ngp'} : {})},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -107,6 +107,15 @@ async function session({root, app, config, cache, edits, memory, browser, openAp
       result.after = held(server.pid);
     }
     await page.context.close();
+    if (process.env.SPEAK) {
+      const count = {};
+      for (const line of log.split('\n')) {
+        const kind = /^vite-plugin-ngp (reused|compiled|unchanged) /.exec(line)?.[1];
+        if (kind) count[kind] = (count[kind] ?? 0) + 1;
+        else if (/worker|vite-plugin-ngp/i.test(line)) console.log(`RACE   ${line.slice(0, 220)}`);
+      }
+      console.log('RACE  ', JSON.stringify(count));
+    }
     return result;
   } finally {
     server.kill('SIGTERM');

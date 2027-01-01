@@ -10,7 +10,7 @@
 //! With a record of an earlier run's listings (record.rs), a folder that hasn't changed isn't listed.
 //! For the next record it notes what it asked the disk.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map::Entry, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Result};
 use std::path::{Component, Path, PathBuf};
@@ -21,7 +21,7 @@ use oxc_resolver::FileMetadata;
 use ng_analyze::physical_fs::{DirEntry, NativeFs, PhysicalFs};
 
 use crate::record::{
-    content_answer, list_folder, metadata_answer, path_answer, unknown_content, Ask, Entries, Kind, Listing, Record, Stamp,
+    content_answer, list_folder, metadata_answer, no_answer, path_answer, text_answer, Ask, Entries, Kind, Listing, Record, Stamp,
 };
 
 pub struct Folder {
@@ -116,7 +116,14 @@ impl CachedFs {
 
     fn note(&self, ask: Ask, path: &Path, answer: impl FnOnce() -> Vec<u8>) {
         if let Some(asked) = &mut *self.asked.lock().unwrap() {
-            asked.insert((ask, path.to_path_buf()), answer());
+            let answer = answer();
+            match asked.entry((ask, path.to_path_buf())) {
+                Entry::Occupied(before) if *before.get() == answer => {}
+                Entry::Occupied(mut before) => *before.get_mut() = no_answer(),
+                Entry::Vacant(entry) => {
+                    entry.insert(answer);
+                }
+            }
         }
     }
 
@@ -132,13 +139,14 @@ impl CachedFs {
         found
     }
 
-    fn ask_content<T>(&self, path: &Path, read: impl FnOnce() -> Result<T>) -> Result<T> {
+    fn ask_content<T: AsRef<[u8]>>(&self, path: &Path, read: impl FnOnce() -> Result<T>) -> Result<T> {
         let (now, stamp) = (SystemTime::now(), Stamp::of(path));
         let content = read();
-        self.note(Ask::Content, path, || match stamp {
-            Some(stamp) if !stamp.is_settled(now) => unknown_content(),
-            stamp => content_answer(stamp),
-        });
+        match stamp {
+            Some(stamp) if !stamp.is_settled(now) && std::env::var_os("NGP_RACE_OLD").is_some() => self.note(Ask::Content, path, || vec![0; 32]),
+            Some(stamp) if !stamp.is_settled(now) => self.note(Ask::Text, path, || text_answer(&content)),
+            stamp => self.note(Ask::Content, path, || content_answer(stamp)),
+        }
         content
     }
 

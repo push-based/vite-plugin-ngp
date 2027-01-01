@@ -89,6 +89,7 @@ export interface ReadingProgram {
  * Null when the engine has no `ProgramFiles`: one built by an older toolchain.
  */
 export function readProgram(nativeBinding: string, tsconfig: string, record: string): ReadingProgram | null {
+  process.env['NGP_RACE_OLD'] = '1';
   const binding = createRequire(import.meta.url)(nativeBinding) as Engine;
   if (!binding.ProgramFiles) {
     return null;

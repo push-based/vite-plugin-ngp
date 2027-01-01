@@ -58,13 +58,17 @@ if (serve || starts) {
     sh('sudo apt-get update -qq && sudo apt-get install -y -qq linux-tools-common linux-tools-$(uname -r) >/dev/null 2>&1; sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0');
     const {gzipSync} = await import('node:zlib');
     const runs = [];
-    const onSample = (id, {cold, warm}) => (runs.push(warm), log(`start ${id}: cold ${cold.firstMs} ms, served at ${cold.servedAt}; warm ${warm.firstMs} ms, served at ${warm.servedAt}`));
+    const times = {};
+    const onSample = (id, {cold, warm}) => (runs.push(warm), ((times[id] ??= {cold: [], warm: []}).cold.push(cold.firstMs), times[id].warm.push(warm.firstMs)), log(`start ${id}: cold ${cold.firstMs} ms, served at ${cold.servedAt}; warm ${warm.firstMs} ms, served at ${warm.servedAt}`));
     await serveAll({variants, rounds: starts, offset: 0, edits: 0, memory, onSample});
+    for (const [id, {cold, warm}] of Object.entries(times)) log(`= ${id.padEnd(8)} cold ${cold.toSorted((a, b) => a - b)[cold.length >> 1]} ms, warm ${warm.toSorted((a, b) => a - b)[warm.length >> 1]} ms (${warm.toSorted((a, b) => a - b).join(' ')})`);
     // Who uses the processors, every 100 ms of a warm start.
     const offset = Date.now() / 1000 - Number(process.hrtime.bigint()) / 1e9;
     const perf = spawn('sudo', ['perf', 'record', '-q', '-a', '-F', '999', '-k', 'CLOCK_MONOTONIC', '-o', '/tmp/perf.data'], {stdio: 'inherit'});
     await new Promise((resolve) => setTimeout(resolve, 1000));
+    process.env.SPEAK = '1';
     await serveAll({variants: variants.slice(0, 1), rounds: 1, offset: 0, edits: 0, memory, onSample});
+    delete process.env.SPEAK;
     sh('sudo pkill -INT perf; sleep 8; sudo chmod a+r /tmp/perf.data');
     const t0 = runs.at(-1).startedAt / 1000 - offset;
     sh(`sudo perf script -i /tmp/perf.data -F comm,pid,tid,time,ip,sym,dso 2>/dev/null > /tmp/perf.txt`);
