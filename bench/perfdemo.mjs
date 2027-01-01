@@ -9,7 +9,7 @@ import {edit, restore} from './full-build/edit.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PLUGIN = path.join(ROOT, 'packages/vite-plugin-ngp');
 const DEMO = '/tmp/demo';
-const {versions, full = 1, again = 9, serve = 0, edits = 10, native = false} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
+const {versions, full = 1, again = 9, serve = 0, edits = 10, native = false, starts = 0} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
 const sh = (line, cwd = ROOT) => execFileSync('bash', ['-c', line], {cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit']}).trimEnd();
 const log = (text) => console.log(String(text).split('\n').map((line) => `RACE ${line}`).join('\n'));
 
@@ -38,7 +38,7 @@ function hash() {
   return `${files.length} files ${hashes.digest('hex').slice(0, 8)}`;
 }
 const samples = {};
-if (serve) {
+if (serve || starts) {
   const {serveAll} = await import('./full-build/serve.mjs');
   const variants = versions.map((id) => {
     const root = `/tmp/demo-${id}`;
@@ -54,6 +54,45 @@ if (serve) {
     const rows = execFileSync('ps', ['-Ao', 'pid=,ppid=,rss='], {encoding: 'utf8'}).trim().split('\n').map((row) => row.trim().split(/\s+/).map(Number));
     return Math.round(rows.reduce((sum, [id, parent, rss]) => sum + (id === pid || parent === pid ? rss : 0), 0) / 1024);
   };
+  if (starts) {
+    sh('sudo apt-get update -qq && sudo apt-get install -y -qq linux-tools-common linux-tools-$(uname -r) >/dev/null 2>&1; sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0');
+    const {gzipSync} = await import('node:zlib');
+    const runs = [];
+    const onSample = (id, {cold, warm}) => (runs.push(warm), log(`start ${id}: cold ${cold.firstMs} ms, served at ${cold.servedAt}; warm ${warm.firstMs} ms, served at ${warm.servedAt}`));
+    await serveAll({variants, rounds: starts, offset: 0, edits: 0, memory, onSample});
+    // Who uses the processors, every 100 ms of a warm start.
+    const offset = Date.now() / 1000 - Number(process.hrtime.bigint()) / 1e9;
+    const perf = spawn('sudo', ['perf', 'record', '-q', '-a', '-F', '999', '-k', 'CLOCK_MONOTONIC', '-o', '/tmp/perf.data'], {stdio: 'inherit'});
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await serveAll({variants: variants.slice(0, 1), rounds: 1, offset: 0, edits: 0, memory, onSample});
+    sh('sudo pkill -INT perf; sleep 8; sudo chmod a+r /tmp/perf.data');
+    const t0 = runs.at(-1).startedAt / 1000 - offset;
+    sh(`sudo perf script -i /tmp/perf.data -F comm,pid,tid,time,ip,sym,dso 2>/dev/null > /tmp/perf.txt`);
+    const {createInterface} = await import('node:readline');
+    const slots = [];
+    const totals = {};
+    const end = runs.at(-1).firstMs / 1000 + 0.3;
+    for await (const line of createInterface({input: fs.createReadStream('/tmp/perf.txt')})) {
+      const head = /^\s*(.+?)\s+(\d+)\/(\d+)\s+(\d+\.\d+):\s*(.*)$/.exec(line);
+      if (!head) continue;
+      const at = Number(head[4]) - t0;
+      if (at < 0 || at > end) continue;
+      const comm = head[1] === 'swapper' ? 'idle' : head[1];
+      totals[comm] = (totals[comm] ?? 0) + 1;
+      const slot = (slots[Math.floor(at * 10)] ??= {});
+      slot[comm] = (slot[comm] ?? 0) + 1;
+    }
+    const names = Object.entries(totals).sort((x, y) => y[1] - x[1]).slice(0, 14).map(([name]) => name);
+    log('   ms ' + names.map((name) => name.slice(0, 11).padStart(12)).join(''));
+    for (const [i, of] of slots.entries()) if (of) log(String(i * 100).padStart(5) + ' ' + names.map((name) => ((of[name] ?? 0) / 99.9).toFixed(2).padStart(12)).join(''));
+    process.env.PROF = '/tmp/prof';
+    await serveAll({variants: variants.slice(0, 1), rounds: 1, offset: 0, edits: 0, memory, onSample});
+    for (const file of fs.readdirSync('/tmp/prof')) {
+      const text = gzipSync(fs.readFileSync(`/tmp/prof/${file}`), {level: 9}).toString('base64');
+      for (let i = 0; i < text.length; i += 300) console.log(`PROF ${file} ${text.slice(i, i + 300)}`);
+    }
+    process.exit(0);
+  }
   const all = {};
   await serveAll({variants, rounds: serve, offset: 0, edits, memory, onSample(id, {round, cold, warm}) {
     (all[id] ??= []).push({cold, warm});

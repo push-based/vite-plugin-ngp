@@ -60,7 +60,7 @@ function held(pid) {
 /** One run of the server. `edits` is how often each of the two files is edited. */
 async function session({root, app, config, cache, edits, memory, browser, openApp}) {
   const started = Date.now();
-  const server = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), '--config', config, '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
+  const server = spawn(process.execPath, [...(process.env.PROF && fs.existsSync(cache) ? ['--cpu-prof', `--cpu-prof-dir=${process.env.PROF}`] : []), path.join(root, 'node_modules/vite/bin/vite.js'), '--config', config, '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
     cwd: app,
     env: {...process.env, NO_COLOR: '1', CACHE_DIR: cache},
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -75,9 +75,10 @@ async function session({root, app, config, cache, edits, memory, browser, openAp
       if (server.exitCode !== null || Date.now() - started > 120_000) throw new Error(`the server didn't start:\n${log.slice(-3000)}`);
       await sleep(20);
     }
+    const servedAt = Date.now() - started;
     const seen = new Map();
     const page = await openApp(browser, url, GATE, {timeoutMs: 120_000, settleMs: 2000, markers: (mark, at) => seen.get(mark)?.(at)});
-    const result = {firstMs: page.renderedAt - started, templateMs: [], codeMs: []};
+    const result = {startedAt: started, servedAt, firstMs: page.renderedAt - started, templateMs: [], codeMs: []};
     // The type-check runs behind the page.
     await sleep(8000);
     result.settledMB = memory(server.pid);
