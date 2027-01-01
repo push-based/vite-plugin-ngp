@@ -95,6 +95,16 @@ test('a change that no component has anything from leaves the others as the prog
   assert.deepEqual(counts.asked, {'environment.ts': 1});
 });
 
+test('the template of a component that does not compile is checked all the same', {skip}, async () => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-type-only');
+  // Vite never asks for a module that's only imported for its type.
+  await fs.writeFile(path.join(root, 'src/main.ts'), `import type {Broken} from './broken';\nexport const broken: Broken | null = null;\n`);
+  await fs.writeFile(path.join(root, 'src/broken.ts'), `import {Component} from '@angular/core';\n@Component({selector: 'app-broken', template: '{{ missing }}', styles: 'p {color:'})\nexport class Broken {}\n`);
+  for (let run = 0; run < 2; run++) {
+    await assert.rejects(build(root, {inlineStyleLanguage: 'scss'}, {logger: recordingLogger().logger}), /Property 'missing' does not exist on type 'Broken'/);
+  }
+});
+
 test('a type error in a template fails the build, and nothing is written', {skip}, async () => {
   const root = await copyFixture('ng-build-app', 'build-ahead-type-error');
   const app = path.join(root, 'src/app.ts');
