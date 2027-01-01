@@ -243,8 +243,11 @@ export class NgpCompiler {
   private readonly slots = new Map<string, Promise<{tags: string; templates: string[]}>>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
-  /** Files with a component that needs an NgModule and had none when it was last compiled. See nowDeclared. */
-  private readonly undeclared = new Set<string>();
+  /**
+   * The metadata, by `stableJson`, of each module that's being compiled, and of each one that was
+   * last compiled with a diagnostic or without all it imports (`isResolved`). See nowDifferent.
+   */
+  private readonly unsettled = new Map<string, string>();
   /**
    * The files each component's inline styles read when they were last compiled, by component file
    * and class name. Only components whose styles read any are listed.
@@ -568,12 +571,19 @@ export class NgpCompiler {
     await this.update(file, code, 'transform', readAt);
     // An edit to any file undoes that, and at startup a plugin that writes code of its own makes some.
     await this.analyzer.prepareMetadata?.(file).catch(() => {});
+    const startedAt = this.edits;
     const apart = this.compileOnThread(file, code);
     // Until it's compiled: an edit in the meantime has nothing to compare with.
     this.compiledFrom.delete(file);
-    const edit = this.edits;
-    const written = await this.analyzer.getMetadataForFile(file);
-    this.undeclared[isUndeclared(written) ? 'add' : 'delete'](file);
+    let edit: number;
+    let written: FileMetadata;
+    do {
+      edit = this.edits;
+      written = await this.analyzer.getMetadataForFile(file);
+    } while (edit !== this.edits);
+    this.unsettled.set(file, stableJson(written));
+    // With an edit in between, the thread may have compiled it from older metadata than this.
+    const isApartCurrent = edit === startedAt && !this.editing;
     this.session?.settle(file);
     this.blocks?.settle(file);
     const metadata = await this.withCompiledStyles(file, written);
@@ -585,11 +595,15 @@ export class NgpCompiler {
     // Before the compile: ngp reads which components are remote-scoped while it compiles. They follow
     // from other files too, so an entry doesn't have them.
     const scopes = await this.remoteScopes(metadata);
-    const made = hit ? null : await apart;
+    const made = hit || !isApartCurrent ? null : await apart;
     const result = hit ? hit.result : made ? made.result : await this.compile(file, code, metadata);
     // The compile made the file's type-check block to report the template's errors. The check would
     // have `typeCheckHybrid` parse the template and make the same one again.
     const block = made ? made.block : hit || this.oneShot ? hit?.block : await this.hybrid.getTcbForFile(file);
+    // With an edit under way, `nowDifferent` has yet to ask about it.
+    if (!result?.diagnostics.length && isResolved(written) && edit === this.edits && !this.editing) {
+      this.unsettled.delete(file);
+    }
     const isCurrent = edit === this.edits && this.known.get(file) === code;
     if (block !== undefined && isCurrent) {
       this.tcbs.set(file, block);
@@ -640,7 +654,7 @@ export class NgpCompiler {
 
   /** A dev server's, until its first page is there. */
   private threads: StartThreads | null = null;
-  /** Whether the analyzer has an edit that the threads haven't heard of. */
+  /** Whether the analyzer has an edit, or is given one, that `dropStale` hasn't heard of. */
   private editing = false;
   /** Once the first page is there, by the time the server has been quiet for a while. */
   private retiring: Promise<void> | null = null;
@@ -1212,6 +1226,7 @@ export class NgpCompiler {
     this.endThreads();
     this.edited.set(file, performance.now());
     return this.enqueue(async () => {
+      this.editing = true;
       this.known.delete(file);
       const invalidated = await this.analyzer.invalidateFiles([{filePath: file, updateType: FileUpdateType.Deleted}]);
       const importers = invalidated.map(vitePath).filter((f) => f !== file);
@@ -1222,19 +1237,19 @@ export class NgpCompiler {
     });
   }
 
-  /** `dropStale`, for what the analyzer doesn't report too: modules it never saw, and `nowDeclared`. */
+  /** `dropStale`, for what the analyzer doesn't report too: modules it never saw, and `nowDifferent`. */
   private async dropChanged(file: string, invalidated: string[]): Promise<string[]> {
     const {session} = this;
     session?.edited();
     // `dropStale` does both, but a compile under way has to know before anything is analyzed.
     this.edits++;
     this.slots.clear();
-    const declared = await this.nowDeclared();
+    const different = await this.nowDifferent();
     if (!session) {
-      return this.dropStale(file, [...invalidated, ...declared]);
+      return this.dropStale(file, [...invalidated, ...different]);
     }
     const reported = invalidated.filter((f) => !session.isServed(vitePath(f)));
-    return this.dropStale(file, [...reported, ...declared, ...(await this.recheck(file)), ...(await this.blocks!.changedBy(file))]);
+    return this.dropStale(file, [...reported, ...different, ...(await this.recheck(file)), ...(await this.blocks!.changedBy(file))]);
   }
 
   /**
@@ -1264,23 +1279,22 @@ export class NgpCompiler {
   }
 
   /**
-   * The files among `undeclared` whose components have their NgModule since the last edit.
+   * The files among `unsettled` whose metadata is something else since the last edit.
    *
    * The analyzer finds no NgModule for any component of one that it can't read in full: with a class
-   * in its `declarations` that isn't exported, say, or a syntax error, as there is while you type.
-   * When that's repaired it gives each component its NgModule, but it doesn't report their files. So
-   * the page kept them as they were, without a scope and with an error for each element in it.
+   * in its `declarations` that isn't exported, say, or a syntax error, as there is while you type. A
+   * standalone component that imports such a module gets nothing from it either. When that's repaired
+   * it gives each component its scope, but it doesn't report their files. So the page kept them as
+   * they were, with an error for each element in the scope.
    */
-  private async nowDeclared(): Promise<string[]> {
-    const declared: string[] = [];
-    for (const file of this.undeclared) {
+  private async nowDifferent(): Promise<string[]> {
+    const ask = async ([file, before]: [string, string]) => {
       // One it can't analyze stays as it is. Its own edit reports it.
+      await this.analyzer.prepareMetadata?.(file).catch(() => {});
       const metadata = await this.analyzer.getMetadataForFile(file).catch(() => null);
-      if (metadata && !isUndeclared(metadata)) {
-        declared.push(file);
-      }
-    }
-    return declared;
+      return metadata && stableJson(metadata) !== before ? [file] : [];
+    };
+    return (await Promise.all([...this.unsettled].map(ask))).flat();
   }
 
   /**
@@ -1707,8 +1721,9 @@ function templatesOf(metadata: FileMetadata): string {
 /** An `<ng-content>` tag, whose attributes may have a `>` in quotes. */
 const NG_CONTENT = /<ng-content\b(?:"[^"]*"|'[^']*'|[^'">])*>/g;
 
-function isUndeclared(metadata: FileMetadata): boolean {
-  return metadata?.classes.some(({component}) => component?.standalone === false && !component.declaringNgModule) ?? false;
+/** Whether ngp found the NgModule of each component that needs one, and could read what each imports. */
+function isResolved(metadata: FileMetadata): boolean {
+  return !metadata?.classes.some(({component}) => component && (component.isPoisoned || (component.standalone === false && !component.declaringNgModule)));
 }
 
 /** NG8001 to NG8004: unknown element, property, reference target and pipe. */
