@@ -52,6 +52,7 @@ import type {LinkHookOptions} from './link-hook.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
 import {canShareAnalyzer} from './shared-analyzer.js';
+import {PageStylesheets, pageStylesheetsPlugin} from './page-stylesheets.js';
 import {StartThreads} from './start-threads.js';
 import {KeptProgram} from './kept-program.js';
 import {cacheScope, OutputCache, stableJson, toolchainId} from './output-cache.js';
@@ -291,6 +292,8 @@ interface CompilerApi extends StylesPluginContext {
   cache(): OutputCache | null;
   /** A dev server's: see start-threads.ts. */
   startThreads: StartThreads;
+  /** A dev server's: see page-stylesheets.ts. */
+  pageStylesheets: PageStylesheets;
   /** Has this environment's build take its modules from the program others use too. */
   shareProgram(shared: SharedProgram): void;
   /** Whether a build's type-check runs while Rolldown renders the chunks. One compiled ahead is done by then. */
@@ -424,6 +427,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   const plugins: Plugin[] = [
     compiler,
     typeCheckReportPlugin(compiler.api),
+    pageStylesheetsPlugin(compiler.api.pageStylesheets),
     ...(options.fileReplacements?.length ? [fileReplacementsPlugin(options.fileReplacements, replacements)] : []),
     // Measures component stylesheets before the styles plugin scopes them.
     ...(options.budgets?.length ? [budgetsPlugin(options.budgets, compiler.api)] : []),
@@ -581,6 +585,7 @@ function compilerPlugin(
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
   /** Started by the browser's compiler, and only if nothing is kept from an earlier server. */
   const startThreads = new StartThreads();
+  const pageStylesheets = new PageStylesheets();
   let typeCheckOverlay = false;
   let buildCheck: Promise<TypeCheckResult | null> | null = null;
   /**
@@ -1094,6 +1099,7 @@ function compilerPlugin(
       entries: () => entries,
       cache: () => cache,
       startThreads,
+      pageStylesheets,
       async componentStyles(file) {
         if (build) {
           return build.componentStyles(file);
@@ -1418,12 +1424,16 @@ function compilerPlugin(
     },
     load: {
       filter: loaded,
-      handler(id) {
+      async handler(id) {
         if (id === OVERLAY_CLIENT_ID) {
           return OVERLAY_CLIENT;
         }
         if (id === RESOLVED_UPDATES_CLIENT) {
           return UPDATES_CLIENT_CODE;
+        }
+        // Before Vite reads the file, so an edit meanwhile is in what it reads.
+        if (this.environment.name === 'client') {
+          await pageStylesheets.made();
         }
         // Vite reads the file after every load hook returns nothing. transform tells the compiler
         // when, so code read before a watcher edit can't undo it.
