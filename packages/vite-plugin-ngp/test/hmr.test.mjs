@@ -204,9 +204,10 @@ function served(id) {
       getHeader: (name) => headers[name],
       setHeader: (name, value) => (headers[name] = value),
       once: (_event, listener) => (onClose = listener),
-      end: (body) => {
+      end: (body, sent) => {
         resolve(body);
         onClose?.();
+        sent?.();
       },
     };
     const req = {url: `/src/@ng/component?c=${id}`, method: 'GET', headers: {}};
@@ -241,9 +242,22 @@ test('a module the page imports after an in-place update imports the same copy o
   assert.match((await server.environments.client.transformRequest('/src/badge.ts')).code, /two/);
 });
 
-test('a template edit updates in place, and a stylesheet that scans the template too', async () => {
+/**
+ * Fetches each update as a page does, a little late. Resolves to the stylesheets Vite had updated by
+ * then: none, since making one would keep the page waiting for the template.
+ */
+async function fetchLate() {
+  await until(() => updates().length > 0);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const early = viteUpdates();
+  for (const {data} of updates()) await served(data.id);
+  return early;
+}
+
+test('a template edit updates in place, and then a stylesheet that scans the template', async () => {
   sent = [];
   await write('card.html', '<p class="p-8">card</p>\n');
+  assert.deepEqual(await fetchLate(), []);
   await settle(() => updates().length > 0 && viteUpdates().length > 0);
   assert.deepEqual(updates().map((p) => decodeURIComponent(p.data.id)), ['src/card.ts@Card']);
   // Tailwind builds its CSS from the class names in the files it scans: without this the new
@@ -252,13 +266,21 @@ test('a template edit updates in place, and a stylesheet that scans the template
   assert.equal(reloads().length, 0);
 });
 
-test('an inline template edit updates in place, and a stylesheet that scans the file too', async () => {
+test('an inline template edit updates in place, and then a stylesheet that scans the file', async () => {
   sent = [];
   await write('inline.ts', INLINE('p-8'));
+  assert.deepEqual(await fetchLate(), []);
   await settle(() => updates().length > 0 && viteUpdates().length > 0);
   assert.deepEqual(updates().map((p) => decodeURIComponent(p.data.id)), ['src/inline.ts@Inline']);
   assert.deepEqual(viteUpdates(), ['/src/scanned.css']);
   assert.equal(reloads().length, 0);
+});
+
+test('a stylesheet that scans a template is updated without a page to fetch the template', async () => {
+  sent = [];
+  await write('card.html', '<p class="p-9">card</p>\n');
+  await settle(() => viteUpdates().length > 0);
+  assert.deepEqual(viteUpdates(), ['/src/scanned.css']);
 });
 
 test('a template edit reloads the <link>s of a component stylesheet that scans it', async () => {
@@ -426,6 +448,8 @@ test('a template that reads only what the class has sends its update without wai
 });
 
 test('a template that reads what it read before sends its update without waiting, wherever that is declared', async () => {
+  // As a page has it: a late report of a file written before the server started can have dropped it.
+  await server.environments.client.transformRequest('/src/heir.ts');
   for (const label of ['two', 'three']) {
     sent = [];
     await write('heir.html', HEIR_TEMPLATE(label));
