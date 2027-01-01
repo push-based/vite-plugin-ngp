@@ -731,10 +731,11 @@ fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
 
     let mut nested = Nested::default();
     // Most files have none of it, and every node is visited to find it.
-    if text.contains("templateUrl") || may_import_in_place(text) {
+    let may_import = may_import_in_place(text);
+    if may_import || has(text, "templateUrl") {
         nested.visit_program(&parsed.program);
     }
-    let loads = Loads::of(&parsed.program, text);
+    let loads = Loads::of(&parsed.program, text, may_import);
     source.is_for_vite = loads.is_for_vite || !is_module(path);
     let mut seen = HashSet::new();
     source.specifiers = values
@@ -747,6 +748,11 @@ fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
         .collect();
     source.templates = nested.templates.into_iter().map(|url| url.as_deref().unwrap_or(UNKNOWN_TEMPLATE).into()).collect();
     source
+}
+
+/// `text.contains(word)`, which is slower: it looks at no more than a few characters at once.
+pub fn has(text: &str, word: &str) -> bool {
+    memchr::memmem::find(text.as_bytes(), word.as_bytes()).is_some()
 }
 
 /// Whether the text could have an `import()` call or an import type: `import`, then a parenthesis,

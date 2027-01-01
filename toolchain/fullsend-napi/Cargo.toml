@@ -30,6 +30,8 @@ oxc_parser = "0.144.0"
 oxc_semantic = "0.144.0"
 futures = { version = "0.3", features = ["executor"] }
 # program.rs: a table that holds places in a list instead of the texts.
+# What loads.rs, which the engine shares, searches text with.
+memchr = "2"
 hashbrown = { version = "0.17", default-features = false }
 napi = { version = "3", default-features = false, features = ["napi4"] }
 napi-derive = "3"
