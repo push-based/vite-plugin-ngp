@@ -29,7 +29,8 @@ async function serve(t, files, config = {}) {
   );
   for (const [file, text] of Object.entries({'main.ts': MAIN, ...files})) await write(file, text);
   const plugin = ngp({toolchain, typeCheck: false});
-  const server = await createServer({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', plugins: [plugin], server: {middlewareMode: true, ws: false, watch: null, preTransformRequests: false}, ...config});
+  // With discovery, Vite reloads the page once it has bundled the packages it found.
+  const server = await createServer({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', plugins: [plugin], optimizeDeps: {noDiscovery: true}, server: {middlewareMode: true, ws: false, watch: null, preTransformRequests: false}, ...config});
   t.after(async () => {
     await server.close();
     await fs.rm(root, {recursive: true, maxRetries: 5});
