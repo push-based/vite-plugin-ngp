@@ -135,8 +135,9 @@ export async function writeLibraryTsconfig(options: {
   entries: string[] | null;
   outDir: string;
 }): Promise<string> {
-  const {files, include, exclude} = options.entries ? {files: options.entries, include: [], exclude: []} : readSelection(options.tsconfig);
-  const content = {extends: options.tsconfig, compilerOptions: {paths: options.paths}, files, include, exclude};
+  const selection = readSelection(options.tsconfig);
+  const {files, include, exclude} = options.entries ? {files: options.entries, include: [], exclude: []} : selection;
+  const content = {extends: options.tsconfig, compilerOptions: {...selection.paths, paths: options.paths}, files, include, exclude};
   return writeTsconfig(options.outDir, options.entries ? 'library' : 'library-check', content);
 }
 
