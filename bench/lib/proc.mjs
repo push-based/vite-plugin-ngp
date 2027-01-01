@@ -42,6 +42,8 @@ export function start({cmd, args, env = {}}, cwd) {
   child.stdout.on('data', keep);
   child.stderr.on('data', keep);
   const exited = new Promise((resolve) => child.on('exit', (code, signal) => resolve({code, signal})));
+  // 'exit' can come before the last of the output. 'close' comes after it.
+  const closed = new Promise((resolve) => child.on('close', resolve));
   /** Resolves with the epoch time of the first output line matching `re` written at or after `since`. */
   const waitForLine = (re, since, timeoutMs) => {
     const hit = stamped.find((l) => l.at >= since && re.test(l.text));
@@ -61,7 +63,7 @@ export function start({cmd, args, env = {}}, cwd) {
       waiters.add(w);
     });
   };
-  return {child, lines, exited, waitForLine, output: () => lines.join('\n')};
+  return {child, lines, exited, closed, waitForLine, output: () => lines.join('\n')};
 }
 
 /** Stops a process started with start(), and everything it spawned. */
@@ -87,7 +89,10 @@ export async function run(command, cwd, onStart = null) {
   const proc = start(command, cwd);
   onStart?.(proc);
   const {code} = await proc.exited;
-  return {ms: performance.now() - t0, code, output: proc.output()};
+  const ms = performance.now() - t0;
+  // Not for long: a process it left behind may hold the pipe open.
+  await Promise.race([proc.closed, sleep(5000)]);
+  return {ms, code, output: proc.output()};
 }
 
 /** Polls a URL until it answers 200 with HTML. Resolves with the epoch time it did. */
