@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 1 January 2027
+
+### Fixes
+
+- A component stylesheet is found whatever its path. Angular's compiler writes a character that isn't ASCII as an escape, `\u00E9` for `é`, and the plugin read it back wrong: after a template edit in a folder like `/josé/`, the component lost its `styleUrl` styles until a reload. And a file with square brackets in its name, `[slug].css`, was left out of `vite build`, with no error. [Component styles](styles)
+
 ## 31 December 2026
 
 ### Type-checking
