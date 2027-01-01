@@ -318,6 +318,27 @@ test('a page shows an edit made while the file was being transformed', async () 
   }
 });
 
+test('a page renders with a plugin that invalidates a module whenever it is transformed', async () => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-invalidating');
+  let times = 0;
+  const invalidating = {
+    name: 'test:invalidating',
+    async transform(_code, id) {
+      if (this.environment.name !== 'ssr' || !id.endsWith('/src/server.ts')) return;
+      times++;
+      await delay(5);
+      this.environment.moduleGraph.invalidateModule(this.environment.moduleGraph.getModuleById(id));
+    },
+  };
+  const {server, base} = await devServer(root, {plugins: [invalidating]});
+  try {
+    assert.equal((await page(base, '/')).text, 'home');
+    assert.ok(times < 20, `transformed ${times} times`);
+  } finally {
+    await server.close();
+  }
+});
+
 test('an edit is handled by Vite when the app listens for reloads on the server', async () => {
   const root = await copyFixture('angular-ssr-app', 'angular-ssr-dev-hot');
   await withLazyRoutes(root);
