@@ -74,6 +74,8 @@ async function serve(label, options, {fixture = 'inline-styles', watched = '_the
     configFile: false,
     logLevel: 'silent',
     plugins: [ngp({toolchain, typeCheck: false, ...options})],
+    // Or Vite reloads the page once it has bundled the packages it found.
+    optimizeDeps: {noDiscovery: true},
     server: {middlewareMode: true, ws: false},
   });
   // Edits made before the watcher has seen the files would go unreported. And the watcher can
