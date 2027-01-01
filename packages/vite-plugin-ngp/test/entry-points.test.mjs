@@ -523,6 +523,40 @@ test('reads the program again when an import could lead elsewhere', {skip, concu
   );
 });
 
+test('an edit finds its imports again where a package changed, which nobody says', {skip, concurrency: true}, async (t) => {
+  const relink = (to) => ({at}) => {
+    fs.rmSync(at('node_modules/linked'));
+    fs.symlinkSync(to, at('node_modules/linked'));
+  };
+  const enter = (entry) => ({write, manifest}) => write('libs/linked/package.json', manifest(entry));
+  const changes = {
+    "a package's entry": {change: enter('./one.ts'), before: [], after: ['one.ts']},
+    'where a link leads': {prepare: enter('./one.ts'), change: relink('../libs/other'), before: ['one.ts'], after: ['other.ts']},
+    'a package that is gone': {prepare: enter('./one.ts'), change: ({at}) => fs.rmSync(at('node_modules/linked')), before: ['one.ts'], after: []},
+    'a file that is gone': {prepare: enter('./one.ts'), change: ({at}) => fs.rmSync(at('libs/linked/one.ts')), before: ['one.ts'], after: []},
+  };
+  await Promise.all(
+    Object.entries(changes).map(([what, {prepare, change, before, after}]) =>
+      t.test(what, async (t) => {
+        const project = await linkedApp(t, prepare);
+        const program = readProgram(nativeBindingPath(toolchain), project.at('tsconfig.json'), project.at('cache/edited.program'));
+        t.after(() => program.files.close());
+        await program.read;
+        const main = project.at('src/main.ts');
+        const text = fs.readFileSync(main, 'utf8');
+        /** The NgModules' files that an edit to main.ts leaves, apart from those every app here has. */
+        const edit = (content) => {
+          program.files.updateFileContent([{filePath: main, content}]);
+          return program.files.entryPoints().map((file) => path.basename(file)).filter((file) => ['one.ts', 'other.ts'].includes(file));
+        };
+        assert.deepEqual(edit(`${text}// one\n`), before);
+        change(project);
+        assert.deepEqual(edit(`${text}// two\n`), after);
+      }),
+    ),
+  );
+});
+
 test('an engine without ProgramFiles, or a program that is closed first, leaves the analyzer as it was', {skip}, async (t) => {
   const {root, record} = await app(t, {files: ['src/main.ts']});
   const {analyzeWhatsAsked, readProgram} = await import('../dist/program-files.js');
