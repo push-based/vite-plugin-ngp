@@ -308,6 +308,8 @@ test('closures: imports are followed, and import() is not', {skip}, async (t) =>
   assert.deepEqual(await changed('src/b.ts', b('a();', '<p>text</p>')), SAME, 'a template');
   // What others can.
   assert.deepEqual(await changed('src/b.ts', b('a();', '<p>text</p><ng-content select="a" />')), ALL, 'a slot');
+  assert.deepEqual(await changed('src/b.ts', b('a();', '<!-- <ng-content select="a" /> -->')), ALL, 'a slot in a comment');
+  assert.deepEqual(await changed('src/b.ts', b('a();', '<!-- --><ng-content select="a" />')), ALL, 'the same tags, and another slot');
   assert.deepEqual(await changed('src/b.ts', b('return a;')), ALL, 'a return the compiler can evaluate');
   assert.deepEqual(await changed('src/b.ts', b('return a + a;')), ALL);
   assert.deepEqual(await changed('src/b.ts', b('a();')), ALL);

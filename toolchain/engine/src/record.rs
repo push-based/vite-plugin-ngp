@@ -43,7 +43,7 @@ use oxc_resolver::FileMetadata;
 use crate::closures::hash;
 
 /// Ends in a number that goes up when the layout, what an entry says, or how it's found changes.
-const MAGIC: &[u8] = b"ngp-program-6\n";
+const MAGIC: &[u8] = b"ngp-program-7\n";
 
 /// In place of a source an import leads to.
 pub const NONE: u32 = u32::MAX;

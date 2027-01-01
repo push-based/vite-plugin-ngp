@@ -6,7 +6,7 @@
 //! - its path and text, and the path and outline (outline.rs) of every file it reaches by imports,
 //!   re-exports and import types, with where each of them led. Not by `import()`: nothing the compiler reads comes through one,
 //!   and in an app with lazy routes they'd tie every file to all others.
-//! - the `<ng-content>` tags in the templates of all these files. The compiler reads nothing else
+//! - the `<ng-content>` slots in the templates of all these files. The compiler reads nothing else
 //!   from the template of a component that another one uses.
 //! - for a file with a class that an NgModule may declare, every file that names NgModule and reaches
 //!   it, with their closures: the module says what the class's template can use.
@@ -257,10 +257,16 @@ fn hash_of_slots(template: &str) -> u128 {
     hash(slots(template).join("\0").as_bytes())
 }
 
-/// From each `<ng-content` to the `>` that ends the tag, which one in quotes doesn't.
+/// What changes whenever the slots of a template do, as in the plugin's content-slots.ts: each tag from
+/// `<ng-content` to the `>` that ends it, which one in quotes doesn't. The whole template where one of
+/// them may be no slot, such as in a comment.
 pub fn slots(template: &str) -> Vec<&str> {
     let starts = template.match_indices("<ng-content").map(|(at, _)| at);
+    let mut is_hidden = false;
     let tag = |at: usize| {
+        let before = &template[..at];
+        // In the tag of another element, or in an interpolation.
+        is_hidden |= before.rfind('<') > before.rfind('>') || before.rfind("{{") > before.rfind("}}");
         let mut quote = None;
         let end = template[at..].bytes().position(|byte| {
             match (quote, byte) {
@@ -273,7 +279,16 @@ pub fn slots(template: &str) -> Vec<&str> {
         });
         &template[at..end.map_or(template.len(), |end| at + end + 1)]
     };
-    starts.map(tag).collect()
+    let tags: Vec<_> = starts.map(tag).collect();
+    if is_hidden || (!tags.is_empty() && hides_tags(template)) { vec![template] } else { tags }
+}
+
+/// Whether a tag in `template` may be no element: with comments, text that isn't parsed, or an ICU message.
+fn hides_tags(template: &str) -> bool {
+    let text = template.to_ascii_lowercase();
+    let has_message = |kind: &str| text.match_indices(kind).any(|(at, _)| text[at + kind.len()..].trim_start().starts_with(','));
+    ["<!", "<?", "<script", "<style", "<textarea", "<title", "ngnonbindable"].iter().any(|part| text.contains(part))
+        || ["plural", "select", "selectordinal"].into_iter().any(has_message)
 }
 
 /// `answer` to each of `questions`, from several threads.
