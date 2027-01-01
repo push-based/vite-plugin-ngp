@@ -12,6 +12,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Fixes
 
 - A component stylesheet is found whatever its path. Angular's compiler writes a character that isn't ASCII as an escape, `\u00E9` for `é`, and the plugin read it back wrong: after a template edit in a folder like `/josé/`, the component lost its `styleUrl` styles until a reload. And a file with square brackets in its name, `[slug].css`, was left out of `vite build`, with no error. [Component styles](styles)
+- `vite build --watch` of an app with [`i18n`](i18n) builds again when you change a translation file, with the new text. The change used to start no build, and the next one still wrote the old translation. `missingTranslation: 'error'` now fails every build a message is missing from, where it failed the first one only. [Internationalization](i18n)
 
 ## 31 December 2026
 
