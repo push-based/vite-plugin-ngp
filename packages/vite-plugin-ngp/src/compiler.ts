@@ -2,6 +2,7 @@ import {existsSync, mkdirSync, readFileSync, statSync, writeFileSync} from 'node
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {contentSlots} from './content-slots.js';
+import {diskNow} from './disk-clock.js';
 import {hmrCandidates} from './hmr-candidates.js';
 import {
   FileUpdateType,
@@ -362,7 +363,7 @@ export class NgpCompiler {
   analyzedAhead: Promise<number> = Promise.resolve(0);
 
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
-    const started = Date.now();
+    const started = options.cache && options.activity ? diskNow(options.cache.dir) : Date.now();
     // Before anything else: the engine reads it while Node loads Angular's compiler.
     const program =
       options.program ??
@@ -1830,7 +1831,7 @@ function isResolved(metadata: FileMetadata): boolean {
   return !metadata?.classes.some(({component}) => component && (component.isPoisoned || (component.standalone === false && !component.declaringNgModule)));
 }
 
-/** Whether `file` was written since `time`, by `Date.now()`. */
+/** Whether `file` was written since `time`. */
 function changedSince(file: string, time: number): boolean {
   const stat = statSync(file, {throwIfNoEntry: false});
   return stat !== undefined && Math.max(stat.mtimeMs, stat.ctimeMs) >= time;

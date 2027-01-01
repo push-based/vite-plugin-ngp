@@ -259,8 +259,10 @@ test('an inline style is compared by its CSS, whatever changed it', {skip}, asyn
   assert.match(JSON.stringify((await run({}, {css})).output), /lime|#0f0/);
 });
 
-test('a build keeps nothing when a file changed while it ran', {skip}, async (t) => {
-  const {run, write} = await app(t, 'changed');
+for (const ahead of [0, 60_000]) test(`a build keeps nothing when a file changed while it ran${ahead ? ', on a disk with a clock behind' : ''}`, {skip}, async (t) => {
+  const {run, write} = await app(t, `changed-${ahead}`);
+  const {now} = Date;
+  t.mock.method(Date, 'now', () => now() + ahead);
   const open = CompilePool.open;
   t.mock.method(CompilePool, 'open', async (...args) => {
     const pool = await open(...args);
