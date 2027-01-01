@@ -9,7 +9,7 @@ import {edit, restore} from './full-build/edit.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PLUGIN = path.join(ROOT, 'packages/vite-plugin-ngp');
 const DEMO = '/tmp/demo';
-const {versions, full = 1, again = 9, serve = 0, edits = 10, native = false, starts = 0, profile = true} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
+const {versions, full = 1, again = 9, read = 0, serve = 0, edits = 10, native = false, starts = 0, profile = true} = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'racedemo.json'), 'utf8'));
 const sh = (line, cwd = ROOT) => execFileSync('bash', ['-c', line], {cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit']}).trimEnd();
 const log = (text) => console.log(String(text).split('\n').map((line) => `RACE ${line}`).join('\n'));
 
@@ -22,6 +22,7 @@ for (const version of versions) {
   fs.cpSync(path.join(PLUGIN, 'dist'), `/tmp/dist-${version}`, {recursive: true});
   fs.rmSync(path.join(ROOT, 'toolchain/engine/src'), {recursive: true});
   fs.cpSync(path.join(import.meta.dirname, 'ab', version, 'engine/src'), path.join(ROOT, 'toolchain/engine/src'), {recursive: true});
+  fs.cpSync(path.join(import.meta.dirname, 'ab', version, 'engine/Cargo.toml'), path.join(ROOT, 'toolchain/engine/Cargo.toml'));
   sh('bash toolchain/build-engines.sh native');
   fs.cpSync(path.join(ROOT, 'toolchain/out/engines/native/ng_analyze.node'), `/tmp/engine-${version}.node`);
 }
@@ -38,6 +39,14 @@ for (const version of versions) {
   let config = fs.readFileSync(`${app}/vite.config.mts`, 'utf8');
   config = config.replace("'node_modules/.vite/marketplace'", `'node_modules/.vite/bench-${version}'`).replace('    ngp({', "    steps(),\n    ngp({ typeChecker: 'tsrs', ");
   fs.writeFileSync(`${app}/vite.config.${version}.mts`, `import { steps } from ${JSON.stringify(path.join(ROOT, 'bench/full-build/steps.mjs'))};\n${config}`);
+}
+if (read) {
+  fs.writeFileSync(`${app}/tsconfig.read.json`, JSON.stringify({extends: './tsconfig.app.json', files: ['src/main.ts'], include: []}));
+  for (let i = 0; i < 3; i++) for (const version of versions) log(`read ${version}: ${sh(`ENG=/tmp/engine-${version}.node node ${ROOT}/bench/readloop.cjs ${app}/tsconfig.read.json ${read}`)}`);
+  sh('sudo apt-get update -qq && sudo apt-get install -y -qq linux-tools-common linux-tools-$(uname -r) >/dev/null 2>&1; sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0');
+  sh(`cp /tmp/engine-${versions.at(-1)}.node /tmp/eng.node; ENG=/tmp/eng.node perf record -q -F 999 -g -o /tmp/read.data node ${ROOT}/bench/readloop.cjs ${app}/tsconfig.read.json 5 || true`);
+  log(sh('perf report -i /tmp/read.data --no-children -g none --percent-limit 0.4 --stdio 2>/dev/null | cut -c1-170 | grep -v "^#" | head -90'));
+  process.exit(0);
 }
 const peak = (pid) => { try { return Number(/VmHWM:\s+(\d+)/.exec(fs.readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1] ?? 0) / 1024; } catch { return 0; } };
 function hash() {

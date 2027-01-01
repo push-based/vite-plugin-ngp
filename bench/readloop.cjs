@@ -1,0 +1,2 @@
+const {ProgramFiles}=require(process.env.ENG??process.env.HOME+'/Projects/vite-plugin-ngp-threads/toolchain/out/engines/native/ng_analyze.node');
+(async()=>{const n=+process.argv[3]; const l=[]; for(let i=0;i<n;i++){const x=new ProgramFiles(process.argv[2],'/tmp/rt2.program'); const c=process.cpuUsage(); const t=performance.now(); await x.read(true); const u=process.cpuUsage(c); l.push([performance.now()-t,u.user/1000,u.system/1000].map(Math.round)); x.close();} l.sort((a,b)=>a[0]-b[0]); console.log('ms, user, system',l[l.length>>1].join(' '), 'best',l[0].join(' '));})();
