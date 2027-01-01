@@ -175,6 +175,28 @@ A restart with Vite's cache in place doesn't look for packages at all, with or w
 
 </details>
 
+### The first page compiles on a thread {#the-first-page-compiles-on-a-thread}
+
+A dev server with an empty cache has everything still to do when your browser asks for the page. It links the Angular libraries that Vite bundles ahead, and compiles each module the page imports. Both are JavaScript, and both used to run on the one thread that also answers the browser.
+
+Since 1 January 2027 another thread does that work, or two on a machine with 8 cores or more. They read the server's own analysis, as [a build's threads](how-it-works#a-production-build-compiles-on-several-threads) do. When they have enough waiting, the server's thread compiles as well. They end once the page is there and the server has been quiet for three seconds, or with your first edit. A restart finds the page in [the cache](how-it-works#a-restarted-dev-server) and starts none.
+
+On GitHub runners with 4 cores, medians of 7 cold starts, with the runner and the browser on the same cores ([run 53060984989](https://github.com/push-based/vite-plugin-ngp/actions/runs/53060984989)):
+
+| App | First paint | App shown | Memory once shown |
+|---|---|---|---|
+| squidex | 5.22 → 4.78 s | 6.28 → 5.83 s | 1,554 → 1,674 MB |
+| paperless-ngx | 5.42 → 4.73 s | 5.43 → 4.74 s | 1,117 → 1,279 MB |
+| kavita | 6.03 → 5.39 s | 6.99 → 6.02 s | 1,466 → 1,699 MB |
+| openproject | 11.62 → 10.32 s | 11.91 → 10.62 s | 3,428 → 3,456 MB |
+| super-productivity | 13.37 → 11.65 s | 14.95 → 13.26 s | 2,630 → 2,835 MB |
+| bitwarden | 5.75 → 6.12 s | 17.30 → 15.91 s | 3,126 → 3,349 MB |
+
+- **More cores gain more.** On an M4 Max, where two threads run, the start page's modules of four of these apps were all served 29 to 36% sooner.
+- **Bitwarden paints its spinner later, and its page sooner.** The spinner waits for the stylesheet, which Tailwind makes on the server's thread, and the app's modules now reach that thread earlier.
+- **It takes 8 to 18% more processor time.** A thread loads Angular's compiler again and runs it cold.
+- **Not everywhere.** A machine with fewer than four cores, Windows, `engine: 'wasm'` and the server's side of an app with [`ssr`](server-rendering) work as they did before.
+
 ### Editing a component that an NgModule declares
 
 A component in an NgModule can use everything the module declares and imports, so the analyzer answers an edit to one of them with all the others: each has the edited class on its list, and the class has moved. In an app built from NgModules that can be hundreds of files, for a method you added to one component.
@@ -396,7 +418,7 @@ On GitHub runners with 4 cores, medians of 7 starts with the cache of the last o
 | super-productivity | 11.2 → 11.2 s | 22.6 → 22.7 s | 1,536 → 1,504 MB |
 
 - **Apps built from NgModules gain most,** because there the first module's analysis takes the whole program's.
-- **A start with no cache takes as long as before.**
+- **A start with no cache gains nothing from this.** [Another thread](how-it-works#the-first-page-compiles-on-a-thread) is what helps there.
 - **The first edit of a class pays for it.** The analyzer meets the files that edit reaches for the first time. On openproject that edit took 0.8 s instead of 0.35 s on an M4 Max, once, and the next ones took what they always did. A template edit isn't slower.
 - **A plugin that rewrites your code before this one sees it** turns this off for the files it rewrites, because they have to be analyzed as rewritten. super-productivity has one that changes about 50 files, and gains nothing.
 
