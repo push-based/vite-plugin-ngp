@@ -1,3 +1,4 @@
+import {statSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {readConfiguration} from '@angular/compiler-cli';
@@ -181,6 +182,15 @@ export class NgpCompiler {
   private readonly compiled = new Set<string>();
   /** See slotsOf. Emptied by every edit: a template's owner isn't always reported with it. */
   private readonly slots = new Map<string, Promise<string>>();
+  /** When the analyzer may have begun to read files, by `Date.now()`. */
+  private openedAt = Date.now();
+  /**
+   * What a transform's code made stale, until it's compiled again. A transform brings an edit when the
+   * browser is faster than the watcher, and code that another plugin changed. It has nobody to tell,
+   * so these go with the next reports, whatever files those are for: until the analyzer is asked about
+   * one of them again, it doesn't say when a later edit changes it.
+   */
+  private readonly untold = new Set<string>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
   /** Files with a component that needs an NgModule and had none when it was last compiled. See nowDeclared. */
@@ -236,6 +246,7 @@ export class NgpCompiler {
   analyzedAhead: Promise<number> = Promise.resolve(0);
 
   static async create(options: CompilerOptions): Promise<NgpCompiler> {
+    const started = Date.now();
     const {api, binding} = await loadNgp(options.toolchainDir, options.engine);
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
@@ -359,6 +370,7 @@ export class NgpCompiler {
       remoteScoped,
       stylesheetReads,
     );
+    compiler.openedAt = started;
     // The analyzer follows imports on disk, so it would read the replaced file. Giving it the
     // replacement's content under the replaced file's path makes every file that imports it, and
     // every decorator that reads a value from it, compile against the replacement.
@@ -377,6 +389,7 @@ export class NgpCompiler {
    */
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
     await this.update(file, code, 'transform', readAt);
+    this.untold.delete(file);
     const metadata = await this.metadata(file);
     this.undeclared[isUndeclared(metadata) ? 'add' : 'delete'](file);
     const key = await this.cacheKey(file, code, metadata);
@@ -728,15 +741,16 @@ export class NgpCompiler {
         return {stale: [], previous: this.known.get(file)};
       }
       // A file we haven't seen yet: from a transform, the analyzer has read (or will read) the
-      // same disk content, so compare against disk. From the watcher, disk already holds the edit,
-      // so the only safe answer is that it changed.
+      // same disk content, so compare against disk. But not one that changed since the analyzer
+      // opened: it may have read that for a file that imports it, before the change. From the
+      // watcher, disk already holds the edit, so the only safe answer is that it changed.
       const unseen = !this.known.has(file);
       const previous =
         this.known.get(file) ??
-        (origin === 'transform' ? await fs.readFile(file, 'utf8').catch(() => undefined) : undefined);
+        (origin === 'transform' && !changedSince(file, this.openedAt) ? await fs.readFile(file, 'utf8').catch(() => undefined) : undefined);
       this.known.set(file, content);
       if (previous === content) {
-        return {stale: [], previous};
+        return {stale: origin === 'watcher' ? this.withUntold(file, []) : [], previous};
       }
       // The analyzer cancels a pass under way and waits for it on this thread, and ngp's pass can then
       // wait forever: its files queue their results for a loop that stopped reading. So let it finish.
@@ -755,7 +769,12 @@ export class NgpCompiler {
         invalidated.push(...(await this.resendImporters(file)));
       }
       invalidated.push(...(await this.nowDeclared()));
-      return {stale: this.dropStale(file, invalidated), previous};
+      const stale = this.dropStale(file, invalidated);
+      if (origin === 'watcher') {
+        return {stale: this.withUntold(file, stale), previous};
+      }
+      stale.filter((f) => f !== file).forEach((f) => this.untold.add(f));
+      return {stale, previous};
     });
   }
 
@@ -777,8 +796,13 @@ export class NgpCompiler {
         this.importersOfRemoved.set(file, importers);
       }
       invalidated.push(...(await this.nowDeclared()));
-      return this.dropStale(file, invalidated);
+      return this.withUntold(file, this.dropStale(file, invalidated));
     });
+  }
+
+  /** A template's edit goes to the page in place, and nothing else with it. */
+  private withUntold(file: string, stale: string[]): string[] {
+    return file.endsWith('.ts') ? [...new Set([...stale, ...this.untold])] : stale;
   }
 
   /**
@@ -1034,6 +1058,12 @@ const NG_CONTENT = /<ng-content\b(?:"[^"]*"|'[^']*'|[^'">])*>/g;
 
 function isUndeclared(metadata: FileMetadata): boolean {
   return metadata?.classes.some(({component}) => component?.standalone === false && !component.declaringNgModule) ?? false;
+}
+
+/** Whether `file` was written since `time`, by `Date.now()`. */
+function changedSince(file: string, time: number): boolean {
+  const stat = statSync(file, {throwIfNoEntry: false});
+  return stat !== undefined && Math.max(stat.mtimeMs, stat.ctimeMs) >= time;
 }
 
 /** NG8001 to NG8004: unknown element, property, reference target and pipe. */
