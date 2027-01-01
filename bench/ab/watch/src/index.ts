@@ -825,7 +825,7 @@ function compilerPlugin(
    * its own. The browser's has its types checked, and is kept: two at once would write the same files.
    */
   function startProgram(users: number, consumer: Consumer): AheadProgram {
-    const isChecked = users > 1 || consumer === 'client';
+    const isChecked = !config.build.watch || !config.builder || users > 1 || consumer === 'client';
     return new AheadProgram({
       open: openProgram,
       // The program's hashes don't follow a replaced template or stylesheet.

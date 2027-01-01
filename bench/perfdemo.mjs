@@ -187,7 +187,7 @@ if (watch) {
     fs.rmSync(`${DEMO}/node_modules/.vite/bench-${version}`, {recursive: true, force: true});
     sh('sync; sleep 2');
     const config = `${app}/vite.config.${version}.watch.mts`;
-    fs.writeFileSync(config, fs.readFileSync(`${app}/vite.config.${version}.mts`, 'utf8').replace('    steps(),\n', ''));
+    fs.writeFileSync(config, fs.readFileSync(`${app}/vite.config.${version}.mts`, 'utf8').replace('    steps(),\n', '').replace(/ssr: \{[^}]*\}/, 'ssr: false'));
     const vite = (...args) => spawn(process.execPath, [`${DEMO}/node_modules/vite/bin/vite.js`, 'build', ...args, '-c', config], {cwd: app, env: {...process.env, NO_COLOR: '1', NODE_OPTIONS: '--max-old-space-size=20480'}, stdio: ['ignore', 'pipe', 'pipe']});
     let output = '';
     let t = performance.now();
