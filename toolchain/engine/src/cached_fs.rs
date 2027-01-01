@@ -143,7 +143,6 @@ impl CachedFs {
         let (now, stamp) = (SystemTime::now(), Stamp::of(path));
         let content = read();
         match stamp {
-            Some(stamp) if !stamp.is_settled(now) && std::env::var_os("NGP_RACE_OLD").is_some() => self.note(Ask::Content, path, || vec![0; 32]),
             Some(stamp) if !stamp.is_settled(now) => self.note(Ask::Text, path, || text_answer(&content)),
             stamp => self.note(Ask::Content, path, || content_answer(stamp)),
         }
