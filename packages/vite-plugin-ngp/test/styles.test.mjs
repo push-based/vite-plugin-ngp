@@ -44,6 +44,9 @@ test('drops a rule that scoping leaves without a selector, which a minifier reje
   assert.match(scoped, /\.a \{ color: red; \}/);
   assert.match(scoped, /@media \(min-width: 1px\) \{\s*\.b\[_ngcontent-__ngpcomp__\] \{ color: green; \} \}/);
   assert.match(scoped, /\.c\[_ngcontent-__ngpcomp__\] \{ content: "\{"; \}/);
+  // A brace in a string, a comment or an escape ends no block, in one that's dropped either.
+  const after = scopeStylesheet('::ng-deep { content: "{"; } .d { color: red; }\n::ng-deep { /* { */ } .e { color: red; } .f\\{ { color: red; }', new URLSearchParams('ngp-scoped'));
+  assert.deepEqual(after.match(/\.[a-z]/g), ['.d', '.e', '.f'], after);
   // Lightning CSS, which minifies CSS in `vite build`, failed with "Invalid empty selector".
   const {transform} = await import('lightningcss');
   assert.doesNotThrow(() => transform({filename: 'x.css', code: Buffer.from(scoped.replaceAll("__ngpcomp__", "c1")), minify: true}));

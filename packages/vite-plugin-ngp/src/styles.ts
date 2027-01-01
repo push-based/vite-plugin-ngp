@@ -287,26 +287,25 @@ export function withoutEmptySelectors(css: string): string {
   let prelude = 0;
   let i = 0;
   while (i < css.length) {
+    const after = afterText(css, i);
+    if (after !== i) {
+      i = after;
+      continue;
+    }
     const c = css[i];
-    if (c === '/' && css[i + 1] === '*') {
-      const end = css.indexOf('*/', i + 2);
-      i = end < 0 ? css.length : end + 2;
-      continue;
-    }
-    if (c === '"' || c === "'") {
-      for (i++; i < css.length && css[i] !== c; i++) {
-        if (css[i] === '\\') i++;
-      }
-      i++;
-      continue;
-    }
     if (c === '{' && css.slice(prelude, i).replace(/\/\*[\s\S]*?\*\//g, '').trim() === '') {
       // Skip the block, nested blocks included.
       let depth = 0;
       let j = i;
-      for (; j < css.length; j++) {
+      while (j < css.length) {
+        const after = afterText(css, j);
+        if (after !== j) {
+          j = after;
+          continue;
+        }
         if (css[j] === '{') depth++;
         else if (css[j] === '}' && --depth === 0) break;
+        j++;
       }
       out += css.slice(prelude, i);
       i = j + 1;
@@ -320,6 +319,25 @@ export function withoutEmptySelectors(css: string): string {
     i++;
   }
   return out + css.slice(prelude);
+}
+
+/** Where a comment, a string or an escaped character that starts at `i` ends, or `i` when none does. */
+function afterText(css: string, i: number): number {
+  const c = css[i];
+  if (c === '/' && css[i + 1] === '*') {
+    const end = css.indexOf('*/', i + 2);
+    return end < 0 ? css.length : end + 2;
+  }
+  if (c === '\\') {
+    return i + 2;
+  }
+  if (c !== '"' && c !== "'") {
+    return i;
+  }
+  for (i++; i < css.length && css[i] !== c; i++) {
+    if (css[i] === '\\') i++;
+  }
+  return i + 1;
 }
 
 /**
