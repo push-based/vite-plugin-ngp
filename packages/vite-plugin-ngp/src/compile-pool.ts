@@ -2,7 +2,7 @@ import {Worker} from 'node:worker_threads';
 import * as fs from 'node:fs/promises';
 import type {ProgramCompiler} from './build-ahead.js';
 import type {FromWorker, ToWorker, WorkerData} from './compile-worker.js';
-import type {CompiledModule, CompilerOptions} from './compiler.js';
+import type {CheckedFile, CompiledModule, CompilerOptions} from './compiler.js';
 import {nativeBindingPath, type ProgramFile} from './ngp-api.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
 import type {TsconfigContents} from './tsconfig.js';
@@ -71,8 +71,8 @@ export class CompilePool implements ProgramCompiler {
     return this.ask((id) => ({type: 'compile', id, file, blockPath}));
   }
 
-  async writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<string[]> {
-    const parts: Promise<string[]>[] = [];
+  async writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<CheckedFile[]> {
+    const parts: Promise<CheckedFile[]>[] = [];
     for (let i = 0; i < files.length; i += BLOCKS) {
       parts.push(this.ask((id) => ({type: 'blocks', id, files: files.slice(i, i + BLOCKS)})));
     }
