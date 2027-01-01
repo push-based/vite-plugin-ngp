@@ -9,6 +9,7 @@ mod closures;
 mod loads;
 mod memory;
 mod outline;
+mod pool;
 mod program;
 mod record;
 mod scopes;
