@@ -125,8 +125,18 @@ const stubProxy = (app) => (app.stub ? app.stub.proxy.map((p) => ({path: p, targ
 
 // ---------------------------------------------------------------------------------------------
 
-/** One dev-server start: process spawn to first contentful paint of the rendered app. */
-async function devStart(app, tool) {
+/**
+ * How long a start that a restart follows stays up once it's measured. A dev server writes what the
+ * next one reads when nobody is waiting for it: the plugin after three quiet seconds. Stopped as
+ * soon as its page has settled, it leaves half a cache, which nobody who worked in it would have.
+ */
+const KEEP_UP_MS = 15_000;
+
+/**
+ * One dev-server start: process spawn to first contentful paint of the rendered app. `keepUp` is how
+ * long the server and its page stay open after that, outside the sample.
+ */
+async function devStart(app, tool, keepUp = 0) {
   const load = await waitForQuiet(MAX_LOAD);
   const url = devUrl(app, tool);
   const t0 = Date.now();
@@ -151,6 +161,7 @@ async function devStart(app, tool) {
       memory: {peak: peak.rss, peakProcesses: peak.processes, settled: settled.rss, settledProcesses: settled.processes},
       load,
     };
+    await sleep(keepUp);
     await opened.context.close();
     return {sample, errors};
   } catch (e) {
@@ -162,12 +173,13 @@ async function devStart(app, tool) {
 }
 
 async function devSeries(app, active, metric) {
+  const keepUp = metric === 'dev-warm' ? KEEP_UP_MS : 0;
   const samples = new Map(active.map((t) => [t.id, []]));
   const failed = new Map();
   if (metric === 'dev-warm') {
     // A restart reuses the caches the previous start wrote, so make sure there is one.
     for (const tool of active) {
-      const {errors} = await devStart(app, tool);
+      const {errors} = await devStart(app, tool, keepUp);
       if (errors.length) failed.set(tool.id, errors);
     }
   }
@@ -175,7 +187,7 @@ async function devSeries(app, active, metric) {
     for (const tool of active) {
       if (failed.has(tool.id)) continue;
       if (metric === 'dev-cold') rmCaches(tool, app);
-      const {sample, errors} = await devStart(app, tool);
+      const {sample, errors} = await devStart(app, tool, keepUp);
       if (errors.length) {
         failed.set(tool.id, errors);
         console.log(`  ${tool.id} ${metric}: FAILED\n    ${errors.join('\n    ').slice(0, 2000)}`);
