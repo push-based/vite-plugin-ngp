@@ -99,7 +99,7 @@ async function session({root, app, config, cache, edits, memory, browser, openAp
       return ms;
     };
     // The first edit of each kind warms the server up.
-    for (let n = 0; n <= edits && edits; n++) result.templateMs.push(await change('template', 100 + n));
+    for (let n = 0; n <= edits && edits && !process.env.CODE_ONLY; n++) result.templateMs.push(await change('template', 100 + n));
     for (let n = 0; n <= edits && edits; n++) result.codeMs.push(await change('code', 500 + n));
     result.templateMs.shift();
     result.codeMs.shift();

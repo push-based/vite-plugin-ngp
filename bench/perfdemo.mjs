@@ -67,7 +67,7 @@ if (serve || starts) {
     fs.rmSync(to, {recursive: true, force: true});
     fs.cpSync(`/tmp/dist-${id}`, to, {recursive: true});
     engineOf(root, id);
-    const config = fs.readFileSync(path.join(import.meta.dirname, 'full-build/vite.config.serve-ngp.mts'), 'utf8').replace('ngp({ ', "ngp({ typeChecker: 'tsrs', ");
+    const config = fs.readFileSync(path.join(import.meta.dirname, 'full-build/vite.config.serve-ngp.mts'), 'utf8').replace('ngp({ ', "ngp({ typeChecker: 'tsrs', ").replace('defineConfig({', id === 'bundled' ? 'defineConfig({ experimental: { bundledDev: true },' : 'defineConfig({');
     fs.writeFileSync(`${root}/apps/marketplace/vite.config.serve.mts`, config);
     return {id, root, app: `${root}/apps/marketplace`, config: 'vite.config.serve.mts'};
   });
@@ -132,6 +132,8 @@ if (serve || starts) {
     }
     process.exit(0);
   }
+  // Vite's bundled mode doesn't show a template edit yet.
+  if (versions.includes('bundled')) process.env.CODE_ONLY = '1';
   const all = {};
   await serveAll({variants, rounds: serve, offset: 0, edits, memory, onSample(id, {round, cold, warm}) {
     (all[id] ??= []).push({cold, warm});
