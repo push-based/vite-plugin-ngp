@@ -86,6 +86,52 @@ for (const [name, {file, edit, changes}] of Object.entries(EDITS)) {
   });
 }
 
+test('a module with a warning is served as it was, unless the template the warning follows from changed', {skip}, async () => {
+  const warnings = (page) => page.modules.get('src/shell.ts').diagnostics.map(({code}) => code);
+  const compiler = await openServer();
+  try {
+    const page = await new Page(compiler).load();
+    assert.ok(servedAsKept(compiler).includes('src/shell.ts'));
+    assert.deepEqual(warnings(page), [8011, 8011]);
+    // Nothing that the warning is made of, but the warning could name a place in it.
+    assert.ok((await page.edit('src/card.ts', `// one\n${APP['src/card.ts']}`)).includes('src/shell.ts'));
+    await page.isFresh();
+  } finally {
+    compiler.close();
+    restoreApp();
+  }
+  save('src/card.html', APP['src/card.html'].replace(' select="b"', ''));
+  const next = await openServer();
+  try {
+    const page = await new Page(next).load();
+    assert.ok(!servedAsKept(next).includes('src/shell.ts'));
+    assert.deepEqual(warnings(page), []);
+    await page.isFresh();
+  } finally {
+    next.close();
+    restoreApp();
+  }
+});
+
+test('a module with an error is compiled again by the next server', {skip}, async () => {
+  save('src/card.html', `${APP['src/card.html']}<x-none />`);
+  // Or it isn't kept for being as young as the server.
+  await sleep(200);
+  const compiler = await openServer();
+  await keep(compiler);
+  compiler.close();
+  const next = await openServer();
+  try {
+    const page = await new Page(next).load();
+    assert.ok(!servedAsKept(next).includes('src/card.ts'));
+    assert.deepEqual(page.modules.get('src/card.ts').diagnostics.map(({code}) => code), [8001]);
+    await page.isFresh();
+  } finally {
+    next.close();
+    restoreApp();
+  }
+});
+
 test('an edit made before the page asks for anything', {skip}, async () => {
   const compiler = await openServer();
   try {
