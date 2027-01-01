@@ -46,6 +46,8 @@ function hash() {
   for (const file of files) hashes.update(path.relative(DEMO, file)).update(fs.readFileSync(file));
   return `${files.length} files ${hashes.digest('hex').slice(0, 8)}`;
 }
+// The installed package's own engine, which engineOf swaps, and not the one in toolchain/out.
+delete process.env.NGP_TOOLCHAIN;
 const samples = {};
 if (serve || starts) {
   const {serveAll} = await import('./full-build/serve.mjs');
@@ -158,7 +160,7 @@ async function build(version, kind, count, flags = []) {
   const cpu = marks.at(-1).cpu;
   last = {t0, marks};
   log(`${version} ${kind}: ${s.toFixed(2)} s, ${cpu.toFixed(1)} s of processor time, ${mb.toFixed(0)} MB, exit ${code}, ${hash()}`);
-  if (code) { log(output.slice(-3000)); process.exit(1); }
+  if (code || /is not a function|could not/.test(output)) { log(output.slice(-3000)); process.exit(1); }
   if (count) (samples[`${kind} ${version}`] ??= []).push({s, cpu, mb, marks});
 }
 for (let round = 0; round < full; round++) for (const version of round % 2 ? [...versions].reverse() : versions) await build(version, 'full', true);
