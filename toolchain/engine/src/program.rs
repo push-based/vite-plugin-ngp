@@ -386,19 +386,17 @@ impl Program {
         self.entry_points.iter().map(|&id| self.path(id))
     }
 
-    /// The files that may have a component whose `templateUrl` is `template`: those that say so, or
-    /// if none does, those where only the analyzer can tell.
+    /// The files that may have a component whose `templateUrl` is `template`: those that say so, and
+    /// those where only the analyzer can tell. If none says so, every file that names one like it.
     pub fn owners_of_template(&self, template: &Path) -> Vec<&Path> {
         let name = template.file_name().unwrap_or_default().to_string_lossy();
         let may_be = |url: &str| url == UNKNOWN_TEMPLATE || url.rsplit('/').next() == Some(&name);
         let files = (0..).zip(&self.files).map(|(id, file)| (self.path(id), &file.templates));
         let possible: Vec<_> = files.filter(|(_, urls)| urls.iter().any(|url| may_be(url))).collect();
         let says_so = |path: &Path, urls: &[Box<str>]| urls.iter().any(|url| normalize(&folder(path).join(&**url)) == template);
-        let exact: Vec<&Path> = possible.iter().filter(|(path, urls)| says_so(path, urls)).map(|(path, _)| *path).collect();
-        if exact.is_empty() {
-            return possible.into_iter().map(|(path, _)| path).collect();
-        }
-        exact
+        let is_said = possible.iter().any(|(path, urls)| says_so(path, urls));
+        let may_own = |path: &Path, urls: &[Box<str>]| !is_said || says_so(path, urls) || urls.iter().any(|url| **url == *UNKNOWN_TEMPLATE);
+        possible.into_iter().filter(|(path, urls)| may_own(path, urls)).map(|(path, _)| path).collect()
     }
 
     /// The imports by which a scan that has come to `file` goes on, each with the file it's in:
