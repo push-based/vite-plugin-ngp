@@ -29,8 +29,9 @@ async function serve(t, files, config = {}) {
   );
   for (const [file, text] of Object.entries({'main.ts': MAIN, ...files})) await write(file, text);
   const plugin = ngp({toolchain, typeCheck: false});
+  const {plugins = [], ...rest} = config;
   // With discovery, Vite reloads the page once it has bundled the packages it found.
-  const server = await createServer({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', plugins: [plugin], optimizeDeps: {noDiscovery: true}, server: {middlewareMode: true, ws: false, watch: null, preTransformRequests: false}, ...config});
+  const server = await createServer({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', plugins: [...plugins, plugin], optimizeDeps: {noDiscovery: true}, server: {middlewareMode: true, ws: false, watch: null, preTransformRequests: false}, ...rest});
   t.after(async () => {
     await server.close();
     await fs.rm(root, {recursive: true, maxRetries: 5});
@@ -164,6 +165,27 @@ test('what depends on a file reloads when the browser fetched the edit before it
   page.report('tpl.ts');
   await sleep(300);
   assert.equal(page.reloads(), 2);
+});
+
+// Another plugin's code differs from the file, so each transform brings something that the analyzer
+// reports. That waits for the watcher's next report, and goes with that one alone: a page that has
+// left a lazy route never asks for it again.
+test('a save reported twice reloads the page once, also with another plugin that changes every module', async (t) => {
+  const stamp = {name: 'stamp', enforce: 'pre', transform: (code, id) => (/\/src\/.*\.ts$/.test(id) ? `${code}\nexport const STAMP = 1;\n` : undefined)};
+  const child = (selector) => component('Child', selector, `template: '<i>child</i>'`);
+  const uses = (name, selector) => component(name, selector, `imports: [Child], template: '<app-child />'`, '', `import {Child} from './child';\n`);
+  for (const plugins of [[], [stamp]]) {
+    const page = await serve(t, {'app.ts': uses('App', 'app-root'), 'lazy.ts': uses('Lazy', 'app-lazy'), 'child.ts': child('app-child')}, {plugins});
+    for (const file of ['main.ts', 'app.ts', 'lazy.ts', 'child.ts']) await page.get(file);
+    await page.edit('child.ts', child('app-kid'));
+    await page.until(() => page.reloads() === 1);
+    // macOS reports the write once more, before the page has asked for anything again.
+    page.report('child.ts');
+    await sleep(300);
+    assert.equal(page.reloads(), 1);
+    // What the first report named is compiled as the child is now, also for the route the page left.
+    for (const file of ['app.ts', 'lazy.ts']) await assert.rejects(page.get(file), {message: /NG8001/});
+  }
 });
 
 test('an edit during the first compile of a module reloads the page', async (t) => {
