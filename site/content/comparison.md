@@ -16,7 +16,7 @@ Analog was checked in its source and docs on 4 December 2026: `@analogjs/vite-pl
 | | `ng serve` / `ng build` | Analog, default | Analog, `fastCompile` | Analog, `compilation: 'ngp'` | `@oxc-angular/vite` | vite-plugin-ngp |
 |---|---|---|---|---|---|---|
 | When it compiles | Whole program, before serving | Whole program, before serving | Per file, on request | Analyzes the whole program at startup, then compiles per file | Per file, on request | Per file, on request |
-| Whose compiler | ngc | ngc | Analog's, on `@angular/compiler` | ngp, a build from Angular's `main` | VoidZero's, in Rust | ngp, a build from Angular 22.3.2 |
+| Whose compiler | ngc | ngc | Analog's, on `@angular/compiler` | ngp, a build from Angular's `main` | VoidZero's, in Rust | ngp, a build from Angular 22.3.4 |
 | Output matches ngc's | It is ngc | It is ngc | "87%+" of Ivy instructions, by its own tests | As ngp's does | Not measured as a whole | Angular's ngp golden tests pass; bundles within 3% of `ng build` |
 | Template type-checking | Yes | Off by default | No | Yes, inside each module's transform | No | Yes, in a separate process |
 | Component HMR | On by default | On by default since 3.0 | On by default since 3.0 | Off by default | On by default | On by default, with the CLI's rules |

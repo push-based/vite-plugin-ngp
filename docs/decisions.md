@@ -84,9 +84,9 @@ Each entry records one choice: what we decided, why, what it costs, and when to 
 
 ## 8. Pin Angular to one exact prerelease
 
-*16 October 2026, moved to 22.3.0-next.4 on 6 November 2026, to 22.3.0-rc.0 on 17 November 2026 and to 22.3.2 on 2 December 2026*
+*16 October 2026, moved to 22.3.0-next.4 on 6 November 2026, to 22.3.0-rc.0 on 17 November 2026, to 22.3.2 on 2 December 2026 and to 22.3.4 on 2 January 2027*
 
-**Decision.** Every `@angular/*` dependency is pinned to the exact release built from the Angular commit ngp is built from. Today that's `22.3.2`, commit `a16abcc`; [toolchain/versions.env](../toolchain/versions.env) holds both, and nothing that describes the current setup may name a different Angular version. A measured number keeps the version it was measured on, and says so, until it's measured again.
+**Decision.** Every `@angular/*` dependency is pinned to the exact release built from the Angular commit ngp is built from. Today that's `22.3.4`, commit `ce8c867`; [toolchain/versions.env](../toolchain/versions.env) holds both, and nothing that describes the current setup may name a different Angular version. A measured number keeps the version it was measured on, and says so, until it's measured again.
 
 **Why.** ngp's backend imports compiler-cli's private `hybrid_analysis` API, which has to come from the same commit.
 
@@ -1059,6 +1059,8 @@ The move itself was small on the plugin's side. Of the 52 JavaScript files `tsc`
 **Revisit when** Angular 22.4 has a release candidate: `22.4.0-next.0` shipped the same evening as `22.3.2` and wasn't looked at here. Also when the benchmarks are run again, which is when `bench/` moves, and when Angular publishes ngp, which ends the rebuilds.
 
 **Update, 2 December 2026.** The real apps in `bench/` moved the same day, with a new run behind the Benchmarks page ([decision 82](#82-benchmark-the-real-apps-on-the-clis-newest-release-and-move-ghostfolios-nx-to-one-that-runs-it)). The Performance page's generated apps are still as measured on `22.3.0-next.2`.
+
+**Update, 2 January 2027.** The pin is `22.3.4`, commit `ce8c867`, and `@angular/ssr` is `22.3.2`. `22.3.3` was skipped: nobody moved the pin when it came out. Nine commits between the two tags touch ngp's folder or Angular's `Cargo.lock`. One changes what it emits, `481e7dc`, which visits a class inside another class before the one around it, as ngtsc does, and `oxc_resolver` goes from 11.24.3 to 11.25.0. In the JavaScript backend only `api.js`, `ngp.js` and comments in `tcb.js` differ, none of it code the plugin calls, and it imports the same names from `@angular/compiler`. The plugin's source didn't change. The range was [run again](https://github.com/push-based/vite-plugin-ngp/actions/runs/53287904921), once per release on GitHub's Linux runners: 423 of 423 plugin tests, 33 of 33 specs and the playground build on `22.3.0-rc.0`, `22.3.0`, `22.3.2`, `22.3.3` and `22.3.4`. `bench/` stays on `22.3.2`.
 
 ## 82. Benchmark the real apps on the CLI's newest release, and move Ghostfolio's Nx to one that runs it
 

@@ -7,6 +7,13 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 2 January 2027
+
+### Angular
+
+- The ngp build the plugin carries is now made from Angular `22.3.4`, in place of `22.3.2`. You don't have to move Angular: the range stays `22.3.0-rc.0` up to, not including, `22.4.0`, and the plugin's 423 tests, the playground's 33 specs and its build pass on every release in it. ngp now compiles a component declared inside another class before the class around it, as `ng build` does. [Compatibility](compatibility#how-the-angular-range-was-checked)
+- `npm create @push-based/ngp` now writes an app on Angular `22.3.4`, with `@angular/ssr` `22.3.2`. An `app-ssr` app made earlier pins `22.3.2`, which doesn't have Angular's fix for CSS injected through a style binding during server rendering: move it to `22.3.3` or later. [Move Angular](creating-an-app#move-angular)
+
 ## 31 December 2026
 
 ### Fixes
