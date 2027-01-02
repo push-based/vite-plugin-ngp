@@ -629,7 +629,7 @@ function compilerPlugin(
   let checker: TypeChecker | null = null;
   let editChecks: EditChecks | null = null;
   let tsconfigReader: Tsconfig | null = null;
-  let devCheck: ReturnType<typeof startDevTypeCheck> | null = null;
+  let devCheck: (ReturnType<typeof startDevTypeCheck> & {server: ViteDevServer}) | null = null;
   /**
    * The dev server's watcher, and the files outside Vite's root it has been told about: templates,
    * and what inline styles read.
@@ -1651,7 +1651,10 @@ function compilerPlugin(
       if (typeCheck) {
         const viteHmr = server.config.server.hmr;
         typeCheckOverlay = viteHmr !== false && (typeof viteHmr !== 'object' || viteHmr.overlay !== false);
-        devCheck = startDevTypeCheck({
+        // A server that a script started with these plugins restarts with them too. The next one is
+        // set up before the last one closes.
+        void devCheck?.close();
+        const devTypeCheck = startDevTypeCheck({
           server,
           activity,
           checkAll: () => getEditChecks().checkAll(),
@@ -1660,6 +1663,7 @@ function compilerPlugin(
           checker: () => checker,
           overlay: typeCheckOverlay,
         });
+        devCheck = {...devTypeCheck, server};
       } else {
         // What waits for a quiet server has to know of the requests all the same.
         server.middlewares.use(activity.middleware);
@@ -1770,7 +1774,10 @@ function compilerPlugin(
     // Also runs for each environment when the dev server closes: a check still writing to the cache
     // would outlive it. A dev server's compilers close in closeServer, after every environment.
     async closeBundle() {
-      await devCheck?.close();
+      // Not that of a server that took over: see configureServer.
+      if (devCheck?.server.environments[this.environment.name] === this.environment) {
+        await devCheck.close();
+      }
       if (config.command === 'build') {
         if (debug && cache) {
           process.stderr.write(`vite-plugin-ngp cache: ${cache.hits} hits, ${cache.misses} misses (${cache.dir})\n`);
