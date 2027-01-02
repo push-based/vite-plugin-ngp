@@ -27,8 +27,9 @@ export async function copyFixture(name, label) {
 export function recordingLogger() {
   const logger = createLogger('warn', {allowClearScreen: false});
   const messages = {warnings: [], errors: []};
-  logger.warn = (msg) => messages.warnings.push(msg);
-  logger.warnOnce = (msg) => messages.warnings.push(msg);
+  // Rolldown says so itself when plugins take most of a build's time, as they do on a busy machine.
+  logger.warn = (msg) => !msg.includes('PLUGIN_TIMINGS') && messages.warnings.push(msg);
+  logger.warnOnce = logger.warn;
   logger.error = (msg) => messages.errors.push(msg);
   return {logger, messages};
 }

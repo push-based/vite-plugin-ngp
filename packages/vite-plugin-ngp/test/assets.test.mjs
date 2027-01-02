@@ -429,8 +429,6 @@ test('a library build copies none of them: its assets are the ones ng-package.js
   const root = await copyFixture('library', 'assets-option');
   const {logger, messages} = recordingLogger();
   await build(root, {library: true, assets: [{glob: 'README.md', input: '.', output: 'copied'}]}, {logger});
-  // Rolldown says so itself when plugins take most of the time, as they do on a slow machine.
-  messages.warnings = messages.warnings.filter((message) => !message.includes('PLUGIN_TIMINGS'));
   assert.deepEqual(messages, {warnings: [], errors: []});
   // What ng-package.json's `assets` names is there, and what the option names isn't.
   await fs.access(path.join(root, 'dist/assets/note.txt'));
