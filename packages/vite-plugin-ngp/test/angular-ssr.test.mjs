@@ -731,6 +731,40 @@ test('a watched build takes nothing from one that was closed', async (t) => {
   }
 });
 
+test("the browser's bundle goes on without the server's once that isn't watched any more", async (t) => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-watch-half');
+  const builder = await createBuilder({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', build: {watch: {}}, plugins: [ngp({toolchain, ssr: true, typeCheck: false})]}, null);
+  const errors = [];
+  let ended = 0;
+  const watch = async (name) => {
+    const watcher = await builder.build(builder.environments[name]);
+    watcher.on('event', ({code, error}) => (error && errors.push(error), (ended += code === 'END' ? 1 : 0)));
+    return watcher;
+  };
+  const until = async (isDone) => {
+    for (let i = 0; !(await isDone()); i++) {
+      assert.deepEqual(errors, []);
+      assert.ok(i < 200, 'the build ends');
+      await delay(50);
+    }
+  };
+  const index = () => fs.readFile(path.join(root, 'dist/client/index.html'), 'utf8').catch(() => '');
+  const client = await watch('client');
+  t.after(() => client.close());
+  const ssr = await watch('ssr');
+  await until(async () => /ng-server-context="ssg"/.test(await index()));
+  await until(() => ended >= 2);
+  await ssr.close();
+  // With a page that's made of the old bundle, or an error without one.
+  await fs.rm(path.join(root, 'dist/server'), {recursive: true});
+  const before = ended;
+  const routes = path.join(root, 'src/app/app.routes.ts');
+  await fs.writeFile(routes, `${await fs.readFile(routes, 'utf8')}\nexport const more = 1;\nconsole.log(more);\n`);
+  await until(() => ended > before);
+  assert.deepEqual(errors, []);
+  assert.doesNotMatch(await index(), /ng-server-context/);
+});
+
 test('with zone.js, both server entries load zone.js/node before anything else', async () => {
   const root = await copyFixture('angular-ssr-app', 'angular-ssr-zone');
   await fs.mkdir(path.join(root, 'public'), {recursive: true});

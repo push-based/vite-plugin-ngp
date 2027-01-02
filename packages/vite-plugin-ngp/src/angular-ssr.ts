@@ -315,6 +315,10 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
     closeWatcher() {
       const bundles = watchedBundles(config);
       bundles.isBuilding.delete(this.environment.name);
+      if (this.environment.name === 'ssr') {
+        // The browser's goes on by itself, and this one is of the app as it was.
+        bundles.serverDir = null;
+      }
       if (bundles.isBuilding.size === 0) {
         watched.delete(config.inlineConfig);
       }
