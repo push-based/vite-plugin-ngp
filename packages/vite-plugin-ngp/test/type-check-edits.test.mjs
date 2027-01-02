@@ -8,7 +8,10 @@ import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import * as path from './paths.mjs';
 import {test} from 'node:test';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {createLogger, createServer} from 'vite';
 import {NgpCompiler} from '../dist/compiler.js';
+import {ngp} from '../dist/index.js';
 import {nativeBindingPath} from '../dist/ngp-api.js';
 import {fileReader} from '../dist/program-files.js';
 import {EditChecks} from '../dist/type-check-edits.js';
@@ -105,10 +108,16 @@ const ELSEWHERE = {
   'more/late.ts': 'export const of = 1;\ndeclare global { const later: number; }\n',
 };
 
-/** An app of `FILES`, and a compiler for it. */
-async function app(t) {
-  const dir = await fs.mkdtemp(path.join(repo, 'node_modules/.cache-type-check-'));
-  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+/** An app of `FILES`, and a compiler for it. Vite's watcher leaves out everything below a `node_modules`. */
+async function app(t, parent = 'node_modules') {
+  await fs.mkdir(path.join(repo, parent), {recursive: true});
+  const dir = await fs.mkdtemp(path.join(repo, parent, '.cache-type-check-'));
+  // Windows can't remove a folder that something still has open.
+  const open = [];
+  t.after(async () => {
+    await Promise.all(open.map((each) => each.close()));
+    await fs.rm(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
+  });
   const write = async (file, text) => {
     await fs.mkdir(path.dirname(path.join(dir, file)), {recursive: true});
     await fs.writeFile(path.join(dir, file), text);
@@ -128,8 +137,8 @@ async function app(t) {
 
   const tsconfig = path.join(dir, 'tsconfig.json');
   const compiler = await NgpCompiler.create({toolchainDir, engine: 'native', tsconfig, analyzerTsconfig: tsconfig, enableHmr: false});
-  t.after(() => compiler.close());
-  return {dir, tsconfig, compiler, chosen, write};
+  open.push(compiler);
+  return {dir, tsconfig, compiler, chosen, write, open};
 }
 
 for (const checker of ['tsgo', 'tsrs']) {
@@ -144,13 +153,14 @@ for (const checker of ['tsgo', 'tsrs']) {
     const {dir, tsconfig, compiler, chosen, write} = await app(t);
     const config = new Tsconfig(tsconfig);
     const open = (outDir) => new TypeChecker({tsconfig, config, outDir: path.join(dir, outDir), cwd: dir, checker});
-    const blocks = async () => compiler.typeCheckBlocks(await open('unused').programFiles());
+    const inApp = await open('unused').programFiles();
+    const blocks = async () => compiler.typeCheckBlocks(inApp);
     /** What a dev server starts with. */
     let inServer;
     const start = () => {
       inServer?.close();
       inServer = open('node_modules/.vite/type-check');
-      return new EditChecks({checker: inServer, blocks, reader: fileReader(nativeBindingPath(toolchainDir))});
+      return new EditChecks({checker: inServer, blocks, files: async () => ({inApp, edited: []}), reader: fileReader(nativeBindingPath(toolchainDir))});
     };
     let checks = start();
     const text = ({diagnostics}) => diagnostics.map((d) => `${path.relative(dir, d.file ?? '')}:${d.line}:${d.column} ${d.code} ${d.message}`);
@@ -201,7 +211,7 @@ for (const checker of ['tsgo', 'tsrs']) {
 test('a check of the whole app leaves what was found in a template since it began', async (t) => {
   const {dir, tsconfig, compiler, write} = await app(t);
   const checker = new TypeChecker({tsconfig, outDir: path.join(dir, 'node_modules/.vite/type-check'), cwd: dir});
-  const checks = new EditChecks({checker, blocks: async () => compiler.typeCheckBlocks(await checker.programFiles()), reader: fileReader(nativeBindingPath(toolchainDir))});
+  const checks = new EditChecks({checker, blocks: async () => compiler.typeCheckBlocks(await checker.programFiles()), files: async () => ({inApp: [], edited: []}), reader: fileReader(nativeBindingPath(toolchainDir))});
   const edit = async (file, choice) => {
     await write(file, FILES[file][choice]);
     await compiler.update(path.join(dir, file), FILES[file][choice], 'watcher');
@@ -236,7 +246,7 @@ test('a check of the whole app leaves what was found in a template since it bega
 test("a file that isn't in the app isn't checked with it", async (t) => {
   const {dir, tsconfig, compiler, write} = await app(t);
   const checker = new TypeChecker({tsconfig, outDir: path.join(dir, 'node_modules/.vite/type-check'), cwd: dir});
-  const checks = new EditChecks({checker, blocks: async () => compiler.typeCheckBlocks(await checker.programFiles()), reader: fileReader(nativeBindingPath(toolchainDir))});
+  const checks = new EditChecks({checker, blocks: async () => compiler.typeCheckBlocks(await checker.programFiles()), files: async () => ({inApp: [], edited: []}), reader: fileReader(nativeBindingPath(toolchainDir))});
   await checks.checkAll();
   await write('specs/app.spec.ts', "describe('an app', () => {});\n");
   checks.edit(path.join(dir, 'specs/app.spec.ts'));
@@ -245,6 +255,66 @@ test("a file that isn't in the app isn't checked with it", async (t) => {
   checks.edit(path.join(dir, 'src/size.ts'));
   assert.deepEqual((await checks.checkEdits()).diagnostics.map((d) => d.code), ['TS2339']);
 });
+
+/** A dev server for `app`, whose tsconfig lists only `src/main.ts` when `isListed`, and what its type check says. */
+async function serve(t, isListed, options) {
+  const {dir, write, open} = await app(t, 'packages/vite-plugin-ngp/test/.tmp');
+  if (isListed) {
+    const {include, ...tsconfig} = JSON.parse(await fs.readFile(path.join(dir, 'tsconfig.json'), 'utf8'));
+    await write('tsconfig.json', JSON.stringify({...tsconfig, files: ['src/main.ts']}));
+  }
+  await write('src/main.ts', "import './parent';\nexport const load = () => import('./lazy');\n");
+  await write('src/lazy.ts', component('Lazy', "template: '{{ size }}'", 'size = 1;'));
+  const checks = [];
+  const say = (message) => message.includes('type-check: ') && checks.push(message);
+  const logger = {...createLogger('silent'), info: say, warn: say, error: say};
+  const plugins = [ngp({toolchain: toolchainDir, entries: ['src/main.ts'], ...options})];
+  const server = await createServer({root: dir, configFile: false, customLogger: logger, server: {port: 0, host: '127.0.0.1', preTransformRequests: false}, optimizeDeps: {noDiscovery: true}, plugins});
+  open.push(server);
+  // It doesn't report what happens before, and on Linux not what happens right after either.
+  const isWatching = new Promise((resolve) => server.watcher.once('ready', resolve));
+  await server.listen();
+  await isWatching;
+  await sleep(200);
+  const until = async (isIt) => {
+    for (let i = 0; !isIt(checks.at(-1) ?? ''); i++) {
+      assert.ok(i < 300, checks.join('\n'));
+      await sleep(50);
+    }
+  };
+  return {server, write, checks, until};
+}
+
+test("the dev server doesn't check the component of a spec that was edited", async (t) => {
+  const {server, write, checks, until} = await serve(t, false);
+  await write('src/size.ts', FILES['src/size.ts'][3]);
+  await server.transformRequest('/src/parent.ts');
+  await until((message) => message.includes('size.ts'));
+  await write('specs/host.spec.ts', component('Host', "template: '{{ size }}'", "size = describe('a host', () => {});"));
+  // The watcher has it before the next one.
+  await sleep(300);
+  await write('src/size.ts', FILES['src/size.ts'][0]);
+  await until((message) => /no errors/.test(message));
+  // That may be a check of the edited file alone. Another follows.
+  await sleep(2000);
+  assert.match(checks.at(-1), /no errors/);
+  assert.ok(!checks.join().includes('host.spec.ts'));
+});
+
+for (const engine of ['native', 'wasm']) {
+  test(`the dev server checks the edited component of a route that no page has been to, with the ${engine} engine`, async (t) => {
+    const {server, write, until} = await serve(t, true, {engine});
+    // Before the first check, which then is the first to tell what the app imports.
+    await write('src/lazy.ts', component('Lazy', "template: '{{ sise }}'", 'size = 1;'));
+    await sleep(300);
+    await server.transformRequest('/src/main.ts');
+    await until((message) => /lazy\.ts.*TS2339/.test(message) || /'sise'/.test(message));
+    await write('src/lazy.ts', component('Lazy', "template: '{{ size }}'", 'size = 1;'));
+    await until((message) => /no errors/.test(message));
+    await write('src/lazy.ts', component('Lazy', "template: '{{ size.sise }}'", 'size = 1;'));
+    await until((message) => /'sise'/.test(message));
+  });
+}
 
 /** What changes between two builds, in a way that none of the files that were read before shows, or only in part. */
 const BETWEEN = {
