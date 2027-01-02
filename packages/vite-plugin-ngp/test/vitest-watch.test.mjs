@@ -17,7 +17,7 @@ const fixture = path.join(here, 'fixtures', 'vitest-specs');
 const vitestBin = path.join(path.dirname(createRequire(import.meta.url).resolve('vitest/package.json')), 'vitest.mjs');
 
 /** `.tmp/vitest-watch/app`, the fixture's setup and tsconfig, and a spec of `libs/ui/badge.ts`. */
-async function workspace() {
+async function workspace(more) {
   // Inside the repo, so Angular and Vitest resolve from its node_modules.
   const dir = path.join(here, '.tmp', 'vitest-watch');
   await fs.rm(dir, {recursive: true, force: true});
@@ -57,12 +57,16 @@ test('the badge renders its template', async () => {
     "import {Component} from '@angular/core';\n\n@Component({selector: 'ui-badge', templateUrl: './badge.html'})\nexport class Badge {}\n",
   );
   await fs.writeFile(path.join(lib, 'badge.html'), '<span>before</span>\n');
+  await more?.(lib);
   return {dir, app, template: path.join(lib, 'badge.html')};
 }
 
-/** Runs `vitest --watch`, waits for the first run, calls `edit(template)`, then waits for the rerun. */
-async function rerunAfter(edit) {
-  const {dir, app, template} = await workspace();
+/**
+ * Runs `vitest --watch`, waits for the first run, calls `edit(template, printed)`, then waits for the
+ * rerun. `printed` is what Vitest says from then on, and `more` writes more files before the start.
+ */
+async function rerunAfter(edit, more) {
+  const {dir, app, template} = await workspace(more);
   const vitest = spawn(process.execPath, [vitestBin, '--watch'], {
     cwd: app,
     env: {...process.env, NO_COLOR: '1', CI: '', NGP_TOOLCHAIN: toolchain},
@@ -83,7 +87,7 @@ async function rerunAfter(edit) {
     await waitFor(/Tests\s+1 passed/);
     await waitFor(/Waiting for file changes/);
     const before = output.length;
-    await edit(template);
+    await edit(template, () => output.slice(before));
     // The rerun compiles the component again with the new template, so the spec now fails on it.
     await waitFor(/Tests\s+1 failed/, before);
     assert.match(output.slice(before), /Expected: "before"\s+Received: "after"/);
@@ -115,3 +119,24 @@ test('vitest watch reruns a spec that waited for a file which is there now', () 
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     await fs.writeFile(path.join(lib, '../../app/src/words.ts'), "export const WORDS = '<span>after</span>';\n");
   }));
+
+test('files that no spec has anything to do with rerun none, with a warning in a module', () =>
+  rerunAfter(
+    async (template, printed) => {
+      // As a coverage report does it: its folder is emptied, and has new files after every run.
+      const coverage = path.join(path.dirname(template), '../../app/coverage');
+      for (let i = 0; i < 4; i++) {
+        await fs.rm(coverage, {recursive: true, force: true});
+        await fs.mkdir(coverage);
+        await Promise.all(['index', 'badge.ts', 'other'].map((name) => fs.writeFile(path.join(coverage, `${name}.html`), `<html>${i}</html>`)));
+        await new Promise((resolve) => setTimeout(resolve, 600));
+      }
+      assert.doesNotMatch(printed(), /RERUN/);
+      await fs.writeFile(template, '<span>after</span>\n');
+    },
+    async (lib) => {
+      await fs.writeFile(path.join(lib, 'other.ts'), "import {Component} from '@angular/core';\n\n@Component({selector: 'ui-other', template: ''})\nexport class Other {}\n");
+      // An import that the template doesn't use.
+      await fs.writeFile(path.join(lib, 'badge.ts'), "import {Component} from '@angular/core';\nimport {Other} from './other';\n\n@Component({selector: 'ui-badge', imports: [Other], templateUrl: './badge.html'})\nexport class Badge {}\n");
+    },
+  ));
