@@ -266,6 +266,27 @@ test('a module that another plugin alters keeps its text, though Vite read it ju
   assert.match((await page.compiler.transform(file, alter(MOVING['page0.ts']), readAt)).code, /altered/);
 });
 
+test('a compiler that was closed in the middle reports nothing', async (t) => {
+  const page = await start(t, BEFORE);
+  const {compiler} = page;
+  const {isDifferent} = compiler;
+  // As a restart of the dev server does: the page is another compiler's by then.
+  compiler.isDifferent = async function (from) {
+    const answer = await isDifferent.call(this, from);
+    this.close();
+    return answer;
+  };
+  SWITCH.forEach(([file, text]) => page.write(file, text));
+  for (const file of ORDERS['the new file, then another component']) {
+    await page.tell(file);
+  }
+  page.found.length = 0;
+  await compiler.confirm().catch(() => {});
+  assert.ok(compiler.isClosed);
+  await sleep(500);
+  assert.deepEqual(page.found, []);
+});
+
 test('an edit that leaves the rest of the page as it is finds nothing stale', async (t) => {
   const files = {
     ...MOVING,

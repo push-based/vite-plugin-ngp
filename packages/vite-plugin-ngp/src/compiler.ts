@@ -282,6 +282,8 @@ export class NgpCompiler {
   private onFoundStale: CompilerOptions['onFoundStale'];
   /** Files that a transform brought with another text than the disk or the watcher had: another plugin's. */
   private readonly altered = new Set<string>();
+  /** What's asked of it then fails. */
+  isClosed = false;
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
   /** The files whose edits were reported right after one another, as they are from a `git switch`. See `confirm`. */
@@ -1441,7 +1443,7 @@ export class NgpCompiler {
 
   private confirmLater(): void {
     clearTimeout(this.burst.timer);
-    if (this.hasToConfirm()) {
+    if (this.hasToConfirm() && !this.isClosed) {
       this.burst.timer = setTimeout(() => void this.confirm().catch(() => {}), CONFIRM_AFTER_MS).unref();
     }
   }
@@ -1992,6 +1994,9 @@ export class NgpCompiler {
   }
 
   close(): void {
+    this.isClosed = true;
+    // Another compiler may have taken over, for a page this one knows nothing of.
+    this.onFoundStale = undefined;
     this.endThreads();
     this.endBurst();
     this.keeper?.close();
