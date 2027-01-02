@@ -155,6 +155,14 @@ test('a component has its template from a module as another plugin changed it', 
   assert.doesNotMatch(code, /development banner/);
 });
 
+test('a component that Vite had before another plugin changed its template is checked with that template', {skip}, async () => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-late');
+  const extra = [rewrite((code, name) => (name === 'environment.ts' ? code.replace('development banner', '{{ missing }}') : null))];
+  for (const cache of [false, true, true]) {
+    await assert.rejects(build(root, {cache}, {extra, logger: recordingLogger().logger}), /Property 'missing' does not exist on type 'Banner'/);
+  }
+});
+
 /** An app whose components come after the file that a plugin changes. */
 async function lazyBanner(name) {
   const root = await copyFixture('ng-build-app', `build-ahead-${name}`);
