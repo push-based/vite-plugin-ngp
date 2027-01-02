@@ -15,6 +15,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ### Type-checking
 
+- **After an edit, errors in the files you edited show up first.** The dev server used to check the whole app at every save and only then said what it found, which in a large app takes seconds. Now it checks the edited files by themselves, shows that, and goes on with the whole app in the background. On GitHub runners with 4 cores, a demo of 26,000 files shows an error in the edited file 0.56 s after the save instead of 5.59 s. An error in another file takes as long as before. [After an edit](type-checking#after-an-edit)
 - After an edit to a global type, the type check finds the errors it causes. With `tsgo`, an edit to a file such as `globals.d.ts`, or to one with `declare global`, checked only that file again. The dev server went on saying "no errors", and a `vite build` that found the last one's cache passed when it should have failed. It was a bug in TypeScript 7.0.2, and the plugin now installs 7.1.2, where it's fixed. **You may see type errors that were there all along, and TypeScript 7.1 reports a few that 7.0 didn't**: of eight real apps we compared, one got one new error. [TypeScript 7 is stricter](migrating-from-ng-build#typescript-7-is-stricter) says what to do. [Type-checking](type-checking)
 - Checks are also faster. On those eight apps, TypeScript 7.1.2 took 24 to 50% less time than 7.0.2 to check the whole app from nothing, and a third to two thirds less memory, on a MacBook. [Type-checking](type-checking)
 

@@ -6,6 +6,7 @@
 
 mod cached_fs;
 mod closures;
+mod declarations;
 mod loads;
 mod memory;
 mod outline;
@@ -362,12 +363,25 @@ pub fn hash_files<'env>(env: &'env Env, files: Vec<String>, unless_since: Option
     })
 }
 
+/// Resolves to those of `files` that say something about a module that isn't theirs, or that give theirs
+/// a global name. A file that never imports them can depend on them, and a type checker's build info
+/// doesn't tell. For type-check-edits.ts.
+#[napi(ts_return_type = "Promise<string[]>")]
+pub fn declaring_for_others<'env>(env: &'env Env, files: Vec<String>) -> Result<Object<'env>> {
+    in_background(env, move || {
+        let found = closures::in_parallel(&files, |file| std::fs::read(file).is_ok_and(|text| declarations::is_for_others(&text)));
+        files.into_iter().zip(found).filter(|(_, is_one)| *is_one).map(|(file, _)| file).collect::<Vec<_>>()
+    })
+}
+
 fn to_buffer(hashes: Vec<u128>) -> Buffer {
     hashes.into_iter().flat_map(u128::to_le_bytes).collect::<Vec<_>>().into()
 }
 
+/// A microsecond early. A number of milliseconds is rounded, and a file with that very stamp mustn't
+/// count as older.
 fn since_1970(milliseconds: f64) -> SystemTime {
-    UNIX_EPOCH + Duration::from_secs_f64(milliseconds.max(0.0) / 1000.0)
+    UNIX_EPOCH + Duration::from_secs_f64(milliseconds.max(0.0) / 1000.0).saturating_sub(Duration::from_micros(1))
 }
 
 /// A promise for what `work` returns on a thread of its own. Rejects when that panics.

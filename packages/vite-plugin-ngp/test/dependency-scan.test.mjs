@@ -8,12 +8,15 @@ import * as fs from 'node:fs';
 import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {createServer} from 'vite';
-import {ngp} from '../dist/index.js';
+import {ngp as plugin} from '../dist/index.js';
 import {recordingLogger, toolchain} from './fixture.mjs';
 
 // Inside the repo, so that each app finds Angular in the repo's node_modules.
 const tmp = path.join(import.meta.dirname, '.tmp');
 fs.mkdirSync(tmp, {recursive: true});
+
+/** The packages have no declarations, and the errors about that are no part of the scan. */
+const ngp = (options) => plugin({typeCheck: false, ...options});
 
 /** Packages with one export each, except those named `types-*`: they have declarations alone, and fail a scan that looks for them. */
 const PACKAGES = [
