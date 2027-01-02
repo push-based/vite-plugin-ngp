@@ -1786,3 +1786,17 @@ The config says almost nothing, because the library build reads `ng-package.json
 **Cost.** Apps in these three cases can get type errors they didn't see before. TypeScript parses the tsconfig once more per check, without searching the disk for `include`. `paths` with an absolute target are written out in full. A `${configDir}` in an option the plugin doesn't know of would still go wrong; `rootDirs` is covered in the check alone.
 
 **Revisit when** Angular's or TypeScript's CLI can take extra files next to a tsconfig.
+
+## 187. Check types with TypeScript 7.1.2
+
+*2 January 2027. 184 to 186 are taken by an open pull request.*
+
+**Decision.** The pins of TypeScript 7's platform packages ([decision 86](#86-install-typescript-7s-platform-binary-not-the-typescript-launcher-and-run-it-directly)) move from 7.0.2 to 7.1.2, with `android-arm64`, which is new in its list. The tests run on tsrs 7.1.2, from the same commit of TypeScript.
+
+**Why.** 7.0.2 misses errors. When a file that declares something global changes, every file can depend on it, and TypeScript 6, 7.1 and tsrs check them all again. 7.0.2 with `incremental` doesn't. The plugin keeps the build info between runs, so the dev server went on reporting none, and so did the next `vite build`, which passed. Four kinds of global file showed it: a script, in `.ts` and `.d.ts`, and a module with `declare global`, in both. Without the build info 7.0.2 would be right, but each check would take as long as the first.
+
+It's faster too. Checking eight real apps from nothing took 24 to 50% less time and 33 to 66% less memory: medians of five runs each on a MacBook, the two versions in turn. The large demo's check, 26,000 files, went from 2.2 s and 3.1 GB to 1.7 s and 1.9 GB.
+
+**Cost.** A minor of TypeScript reports things the last one didn't, and the app can't pick the version. On the eight apps there was one new error: TS7022 in Bitwarden, for a field whose type leads back to itself, which the bench's patch now declares. tsrs has reported it since its 0.16 preview. The binary is 3 MB larger.
+
+**Revisit when** a new TypeScript 7 comes out: compare the errors on the real apps before the pins move.

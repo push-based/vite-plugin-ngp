@@ -68,7 +68,7 @@ The [patch](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/b
 
 1. **The upgrade to Angular 22.3 and TypeScript 6**, which both tools need: 321 files. Most of it is `ng update`'s migrations, with `ChangeDetectionStrategy.Eager` on every component that set no strategy. The rest is `baseUrl`, Babel 8, CDK 22 and ngx-toastr 20.
 2. **114 re-exports of types in 50 files move to `export type`.** A per-file compiler can't tell a type from a value across files, and the browser asks a module for an export it doesn't have. [`isolated-modules-fix.mjs`](https://github.com/push-based/vite-plugin-ngp/blob/main/bench/real/isolated-modules-fix.mjs) wrote them.
-3. **Workarounds for the type-check of plugin 0.4.7**, which reports 49 errors in templates that ngc compiles without one, in 19 files. Eight inputs with a `transform` become setters; a few members templates read become public; five templates use `$any()`; one `@if` with an object literal uses `@let`.
+3. **Workarounds for the type-check of plugin 0.4.7**, which reports 49 errors in templates that ngc compiles without one, in 20 files. Eight inputs with a `transform` become setters; a few members templates read become public; five templates use `$any()`; one `@if` with an object literal uses `@let`. One of the files is for TypeScript 7.1, which the plugin checks with since 2 January 2027: a field declares its type (TS7022).
 4. **`ApiService.fetch` lets `http://127.0.0.1` through.** It refuses a URL that isn't `https://` outside development, and the harness serves the production builds over plain HTTP.
 
 The pin's `extraPins` moves the packages that go with the upgrade: `@ngtools/webpack`, TypeScript 6, Babel 8 and a few libraries.
