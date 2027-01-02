@@ -839,7 +839,11 @@ function compilerPlugin(
   function getEditChecks(): EditChecks {
     return (editChecks ??= new EditChecks({
       checker: getChecker(),
-      blocks: () => typeCheckBlocks(),
+      blocks: (unloaded) => typeCheckBlocks(getCompiler('client'), unloaded),
+      files: async () => {
+        const ngp = await getCompiler('client');
+        return {inApp: [...(await getChecker().programFiles()), ...ngp.loadedFiles()], edited: ngp.unloadedFiles().filter((f) => TS_MODULE.test(f))};
+      },
       reader: engine === 'native' ? fileReader(nativeBindingPath(resolveToolchain(options.toolchain))) : null,
     }));
   }
@@ -849,12 +853,13 @@ function compilerPlugin(
    * default the browser's compiler: type-check blocks don't depend on HMR, and it always exists.
    */
   async function runTypeCheck(compiler: NgpCompiler | Promise<NgpCompiler> = getCompiler('client')): Promise<TypeCheckResult> {
-    return getChecker().check(await typeCheckBlocks(compiler));
+    // Only what's in the bundle is watched, so an edited file is the app's.
+    return getChecker().check(await typeCheckBlocks(compiler, (await compiler).unloadedFiles()));
   }
 
   async function typeCheckBlocks(compiler: NgpCompiler | Promise<NgpCompiler> = getCompiler('client'), files: string[] = []): Promise<Map<string, string>> {
     const ngp = await compiler;
-    return ngp.typeCheckBlocks(new Set([...(await getChecker().programFiles()), ...[...ngp.knownFiles(), ...files].filter((f) => TS_MODULE.test(f))]));
+    return ngp.typeCheckBlocks(new Set([...(await getChecker().programFiles()), ...[...ngp.loadedFiles(), ...files].filter((f) => TS_MODULE.test(f))]));
   }
 
   /**

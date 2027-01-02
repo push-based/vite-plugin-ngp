@@ -9,8 +9,13 @@ const MOST_EDITED = 32;
 
 export interface EditChecksOptions {
   checker: TypeChecker;
-  /** The type-check block of each component file of the app, as it is now. */
-  blocks: () => Promise<Map<string, string>>;
+  /** The type-check block of each component file of the app, as it is now, and of each of `unloaded`. */
+  blocks: (unloaded: string[]) => Promise<Map<string, string>>;
+  /**
+   * What TypeScript starts from and what Vite has loaded, and the files that are only known from an edit:
+   * of a route that no page has been to, or of what isn't in the app, such as its specs.
+   */
+  files: () => Promise<{inApp: string[]; edited: string[]}>;
   /** The native engine's. Without it, only the whole app is checked. */
   reader: FileReader | null;
 }
@@ -27,6 +32,8 @@ export interface EditChecksOptions {
 export class EditChecks {
   /** The last check of the whole app. */
   private whole: {found: Checked['found']; info: CheckedFiles} | null = null;
+  /** What the last check that got to the types read. */
+  private program: CheckedFiles | null = null;
   /** The .ts files edited since the last check of the whole app began, by `fileKey`, with the time. */
   private readonly edited = new Map<string, {file: string; at: number}>();
   /** What the last `checkEdits` found, and where it looked. */
@@ -47,8 +54,18 @@ export class EditChecks {
     const started = performance.now();
     const at = ++this.clock;
     const {checker, reader} = this.options;
-    const checked = await checker.checkAll(await this.options.blocks());
-    const info = reader && checked.isComplete ? CheckedFiles.read(checker.buildInfo('tsconfig')) : null;
+    let unloaded = await this.unloaded();
+    let checked = await checker.checkAll(await this.options.blocks(unloaded));
+    if (this.readProgram(checked)) {
+      // An edit before the first check, or one that the app gets a file by.
+      const now = await this.unloaded();
+      if (now.some((file) => !unloaded.includes(file))) {
+        unloaded = now;
+        checked = await checker.checkAll(await this.options.blocks(unloaded));
+        this.readProgram(checked);
+      }
+    }
+    const info = reader && checked.isComplete ? this.program : null;
     await info?.search(reader!, this.whole?.info ?? null);
     this.whole = info && {found: checked.found, info};
     for (const [key, edit] of this.edited) {
@@ -67,7 +84,7 @@ export class EditChecks {
     if (!whole) {
       return null;
     }
-    const blocks = await this.options.blocks();
+    const blocks = await this.options.blocks(await this.unloaded());
     const changed = await checker.writeEdited(blocks);
     if (!changed) {
       return null;
@@ -87,6 +104,24 @@ export class EditChecks {
     }
     this.latest = {files: new Set(files.map(fileKey)), found: checked.found};
     return {diagnostics: this.merge(this.whole.found), durationMs: performance.now() - started};
+  }
+
+  /** Whether there's one. Without it, the last one stays. */
+  private readProgram({isComplete}: Checked): boolean {
+    const program = isComplete ? CheckedFiles.read(this.options.checker.buildInfo('tsconfig')) : null;
+    this.program = program ?? this.program;
+    return program !== null;
+  }
+
+  /** The edited files that the app imports, though Vite hasn't loaded them. */
+  private async unloaded(): Promise<string[]> {
+    const {program} = this;
+    const {inApp, edited} = await this.options.files();
+    if (!program || edited.length === 0) {
+      return [];
+    }
+    const reached = program.reachedFrom(inApp);
+    return edited.filter((file) => reached.has(program.placeOf(file) ?? -1));
   }
 
   /** What `checkEdits` found in the files that are edited since the whole app was checked, and `found` in every other one. */
@@ -170,7 +205,21 @@ export class CheckedFiles {
   }
 
   has(file: string): boolean {
-    return this.places.has(this.nameOf(file));
+    return this.placeOf(file) !== undefined;
+  }
+
+  placeOf(file: string): number | undefined {
+    return this.places.get(this.nameOf(file));
+  }
+
+  /** The places of `files` and of all they lead to. */
+  reachedFrom(files: string[]): Set<number> {
+    const reached = new Set(files.map((file) => this.placeOf(file)).filter((place) => place !== undefined));
+    // A set goes on with what's added to it meanwhile.
+    for (const place of reached) {
+      this.importsOf(place).forEach((imported) => reached.add(imported));
+    }
+    return reached;
   }
 
   /** The files with another text than `before`, or that weren't there. TypeScript's own aren't among them. */
@@ -186,13 +235,7 @@ export class CheckedFiles {
   areFew(files: string[]): boolean {
     const names = [...this.places.keys()];
     const isSource = (place: number) => place < names.length && !/\.d\.[cm]?ts$/.test(names[place]!);
-    const reached = new Set(files.map((file) => this.places.get(this.nameOf(file))).filter((place) => place !== undefined));
-    let sources = 0;
-    // A set goes on with what's added to it meanwhile.
-    for (const place of reached) {
-      sources += isSource(place) ? 1 : 0;
-      this.importsOf(place).forEach((imported) => reached.add(imported));
-    }
+    const sources = [...this.reachedFrom(files)].filter(isSource).length;
     return sources < names.filter((_, place) => isSource(place)).length / 2;
   }
 

@@ -1837,9 +1837,14 @@ export class NgpCompiler {
     return (this.compiled.has(file) ? this.hybrid : this.typeCheckHybrid).getTcbForFile(file);
   }
 
-  /** Every file the analyzer has been sent, by a transform or an edit. */
-  knownFiles(): string[] {
-    return [...this.known.keys()];
+  /** What Vite has loaded. */
+  loadedFiles(): string[] {
+    return [...this.asked];
+  }
+
+  /** What the watcher reported and Vite hasn't loaded: nothing in the app may import it, as with its specs. */
+  unloadedFiles(): string[] {
+    return [...this.known.keys()].filter((file) => !this.asked.has(file));
   }
 
   /**
