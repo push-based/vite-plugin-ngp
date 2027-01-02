@@ -1,0 +1,59 @@
+// fuzz-serve.mjs <seed> <rounds>: random apps under a dev server that takes random edits, new and deleted files, a rewriting plugin and restarts; after each, every module it serves against a new server without a cache.
+import * as fs from 'node:fs'; import * as path from 'node:path';
+import {createServer} from 'vite'; const {ngp} = await import(process.env.DIST ?? '../../dist/index.js'); import {recordingLogger, toolchain} from '../fixture.mjs';
+let seed = +process.argv[2] || 1; const rounds = +process.argv[3] || 5; const only = process.argv[4] ? +process.argv[4] : null;
+const upTo = (n) => (seed = (seed * 48271) % 2147483647) % n; const pick = (a) => a[upTo(a.length)];
+const N = 7; const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const uses = (v) => v.uses.map((j) => `<c-${j} [value]="label"></c-${j}>`).join('');
+const html = (v) => `<p>${v.body}</p>${uses(v)}\n`;
+const component = (i, v) => `import {Component, input} from '@angular/core';
+${v.uses.map((j) => `import {C${j}} from './c${j}';`).join('\n')}
+${v.how === 'const' ? `import {T${i}} from './t${i}';` : ''}
+@Component({selector: 'c-${i}${v.sel ?? ''}', imports: [${v.uses.map((j) => `C${j}`).join(', ')}], ${v.how === 'const' ? `template: T${i}` : v.how === 'url' ? `templateUrl: './c${i}.html'` : `template: \`${html(v).trim()}\``}, ${v.css === undefined ? '' : `styleUrl: './c${i}.css'`}})
+export class C${i} { label = '${v.label ?? i}'; value = input<${v.input ?? 'string'}>(${v.input === 'number' ? 0 : `''`}); }
+`;
+const files = (i, v) => ({[`c${i}.ts`]: v.gone ? `export class C${i} {}\n` : component(i, v), [`t${i}.ts`]: v.how === 'const' ? `export const T${i} = \`${html(v).trim()}\`;\n` : null, [`c${i}.html`]: v.how === 'url' ? html(v) : null, [`c${i}.css`]: v.css === undefined ? null : `p { color: ${v.css}; }\n`});
+const make = (i) => ({uses: Array.from({length: N - 1 - i}, (_, k) => i + 1 + k).filter(() => upTo(3) === 0), how: pick(['inline', 'inline', 'const', 'url']), body: pick(['{{ label }}', 'x', '{{ label }}!']), css: upTo(3) ? undefined : 'red'});
+const change = (v, i) => ({...v, ...pick([{body: 'changed {{ label }}'}, {body: '{{ label }}'}, {body: 'y'}, {sel: v.sel ? undefined : 'x'}, {input: pick(['number', 'string | number', 'string'])}, {uses: []}, {uses: make(i).uses}, {gone: !v.gone}, {how: pick(['inline', 'const', 'url'])}, {label: pick(['a', 'b'])}, {css: pick([undefined, 'blue', 'green'])}])});
+const tmp = path.join(import.meta.dirname, 'serve-' + process.argv[2] + '-' + process.pid); fs.rmSync(tmp, {recursive: true, force: true});
+const counts = {compared: 0, edits: 0, restarts: 0, modules: 0, errors: 0, bad: 0};
+const clean = (code) => code.replace(/([?&])(t|v)=[\w.]+(&?)/g, (_, a, _k, b) => (b ? a : '')).replace(/\n\/\/# sourceMappingURL=.*$/s, '').replace(/Date\.now\(\)|\/\.vite-\w+\//g, 'D');
+for (let r = 0; r < rounds; r++) {
+  const root = path.join(tmp, String(r)); const src = path.join(root, 'src'); fs.mkdirSync(src, {recursive: true});
+  const app = Array.from({length: N}, (_, i) => make(i)); const listed = upTo(2) === 0; const withPlugin = upTo(3) === 0; const checks = upTo(2) === 0; const rewritten = upTo(N);
+  fs.writeFileSync(path.join(root, 'package.json'), '{"type":"module"}'); fs.writeFileSync(path.join(root, 'index.html'), '<html><head></head><body><c-0></c-0><script type="module" src="/src/main.ts"></script></body></html>');
+  fs.writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({compilerOptions: {strict: true, target: 'es2022', module: 'preserve', moduleResolution: 'bundler', skipLibCheck: true, types: []}, angularCompilerOptions: {strictTemplates: true}, ...(listed ? {files: ['src/main.ts']} : {include: ['src']})}));
+  const main = Array.from({length: N}, (_, i) => i).filter((i) => i === 0 || upTo(3) === 0);
+  fs.writeFileSync(path.join(src, 'main.ts'), `import {bootstrapApplication} from '@angular/platform-browser';\n${main.map((i) => `import {C${i}} from './c${i}';`).join('\n')}\nconsole.log(${main.map((i) => `C${i}`).join()}); bootstrapApplication(C0);\n`);
+  const write = (i) => { const all = Object.entries(files(i, app[i])); if (upTo(2)) all.reverse(); for (const [name, text] of all) { const file = path.join(src, name); const now = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null; if (text === null) { if (now !== null) fs.rmSync(file); } else if (text !== now) fs.writeFileSync(file, text); } };
+  app.forEach((_, i) => write(i));
+  const plugin = {name: 'app:rewrite', enforce: 'pre', transform(code, id) { const m = /\/src\/(c)(\d)\.ts(\?|$)/.exec(id); return m && +m[2] === rewritten ? code.replaceAll('{{ label }}', 'rewritten {{ label }}') : null; }};
+  const start = async (options, cacheDir) => createServer({root, configFile: false, customLogger: recordingLogger().logger, cacheDir: path.join(root, cacheDir), server: {port: 0, host: '127.0.0.1', watch: {}}, optimizeDeps: {noDiscovery: true}, plugins: [...(withPlugin ? [plugin] : []), ...ngp({toolchain, ...options})]});
+  const load = async (server) => {
+    const got = {}; const seen = new Set(); const ask = async (url) => {
+      const id = clean(url); if (seen.has(id)) return; seen.add(id);
+      if (!/^\/src\//.test(id)) return;
+      try { const result = await server.transformRequest(url); got[id] = clean(result?.code ?? 'null'); const imports = [...(result?.code ?? '').matchAll(/(?:from|import)\s*\(?["']([^"']+)["']/g)].map((m) => m[1]); await Promise.all(imports.map(ask)); }
+      catch (e) { got[id] = 'ERROR ' + (/NG\d+|ENOENT|TS\d+|[A-Z]\w*Error/.exec(e.message)?.[0] ?? e.message.slice(0, 120)); }
+    }; await ask('/src/main.ts'); return got;
+  };
+  let server = await start({typeCheck: checks}, '.vite-a'); await server.listen(); const log = [];
+  try {
+    const first = JSON.parse(JSON.stringify(app)), ops = []; for (let s = 0; s < 8; s++) { log.push('STEP ' + s);
+      if (s > 0) {
+        const kind = upTo(6);
+        if (kind === 0) { await server.close(); ops.push(['stop']); if (upTo(2)) { const i = upTo(N); app[i] = change(app[i], i); write(i); ops.push(['closed', i, app[i]]); log.push(['while closed', i, app[i]]); } server = await start({typeCheck: checks}, '.vite-a'); await server.listen(); counts.restarts++; log.push('restart'); ops.push(['start']); }
+        else if (kind === 1) { await server.restart(); counts.restarts++; log.push('server.restart'); ops.push(['restart']); }
+        const many = 1 + upTo(3); for (let k = 0; k < many; k++) { const i = upTo(N); app[i] = change(app[i], i); write(i); counts.edits++; ops.push(['edit', i, app[i]]); log.push(['edit', i, app[i]]); const gap = upTo(4); log.push(['load', '0', '70', '70'][gap]); ops.push(['gap', gap]); if (gap === 0) await load(server); else await wait(gap === 1 ? 0 : 70); }
+        await wait(250); ops.push(['wait', 250]);
+      }
+      const fresh = await start({cache: false, typeCheck: false}, '.vite-b'); let want; try { want = await load(fresh); } finally { await fresh.close(); }
+      let got = await load(server); let diff = () => [...new Set([...Object.keys(want), ...Object.keys(got)])].filter((f) => got[f] !== want[f]);
+      let d = diff(); if (d.length) { await wait(600); got = await load(server); if (!diff().length) { counts.slow = (counts.slow ?? 0) + 1; } d = diff(); }
+      ops.push(['load']); counts.compared++; counts.modules += Object.keys(want).length; counts.errors += Object.values(want).filter((t) => t.startsWith('ERROR')).length;
+      if (d.length) { counts.bad++; fs.writeFileSync(`/tmp/replay-${process.argv[2]}-${r}-${s}.json`, JSON.stringify({app: first, main, listed, rewritten: withPlugin ? rewritten : null, bad: d, ops})); console.log('DIFFERS', `seed ${process.argv[2]} round ${r} step ${s} ${listed ? 'files' : 'include'} plugin ${withPlugin ? rewritten : '-'}`, d.join(' ')); console.log('  log', JSON.stringify(log.slice(process.env.FULL ? -24 : -8)));
+        if (process.env.FULL) for (const f of d.slice(0, 1)) { fs.writeFileSync(`/tmp/got-${process.env.TAG ?? ''}${process.argv[2]}-${r}-${s}.js`, got[f] ?? ''); fs.writeFileSync(`/tmp/want-${process.env.TAG ?? ''}${process.argv[2]}-${r}-${s}.js`, want[f] ?? ''); } for (const f of d.slice(0, 2)) { const a = (got[f] ?? 'not served').split('\n'), b = (want[f] ?? 'not served').split('\n'); const i = a.findIndex((l, k) => l !== b[k]); console.log('  server', a[i]?.slice(0, 260), '\n  fresh ', b[i < 0 ? a.length : i]?.slice(0, 260)); } break; }
+    }
+  } finally { await server.close(); }
+}
+console.log('RESULT', process.argv[2], JSON.stringify(counts)); fs.rmSync(tmp, {recursive: true, force: true}); process.exit(0);
