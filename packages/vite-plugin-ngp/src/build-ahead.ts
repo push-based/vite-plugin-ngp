@@ -256,11 +256,16 @@ export class AheadProgram {
       if (check) {
         blocks.push(...(await this.checkOnly(compiler, checked.filter((file) => !program.has(file)), check)));
       }
-      for (const [file, module] of this.modules) {
-        if ((await module)?.wroteBlock) {
+      const failed: string[] = [];
+      for (const [file, compiling] of this.modules) {
+        const module = await compiling;
+        if (!module) {
+          failed.push(file);
+        } else if (module.wroteBlock) {
           blocks.push(check!.blockPath(file));
         }
       }
+      blocks.push(...(await this.checkFailed(compiler, failed)));
       log?.(`compiled ${this.modules.size} modules`);
       return blocks;
     } finally {
@@ -290,10 +295,11 @@ export class AheadProgram {
       if (check && unchecked.length > 0) {
         blocks.push(...(await this.checkOnly(await compiler!, unchecked, check)));
       }
-      for (const [i, module] of (await Promise.all(compiled)).entries()) {
-        if (module?.wroteBlock) {
-          blocks.push(check!.blockPath(missing[i]!));
-        }
+      const modules = await Promise.all(compiled);
+      blocks.push(...missing.filter((_, i) => modules[i]?.wroteBlock).map((file) => check!.blockPath(file)));
+      const failed = missing.filter((_, i) => !modules[i]);
+      if (failed.length > 0) {
+        blocks.push(...(await this.checkFailed(await compiler!, failed)));
       }
       log?.(`compiled ${missing.length} modules`);
       return blocks;
@@ -309,6 +315,19 @@ export class AheadProgram {
   private async checkOnly(compiler: Pick<ProgramCompiler, 'writeTypeCheckBlocks'>, files: string[], check: ProgramCheck): Promise<string[]> {
     this.onlyChecked = await compiler.writeTypeCheckBlocks(files.map((file) => [file, check.blockPath(file)]));
     return this.onlyChecked.flatMap(({block}) => block ?? []);
+  }
+
+  /**
+   * The same for modules that didn't compile, for a style that isn't valid say. Vite asks for most of
+   * them and reports that, but not for one that's only imported for its type.
+   */
+  private async checkFailed(compiler: Pick<ProgramCompiler, 'writeTypeCheckBlocks'>, files: string[]): Promise<string[]> {
+    const {check} = this.options;
+    if (!check || files.length === 0) {
+      return [];
+    }
+    const written = await compiler.writeTypeCheckBlocks(files.map((file) => [file, check.blockPath(file)]));
+    return written.flatMap(({block}) => block ?? []);
   }
 
   /** Keeps the program for the next build. What goes wrong there isn't this one's concern. */

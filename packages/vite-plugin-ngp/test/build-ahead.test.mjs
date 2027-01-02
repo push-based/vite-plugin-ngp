@@ -14,6 +14,8 @@ import {AheadProgram, BuildCompiler} from '../dist/build-ahead.js';
 import {CompilePool} from '../dist/compile-pool.js';
 import {NgpCompiler} from '../dist/compiler.js';
 import {ngp} from '../dist/index.js';
+import {nativeBindingPath} from '../dist/ngp-api.js';
+import {openSharedAnalyzer} from '../dist/shared-analyzer.js';
 import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
 
 const skip = availableParallelism() < 4 && 'needs four cores';
@@ -221,6 +223,57 @@ test('a change that no component has anything from leaves the others as the prog
   const counts = countCompiles(t);
   await build(root, {}, {extra: [rewrite((code, name) => (name === 'environment.ts' ? `${code}\n// changed` : null))]});
   assert.deepEqual(counts.asked, {'environment.ts': 1});
+});
+
+test('the template of a component that does not compile is checked all the same', {skip}, async () => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-type-only');
+  // Vite never asks for a module that's only imported for its type.
+  await fs.writeFile(path.join(root, 'src/main.ts'), `import type {Broken} from './broken';\nexport const broken: Broken | null = null;\n`);
+  await fs.writeFile(path.join(root, 'src/broken.ts'), `import {Component} from '@angular/core';\n@Component({selector: 'app-broken', template: '{{ missing }}', styles: 'p {color:'})\nexport class Broken {}\n`);
+  for (let run = 0; run < 2; run++) {
+    await assert.rejects(build(root, {inlineStyleLanguage: 'scss'}, {logger: recordingLogger().logger}), /Property 'missing' does not exist on type 'Broken'/);
+  }
+});
+
+test('a build fails with what a plugin throws, when no thread can be sent that', {skip}, async () => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-thrown');
+  const error = new Error('a problem in the css', {cause: () => {}});
+  const postcss = {plugins: [{postcssPlugin: 'throws', Once() {
+    throw error;
+  }}]};
+  await assert.rejects(build(root, {}, {config: {css: {postcss}}, logger: recordingLogger().logger}), /a problem in the css/);
+});
+
+test('a build whose compile threads stop does the same without them', {skip, timeout: 60_000}, async (t) => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-stopped');
+  await build(root, {});
+  const expected = await output(root);
+  const open = CompilePool.open;
+  t.mock.method(CompilePool, 'open', async (...args) => {
+    const pool = await open.apply(CompilePool, args);
+    const compile = pool.compileFromDisk;
+    pool.compileFromDisk = function (...files) {
+      void this.threads[0].worker.terminate();
+      return compile.apply(this, files);
+    };
+    return pool;
+  });
+  await build(root, {cache: false});
+  assert.deepEqual(await output(root), expected);
+  const app = path.join(root, 'src/app.ts');
+  await fs.writeFile(app, (await fs.readFile(app, 'utf8')).replace('{{ status }}', '{{ missing }}'));
+  await assert.rejects(build(root, {cache: false}, {logger: recordingLogger().logger}), /Property 'missing' does not exist on type 'App'/);
+});
+
+test('a build whose replacement cannot be read lets go of the analysis', {skip}, async (t) => {
+  const root = await copyFixture('ng-build-app', 'ahead-unread');
+  const engine = nativeBindingPath(toolchain);
+  // They're numbered.
+  const before = openSharedAnalyzer(engine, {tsconfigPath: path.join(root, 'tsconfig.json'), optimize: true, enableHmr: false});
+  t.after(() => before.close());
+  // A folder is there, and can't be read as a file.
+  await assert.rejects(build(root, {cache: false, typeCheck: false, fileReplacements: [{replace: 'src/main.ts', with: 'src'}]}), /EISDIR/);
+  assert.throws(() => openSharedAnalyzer(engine, before.id + 1), /the analyzer is closed/);
 });
 
 test('a type error in a template fails the build, and nothing is written', {skip}, async () => {

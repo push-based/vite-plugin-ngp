@@ -5,6 +5,7 @@ import type {FromWorker, ToWorker, WorkerData} from './compile-worker.js';
 import type {CheckedFile, CompiledModule, CompilerOptions} from './compiler.js';
 import {nativeBindingPath, type ProgramFile} from './ngp-api.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
+import {sendable} from './thread-errors.js';
 import type {TsconfigContents} from './tsconfig.js';
 import {vitePath} from './windows-paths.js';
 
@@ -51,8 +52,14 @@ export class CompilePool implements ProgramCompiler {
   static async open(options: CompilerOptions, cache: WorkerData['cache'], size: number): Promise<CompilePool> {
     const {config, cache: _, preprocessInlineStyle, onFoundStale: _g, ...rest} = options;
     const analyzer = openSharedAnalyzer(nativeBindingPath(options.toolchainDir), {tsconfigPath: options.analyzerTsconfig, optimize: true, enableHmr: false});
-    for (const [file, replacement] of options.fileReplacements ?? []) {
-      await analyzer.updateFileContent([{filePath: file, content: await fs.readFile(replacement, 'utf8')}]);
+    try {
+      for (const [file, replacement] of options.fileReplacements ?? []) {
+        await analyzer.updateFileContent([{filePath: file, content: await fs.readFile(replacement, 'utf8')}]);
+      }
+    } catch (error) {
+      // The engine keeps it, and the program with it, until it's closed.
+      await analyzer.close();
+      throw error;
     }
     const data: WorkerData = {analyzer: analyzer.id, options: rest, cache, styles: Boolean(preprocessInlineStyle)};
     const pool = new CompilePool(analyzer, data, options, size, config!.options());
@@ -122,7 +129,7 @@ export class CompilePool implements ProgramCompiler {
         const {id, style} = message;
         const answer = await this.options.preprocessInlineStyle!(style).then(
           (result): ToWorker => ({type: 'style', id, result}),
-          (error): ToWorker => ({type: 'style', id, result: null, error}),
+          (error): ToWorker => ({type: 'style', id, result: null, error: sendable(error)}),
         );
         return thread.worker.postMessage(answer);
       }
@@ -140,6 +147,9 @@ export class CompilePool implements ProgramCompiler {
       }
     });
     thread.worker.on('error', (error) => this.fail(error));
+    thread.worker.on('messageerror', (error) => this.fail(error));
+    // Nobody would answer what it was asked. After `close` nobody waits.
+    thread.worker.on('exit', (code) => this.fail(new Error(`vite-plugin-ngp: a thread that compiles the app stopped with exit code ${code}.`)));
   }
 
   private fail(error: unknown): void {
