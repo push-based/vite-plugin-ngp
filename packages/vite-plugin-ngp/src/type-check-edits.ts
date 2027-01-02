@@ -57,9 +57,10 @@ export class EditChecks {
     let unloaded = await this.unloaded();
     let checked = await checker.checkAll(await this.options.blocks(unloaded));
     if (this.readProgram(checked)) {
-      // An edit before the first check, or one that the app gets a file by.
+      // An edit before the first check, or one that the app gets a file by, or loses one by: that one's
+      // errors aren't the app's any more.
       const now = await this.unloaded();
-      if (now.some((file) => !unloaded.includes(file))) {
+      if (now.length !== unloaded.length || now.some((file) => !unloaded.includes(file))) {
         unloaded = now;
         checked = await checker.checkAll(await this.options.blocks(unloaded));
         this.readProgram(checked);

@@ -406,6 +406,19 @@ for (const checker of ['tsgo', 'tsrs']) {
     assert.deepEqual((await whole()).found, ['lazy.ts TS2339']);
   });
 
+  test(`a route that the app imports no more isn't checked with it, with ${checker}`, {skip}, async (t) => {
+    const {edit, whole} = await route(t, checker);
+    await edit('src/lazy.ts', LAZY('sise'));
+    assert.deepEqual(await whole(), {found: ['lazy.ts TS2339'], runs: 2});
+    // What the check reads tells that it's gone, so it runs once more, and only once.
+    await edit('src/main.ts', "import './parent';\n");
+    assert.deepEqual(await whole(), {found: [], runs: 2});
+    assert.deepEqual(await whole(), {found: [], runs: 1});
+    await edit('src/main.ts', ROUTE);
+    assert.deepEqual(await whole(), {found: ['lazy.ts TS2339'], runs: 2});
+    assert.deepEqual(await whole(), {found: ['lazy.ts TS2339'], runs: 1});
+  });
+
   test(`a check that was stopped doesn't go by what an older one read, with ${checker}`, {skip}, async (t) => {
     const {typeChecker, start, edit, whole} = await route(t, checker);
     await edit('src/lazy.ts', LAZY('sise'));
