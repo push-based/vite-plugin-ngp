@@ -101,14 +101,15 @@ test('a cache directory that can\u2019t be written to stops nothing', () => {
 
 test('two builds at once with one cache each report their own type errors', async () => {
   const root = await copyFixture('ng-build-app', 'two-builds');
-  fs.writeFileSync(path.join(root, 'src/app.html'), '{{ status }}');
-  fs.writeFileSync(path.join(root, 'src/app.broken.html'), '{{ missing }}');
+  // In a script, not an .html file: on Windows ngp's analyzer reads a template from the disk.
+  fs.writeFileSync(path.join(root, 'src/words.ts'), `export const TEMPLATE = '{{ status }}';\n`);
+  fs.writeFileSync(path.join(root, 'src/words.broken.ts'), `export const TEMPLATE = '{{ missing }}';\n`);
   const app = path.join(root, 'src/app.ts');
   const source = fs.readFileSync(app, 'utf8');
-  const withUrl = source.replace(/template:\s*(?:`[^`]*`|'[^']*')/, `templateUrl: './app.html'`);
-  assert.notEqual(withUrl, source);
-  fs.writeFileSync(app, withUrl);
-  const broken = {fileReplacements: [{replace: 'src/app.html', with: 'src/app.broken.html'}]};
+  const imported = source.replace(/template:\s*(?:`[^`]*`|'[^']*')/, 'template: TEMPLATE');
+  assert.notEqual(imported, source);
+  fs.writeFileSync(app, `import {TEMPLATE} from './words';\n${imported}`);
+  const broken = {fileReplacements: [{replace: 'src/words.ts', with: 'src/words.broken.ts'}]};
   const run = (options, outDir) =>
     build(root, options, {logger: recordingLogger().logger, config: {build: {outDir}}}).then(
       () => 'fine',
