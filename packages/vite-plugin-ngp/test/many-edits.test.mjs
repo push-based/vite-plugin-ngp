@@ -300,6 +300,44 @@ test('a module that another plugin made of the last save keeps its text, though 
   assert.equal(code, (await page.compiler.transform(file, altered, performance.now(), newer)).code);
 });
 
+test('a file whose save is reported while its request waits for another edit is compiled as saved', async (t) => {
+  const page = await start(t, MOVING);
+  const [file, other] = [page.at('page0.ts'), page.at('page1.ts')];
+  const older = MOVING['page0.ts'];
+  await page.compiler.transform(file, older, performance.now(), older);
+  const readAt = performance.now();
+  const held = Promise.withResolvers();
+  const first = page.compiler.update(other, held.promise, 'watcher');
+  const request = page.compiler.transform(file, older, readAt, older);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  page.write('page0.ts', SAVES[1]);
+  const told = page.compiler.update(file, SAVES[1], 'watcher');
+  held.resolve(MOVING['page1.ts']);
+  await Promise.all([first, told]);
+  assert.equal((await request).code, (await page.compiler.transform(file, SAVES[1], performance.now(), SAVES[1])).code);
+});
+
+test('a file whose save is reported while the analyzer works on its request is compiled as saved', async (t) => {
+  const page = await start(t, MOVING);
+  const file = page.at('page0.ts');
+  const older = MOVING['page0.ts'];
+  await page.compiler.transform(file, older, performance.now(), older);
+  const readAt = performance.now();
+  const {forgetUntold} = page.compiler;
+  let told;
+  // The first step after the request has its place among the edits.
+  page.compiler.forgetUntold = function (name) {
+    forgetUntold.call(this, name);
+    if (!told) {
+      page.write('page0.ts', SAVES[1]);
+      told = this.update(file, SAVES[1], 'watcher');
+    }
+  };
+  const {code} = await page.compiler.transform(file, older, readAt, older);
+  await told;
+  assert.equal(code, (await page.compiler.transform(file, SAVES[1], performance.now(), SAVES[1])).code);
+});
+
 /** Other saves of `page0.ts`, longer than the first: what the analyzer says of one doesn't fit another. */
 const SAVES = ['<p>longer</p>', '<p>the longest of all</p>'].map((more) => `export const more = 1;\n${MOVING['page0.ts'].replace("template: '", `template: '${more}`)}`);
 

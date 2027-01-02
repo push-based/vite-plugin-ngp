@@ -662,15 +662,23 @@ export class NgpCompiler {
     await this.analyzer.prepareMetadata?.(file).catch(() => {});
     await this.update(file, code, 'transform', readAt, original);
     const isAltered = original === undefined ? this.altered.has(file) : original !== code;
-    if (readAt !== undefined && readAt <= (this.edited.get(file) ?? 0) && !isAltered) {
-      // Vite read it just before an edit. What the analyzer says of the new text doesn't fit the old.
-      code = this.known.get(file) ?? code;
-    }
+    const own = code;
+    // Vite read it just before an edit. What the analyzer says of the new text doesn't fit the old.
+    // The edit may still be in the queue, or be reported while this waits for the analyzer.
+    const asSaved = async () => {
+      if (readAt === undefined || readAt > (this.edited.get(file) ?? 0) || isAltered) {
+        return own;
+      }
+      await this.updates;
+      return this.known.get(file) ?? own;
+    };
+    code = await asSaved();
     this.forgetUntold(file);
     // An edit to any file undoes that, and at startup a plugin that writes code of its own makes some.
     await this.analyzer.prepareMetadata?.(file).catch(() => {});
     const startedAt = this.edits;
-    const apart = this.compileOnThread(file, code);
+    const sent = code;
+    const apart = this.compileOnThread(file, sent);
     // Until it's compiled: an edit in the meantime has nothing to compare with.
     this.compiledFrom.delete(file);
     this.compiling.add(transform);
@@ -679,10 +687,11 @@ export class NgpCompiler {
     do {
       edit = this.edits;
       written = await this.analyzer.getMetadataForFile(file);
+      code = await asSaved();
     } while (edit !== this.edits);
     this.unsettled.set(file, stableJson(written));
     // With an edit in between, the thread may have compiled it from older metadata than this.
-    const isApartCurrent = edit === startedAt && !this.editing;
+    const isApartCurrent = edit === startedAt && !this.editing && code === sent;
     this.session?.settle(file);
     this.blocks?.settle(file);
     const metadata = await this.withCompiledStyles(file, written);
@@ -699,7 +708,7 @@ export class NgpCompiler {
     // before an edit that has come in since, it would be there for every later compile.
     const isOutdated = () => this.wasDropped(file, edit) && this.known.get(file) === code;
     if (isOutdated()) {
-      return this.transform(file, code, readAt, original);
+      return this.transform(file, code, readAt, isAltered ? original : code);
     }
     const result = hit ? hit.result : made ? made.result : await this.compile(file, code, metadata);
     // The compile made the file's type-check block to report the template's errors. The check would

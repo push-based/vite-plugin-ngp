@@ -2729,3 +2729,17 @@ Two other ways were left. Restarting the dev server needs nothing private, but i
 **Checked.** bundled-dev.test.mjs holds the first build while it saves a template, a class and a constant twice, and the build that follows while it saves another template: all four are in the bundle after three builds, and a fourth doesn't come. It saves an error during the first build and the repair when the build that follows has failed, closes a server while a build is due, and starts two servers on an error that a file they never loaded repairs. An edit of a file that nothing imports, or that only a type comes from, builds nothing.
 
 **Revisit when** Rolldown reports a save that comes during a build, or Vite has a public way to ask for a build.
+
+## 204. Compile a file as it was last saved when a save crosses its request, by the text Vite read
+
+*2 January 2027.*
+
+**Decision.** When a save of a file is reported after Vite read it for a request, and before the request is compiled, the compiler takes the text of the save: one it has already, one that waits behind another edit, or one that's reported while the analyzer works (`asSaved` in [compiler.ts](../packages/vite-plugin-ngp/src/compiler.ts)). It doesn't for a module that another plugin rewrote. To tell, the plugin compares what it's given with the text Vite read, which it takes from `originalCode` of the context Vite's dev server calls `transform` with (`originalOf` in [index.ts](../packages/vite-plugin-ngp/src/index.ts)). That field isn't public.
+
+**Why.** The analyzer describes the newest text by positions in it. With an older text the request failed with `Invalid code point NaN` or `range 64–147 is out of bounds`, or got code that doesn't run. Without the text Vite read, a rewritten module can't be told from an older one: one that a plugin made of the save was taken for older, and the page got it without the other plugin's change.
+
+**Cost.** In a Vite without the field, the compiler goes by what it has seen of a file before, as it did, and the first request for a rewritten module that a save crosses can lose the other plugin's change. The page reloads in either case. A module that was rewritten from the text before the save isn't covered: [Handling an edit](../site/content/how-it-works.md#handling-an-edit) says so.
+
+**Checked.** many-edits.test.mjs reports a save in each of these moments and compares the request with one made after the save. edit-order.test.mjs does it on a dev server with a slow plugin in front, and fails when Vite's field is gone.
+
+**Revisit when** a new Vite is supported: look whether `originalCode` is still there.
