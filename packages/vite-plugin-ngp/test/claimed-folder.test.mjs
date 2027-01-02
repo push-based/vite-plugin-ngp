@@ -7,9 +7,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
+import {createServer} from 'vite';
 import {claimFolder} from '../dist/claimed-folder.js';
 import {diskNow} from '../dist/disk-clock.js';
-import {build, copyFixture, recordingLogger} from './fixture.mjs';
+import {ngp} from '../dist/index.js';
+import {build, copyFixture, recordingLogger, toolchain} from './fixture.mjs';
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'claimed-folder-')), 'folder');
 
@@ -104,4 +106,35 @@ test('two builds at once with one cache each report their own type errors', asyn
   }
   const left = fs.readdirSync(path.join(root, '.vite/vite-plugin-ngp'), {recursive: true}).filter((file) => /\.lock|type-check-3$/.test(file));
   assert.deepEqual(left, [], 'and leave the folders to the next');
+});
+
+test('a dev server that restarts keeps its folder, beside that of a build', async () => {
+  const root = await copyFixture('ng-build-app', 'restarted-folder');
+  const cache = path.join(root, '.vite/vite-plugin-ngp');
+  const folders = () => fs.readdirSync(cache).filter((name) => name.startsWith('type-check')).sort();
+  // A first check that finds nothing says nothing.
+  fs.appendFileSync(path.join(root, 'src/app.ts'), `\nexport const wrong: number = 'text';\n`);
+  const {logger} = recordingLogger();
+  let checked = 0;
+  logger.error = (message) => (checked += /type-check: 1 error/.test(message) ? 1 : 0);
+  const isChecked = async (times) => {
+    for (const end = Date.now() + 20_000; checked < times; await new Promise((resolve) => setTimeout(resolve, 50))) {
+      assert.ok(Date.now() < end, `checked ${checked} times`);
+    }
+  };
+  const server = await createServer({root, configFile: false, customLogger: logger, cacheDir: path.join(root, '.vite'), server: {port: 0, host: '127.0.0.1'}, plugins: ngp({toolchain})});
+  try {
+    await server.listen();
+    await isChecked(1);
+    assert.deepEqual(folders(), ['type-check-dev']);
+    await assert.rejects(build(root, {}), /not assignable to type 'number'/);
+    assert.deepEqual(folders(), ['type-check', 'type-check-dev']);
+    await server.restart();
+    await isChecked(2);
+    assert.deepEqual(folders(), ['type-check', 'type-check-dev']);
+    assert.ok(fs.existsSync(path.join(cache, 'type-check-dev/.lock')));
+  } finally {
+    await server.close();
+  }
+  assert.ok(!fs.existsSync(path.join(cache, 'type-check-dev/.lock')), 'the next server gets it');
 });
