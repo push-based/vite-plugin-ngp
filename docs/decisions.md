@@ -2488,6 +2488,22 @@ A type check that misses an error is worth less than a slow one, and nobody can 
 
 **Revisit when** TypeScript 7 gets an API that keeps a program in memory, or its build info lets it go without reading every file.
 
+## 190. Give each run of Vite a type-check folder of its own
+
+*2 January 2027. Adds to [decision 29](#29-type-check-with-tsgo-over-the-apps-sources-and-ngps-type-check-blocks-in-a-child-process).*
+
+**Decision.** A build writes its type-check blocks, tsconfig and build info into `vite-plugin-ngp/type-check` in Vite's cache directory, and a dev server into `type-check-dev` beside it. The first write claims the folder with a lock file that has the process's number. While another run has it, the next free one of `type-check-2`, `type-check-3` and so on is used.
+
+**Why.** Two runs of an app share a cache directory: two configurations built at once, or a build beside a dev server. Both wrote a component's block to the same path. With a `fileReplacements` entry for a template in one of the two, a production build checked the other's template: in five tries with both at once, two production builds passed with a type error, and two development builds failed for one they didn't have. A dev server that ran beside a build also believed that its own blocks were still there, until an edit wrote them again.
+
+**A lock that's left behind.** A process that was killed can't remove its lock. Its number then belongs to no process, and the next run takes the folder over. Two runs that find the same old lock can't both have it: the one that creates a second file first looks again and moves that file into the lock's place. A lock from another machine counts for nothing, as in a cache that a CI job restored. So two containers that share a cache directory are as they were before.
+
+**Cost.** The second of two runs at once has no build info of the first, and checks from nothing once. In watch mode and in the dev server the folder is claimed until the end.
+
+**Checked.** Tests claim a folder from several processes, one of which is killed, and build two configurations at once.
+
+**Revisit when** ngp's blocks don't have to be files.
+
 ## 191. Send a shared template to every component a page has loaded
 
 *2 January 2027.*

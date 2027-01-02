@@ -795,10 +795,17 @@ function compilerPlugin(
     return (checker ??= new TypeChecker({
       tsconfig: getTsconfig().file,
       config: getTsconfig(),
-      outDir: path.join(config.cacheDir, 'vite-plugin-ngp/type-check'),
+      outDir: path.join(config.cacheDir, 'vite-plugin-ngp', config.command === 'serve' ? 'type-check-dev' : 'type-check'),
       cwd: config.root,
       checker: typeChecker,
     }));
+  }
+
+  /** In watch mode it stays for the next build, which then writes only the blocks that changed. */
+  function closeChecker(): void {
+    if (!config.build.watch) {
+      checker?.close();
+    }
   }
 
   function getEditChecks(): EditChecks {
@@ -870,6 +877,7 @@ function compilerPlugin(
             // `buildEnd` reports it for the browser's bundle only.
             ...(users > 1 || consumer === 'client' ? {run: (blocks: string[]) => getChecker().checkWritten(blocks)} : {}),
             abort: () => checker?.abort(),
+            close: () => closeChecker(),
           }
         : null,
       ...(debug ? {log: (step: string) => void process.stderr.write(`vite-plugin-ngp ahead: ${step} at ${(performance.now() / 1000).toFixed(2)} s\n`)} : {}),
@@ -1050,6 +1058,9 @@ function compilerPlugin(
     const current = mine(compilers);
     const built = mine(builds);
     await Promise.all(built.map((build) => build.close()));
+    if (!shared?.program || shared.program.released) {
+      closeChecker();
+    }
     // In watch mode an environment's next build is its own, while another is still at its first.
     if (shared?.program?.released || (built.length > 0 && config.build.watch)) {
       shared = null;
@@ -1751,6 +1762,10 @@ function compilerPlugin(
         closing.set(consumer, closed);
         return closed;
       }
+    },
+
+    closeWatcher() {
+      checker?.close();
     },
 
     // Runs when a dev server closes or restarts, once every environment has finished its requests.
