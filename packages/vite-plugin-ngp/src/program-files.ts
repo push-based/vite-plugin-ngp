@@ -48,6 +48,8 @@ interface Engine extends DeclarationsEngine {
   ProgramScan?: new (program: ProgramFiles, isVerbatim: boolean, paths: string[]) => {imports(file: string): ScannedImport[] | null};
   /** 16 bytes for each file's content, zeros for one that isn't there. Null when one has changed since. */
   hashFiles?(files: string[], unlessSince: number | null): Promise<Buffer | null>;
+  /** Those of `files` that declare something for files that don't import them, in a way that a build info doesn't tell. */
+  declaringForOthers?(files: string[]): Promise<string[]>;
   /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
   SharedAnalyzer?: new () => object;
@@ -62,14 +64,14 @@ export function nthHash(hashes: Buffer, i: number): string {
   return hashes.toString('hex', (i * HASH) / 2, ((i + 1) * HASH) / 2);
 }
 
-function hashesOf({files, hashes}: Pick<Closures, 'files' | 'hashes'>): Map<string, string> {
+export function closuresByFile({files, hashes}: Pick<Closures, 'files' | 'hashes'>): Map<string, string> {
   return new Map(files.map((file, i) => [file, nthHash(hashes, i)]));
 }
 
 /** Null when the program can't be read. */
 async function closuresOf(program: ProgramFiles): Promise<Map<string, string> | null> {
   const found = await program.closures!([], []);
-  return found && hashesOf(found);
+  return found && closuresByFile(found);
 }
 
 /** What `first` has of each file, else `then`. */
@@ -79,6 +81,15 @@ function lookUp(first: Map<string, string>, then: Map<string, string>): Hashes {
     return hash === NO_HASH ? undefined : hash;
   };
   return {get, has: (file) => get(file) !== undefined};
+}
+
+/** What the engine tells the type check of the files on the disk: see type-check-edits.ts. */
+export type FileReader = Required<Pick<Engine, 'declaringForOthers'>>;
+
+/** Null for an engine that an older toolchain built. */
+export function fileReader(nativeBinding: string): FileReader | null {
+  const {declaringForOthers} = createRequire(import.meta.url)(nativeBinding) as Engine;
+  return declaringForOthers ? {declaringForOthers} : null;
 }
 
 /** The program that `readProgram` started to read. */
@@ -319,7 +330,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
                 closures = closuresOf(program);
               }
               const all = await closures;
-              return all && lookUp(changed ? hashesOf(changed) : new Map(), all);
+              return all && lookUp(changed ? closuresByFile(changed) : new Map(), all);
             });
             question = answer.catch(() => {});
             return answer;
