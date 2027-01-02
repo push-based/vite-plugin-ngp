@@ -3,6 +3,7 @@ import {readFileSync, statSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type {Engine} from './ngp-api.js';
+import {seeTroubleshooting} from './troubleshooting.js';
 import type {Tsconfig} from './tsconfig.js';
 import type * as TS from 'typescript';
 import {typescript} from './typescript.js';
@@ -196,6 +197,16 @@ function toPosix(file: string): string {
   return file.split(path.sep).join('/');
 }
 
+const UNWRITABLE = ['EACCES', 'EPERM', 'EROFS', 'ENOTDIR', 'EEXIST'];
+
+/** The error of a write to the plugin's folder in Vite's cache directory, with what to do about it. */
+export function explainUnwritable(error: unknown, folder: string): unknown {
+  const code = (error as NodeJS.ErrnoException).code ?? '';
+  return UNWRITABLE.includes(code)
+    ? new Error(`[vite-plugin-ngp] Can't write to ${folder} (${code}), where the plugin keeps files for Angular's compiler and the type check. Set Vite's \`cacheDir\` to a folder that can be written.${seeTroubleshooting('unwritable-cache')}`, {cause: error})
+    : error;
+}
+
 async function writeTsconfig(outDir: string, kind: string, content: object): Promise<string> {
   const json = JSON.stringify(content, null, 2) + '\n';
   // Named by its content, so two Vite processes sharing the cache directory with different
@@ -204,7 +215,7 @@ async function writeTsconfig(outDir: string, kind: string, content: object): Pro
   // it after every update.
   const hash = createHash('sha256').update(json).digest('hex').slice(0, 8);
   const file = path.join(outDir, `tsconfig.${kind}.${hash}.json`);
-  await fs.mkdir(outDir, {recursive: true});
+  await fs.mkdir(outDir, {recursive: true}).catch((error) => Promise.reject(explainUnwritable(error, outDir)));
   // A name of its own for every write. The browser's and the server's compiler are created at
   // the same time in a dev server that renders pages, with the same entries: named by process
   // alone, both wrote one partial file, and the second to move it found it gone.
@@ -224,7 +235,7 @@ async function writeTsconfig(outDir: string, kind: string, content: object): Pro
       return file;
     } catch (error) {
       if (tries === 20 || !['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) {
-        throw error;
+        throw explainUnwritable(error, outDir);
       }
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
