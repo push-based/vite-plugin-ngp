@@ -37,6 +37,19 @@ test('each holder has a folder of its own, and the next one gets what is release
   assert.equal(claimFolder(folder).path, `${folder}-3`);
 });
 
+test('a folder is one folder by whatever path, and for another copy of the plugin too', async () => {
+  const folder = tmp();
+  fs.mkdirSync(folder, {recursive: true});
+  const first = claimFolder(folder);
+  const link = `${path.dirname(folder)}-link`;
+  fs.symlinkSync(path.dirname(folder), link, 'junction');
+  assert.equal(claimFolder(path.join(link, 'folder')).path, path.join(link, 'folder-2'));
+  const copy = await import('../dist/claimed-folder.js?copy');
+  assert.equal(copy.claimFolder(folder).path, `${folder}-3`);
+  first.release();
+  assert.equal(copy.claimFolder(folder).path, folder);
+});
+
 test('a folder is free again once its process has ended, also when it was killed', async () => {
   const folder = tmp();
   for (const signal of ['SIGTERM', 'SIGKILL']) {
