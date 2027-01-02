@@ -226,6 +226,7 @@ function appConfig(input: ViteConfigInput, plan: AppPlan, paths: Paths): {config
       entry('polyfills', value((s) => refs(s.polyfills), [])),
       entry('inlineStyleLanguage', value((s) => s.inlineStyleLanguage, 'css')),
       entry('assets', value((s) => assetsCode(paths, s.assets), [])),
+      entry('serviceWorker', modes.any((s) => s.serviceWorker, null) ? modes.code((s) => (s.serviceWorker ? paths.ref(s.serviceWorker) : false)) : undefined),
       entry('fileReplacements', value((s) => s.fileReplacements.map((r) => ({replace: paths.ref(r.replace), with: paths.ref(r.with)})), [])),
       entry('budgets', value((s) => s.budgets, [])),
       entry('ssr', ssrSaid && (Object.values(ssrSaid).every((said) => said === undefined) ? 'true' : literal(ssrSaid))),

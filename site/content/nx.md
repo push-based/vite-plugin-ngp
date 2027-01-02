@@ -157,7 +157,7 @@ The whole list, from `project.json` to the bench's config:
 | `styles`, four files including one from `node_modules` | `<link>` tags in `index.html` |
 | `i18n` block with 13 locales, `localize: true`, and one `development-<locale>` configuration per locale | The plugin's `i18n` option, with `sourceLocale`, `locales` mapping each code to its XLIFF file, and `devLocale` for the dev server. See [Internationalization](i18n) |
 | `proxy.conf.json` on the serve target | `server.proxy` and `preview.proxy` |
-| `serviceWorker: true`, `ngswConfigPath` | No option. The bench runs Angular's `ngsw-config` after the build; see [Migrating from ng build](migrating-from-ng-build#cant-move-yet) |
+| `serviceWorker: true`, `ngswConfigPath` | The bench runs Angular's `ngsw-config` after the build, from before the plugin had an option for it. An app today sets [`serviceWorker`](configuration#serviceworker) |
 | `tsconfig.base.json`'s six `paths` | `resolve: {tsconfigPaths: true}`. The bench turns them into `resolve.alias` with the function above |
 | `emitDecoratorMetadata: true` | `oxc.decorator.emitDecoratorMetadata: false` |
 

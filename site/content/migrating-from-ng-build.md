@@ -156,7 +156,7 @@ Every option of `@angular/build:application`, as of Angular 22.3:
 | `server`, `ssr`, `prerender`, `outputMode` | With `@angular/ssr`, `ssr: true` in the plugin. It finds `src/main.server.ts` and `src/server.ts` by name, and `vite build` prerenders what your server routes ask for, as `outputMode: 'server'` does. Change `browserDistFolder` in `server.ts` to `../client`. See [Server rendering](server-rendering#with-angular-ssr) |
 | `security.allowedHosts` | `ssr: {allowedHosts: [...]}` |
 | `appShell` | Not supported |
-| `serviceWorker` | Not supported ([#292](https://github.com/push-based/vite-plugin-ngp/issues/292)). `ngsw-config` from `@angular/service-worker` can generate the manifest from the built output, but that's untested here |
+| `serviceWorker` | The plugin's [`serviceWorker`](configuration#serviceworker), with the same path, relative to Vite's root. `vite build` writes `ngsw.json` and the worker scripts as `ng build` does. In `ngsw-config.json`, change `/*.js` and `/*.css` to `/assets/*.js` and `/assets/*.css`: Vite puts its chunks in `assets/` |
 | `subresourceIntegrity` | Not supported ([#293](https://github.com/push-based/vite-plugin-ngp/issues/293)) |
 | `security` (`autoCsp`) | Not supported ([#294](https://github.com/push-based/vite-plugin-ngp/issues/294)) |
 
@@ -287,7 +287,6 @@ If your production build relies on any of these, it can't move to the plugin tod
 
 - **`@angular/ssr` with i18n, or the app shell.** `@angular/ssr` itself works, render modes and prerendering included, for one locale ([Server rendering](server-rendering#with-angular-ssr)).
 - **Sass or Less in a template's `<style>` element.** Inline `styles`, `styleUrl` files and global styles are fine: Vite compiles those ([Inline styles](styles#inline-styles)).
-- **The service worker.** `@angular/service-worker`'s manifest isn't generated.
 - **Critical CSS inlining, subresource integrity and `autoCsp`.**
 
 A library project is no longer on that list. `ng build my-lib` runs ng-packagr, and [`library: true`](configuration#library) makes `vite build` write the same package from the same `ng-package.json`. It's new and was checked on two small libraries, so build with both and compare before you publish from it: [Building a library](libraries). A library an app imports from source needs none of that; it compiles with the app.

@@ -64,6 +64,8 @@ export interface BuildSettings {
   fileReplacements: {replace: Ref; with: Ref}[];
   budgets: unknown[];
   assets: Asset[];
+  /** `ngsw-config.json`, where the target builds a service worker. */
+  serviceWorker: Ref | null;
   /** Vite's public folder. `false` where the project has a `public` folder the target doesn't copy. */
   publicDir: Ref | false;
   i18n: I18n | null;
@@ -248,6 +250,44 @@ function layers(configuration: string | undefined): string[] {
   return (configuration ?? '').split(',').map((name) => name.trim()).filter(Boolean);
 }
 
+/**
+ * `serviceWorker` as the builder reads it, relative to the workspace root. The application builder
+ * takes the path, and `true` as `src/ngsw-config.json`. browser-esbuild hands the application
+ * builder `ngswConfigPath` when `serviceWorker` is on, so without a path it builds no worker.
+ */
+function serviceWorkerOf(host: Host, project: Project, options: Options, application: boolean, problems: Set<string>, notes: Set<string>): Ref | null {
+  const said = options['serviceWorker'];
+  if (!said) {
+    return null;
+  }
+  const named = application ? (typeof said === 'string' ? said : 'src/ngsw-config.json') : options['ngswConfigPath'];
+  if (typeof named !== 'string') {
+    notes.add('`serviceWorker` is on without `ngswConfigPath`, and browser-esbuild builds no service worker then, so the Vite config has none. Set the plugin\'s `serviceWorker` to your ngsw-config.json if the app should have one');
+    return null;
+  }
+  const file = path.normalize(named);
+  if (!host.isFile(file)) {
+    problems.add(`it builds a service worker from ${file}, which isn't a file of the workspace`);
+    return null;
+  }
+  let config: unknown;
+  try {
+    config = JSON.parse(host.read(file) ?? '');
+  } catch {
+    problems.add(`it builds a service worker from ${file}, which isn't JSON`);
+    return null;
+  }
+  const groups = isObject(config) && Array.isArray(config['assetGroups']) ? config['assetGroups'] : [];
+  const globs = groups.flatMap((group) => (isObject(group) && isObject(group['resources']) ? strings(group['resources']['files']) : []));
+  const root = globs.filter((glob) => glob === '/*.js' || glob === '/*.css');
+  if (root.length > 0) {
+    notes.add(
+      `${file} lists ${root.map((glob) => `\`${glob}\``).join(' and ')}, which match nothing Vite builds: Vite puts scripts and styles in assets/. Make ${root.length === 1 ? 'it' : 'them'} ${root.map((glob) => `\`/assets${glob}\``).join(' and ')}`,
+    );
+  }
+  return toRef(project, file);
+}
+
 /** `assets` as the builder normalizes them: a file or a folder becomes a glob in a folder, with where it lands. */
 function assetsOf(host: Host, project: Project, list: unknown, problems: Set<string>): Asset[] {
   return (Array.isArray(list) ? list : []).flatMap((entry): Asset[] => {
@@ -313,9 +353,6 @@ function appSettings(host: Host, project: Project, executor: string, options: Op
   }
   if (isSet(options['loader'])) {
     problems.add('`loader` says how files of an extension load, which a Vite config says with `?raw`, `?url` and `assetsInclude`');
-  }
-  if (isSet(options['serviceWorker']) || isSet(options['ngswConfigPath'])) {
-    problems.add('it builds a service worker (`serviceWorker`), and the plugin writes no manifest for one');
   }
   if (options['subresourceIntegrity'] === true) {
     problems.add("`subresourceIntegrity` is on, which the plugin doesn't write");
@@ -453,6 +490,7 @@ function appSettings(host: Host, project: Project, executor: string, options: Op
     fileReplacements: replacements.map((r) => ({replace: toRef(project, r['replace'] ?? r['src']), with: toRef(project, r['with'] ?? r['replaceWith'])})),
     budgets: Array.isArray(options['budgets']) ? options['budgets'] : [],
     assets: [...all.filter((asset) => asset !== publicAsset), ...scriptAssets],
+    serviceWorker: serviceWorkerOf(host, project, options, application, problems, notes),
     publicDir: publicAsset?.input ?? (host.exists(ownPublic) && !host.isFile(ownPublic) ? false : 'project:public'),
     i18n: localized,
     base: typeof options['baseHref'] === 'string' ? options['baseHref'] : null,

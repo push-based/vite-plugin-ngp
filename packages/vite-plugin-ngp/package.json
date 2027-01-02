@@ -63,6 +63,7 @@
     "@angular/compiler": "22.4.0-next.2",
     "@angular/compiler-cli": "22.4.0-next.2",
     "@angular/localize": "22.4.0-next.2",
+    "@angular/service-worker": "22.4.0-next.2",
     "rolldown-plugin-dts": "^0.30.0",
     "tsrs": ">=0.16.0-0",
     "typescript": ">=6.0 <6.1",
@@ -70,6 +71,9 @@
   },
   "peerDependenciesMeta": {
     "@angular/localize": {
+      "optional": true
+    },
+    "@angular/service-worker": {
       "optional": true
     },
     "rolldown-plugin-dts": {
@@ -88,6 +92,7 @@
     "@angular/platform-browser": "22.4.0-next.2",
     "@angular/platform-server": "22.4.0-next.2",
     "@angular/router": "22.4.0-next.2",
+    "@angular/service-worker": "22.4.0-next.2",
     "@angular/ssr": "22.4.0-next.1",
     "@types/express": "5.0.6",
     "@types/node": "26.6.5",

@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 2 January 2027
+
+### Migrating
+
+- The plugin takes angular.json's `serviceWorker`: with `serviceWorker: 'ngsw-config.json'`, `vite build` writes `ngsw.json` with `@angular/service-worker`'s own generator, and copies `ngsw-worker.js` and `safety-worker.js` next to it. Prerendered pages and the files `assets` copies are in the manifest, each locale gets its own with `i18n`, and with `ssr` navigations get `index.csr.html`, as under the CLI. Vite puts its chunks in `assets/`, so change `/*.js` and `/*.css` in `ngsw-config.json` to `/assets/*.js` and `/assets/*.css`. It needs `@angular/service-worker` installed. The `convert` generator now carries `serviceWorker` over instead of leaving the target alone. [`serviceWorker`](configuration#serviceworker), [Migrating from ng build](migrating-from-ng-build), [Converting a workspace](converting-a-workspace)
+
 ## 31 December 2026
 
 ### Fixes

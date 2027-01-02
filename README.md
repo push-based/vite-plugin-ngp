@@ -28,13 +28,13 @@ A first version on top of a prototype compiler. Each line links to the page that
 - [Component styles](https://push-based.github.io/vite-plugin-ngp/styles/) through Vite's CSS pipeline: Sass, Less and PostCSS
 - [i18n](https://push-based.github.io/vite-plugin-ngp/i18n/): extraction, and one translated folder per locale from a single build
 - [Vitest](https://push-based.github.io/vite-plugin-ngp/testing/) with TestBed
-- [`fileReplacements`, `budgets`, `polyfills` and `assets`](https://push-based.github.io/vite-plugin-ngp/migrating-from-ng-build/) from angular.json
+- [`fileReplacements`, `budgets`, `polyfills`, `assets` and `serviceWorker`](https://push-based.github.io/vite-plugin-ngp/migrating-from-ng-build/) from angular.json
 - [Nx workspaces](https://push-based.github.io/vite-plugin-ngp/nx/), one app at a time
 - [Reuse of compiled output](https://push-based.github.io/vite-plugin-ngp/how-it-works/#reusing-output-between-builds) between builds and test runs
 - [Vite+](https://push-based.github.io/vite-plugin-ngp/vite-plus/): `vp create`, `vp migrate`, `vp dev`, `vp build`, `vp test` and `vp check`
 - [A new app](https://push-based.github.io/vite-plugin-ngp/creating-an-app/) from `npm create @push-based/ngp`, and [generated code](https://push-based.github.io/vite-plugin-ngp/generating-code/) from `ngp-generate`
 
-**Not yet:** `@angular/ssr` with i18n, the service worker, and Windows on arm64 outside WSL 2. [Building a library](https://push-based.github.io/vite-plugin-ngp/next/libraries/) you publish is on `next` only, and new.
+**Not yet:** `@angular/ssr` with i18n, and Windows on arm64 outside WSL 2. [Building a library](https://push-based.github.io/vite-plugin-ngp/next/libraries/) you publish is on `next` only, and new.
 
 **The catch.** It's on npm as [`@push-based/vite-plugin-ngp`](https://www.npmjs.com/package/@push-based/vite-plugin-ngp), but ngp isn't published, so the package carries its own build of it, made from Angular's source, and it runs only on the Angular that build came from. The `latest` release runs on Angular 22.3, from `22.3.0-rc.0` on. `main` is the next line: it's built from `22.4.0-next.2` and runs on exactly that prerelease. The plugin also uses ngp below its intended surface, so any Angular commit can break it. The [status page](https://push-based.github.io/vite-plugin-ngp/status/) lists every limit.
 
