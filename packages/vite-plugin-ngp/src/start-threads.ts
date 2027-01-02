@@ -51,8 +51,12 @@ export class StartThreads {
 
   start(data: Omit<WorkerData, 'styles'>, preprocessInlineStyle: InlineStylePreprocessor | undefined): void {
     this.preprocessInlineStyle = preprocessInlineStyle;
-    for (let i = 0; i < this.size && !this.closed; i++) {
-      this.threads.push(this.open({...data, styles: preprocessInlineStyle !== undefined}));
+    try {
+      for (let i = 0; i < this.size && !this.closed; i++) {
+        this.threads.push(this.open({...data, styles: preprocessInlineStyle !== undefined}));
+      }
+    } catch {
+      // Node may not start any, as under `--permission`. The server's own thread does it all then.
     }
   }
 
