@@ -197,8 +197,11 @@ export class LastUsedEntries {
 
 /**
  * `value` as JSON, without what differs between runs of the same code: the ids ngp's analyzer
- * hands out in the order it meets files and symbols (`fileId`, `symbolId`), and every span, which
- * follows from the module's own code, already in the key.
+ * hands out in the order it meets files and symbols (`fileId`, `symbolId`), and where a span is. It
+ * can be in another file's code, where an edit moves it. That there is one can say something: which
+ * part of a decorator ngp takes over, or takes out, can follow from what's in another file. A list of
+ * them is always of the module's own code, which is in the key, and says it by its positions:
+ * `injectorImportRawSpans` are the imports that an NgModule's injector gets.
  *
  * Nor most of `publicMethods`, the names of a class's public methods. Angular asks for three of
  * them, to tell a form control (`CONTROL_METHODS`), and with the rest in here a method added to a
@@ -207,8 +210,11 @@ export class LastUsedEntries {
 export function stableJson(value: unknown): string {
   return (
     JSON.stringify(value, function (this: Record<string, unknown>, key, v: unknown) {
-      if (key === 'fileId' || key === 'symbolId' || /span/i.test(key)) {
+      if (key === 'fileId' || key === 'symbolId') {
         return undefined;
+      }
+      if (/span/i.test(key)) {
+        return Array.isArray(v) ? JSON.stringify(v) : v ? 0 : undefined;
       }
       if (key === 'publicMethods' && Array.isArray(v)) {
         return CONTROL_METHODS.filter((name) => v.includes(name));

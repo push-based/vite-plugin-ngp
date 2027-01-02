@@ -2565,3 +2565,17 @@ It's filled before the plugin knows whether the edit goes in place, because the 
 **Checked.** edits-in-a-row.test.mjs and bundled-dev.test.mjs have the cases. 960 comparisons of a random app after random edits and restarts found no module that differs.
 
 **Revisit when** ngp's analyzer reports a file that it has dropped and not analyzed since.
+
+## 194. Key the output cache by where an import's injector span is, or that it has one
+
+*2 January 2027. Corrects [66](#66-reuse-compiled-output-between-builds-and-test-runs).*
+
+**Decision.** The cache key leaves out the metadata's ids, and the positions in the spans it has. It keeps the list `injectorImportRawSpans` as it is, and whether there's a span anywhere else.
+
+**Why.** The key left out everything with a span, as the code's own text, which is in the key too, says what's where. But ngp puts a span into `injectorImportRawSpans` for each import of an NgModule that its injector needs, and it needs a standalone component only when that component imports an NgModule itself. So a change to the component's file changed the NgModule's output and not its key. The next build took the old output, without that import, and its providers were missing in the browser. Nothing was reported. The released versions have it too. A reviewer found it with an adversarial pass over the cache.
+
+**Cost.** None we could measure: the list is there for NgModules only. Each module's entry is made once more with the new version, as with any change to the key.
+
+**Checked.** A test has a component start and stop importing an NgModule, and compares the NgModule's output with one from an empty cache.
+
+**Revisit when** ngp's metadata gets another field that depends on other files.
