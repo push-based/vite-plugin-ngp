@@ -206,6 +206,20 @@ test('a slot that is written with an escape is a slot', {skip}, async (t) => {
   }
 });
 
+test('a templateUrl that is written with an escape is one', {skip}, async (t) => {
+  const {run, write, root} = await app(t, 'escaped-key');
+  const config = JSON.parse(await fs.readFile(path.join(root, 'tsconfig.json'), 'utf8'));
+  config.angularCompilerOptions = {...config.angularCompilerOptions, extendedDiagnostics: {checks: {controlFlowPreventingContentProjection: 'error'}}};
+  await write('tsconfig.json', JSON.stringify(config));
+  for (const key of [String.raw`templ\u0061teUrl`, String.raw`'templ\x61teUrl'`]) {
+    await write('src/card.ts', APP['src/card.ts'].replace('templateUrl', () => key));
+    await write('src/card.html', '<ng-content />');
+    await run();
+    await write('src/card.html', '<ng-content select="h2" /><ng-content />');
+    await assert.rejects(run(), /NG8011/, key);
+  }
+});
+
 test('a replaced template is read from its replacement', {skip}, async (t) => {
   const {run, write} = await app(t, 'replaced-template');
   const options = {fileReplacements: [{replace: 'src/card.html', with: 'src/card.prod.html'}]};

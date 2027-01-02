@@ -959,9 +959,9 @@ fn parse(path: &Path, text: &str, allocator: &Allocator) -> Source {
     let (values, types): (Vec<&str>, Vec<&str>) = names.into_iter().partition(|name| values.contains(name));
 
     let mut nested = Nested::default();
-    // Most files have none of it, and every node is visited to find it.
+    // Most files have none of it, and every node is visited to find it. Either key may be written with an escape.
     let may_import = may_import_in_place(text);
-    if may_import || has(text, "templateUrl") || has(text, "standalone") {
+    if may_import || has(text, "templateUrl") || has(text, "standalone") || has(text, "\\") {
         nested.visit_program(&parsed.program);
     }
     let loads = Loads::of(&parsed.program, text, may_import);
