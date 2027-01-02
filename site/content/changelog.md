@@ -26,6 +26,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - `vite build --watch` of a library writes an inferred type again when it changes. A function without a return type can take it from a file that no declaration names, and an edit to that file started no build. [Watch mode](libraries#watch-mode)
 - A translation you delete is gone from the pages the dev server renders. It stayed until you started the server again, although the browser had the original text. [i18n](i18n)
 - A locale with an empty `subPath` works in `vite preview`, which redirected `/` to itself without an end, and its source maps lead to your files. So does a `subPath` of several folders. [i18n](i18n#serving-the-locales)
+- The `convert` generator adds `sass-embedded` for a library whose `ng-package.json` says that its inline styles are Sass. Without a `.scss` file anywhere in the workspace, it left the library without a compiler. [Converting a workspace](converting-a-workspace)
 
 ## 1 January 2027
 

@@ -2733,6 +2733,11 @@ test('build: a library that ng-packagr builds gets the plugin\'s library build, 
   const inRoot = bare({target: {}, files: {'projects/lib/ng-package.json': {}, 'projects/lib/package.json': {name: 'lib'}, 'projects/lib/tsconfig.lib.json': {compilerOptions: {}}}});
   build(inRoot, 'angular');
   assert.deepEqual(viteConfig(inRoot.read('projects/lib/vite.config.mts'), 'production', '/ws/projects/lib').plugins, {library: true});
+  assert.equal(inRoot.json('package.json').devDependencies['sass-embedded'], undefined);
+  // The language of inline styles is only in this file, and no stylesheet says that there's Sass.
+  const withSass = bare({target: {}, files: {'projects/lib/ng-package.json': {inlineStyleLanguage: 'scss'}, 'projects/lib/package.json': {name: 'lib'}, 'projects/lib/tsconfig.lib.json': {compilerOptions: {}}}});
+  build(withSass, 'angular');
+  assert.ok(withSass.json('package.json').devDependencies['sass-embedded']);
   const elsewhere = bare({
     target: {options: {project: 'projects/lib/package/ng-package.json'}},
     files: {'projects/lib/package/ng-package.json': {}, 'projects/lib/package/package.json': {name: 'lib'}, 'projects/lib/package/tsconfig.lib.json': {compilerOptions: {}}},
