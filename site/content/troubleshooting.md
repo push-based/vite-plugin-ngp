@@ -64,6 +64,10 @@ Fix the value. [Configuration](configuration#options) has every option's type.
 
 `cache: {dir}` names Vite's root, or a folder Vite's root is inside, such as the workspace root. The cache is 256 folders of JSON files, and they'd land among your sources. Name a folder for the cache alone, such as `node_modules/.cache/vite-plugin-ngp`. [Reusing output between builds](how-it-works#reusing-output-between-builds) says what goes in it.
 
+### `Can't write to ...` {#unwritable-cache}
+
+The plugin writes a few files for Angular's compiler and the type check, even with `cache: false`. They go to Vite's cache directory, `node_modules/.vite` by default, and here that can't be written: it's read-only in some containers, or it belongs to another user after an install with `sudo`. Set Vite's [`cacheDir`](https://vite.dev/config/shared-options#cachedir) to a folder that can be.
+
 ### `no tsconfig found in ...` {#no-tsconfig}
 
 The plugin looks in Vite's root for `tsconfig.app.json`, then `tsconfig.json`, and under Vitest for `tsconfig.spec.json` before both. A [library build](libraries#what-it-reads) looks for `tsconfig.lib.prod.json`, `tsconfig.lib.json`, then `tsconfig.json`. The message lists the files it tried. It most often means Vite's root isn't your app's folder, such as a `vite.config.ts` at the top of a monorepo with no `root` set. Set `root`, or name the file with the `tsconfig` option, relative to Vite's root. [Configuration](configuration#options)

@@ -15,7 +15,7 @@ import {
   parseTscOutput,
   type Diagnostic,
 } from './type-check-diagnostics.js';
-import type {Selection} from './entry-tsconfig.js';
+import {explainUnwritable, type Selection} from './entry-tsconfig.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {claimFolder, type ClaimedFolder} from './claimed-folder.js';
 import {Tsconfig} from './tsconfig.js';
@@ -225,8 +225,7 @@ export class TypeChecker {
   }
 
   private async writeBlock(block: string, tcb: string): Promise<void> {
-    await fs.mkdir(path.dirname(block), {recursive: true});
-    await fs.writeFile(block, tcb);
+    await this.writeFile(block, tcb);
     this.written.set(block, tcb);
   }
 
@@ -288,8 +287,16 @@ export class TypeChecker {
       include: files.include,
       exclude: files.exclude,
     };
-    await fs.mkdir(this.outDir, {recursive: true});
-    await fs.writeFile(file, JSON.stringify(config, null, 2) + '\n');
+    await this.writeFile(file, JSON.stringify(config, null, 2) + '\n');
+  }
+
+  private async writeFile(file: string, content: string): Promise<void> {
+    try {
+      await fs.mkdir(path.dirname(file), {recursive: true});
+      await fs.writeFile(file, content);
+    } catch (error) {
+      throw explainUnwritable(error, this.outDir);
+    }
   }
 
   private async map(raw: Diagnostic[], blocks: WrittenBlocks): Promise<Checked['found']> {
