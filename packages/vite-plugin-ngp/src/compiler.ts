@@ -393,16 +393,20 @@ export class NgpCompiler {
             isEdited: Boolean(options.fileReplacements?.size),
           })
         : null);
+    const opened: {shared?: SharedAnalyzer} = {};
     try {
-      return await NgpCompiler.open(options, program, started);
+      return await NgpCompiler.open(options, program, started, opened);
     } catch (error) {
       program?.files.close();
       options.startThreads?.close();
+      // The engine keeps it, and the program with it, until it's closed.
+      void opened.shared?.close();
       throw error;
     }
   }
 
-  private static async open(options: CompilerOptions, program: ReadingProgram | null, started: number): Promise<NgpCompiler> {
+  /** Puts an analyzer that's shared with threads, and that it opened itself, in `own`. */
+  private static async open(options: CompilerOptions, program: ReadingProgram | null, started: number, own: {shared?: SharedAnalyzer}): Promise<NgpCompiler> {
     const {api, binding} = await loadNgp(options.toolchainDir, options.engine);
     // ngp keeps `@defer` dependencies static only in HMR mode.
     const enableHmr = options.enableHmr || options.staticDefer === true;
@@ -415,6 +419,7 @@ export class NgpCompiler {
     const sharedAnalyzer = threads ? {tsconfigPath: options.analyzerTsconfig, optimize: true, enableHmr} : options.sharedAnalyzer;
     const opened = sharedAnalyzer === undefined ? null : (openSharedAnalyzer(binding.nativeBinding!, sharedAnalyzer) as SharedAnalyzer & Analyzer);
     if (threads) {
+      own.shared = opened!;
       const {config: _c, cache: _, preprocessInlineStyle, activity: _a, program: _p, programRecord: _r, fileReplacements: _f, startThreads: _s, onFoundStale: _g, ...rest} = options;
       threads.start({analyzer: opened!.id, options: {...rest, oneShot: true}, cache: null}, preprocessInlineStyle);
     }

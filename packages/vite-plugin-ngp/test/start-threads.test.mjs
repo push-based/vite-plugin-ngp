@@ -13,7 +13,9 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {createServer} from 'vite';
 import {ngp} from '../dist/index.js';
 import {link} from '../dist/linker.js';
+import {nativeBindingPath} from '../dist/ngp-api.js';
 import {OutputCache} from '../dist/output-cache.js';
+import {openSharedAnalyzer} from '../dist/shared-analyzer.js';
 import {StartThreads} from '../dist/start-threads.js';
 import {ServerActivity} from '../dist/type-check.js';
 import {copyFixture, toolchain} from './fixture.mjs';
@@ -45,6 +47,15 @@ test('a first page is compiled on threads, and comes out the same', async () => 
   } finally {
     compiler.close();
   }
+});
+
+test('a server that cannot start lets go of the analysis', async (t) => {
+  const engine = nativeBindingPath(toolchain);
+  // They're numbered.
+  const before = openSharedAnalyzer(engine, {tsconfigPath: at('tsconfig.json'), optimize: true, enableHmr: true});
+  t.after(() => before.close());
+  await assert.rejects(openCold({fileReplacements: new Map([[at('src/main.ts'), at('src')]])}), /EISDIR/);
+  assert.throws(() => openSharedAnalyzer(engine, before.id + 1), /the analyzer is closed/);
 });
 
 test('without a cache as well', async () => {
