@@ -107,7 +107,7 @@ You don't need a `paths` entry for those names. The build maps each of the libra
 
 ## Watch mode
 
-`vite build --watch` builds again when you edit a `.ts` file, a component's template, its `styleUrl` file, or a file one of its styles imports, such as a Sass partial, and writes the edit into the package. A test edits each of the four by itself and reads the bundle. Another edits a file that's only imported for its types and reads the declarations. A template you delete fails that build with `NG2008`, and the next build after you put it back succeeds.
+`vite build --watch` builds again when you edit a `.ts` file, a component's template, its `styleUrl` file, or a file one of its styles imports, such as a Sass partial, and writes the edit into the package. A test edits each of the four by itself and reads the bundle. Others edit a file that's only imported for its types, and one that only an inferred type follows from, and read the declarations. A template you delete fails that build with `NG2008`, and the next build after you put it back succeeds.
 
 Two kinds of file aren't watched. An edit to an asset starts no build, though the next build copies it. `package.json` and `ng-package.json` are read once, when the build starts: restart it after you edit one.
 
@@ -119,7 +119,7 @@ A component's styles ship inside its code. `styleUrl` files and inline `styles` 
 
 ## Type-checking
 
-[`typeCheck`](configuration#typecheck) works as in an app's build: after the modules compile, TypeScript 7 checks your TypeScript and every template, and an error stops the build. The declarations are written without a type-check of their own, so with `typeCheck: false` a library with type errors still builds.
+[`typeCheck`](configuration#typecheck) works as in an app's build: after the modules compile, TypeScript 7 checks your TypeScript and every template, and an error stops the build. A component that your code only imports for its type isn't in the bundle, and its template is checked too. The declarations are written without a type-check of their own, so with `typeCheck: false` a library with type errors still builds.
 
 ## In an Nx workspace
 
