@@ -9,10 +9,10 @@ export class CheckerProcess {
   private guarded: ChildProcess | null = null;
   private isPaused = false;
 
-  /** Resolves to all it printed. */
-  run(command: string, args: string[], cwd: string): Promise<{code: number | null; text: string}> {
+  /** Resolves to all it printed. `env` is added to this process's own. */
+  run(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = {}): Promise<{code: number | null; text: string}> {
     return new Promise((resolve, reject) => {
-      const child = spawn(command, args, {cwd});
+      const child = spawn(command, args, {cwd, env: {...process.env, ...env}});
       this.child = child;
       if (this.isPaused) {
         this.hold();

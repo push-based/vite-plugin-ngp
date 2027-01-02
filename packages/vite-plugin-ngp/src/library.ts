@@ -168,6 +168,7 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       outDir,
       cwd: config.root,
       checker: options.typeChecker ?? 'tsgo',
+      isAwaited: !config.build.watch,
     });
     const ngp = await getCompiler();
     const files = new Set([...(await checker.programFiles()), ...ngp.knownFiles().filter((file) => TS_MODULE.test(file))]);

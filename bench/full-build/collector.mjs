@@ -5,7 +5,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {build} from './rebuilds.mjs';
 
-const SETTINGS = {default: {}, 'GOGC=200': {GOGC: '200'}, 'GOGC=400': {GOGC: '400'}, 'GOGC=off': {GOGC: 'off'}};
+// A GOGC of one's own wins over the plugin's, and 100 is Go's default.
+const SETTINGS = {before: {GOGC: '100'}, now: {}};
 const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 
 export async function raceCollector({root, offset, save}) {
@@ -16,7 +17,7 @@ export async function raceCollector({root, offset, save}) {
   const ids = Object.keys(SETTINGS);
   const results = {builds: [], checks: []};
   const cache = path.join(root, `node_modules/.vite/rebuild-${name}`);
-  for (let round = 0; round < 2; round++) {
+  for (let round = 0; round < 4; round++) {
     for (let i = 0; i < ids.length; i++) {
       const id = ids[(i + offset + round) % ids.length];
       fs.rmSync(cache, {recursive: true, force: true});
@@ -26,6 +27,7 @@ export async function raceCollector({root, offset, save}) {
       save(results);
     }
   }
+  return;
   const config = spawnSync('find', [cache, '-name', 'tsconfig.json', '-path', '*type-check*'], {encoding: 'utf8'}).stdout.trim().split('\n')[0];
   const binary = spawnSync('bash', ['-c', `find -L ${root}/node_modules/@typescript ${root}/node_modules/@push-based -path '*typescript-linux-x64/lib/tsc' | while read f; do echo "$($f --version) $f"; done | sort -V | tail -1`], {encoding: 'utf8'}).stdout.trim();
   fs.writeSync(1, `${binary}\n${config}\n`);

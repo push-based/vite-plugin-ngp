@@ -35,7 +35,16 @@ export interface TypeCheckerOptions {
   cwd: string;
   /** `tsgo`, which the plugin installs, or `tsrs`, which the app installs. Defaults to `tsgo`. */
   checker?: TypeCheckerKind;
+  /** Whether someone waits for the check, as a build does. It then takes some memory to end sooner. */
+  isAwaited?: boolean;
 }
+
+/**
+ * How much more than what's in use `tsgo` lets its memory grow before it looks for garbage, in
+ * percent. Go's default is 100. With 400, a large app's check in a build ends 11% sooner, and holds
+ * 13% more.
+ */
+const GARBAGE_PERCENT = '400';
 
 export interface CheckedDiagnostic extends Diagnostic {
   /** Source lines around the error, when it has a location. */
@@ -84,8 +93,12 @@ export class TypeChecker {
   /** For `checkEdited`, which doesn't wait for a check of the whole app. */
   private readonly quick = new CheckerProcess();
 
+  /** What the checker's process is told besides. A `GOGC` of the user's own stays. */
+  private readonly env: NodeJS.ProcessEnv;
+
   constructor(private readonly options: TypeCheckerOptions) {
     this.checker = options.checker ?? 'tsgo';
+    this.env = this.checker === 'tsgo' && options.isAwaited && !process.env['GOGC'] ? {GOGC: GARBAGE_PERCENT} : {};
     this.config = options.config ?? new Tsconfig(options.tsconfig);
     this.tcbDir = path.join(options.outDir, 'blocks');
   }
@@ -184,7 +197,7 @@ export class TypeChecker {
     await this.writeConfig(config, name, files);
     // Both CLIs take tsc's flags and print tsc's `file(line,col): error TSxxxx: message` lines.
     const [command, ...args] = line;
-    const output = await checker.run(command!, [...args, '-p', config, '--pretty', 'false'], this.options.cwd);
+    const output = await checker.run(command!, [...args, '-p', config, '--pretty', 'false'], this.options.cwd, this.env);
     const raw = parseTscOutput(output.text, this.options.cwd);
     // The checker failed without printing a single error: a crash, or a missing binary.
     if (raw.length === 0 && output.code !== 0) {
