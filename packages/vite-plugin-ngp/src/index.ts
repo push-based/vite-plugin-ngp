@@ -31,6 +31,7 @@ import {NgpCompiler, type ComponentStyle, type HmrUpdate, type InlineStylePrepro
 import {writeEntryTsconfig, writeFullTsconfig} from './entry-tsconfig.js';
 import {addEventDispatchContract, serverTemplatePlugin} from './event-dispatch.js';
 import {i18nPlugin, type I18nApi, type I18nOptions} from './i18n.js';
+import {serviceWorkerPlugin, validateServiceWorker} from './service-worker.js';
 import {EXTENDED_DIAGNOSTIC_CODES} from './extended-diagnostics.js';
 import {link, LINKER_MARKER} from './linker.js';
 import {linkerKey, withoutSourceMapComment} from './linker-filter.js';
@@ -143,6 +144,14 @@ export interface NgpPluginOptions {
    * taken: write `"src/favicon.ico"` as `{glob: 'favicon.ico', input: 'src'}`.
    */
   assets?: AssetPattern[];
+  /**
+   * The path to `ngsw-config.json`, relative to Vite's root, like angular.json's `serviceWorker`.
+   * `vite build` then writes `ngsw.json`, the manifest `@angular/service-worker` loads, and copies
+   * `ngsw-worker.js` and `safety-worker.js` into the browser build, after everything else is
+   * written. Needs `@angular/service-worker` installed. Does nothing in the dev server or under
+   * Vitest.
+   */
+  serviceWorker?: string | false;
   /**
    * Modules imported before the app, like angular.json's `polyfills`: package names or files
    * relative to Vite's root. `zone.js` also loads `zone.js/node` on the server, and makes the
@@ -351,6 +360,7 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
   // `@angular/localize` polyfill is dropped, as the CLI drops it when it inlines translations.
   const polyfills = (options.polyfills ?? []).filter((p) => !(options.i18n && p.startsWith('@angular/localize')));
   validateAssets(options.assets);
+  validateServiceWorker(options.serviceWorker);
   // Specs load no page, so there is nothing to serve the files to.
   const assets = options.assets?.length && !isVitest() ? assetsPlugin(options.assets) : null;
   const i18n = options.i18n
@@ -380,6 +390,14 @@ export function ngp(options: NgpPluginOptions = {}): Plugin[] {
             () => !compiler.api.angularSsr(),
             () => (i18n?.api as I18nApi | undefined)?.folders() ?? [''],
           ),
+        ]
+      : []),
+    ...(options.serviceWorker && !isVitest()
+      ? [
+          serviceWorkerPlugin(options.serviceWorker, !!options.ssr, () => {
+            const api = i18n?.api as I18nApi | undefined;
+            return api ? {folders: api.folders(), base: api.base()} : null;
+          }),
         ]
       : []),
   ];

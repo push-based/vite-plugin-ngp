@@ -76,6 +76,8 @@ export interface I18nApi {
   sourceLocale: string;
   /** Each locale's folder below the outDir. Known once Vite's config is read. */
   folders(): string[];
+  /** The base the app is deployed under, from the config: the build itself runs with `./`. */
+  base(): string;
 }
 
 /**
@@ -120,7 +122,7 @@ export function i18nPlugin(
     return loaded;
   }
 
-  const api: I18nApi = {sourceLocale: source.code, folders: () => locales.map((l) => l.subPath)};
+  const api: I18nApi = {sourceLocale: source.code, folders: () => locales.map((l) => l.subPath), base: () => deployBase};
 
   return {
     name: 'vite-plugin-ngp:i18n',
