@@ -174,10 +174,16 @@ impl<'a> Visit<'a> for Outline<'_> {
                 let value = option.value.span();
                 match option.key.static_name().as_deref() {
                     Some("template") if matches!(option.value, Expression::StringLiteral(_) | Expression::TemplateLiteral(_)) => {
-                        // From a template with expressions in it, more than its tags could be one.
-                        let is_plain = !matches!(&option.value, Expression::TemplateLiteral(text) if !text.expressions.is_empty());
-                        let tags = || slots(&self.text[value.start as usize..value.end as usize]).join("\0");
-                        let part = if is_plain { Part::Instead(tags()) } else { Part::Verbatim };
+                        // As Angular reads it, so with a tag that's written with an escape. From a
+                        // template with expressions in it, more than its tags could be one.
+                        let template = match &option.value {
+                            Expression::StringLiteral(text) => Some(text.value.as_str()),
+                            Expression::TemplateLiteral(text) if text.expressions.is_empty() => {
+                                text.quasis.first().and_then(|only| only.value.cooked.as_ref()).map(|cooked| cooked.as_str())
+                            }
+                            _ => None,
+                        };
+                        let part = template.map_or(Part::Verbatim, |template| Part::Instead(slots(template).join("\0")));
                         self.parts.push((value, part));
                         self.visit_property_key(&option.key);
                         continue;

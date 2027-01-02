@@ -181,6 +181,20 @@ test('a slot that is commented out is no slot', {skip}, async (t) => {
   await assert.rejects(run(), /NG8011/);
 });
 
+test('a slot that is written with an escape is a slot', {skip}, async (t) => {
+  const {run, write, root} = await app(t, 'escape');
+  const config = JSON.parse(await fs.readFile(path.join(root, 'tsconfig.json'), 'utf8'));
+  config.angularCompilerOptions = {...config.angularCompilerOptions, extendedDiagnostics: {checks: {controlFlowPreventingContentProjection: 'error'}}};
+  await write('tsconfig.json', JSON.stringify(config));
+  const card = (template) => write('src/card.ts', component('Card', {template, body: '@Input() size!: string;'}));
+  await card("'before'");
+  await run();
+  for (const template of [String.raw`'\x3cng-content select="h2" />'`, '`' + String.raw`\u003cng-content select="h2" />` + '`']) {
+    await card(template);
+    await assert.rejects(run(), /NG8011/, template);
+  }
+});
+
 test('a replaced template is read from its replacement', {skip}, async (t) => {
   const {run, write} = await app(t, 'replaced-template');
   const options = {fileReplacements: [{replace: 'src/card.html', with: 'src/card.prod.html'}]};
