@@ -10,7 +10,9 @@
 // served then.
 
 import * as fs from 'node:fs/promises';
+import type {ServerResponse} from 'node:http';
 import * as path from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {isCSSRequest, searchForWorkspaceRoot, type Connect, type DevEnvironment, type EnvironmentModuleNode, type Plugin, type ViteDevServer} from 'vite';
 import {isBundledDev} from './bundled-dev.js';
 import type {OutputCache} from './output-cache.js';
@@ -36,6 +38,8 @@ export interface KeptPageStylesOptions {
 const QUIET_MS = 1000;
 /** A page that holds a request open would keep it waiting forever. */
 const MAX_WAIT_MS = 60_000;
+/** How often one that's held back looks for a request that waits for it. */
+const LOOK_MS = 50;
 /** A file system's clock may be a few milliseconds behind Node's. */
 const CLOCK_SLACK_MS = 100;
 
@@ -77,6 +81,50 @@ export function keptPageStyles(options: KeptPageStylesOptions): Plugin {
       }
     };
   });
+
+  /** The requests that someone else is answering, and how often one came or went. */
+  const open = new Set<Connect.IncomingMessage>();
+  let moves = 0;
+
+  function follow(req: Connect.IncomingMessage, res: ServerResponse): void {
+    open.add(req);
+    moves++;
+    res.once('close', () => {
+      open.delete(req);
+      moves++;
+    });
+  }
+
+  /** The path Vite knows a request by, as it is now: another plugin's middleware may have changed it. */
+  function pathOf({url = ''}: Connect.IncomingMessage): string {
+    const {base} = environment.config;
+    const plain = withoutQuery(url);
+    try {
+      return decodeURI(plain.startsWith(base) ? plain.slice(base.length - 1) : plain);
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Resolves once Vite may compile a stylesheet: when the page is there, or waits for it by another
+   * URL. That request keeps the server from ever being quiet, and has come to have the stylesheet's
+   * own. Or Vite was asked by another plugin: then no request comes or goes either, and some are open.
+   */
+  async function heldBack({url}: KeptStylesheet): Promise<void> {
+    const name = withoutQuery(url);
+    for (let before = moves, stillMs = 0; !released; ) {
+      if ([...open].some((req) => pathOf(req) === name)) {
+        return;
+      }
+      if (stillMs >= QUIET_MS) {
+        return release();
+      }
+      await Promise.race([isReleased, sleep(LOOK_MS, undefined, {ref: false})]);
+      stillMs = open.size > 0 && moves === before ? stillMs + LOOK_MS : 0;
+      before = moves;
+    }
+  }
 
   async function read(): Promise<Map<string, KeptStylesheet>> {
     const sheets = (await options.cache()?.get<KeptStylesheet[]>(key)) ?? [];
@@ -172,7 +220,11 @@ export function keptPageStyles(options: KeptPageStylesOptions): Plugin {
     ({config}: ViteDevServer): Connect.NextHandleFunction =>
     (req, res, next) => {
       const url = req.url ?? '';
-      if (released || (req.method !== 'GET' && req.method !== 'HEAD') || !url.startsWith(config.base) || !isCSSRequest(url) || OF_COMPONENT.test(url)) {
+      if (released) {
+        return next();
+      }
+      if ((req.method !== 'GET' && req.method !== 'HEAD') || !url.startsWith(config.base) || !isCSSRequest(url) || OF_COMPONENT.test(url)) {
+        follow(req, res);
         return next();
       }
       void kept.then((sheets) => {
@@ -182,10 +234,7 @@ export function keptPageStyles(options: KeptPageStylesOptions): Plugin {
         const asked = isLink ? `${plain}${plain.includes('?') ? '&' : '?'}direct` : plain;
         const sheet = sheets.get(asked);
         if (!sheet || released) {
-          // Vite may be holding the one it asks for.
-          if ([...sheets.keys()].some((other) => withoutQuery(other) === withoutQuery(plain))) {
-            release();
-          }
+          follow(req, res);
           return next();
         }
         served.add(sheet.url);
@@ -216,7 +265,7 @@ export function keptPageStyles(options: KeptPageStylesOptions): Plugin {
       }
       isOn = true;
       environment = server.environments.client;
-      key = cache.key(['page-styles', setupOf(server.config)]);
+      key = cache.key(['page-styles', setupOf(server.config, false)]);
       kept = read().catch(() => new Map());
       server.httpServer?.once('close', () => {
         closed = true;
@@ -235,8 +284,9 @@ export function keptPageStyles(options: KeptPageStylesOptions): Plugin {
           return null;
         }
         // Vite compiles what a module imports before the browser asks for it.
-        if (!released && !isWaitedFor() && [...(await kept).values()].some((sheet) => sheet.id === id)) {
-          await isReleased;
+        const sheet = released || isWaitedFor() ? undefined : [...(await kept).values()].find((other) => other.id === id);
+        if (sheet) {
+          await heldBack(sheet);
         }
         startedAt.set(id, Date.now());
         void saveWhenQuiet().catch(() => {});
