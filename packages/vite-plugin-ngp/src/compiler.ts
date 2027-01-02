@@ -280,6 +280,8 @@ export class NgpCompiler {
   /** The modules the analyzer has as another plugin left them for the last server, until this one has them too. */
   private readonly guessed = new Set<string>();
   private onFoundStale: CompilerOptions['onFoundStale'];
+  /** Files that a transform brought with another text than the disk or the watcher had: another plugin's. */
+  private readonly altered = new Set<string>();
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
   /** The files whose edits were reported right after one another, as they are from a `git switch`. See `confirm`. */
@@ -656,6 +658,10 @@ export class NgpCompiler {
     // for it on the engine's threads, where a dev server's modules are analyzed side by side.
     await this.analyzer.prepareMetadata?.(file).catch(() => {});
     await this.update(file, code, 'transform', readAt);
+    if (readAt !== undefined && readAt <= (this.edited.get(file) ?? 0) && !this.altered.has(file)) {
+      // Vite read it just before an edit. What the analyzer says of the new text doesn't fit the old.
+      code = this.known.get(file) ?? code;
+    }
     this.forgetUntold(file);
     // An edit to any file undoes that, and at startup a plugin that writes code of its own makes some.
     await this.analyzer.prepareMetadata?.(file).catch(() => {});
@@ -1320,8 +1326,11 @@ export class NgpCompiler {
       if (previous === content && (this.owing.size === 0 || !isLast)) {
         return {stale: origin === 'watcher' ? this.untoldOfRepeat(file) : [], previous};
       }
-      if (origin === 'transform' && !this.edited.has(file)) {
-        this.rewritten.set(file, content);
+      if (origin === 'transform') {
+        this.altered.add(file);
+        if (!this.edited.has(file)) {
+          this.rewritten.set(file, content);
+        }
       }
       // The analyzer cancels a pass under way and waits for it on this thread, and ngp's pass can then
       // wait forever: its files queue their results for a loop that stopped reading. So let it finish.
