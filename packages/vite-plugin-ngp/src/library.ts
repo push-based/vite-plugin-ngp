@@ -148,10 +148,13 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       const root = path.resolve(userConfig.root ?? process.cwd());
       library = readLibrary(path.resolve(root, libraryOptions.project ?? '.'));
       ownPaths = Object.fromEntries(library.entryPoints.map((entry) => [entry.moduleId, [vitePath(entry.entryFile)]]));
-      const candidates = options.tsconfig ? [options.tsconfig] : TSCONFIGS;
-      const found = candidates.map((candidate) => path.resolve(root, candidate)).find((file) => fs.existsSync(file));
+      // With `project`, the library's own folder first, where ng-packagr looks, then Vite's root.
+      const folders = [...new Set(libraryOptions.project ? [library.basePath, root] : [root])];
+      const candidates = options.tsconfig ? [path.resolve(root, options.tsconfig)] : folders.flatMap((folder) => TSCONFIGS.map((name) => path.join(folder, name)));
+      const found = candidates.find((file) => fs.existsSync(file));
       if (!found) {
-        throw new Error(`vite-plugin-ngp: no tsconfig found in ${root} (tried ${candidates.join(', ')})` + seeTroubleshooting('no-tsconfig'));
+        const tried = options.tsconfig ? [options.tsconfig] : TSCONFIGS;
+        throw new Error(`vite-plugin-ngp: no tsconfig found in ${folders.join(' or ')} (tried ${tried.join(', ')})` + seeTroubleshooting('no-tsconfig'));
       }
       tsconfig = found;
       return {

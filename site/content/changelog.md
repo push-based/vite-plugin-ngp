@@ -32,6 +32,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 
 ## 28 December 2026
 
+### Libraries
+
+- With `library: {project}`, a library build takes the tsconfig beside `ng-package.json` before the one in Vite's root, as ng-packagr does. A config at the workspace root compiled the library with the root `tsconfig.json` unless it also set `tsconfig`. [#299](https://github.com/push-based/vite-plugin-ngp/issues/299), [What it reads](libraries#what-it-reads)
+
 ### Migrating
 
 - The `convert` generator moves the build and the dev server too. `nx g @push-based/vite-plugin-ngp:convert`, or `ng g`, now reads each app's `build` and `serve` targets and writes a `vite.config.mts` and an `index.html` in the project's folder, with every configuration as a Vite mode: `vite build --mode staging` builds what `ng build --configuration staging` built. In Nx the targets run Vite under their old names. In an Angular CLI workspace the scripts in `package.json` do. `scripts` are copied and loaded by the page, and `deployUrl` becomes `experimental.renderBuiltUrl`. A target with an option a Vite config can't say, such as `loader` or `serviceWorker`, is named and left alone. A library's ng-packagr target converts to the plugin's [library build](libraries) on `next`, and stays on ng-packagr on 22.3. `--targets=test` or `--targets=build` converts one kind only. A run without it now converts builds as well, so look at `--dry-run` first. See [Build and dev-server targets](converting-a-workspace#build-and-dev-server-targets)

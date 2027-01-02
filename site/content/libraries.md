@@ -95,7 +95,7 @@ A second library, in a workspace laid out like the Angular CLI's, was compared t
 
 **`package.json`**, next to it. It needs a `name`. The build copies it, adds `module`, `typings`, `exports` and `sideEffects: false`, sets `type` to `module` if it has none, and drops `scripts`, `devDependencies` and tool configuration, as ng-packagr does. Your own `exports` entries are kept.
 
-**A tsconfig**: the [`tsconfig`](configuration#tsconfig) option, or else `tsconfig.lib.prod.json`, `tsconfig.lib.json` or `tsconfig.json` in Vite's root, the first that exists. `compilationMode` in it doesn't matter: a library build is always partial. Your code is compiled with that file's options, `useDefineForClassFields` among them, even when a `tsconfig.json` sits closer to it. With `project`, the lookup still starts in Vite's root, not in the library's folder, so set `tsconfig: 'libs/widgets/tsconfig.lib.json'` as well.
+**A tsconfig**: the [`tsconfig`](configuration#tsconfig) option, or else `tsconfig.lib.prod.json`, `tsconfig.lib.json` or `tsconfig.json`, the first that exists. With `project` the plugin looks in the library's folder first, beside `ng-package.json`, where ng-packagr looks, and then in Vite's root; without it, in Vite's root. `compilationMode` in it doesn't matter: a library build is always partial. Your code is compiled with that file's options, `useDefineForClassFields` among them, even when a `tsconfig.json` sits closer to it. Until 28 December 2026 the lookup with `project` started in Vite's root, so a `tsconfig.json` there won over the library's own `tsconfig.lib.json` unless you named it ([#299](https://github.com/push-based/vite-plugin-ngp/issues/299)).
 
 ## Secondary entry points
 

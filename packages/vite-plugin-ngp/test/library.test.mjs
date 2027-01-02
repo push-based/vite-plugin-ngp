@@ -334,6 +334,31 @@ test('build.outDir wins over dest, and project names a library in another folder
   assert.equal(await fs.stat(path.join(folder, 'dist')).catch(() => null), null);
 });
 
+test('with project, the tsconfig beside ng-package.json wins over the one in Vite’s root, and tsconfig over both', async () => {
+  const root = await copyFixture('library', 'project-tsconfig');
+  // The library one folder down with its own tsconfig, as `ng generate library` leaves it in a
+  // workspace, and a tsconfig.json in the workspace root the library build shouldn't take.
+  const folder = path.join(root, 'libs/widgets');
+  await fs.mkdir(folder, {recursive: true});
+  for (const name of ['src', 'testing', 'assets', 'package.json', 'ng-package.json', 'tsconfig.lib.json', 'README.md', 'LICENSE']) {
+    await fs.rename(path.join(root, name), path.join(folder, name));
+  }
+  const tsconfig = JSON.parse(await read(folder, 'tsconfig.lib.json'));
+  tsconfig.compilerOptions.useDefineForClassFields = false;
+  await fs.writeFile(path.join(folder, 'tsconfig.lib.json'), JSON.stringify(tsconfig));
+  await fs.writeFile(path.join(root, 'tsconfig.json'), JSON.stringify({...tsconfig, compilerOptions: {...tsconfig.compilerOptions, useDefineForClassFields: true}, include: ['libs/widgets/**/*.ts']}));
+  await fs.appendFile(path.join(folder, 'src/public-api.ts'), "export * from './lib/late';\n");
+  await fs.writeFile(path.join(folder, 'src/lib/late.ts'), 'export class Late {\n  readonly size = this.text.length;\n  constructor(private readonly text: string) {}\n}\n');
+  const bundle = async (options) => {
+    await build(root, {library: {project: 'libs/widgets/ng-package.json'}, typeCheck: false, ...options}, {logger: recordingLogger().logger});
+    return read(path.join(folder, 'dist'), 'fesm2022/acme-widgets.mjs');
+  };
+  // tsconfig.lib.json beside ng-package.json: the field is set in the constructor, after `text`.
+  assert.match(await bundle({}), /this\.text = text;\s+this\.size = this\.text\.length;/);
+  // Named, the root one is used: a class field, which ng-packagr's tsconfig wouldn't give.
+  assert.match(await bundle({tsconfig: 'tsconfig.json'}), /size = this\.text\.length;\s+constructor/);
+});
+
 test('only the build changes: the dev server and Vitest keep the app plugins', () => {
   const plugins = ngp({toolchain, library: true});
   const applies = (plugin, command) => (typeof plugin.apply === 'function' ? plugin.apply({}, {command, mode: 'production'}) : plugin.apply === undefined || plugin.apply === command);

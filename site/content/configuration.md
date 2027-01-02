@@ -480,7 +480,7 @@ Makes `vite build` build an Angular library, not an app: partially compiled code
 ngp({library: {project: 'libs/widgets'}})
 ```
 
-It changes `vite build` only. In the dev server and under Vitest it does nothing. A library build needs `rolldown-plugin-dts` installed, and reads `tsconfig.lib.prod.json`, `tsconfig.lib.json` or `tsconfig.json` when [`tsconfig`](configuration#tsconfig) isn't set. Of the other options it reads `toolchain`, `engine`, `typeCheck`, `typeChecker`, `inlineStyleLanguage`, `processInlineCss` and `workspaceRoot`. The rest do nothing in it: `entries`, `entryOnlyTsconfig`, `hmr`, `i18n`, `ssr`, `fileReplacements`, `budgets`, `polyfills` and `cache`.
+It changes `vite build` only. In the dev server and under Vitest it does nothing. A library build needs `rolldown-plugin-dts` installed, and reads `tsconfig.lib.prod.json`, `tsconfig.lib.json` or `tsconfig.json` when [`tsconfig`](configuration#tsconfig) isn't set: with `project`, from the library's folder first, then from Vite's root. Of the other options it reads `toolchain`, `engine`, `typeCheck`, `typeChecker`, `inlineStyleLanguage`, `processInlineCss` and `workspaceRoot`. The rest do nothing in it: `entries`, `entryOnlyTsconfig`, `hmr`, `i18n`, `ssr`, `fileReplacements`, `budgets`, `polyfills` and `cache`.
 
 It's new, on `next` only, and was checked on two small libraries. [Building a library](libraries) has the setup, what's written and what wasn't tried.
 

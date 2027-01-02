@@ -66,7 +66,7 @@ Fix the value. [Configuration](configuration#options) has every option's type.
 
 ### `no tsconfig found in ...` {#no-tsconfig}
 
-The plugin looks in Vite's root for `tsconfig.app.json`, then `tsconfig.json`, and under Vitest for `tsconfig.spec.json` before both. A [library build](libraries#what-it-reads) looks for `tsconfig.lib.prod.json`, `tsconfig.lib.json`, then `tsconfig.json`. The message lists the files it tried. It most often means Vite's root isn't your app's folder, such as a `vite.config.ts` at the top of a monorepo with no `root` set. Set `root`, or name the file with the `tsconfig` option, relative to Vite's root. [Configuration](configuration#options)
+The plugin looks in Vite's root for `tsconfig.app.json`, then `tsconfig.json`, and under Vitest for `tsconfig.spec.json` before both. A [library build](libraries#what-it-reads) looks for `tsconfig.lib.prod.json`, `tsconfig.lib.json`, then `tsconfig.json`, in the library's folder first when `library.project` is set, then in Vite's root. The message lists the files it tried. It most often means Vite's root isn't your app's folder, such as a `vite.config.ts` at the top of a monorepo with no `root` set. Set `root`, or name the file with the `tsconfig` option, relative to Vite's root. [Configuration](configuration#options)
 
 ### `ssr.server is ..., and ... does not exist` {#ssr-server-missing}
 
