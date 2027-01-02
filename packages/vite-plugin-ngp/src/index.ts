@@ -621,6 +621,8 @@ function compilerPlugin(
   /** Null under Vitest, in a build, and before Vite has made one. */
   let devServer: ViteDevServer | null = null;
   const watchedResources = new Set<string>();
+  /** How the dev server first spelled each file, by its path in lower case. */
+  const spellings = new Map<string, string>();
   /** Vite's bundled dev mode: see bundled-dev.ts. */
   let bundled = false;
   const linked: LinkedStylesheets = new Map();
@@ -1652,6 +1654,19 @@ function compilerPlugin(
         return;
       }
       devServer = server;
+      // macOS and Windows take `child.ts` and `Child.ts` for one file, and ngp's analyzer goes on with
+      // the first name it had for it. Its HMR ids and the files it reports then name one that Vite
+      // doesn't have, and edits don't get to the page. Nothing but a new analyzer learns the name.
+      server.watcher.on('add', (reported) => {
+        const file = vitePath(reported);
+        const before = spellings.get(file.toLowerCase());
+        if (before !== undefined && before !== file && isSameFile(before, file)) {
+          spellings.clear();
+          const named = (f: string) => path.relative(config.root, f);
+          config.logger.info(`[vite-plugin-ngp] ${named(before)} is ${named(file)} now. Restarting the dev server.`, {timestamp: true});
+          server.restart().catch((error) => config.logger.error(`[vite-plugin-ngp] ${String(error)}`));
+        }
+      });
       // Reading the program back takes the engine's threads a moment, and the first module would
       // wait for it. Until a page asks for one there's time. That module also reports a failure.
       getCompiler('client').catch(() => {});
@@ -1824,6 +1839,11 @@ function compilerPlugin(
         // Vite reads the file after every load hook returns nothing. transform tells the compiler
         // when, so code read before a watcher edit can't undo it.
         readAt.set(`${this.environment.name}\0${id}`, performance.now());
+        if (devServer) {
+          const file = cleanId(id);
+          const folded = file.toLowerCase();
+          spellings.set(folded, spellings.get(folded) ?? file);
+        }
         if (hmr && this.environment.name === 'client') {
           unserved.set(cleanId(id), {isStale: false});
         }
@@ -2479,3 +2499,8 @@ function isOutside(folder: string, file: string): boolean {
   return relative.startsWith('..') || path.isAbsolute(relative);
 }
 
+/** Whether two spellings of a path lead to one file, as on a disk that ignores case. */
+function isSameFile(a: string, b: string): boolean {
+  const [first, second] = [a, b].map((file) => fs.statSync(file, {throwIfNoEntry: false}));
+  return first !== undefined && second !== undefined && first.ino === second.ino && first.dev === second.dev;
+}
