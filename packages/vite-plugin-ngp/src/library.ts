@@ -340,11 +340,19 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
 
     async closeBundle() {
       const created = compiler;
-      // `vite build --watch` builds again with the same compiler.
-      if (created && !config.build.watch) {
+      // `vite build --watch` builds again with the same compiler, and the same checker.
+      if (config.build.watch) {
+        return;
+      }
+      checker?.close();
+      if (created) {
         compiler = null;
         (await created.catch(() => null))?.close();
       }
+    },
+
+    closeWatcher() {
+      checker?.close();
     },
   };
 }

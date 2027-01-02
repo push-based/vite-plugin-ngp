@@ -30,6 +30,8 @@ export interface ProgramCheck {
   /** None for a build that doesn't report types. It keeps the blocks for the next one all the same. */
   run?(blocks: string[]): Promise<TypeCheckResult>;
   abort(): void;
+  /** Called once nothing asks for a path any more. */
+  close(): void;
 }
 
 /** What compiles a program from disk, on threads of its own. */
@@ -111,6 +113,7 @@ export class AheadProgram {
   private readonly takenBy = new Map<string, number>();
   private closed = false;
   private closing: Promise<void> | undefined;
+  private isDone = false;
   /** Resolves when every module is compiled and the compiler is closed. Never rejects. */
   readonly done: Promise<void>;
   /** The program's type-check, or null when it has none. */
@@ -131,6 +134,7 @@ export class AheadProgram {
       () => this.closing,
       () => this.closing,
     );
+    void this.done.then(() => (this.isDone = true));
     const run = options.check?.run;
     this.checked = run ? blocks.then(run) : null;
     // What it found is reported at the end of the build, if it gets that far.
@@ -321,12 +325,20 @@ export class AheadProgram {
     return this.users === 0;
   }
 
-  /** The last environment to finish stops whatever is still running, after a failed build. */
-  release(): void {
+  /**
+   * The last environment to finish stops whatever is still running, after a failed build. Resolves
+   * once the program is kept, and doesn't wait for a failed one.
+   */
+  async release(): Promise<void> {
     if (--this.users === 0) {
       this.closed = true;
       this.options.check?.abort();
+      const over = Promise.allSettled([this.checked, this.done.then(() => this.keeping)]).then(() => this.options.check?.close());
+      if (this.isDone) {
+        await over;
+      }
     }
+    await this.keeping;
   }
 }
 
@@ -401,8 +413,8 @@ export class BuildCompiler {
   }
 
   async close(): Promise<void> {
-    this.program.release();
+    const released = this.program.release();
     (await this.own?.catch(() => null))?.close();
-    await Promise.all([this.edits.close(), this.program.keeping]);
+    await Promise.all([this.edits.close(), released]);
   }
 }
