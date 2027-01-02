@@ -93,7 +93,7 @@ export class Page {
       this.modules.delete(file);
     } else {
       ({stale} = await this.compiler.update(at(file), text, 'watcher'));
-      stale = file.endsWith('.ts') ? [...(await this.compiler.affected(at(file), stale)), at(file)] : [...stale, await this.compiler.componentForTemplate(at(file))];
+      stale = file.endsWith('.ts') ? [...(await this.compiler.affected(at(file), stale)), at(file)] : [...stale, ...(await this.compiler.componentsForTemplate(at(file)))];
     }
     const names = [...new Set(stale)].filter(Boolean).map((path_) => path.relative(root, path_)).filter((name) => fs.existsSync(at(name)));
     // Vite asks again for what it has, so a file outside the page isn't compiled.

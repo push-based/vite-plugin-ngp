@@ -388,8 +388,26 @@ test('closures that are asked for before an edit, and made after it, hide it fro
 
 test('a template leads to a component nothing asked for', async (t) => {
   const {few, root} = await app(t, {files: ['src/main.ts']});
-  assert.equal(await few.componentForTemplate(path.join(root, 'src/app.html')), path.join(root, 'src/app.ts'));
-  assert.equal(await few.componentForTemplate(path.join(root, 'src/none.html')), null);
+  assert.deepEqual(await few.componentsForTemplate(path.join(root, 'src/app.html')), [path.join(root, 'src/app.ts')]);
+  assert.deepEqual(await few.componentsForTemplate(path.join(root, 'src/none.html')), []);
+});
+
+test('a template leads to all of its components, whichever the analyzer has seen', async (t) => {
+  const themed = (name, url) => `import {Component} from '@angular/core';\nimport {Base} from '../base';\nconst url = '../base.html';\n@Component({selector: 'app-${name}', templateUrl: ${url}})\nexport class Themed extends Base {}\n`;
+  const files = {
+    'src/main.ts': "import {Base} from './base';\nexport const app = Base;\nexport const themes = () => [import('./one/base'), import('./two/base')];\n",
+    'src/base.ts': "import {Component} from '@angular/core';\n@Component({selector: 'app-base', templateUrl: './base.html'})\nexport class Base {}\n",
+    'src/base.html': '<p>base</p>',
+    'src/one/base.ts': themed('one', "'../base.html'"),
+    // Only the analyzer can tell.
+    'src/two/base.ts': themed('two', 'url'),
+  };
+  const all = ['src/base.ts', 'src/one/base.ts', 'src/two/base.ts'];
+  for (const seen of all) {
+    const {few, root} = await app(t, {files: ['src/main.ts']}, files);
+    await few.metadata(path.join(root, seen));
+    assert.deepEqual(await few.componentsForTemplate(path.join(root, 'src/base.html')), all.map((file) => path.join(root, file)), `after ${seen}`);
+  }
 });
 
 test('a program that is all checked at once, and edited meanwhile, has the same blocks', async (t) => {
