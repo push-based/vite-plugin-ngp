@@ -19,6 +19,8 @@ export interface DeclarationOptions {
   tsconfig: string;
   /** Each entry point's entry file. */
   entries: string[];
+  /** The library's folder. */
+  basePath: string;
   /** The library's own entry points by the name they're imported under, as `paths` entries. */
   paths: Record<string, string[]>;
   /**
@@ -130,6 +132,12 @@ export async function emitDeclarations(options: DeclarationOptions): Promise<Map
     return code !== null;
   };
 
+  const resolutions = ts.createModuleResolutionCache(ts.sys.getCurrentDirectory(), host.getCanonicalFileName, compilerOptions);
+  /** A file of the library's that `importer` has by a name, of its tsconfig's `paths` say. Another library's stays out. */
+  const resolveOwn = (id: string, importer: TS.SourceFile) => {
+    const file = id.startsWith('.') ? undefined : ts.resolveModuleName(id, importer.fileName, compilerOptions, host, resolutions).resolvedModule?.resolvedFileName;
+    return file?.startsWith(`${options.basePath}/`) && sources.has(declarationPath(file)) ? declarationPath(file) : undefined;
+  };
   // The declarations may have nothing of such a file, and what's wrong in its template still counts.
   const own = new Set(options.entries.map(declarationPath));
   let isStale = false;
@@ -138,7 +146,7 @@ export async function emitDeclarations(options: DeclarationOptions): Promise<Map
     if (source) {
       isStale = (await compile(source)) || isStale;
       for (const id of importedIn(source)) {
-        const imported = resolveDeclaration(id, declaration, sources);
+        const imported = resolveDeclaration(id, declaration, sources) ?? resolveOwn(id, source);
         if (imported) {
           own.add(imported);
         }

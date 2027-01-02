@@ -342,18 +342,21 @@ test('vite build --watch writes an inferred type that follows from a file nothin
 });
 
 test('a component that only the library\u2019s own code has the type of is checked as any other', async () => {
-  for (const [name, template, error] of [
+  for (const [name, template, error, from = './hidden'] of [
     ['element', '<not-a-thing />', /NG8001/],
     ['syntax', '<p></div>', /hidden\.ts[^]*NG5002/],
     ['type', '{{ nothing }}', /TS2339[^]*nothing/],
+    ['element-by-name', '<not-a-thing />', /NG8001/, '#hidden'],
+    ['type-by-name', '{{ nothing }}', /TS2339[^]*nothing/, '#hidden'],
   ]) {
     const root = await copyFixture('library', `type-only-${name}`);
     // The files that the check has are the entry point and what it leads to, as \u2018ng generate library\u2019 had it.
     const tsconfig = path.join(root, 'tsconfig.lib.json');
     const {include, ...config} = JSON.parse(await fs.readFile(tsconfig, 'utf8'));
+    config.compilerOptions.paths = {...config.compilerOptions.paths, '#hidden': ['./src/hidden.ts']};
     await fs.writeFile(tsconfig, JSON.stringify({...config, files: ['src/public-api.ts']}));
     await fs.writeFile(path.join(root, 'src/hidden.ts'), `import {Component} from '@angular/core';\n@Component({selector: 'lib-hidden', template: '${template}'})\nexport class Hidden { label = 'one'; }\n`);
-    await fs.writeFile(path.join(root, 'src/between.ts'), `import type {Hidden} from './hidden';\nexport const labelOf = (value: unknown): string => (value as Hidden).label;\n`);
+    await fs.writeFile(path.join(root, 'src/between.ts'), `import type {Hidden} from '${from}';\nexport const labelOf = (value: unknown): string => (value as Hidden).label;\n`);
     await fs.appendFile(path.join(root, 'src/public-api.ts'), `\nexport {labelOf} from './between';\n`);
     await assert.rejects(build(root, {library: true}, {logger: recordingLogger().logger}), error, name);
   }

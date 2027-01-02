@@ -281,6 +281,7 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       declarations = await emitDeclarations({
         tsconfig,
         entries: library.entryPoints.map((entry) => vitePath(entry.entryFile)),
+        basePath: vitePath(library.basePath),
         paths: ownPaths,
         compiled,
         compile: async (file, code) => (await compile(this, file, code))?.code ?? null,
