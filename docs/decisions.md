@@ -2501,3 +2501,19 @@ A type check that misses an error is worth less than a slow one, and nobody can 
 **Checked.** Tests have two components share a template, in the normal and in the bundled dev mode, with a third one that the page knows of and hasn't loaded, and ask for the list after the analyzer has seen only one of them.
 
 **Revisit when** Angular's runtime can find a component's subclasses by itself.
+
+## 192. Let go of a stylesheet that a request waits for under another URL
+
+*2 January 2027. Adds to [decision 181](#181-answer-with-the-pages-last-stylesheets-and-check-them-afterwards).*
+
+**Decision.** While Vite's compile of a stylesheet is held back, the plugin looks every 50 ms at the requests that someone else is answering. It lets go of a stylesheet once one of them has its URL, and of all of them when requests are open and none has come or gone for a second. The stylesheets no longer depend on the app's `define`.
+
+**Why.** Decision 181 waits for a quiet server, and a server with an open request isn't quiet. DSpace's page asks for `/dspace-theme.css`, and a middleware in its Vite config gives that request the URL of a Sass file. The plugin held that file back while the page waited for it, so each waited for the other until the limit of 60 s: on a GitHub runner the page was complete 63 s after a restart instead of 7.5 ([run 53247447717](https://github.com/push-based/vite-plugin-ngp/actions/runs/53247447717)). Nothing in Vite says which request a `load` belongs to, but a middleware changes the URL on the request itself, where the plugin can see it. A plugin that calls `transformRequest` leaves no such trace, and for that there's the second.
+
+Bitwarden's config puts a random tag into `define`, and many apps put the time of the build there. [Decision 180](#180-start-from-what-other-plugins-made-of-a-module-last-time) counts `define` as part of the setup, so no start could use what the one before had kept. Vite writes no `define` into a stylesheet. What another plugin made of a module, and the routes of `@angular/ssr`, still depend on it.
+
+**Cost.** A timer for each stylesheet that's held back, and a page whose plugin asks Vite directly waits for a second.
+
+**Checked.** Three tests have a middleware that changes the URL at once, one that does so later, and one that calls `transformRequest`. Without the fix each of them waits for a minute.
+
+**Revisit when** decision 181 is.
