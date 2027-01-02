@@ -180,6 +180,18 @@ test('an inline template edit, and one to a partial of an inline style, update i
   }
 });
 
+test('a partial of an inline style that is reported in the middle of its write updates in place', async () => {
+  app.sent.length = 0;
+  const partial = await fs.open(path.join(app.root, 'src/_inline-partial.scss'), 'w');
+  await new Promise((resolve) => setTimeout(resolve, 70));
+  await partial.write('$color: rgb(5, 5, 5);\n');
+  await partial.close();
+  assert.ok(await until(() => app.updates().length > 0));
+  await settle();
+  assert.deepEqual([...new Set(app.updates())], ['src/inline.ts@Inline']);
+  assert.deepEqual(app.replaced(), []);
+});
+
 test('a component stylesheet is served scoped, and an edit to a partial changes it', async () => {
   // Vite may answer with its waiting page first.
   let name;
