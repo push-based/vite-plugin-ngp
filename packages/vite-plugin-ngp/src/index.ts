@@ -331,8 +331,8 @@ interface CompilerApi extends StylesPluginContext {
 interface Replacements {
   /** Replaced file to replacement. */
   byFile: Map<string, string>;
-  /** Replacement to replaced file. */
-  byReplacement: Map<string, string>;
+  /** Replacement to the files with its text: those it replaces, and itself, unless that's replaced too. */
+  byReplacement: Map<string, string[]>;
 }
 
 export type {I18nOptions} from './i18n.js';
@@ -811,6 +811,9 @@ function compilerPlugin(
     config.logger.info(report.info);
   }
 
+  /** Whether an edit to it changes nothing. */
+  const isReplaced = (file: string) => replacements.byFile.has(file) && !replacements.byReplacement.has(file);
+
   /** The compilers and the type-check read one. */
   function getTsconfig(): Tsconfig {
     return (tsconfigReader ??= new Tsconfig(resolveTsconfig(config.root, options.tsconfig, testing), config.command === 'serve' && !testing, config.command === 'serve' && !testing ? cache : null));
@@ -1064,7 +1067,7 @@ function compilerPlugin(
    * module, so for a template edit the plugin tells Vitest its component changed.
    */
   async function onTestEdit(server: ViteDevServer, file: string, isNewOrGone: boolean) {
-    if (!(TS_MODULE.test(file) || file.endsWith('.html')) || compilers.size === 0 || replacements.byFile.has(file)) {
+    if (!(TS_MODULE.test(file) || file.endsWith('.html')) || compilers.size === 0 || isReplaced(file)) {
       return;
     }
     // Read synchronously, so the update is queued before Vitest's debounced rerun transforms. An
@@ -1076,13 +1079,13 @@ function compilerPlugin(
     let owners: string[] | null = null;
     for (const [consumer, compiler] of compilers) {
       const ngp = await compiler;
-      const replacedFile = replacements.byReplacement.get(file);
-      if (replacedFile && content === null) {
+      const replacedFiles = replacements.byReplacement.get(file);
+      if (replacedFiles && content === null) {
         return;
       }
-      const stale = content === null ? await ngp.remove(file) : (await ngp.update(replacedFile ?? file, content, 'watcher')).stale;
-      if (replacedFile) {
-        stale.push(replacedFile);
+      const stale = content === null ? await ngp.remove(file) : (await updateAll(ngp, replacedFiles ?? [file], content)).stale;
+      if (replacedFiles) {
+        stale.push(...replacedFiles);
       }
       owners ??= file.endsWith('.html') ? await ngp.componentsForTemplate(file) : [];
       // Vitest takes a new file for a new spec or for nothing, though a module may have waited for it.
@@ -1355,16 +1358,17 @@ function compilerPlugin(
 
   /** Takes an edit Rolldown's engine or Vite's watcher reports into the analysis, in Vite's bundled dev mode. */
   async function analyzeEdit(file: string): Promise<void> {
-    if (!(TS_MODULE.test(file) || file.endsWith('.html')) || replacements.byFile.has(file)) {
+    if (!(TS_MODULE.test(file) || file.endsWith('.html')) || isReplaced(file)) {
       return;
     }
     checkTypesOf(file);
     const ngp = await getCompiler('client');
     const content = (await readWritten(file)) ?? null;
-    const target = replacements.byReplacement.get(file) ?? file;
+    const replaced = replacements.byReplacement.get(file);
+    const targets = replaced ?? [file];
     const {stale, previous} =
-      content !== null ? await ngp.update(target, content, 'watcher') : {stale: target === file ? await ngp.remove(file) : [], previous: undefined};
-    ngp.keep(stale.filter((f) => f !== target));
+      content !== null ? await updateAll(ngp, targets, content) : {stale: replaced ? [] : await ngp.remove(file), previous: undefined};
+    ngp.keep(stale.filter((f) => !targets.includes(f)));
     // Both may report an edit, and the engine's hook can have two to answer for.
     const before = analyzed.get(file);
     if (previous === content && stale.length === 0 && before?.content === content) {
@@ -1400,7 +1404,7 @@ function compilerPlugin(
       const {content, stale} = edit;
       const replaced = replacements.byReplacement.get(file);
       if (replaced) {
-        return including([...stale, replaced]);
+        return including([...stale, ...replaced]);
       }
       if (content === null) {
         tsEdits.get(file)?.settle(false);
@@ -1627,7 +1631,14 @@ function compilerPlugin(
           throw new Error(`The ${to} path in file replacements does not exist.`);
         }
         replacements.byFile.set(from, to);
-        replacements.byReplacement.set(to, from);
+        // ngp's analyzer keeps the content it's given by a path that it doesn't look a template up by.
+        if (process.platform === 'win32' && from.endsWith('.html')) {
+          config.logger.warn(`[vite-plugin-ngp] fileReplacements: Angular's compiler reads ${replace} itself on Windows, so its component keeps that template. Replace a script that the component has its template from.`);
+        }
+      }
+      for (const [from, to] of replacements.byFile) {
+        const others = replacements.byReplacement.get(to) ?? (replacements.byFile.has(to) ? [] : [to]);
+        replacements.byReplacement.set(to, [from, ...others]);
       }
       if (compilesAhead()) {
         // Rolldown applies a filter before it calls JavaScript. No edit can come in during the
@@ -2062,7 +2073,7 @@ function compilerPlugin(
       }
       // The analyzer holds the replacement's content for a replaced file, so an edit to the
       // replaced file changes nothing.
-      if (replacements.byFile.has(file)) {
+      if (isReplaced(file)) {
         return;
       }
       const ngp = await compiler;
@@ -2076,13 +2087,13 @@ function compilerPlugin(
 
       // An edit to a replacement is an edit to the file it replaces. The page reloads: the
       // analyzer only knows the replaced file's path, so there's no in-place update to make.
-      const replacedFile = replacements.byReplacement.get(file);
-      if (replacedFile) {
+      const replacedFiles = replacements.byReplacement.get(file);
+      if (replacedFiles) {
         if (content === null) {
           return;
         }
-        const {stale} = await ngp.update(replacedFile, content, 'watcher');
-        return invalidateAll(graph, modulesOf(graph, [...stale, replacedFile]), modules);
+        const {stale} = await updateAll(ngp, replacedFiles, content);
+        return invalidateAll(graph, modulesOf(graph, [...stale, ...replacedFiles]), modules);
       }
 
       if (content === null) {
@@ -2450,6 +2461,12 @@ function optimizerPlugin(api: CompilerApi): Plugin[] {
 function scanningStylesheets(graph: EnvironmentModuleGraph, file: string): EnvironmentModuleNode[] {
   const importers = [...(graph.getModulesByFile(file) ?? [])].flatMap((mod) => [...mod.importers]);
   return [...new Set(importers.filter((mod) => isCSSRequest(mod.url)))];
+}
+
+/** An edit of `files`, which is several for the replacement of several. Both answers are for all of them. */
+async function updateAll(ngp: NgpCompiler, files: string[], content: string | Promise<string>): Promise<{stale: string[]; previous: string | undefined}> {
+  const updates = await Promise.all(files.map((file) => ngp.update(file, content, 'watcher')));
+  return {stale: [...new Set(updates.flatMap(({stale}) => stale))], previous: updates[0]!.previous};
 }
 
 /**
