@@ -1,13 +1,15 @@
-import {mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {hostname} from 'node:os';
 import * as path from 'node:path';
 import {threadId} from 'node:worker_threads';
 
+const HELD = Symbol.for('vite-plugin-ngp:claimed-folders');
+
 /** How long it can take to write a lock file that's been created, in milliseconds. */
 const WRITING = 10_000;
 
-/** The lock files of this thread. */
-const held = new Set<string>();
+/** The lock files of this thread, for every copy of the plugin in it. */
+const held = ((globalThis as {[HELD]?: Set<string>})[HELD] ??= new Set<string>());
 let isListening = false;
 
 /** A folder that no one else writes in until it's released. */
@@ -22,14 +24,17 @@ export interface ClaimedFolder {
  * has a folder of its own, and the next run finds what the last one left there.
  *
  * A lock file says who has it. One that a process left behind when it was killed counts for nothing,
- * and neither does one from another machine, as a cache that a CI job restored has.
+ * and neither does one from another machine, as a cache that a CI job restored has. That of a worker
+ * thread that was terminated counts until its process ends: nothing tells a thread that it's gone.
  */
 export function claimFolder(folder: string): ClaimedFolder {
   for (let i = 1; ; i++) {
     const candidate = i === 1 ? folder : `${folder}-${i}`;
-    const lock = path.join(candidate, '.lock');
+    let lock: string;
     try {
       mkdirSync(candidate, {recursive: true});
+      // Two paths can lead to one folder.
+      lock = path.join(realpathSync.native(candidate), '.lock');
       if (!take(lock)) {
         continue;
       }
