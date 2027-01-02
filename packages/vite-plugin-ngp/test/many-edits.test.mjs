@@ -266,6 +266,75 @@ test('a module that another plugin alters keeps its text, though Vite read it ju
   assert.match((await page.compiler.transform(file, alter(MOVING['page0.ts']), readAt)).code, /altered/);
 });
 
+test('a module that another plugin alters keeps its text when it was asked for more than once', async (t) => {
+  const page = await start(t, MOVING);
+  const file = page.at('page0.ts');
+  const alter = (code) => `${code}export const altered = true;\n`;
+  // The second time the compiler has that text already.
+  await page.compiler.transform(file, alter(MOVING['page0.ts']), performance.now());
+  await page.compiler.transform(file, alter(MOVING['page0.ts']), performance.now());
+  const readAt = performance.now();
+  const newer = MOVING['page0.ts'].replace('<x-c0 />', '<x-c1 />');
+  page.write('page0.ts', newer);
+  await page.compiler.update(file, newer, 'watcher');
+  assert.match((await page.compiler.transform(file, alter(MOVING['page0.ts']), readAt)).code, /altered/);
+  // And after the edit, with what the plugin makes of the new text.
+  await page.compiler.transform(file, alter(newer), performance.now());
+  await page.compiler.transform(file, alter(newer), performance.now());
+  const again = performance.now();
+  page.write('page0.ts', MOVING['page0.ts']);
+  await page.compiler.update(file, MOVING['page0.ts'], 'watcher');
+  assert.match((await page.compiler.transform(file, alter(newer), again)).code, /altered/);
+});
+
+/** Other saves of `page0.ts`, longer than the first: what the analyzer says of one doesn't fit another. */
+const SAVES = ['<p>longer</p>', '<p>the longest of all</p>'].map((more) => `export const more = 1;\n${MOVING['page0.ts'].replace("template: '", `template: '${more}`)}`);
+
+/** How a file that nobody rewrites can come to the compiler with another text than the one it knows. */
+const UNTOLD = {
+  'a file that was saved before a page first asked for it': async (page) => {
+    // The analyzer may have read it before that save, so the compiler can't go by what's on disk.
+    page.write('late.ts', SAVES[0].replace('Page0', 'Late'));
+    await page.compiler.transform(page.at('late.ts'), SAVES[0].replace('Page0', 'Late'), performance.now());
+    return 'late.ts';
+  },
+  'a file that Vite read after a save, before the watcher told of it': async (page) => {
+    page.write('page0.ts', SAVES[0]);
+    await page.compiler.transform(page.at('page0.ts'), SAVES[0], performance.now());
+    await page.compiler.update(page.at('page0.ts'), SAVES[0], 'watcher');
+    return 'page0.ts';
+  },
+};
+
+for (const [name, load] of Object.entries(UNTOLD)) {
+  test(`${name} is compiled as the next edit left it when Vite read it just before`, async (t) => {
+    const page = await start(t, MOVING);
+    const name = await load(page);
+    const file = page.at(name);
+    const [older, newer] = SAVES.map((text) => text.replace('Page0', name === 'late.ts' ? 'Late' : 'Page0'));
+    const readAt = performance.now();
+    page.write(name, newer);
+    await page.compiler.update(file, newer, 'watcher');
+    const {code} = await page.compiler.transform(file, older, readAt);
+    assert.equal(code, (await page.compiler.transform(file, newer, performance.now())).code);
+  });
+}
+
+test('a module that another plugin alters no more is compiled as the next edit left it when Vite read it just before', async (t) => {
+  const page = await start(t, MOVING);
+  const file = page.at('page0.ts');
+  await page.compiler.transform(file, `${MOVING['page0.ts']}export const altered = true;\n`, performance.now());
+  // The plugin leaves this one as it is.
+  page.write('page0.ts', SAVES[0]);
+  await page.compiler.update(file, SAVES[0], 'watcher');
+  await page.compiler.transform(file, SAVES[0], performance.now());
+  const readAt = performance.now();
+  page.write('page0.ts', SAVES[1]);
+  await page.compiler.update(file, SAVES[1], 'watcher');
+  const {code} = await page.compiler.transform(file, SAVES[0], readAt);
+  assert.equal(code, (await page.compiler.transform(file, SAVES[1], performance.now())).code);
+});
+
 test('a compiler that was closed in the middle reports nothing', async (t) => {
   const page = await start(t, BEFORE);
   const {compiler} = page;

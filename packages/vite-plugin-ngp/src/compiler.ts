@@ -280,8 +280,8 @@ export class NgpCompiler {
   /** The modules the analyzer has as another plugin left them for the last server, until this one has them too. */
   private readonly guessed = new Set<string>();
   private onFoundStale: CompilerOptions['onFoundStale'];
-  /** Files that a transform brought with another text than the disk or the watcher had: another plugin's. */
-  private readonly altered = new Set<string>();
+  /** The text that a transform last brought of each file whose own is another: some plugin rewrites those. */
+  private readonly altered = new Map<string, string>();
   /** What's asked of it then fails. */
   isClosed = false;
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
@@ -1326,10 +1326,20 @@ export class NgpCompiler {
       this.known.set(file, content);
       const isGuess = this.guessed.delete(file);
       if (previous === content && (this.owing.size === 0 || !isLast)) {
+        // What the watcher told of, or the file has, and not what a plugin made of it before.
+        if (origin === 'transform' && this.altered.get(file) !== content) {
+          this.altered.delete(file);
+        }
         return {stale: origin === 'watcher' ? this.untoldOfRepeat(file) : [], previous};
       }
       if (origin === 'transform') {
-        this.altered.add(file);
+        // Not one that Vite read after a save the watcher hasn't told of yet, or that was saved before
+        // its first transform: that's the file's own text, and the analyzer only hasn't had it.
+        if (content === (await fs.readFile(file, 'utf8').catch(() => undefined))) {
+          this.altered.delete(file);
+        } else {
+          this.altered.set(file, content);
+        }
         if (!this.edited.has(file)) {
           this.rewritten.set(file, content);
         }
