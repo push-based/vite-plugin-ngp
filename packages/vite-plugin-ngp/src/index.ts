@@ -600,6 +600,8 @@ function compilerPlugin(
   const componentUpdates = new Map<string, ComponentUpdate>();
   /** Emits a component's decoded id, after `FETCHED`, when a page has fetched its update. */
   const fetches = new EventEmitter();
+  // Each edit waits for its own, and a `git switch` makes hundreds at once.
+  fetches.setMaxListeners(0);
   const typeCheck = options.typeCheck ?? !testing;
   const typeChecker = options.typeChecker ?? 'tsgo';
   if (typeChecker !== 'tsgo' && typeChecker !== 'tsrs') {
