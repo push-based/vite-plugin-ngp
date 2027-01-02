@@ -36,10 +36,16 @@ export class PluginEdits {
 
   /** Whether one of the edits so far has an effect on `file`, or may have. */
   async affect(file: string): Promise<boolean> {
+    const affected = await this.affected();
+    return affected === null || affected.has(file);
+  }
+
+  /** Every file that one of the edits so far has an effect on. Null when it can't be told. */
+  async affected(): Promise<ReadonlySet<string> | null> {
     while (this.following) {
       await this.following;
     }
-    return this.outdated === null || this.outdated.has(file);
+    return this.outdated;
   }
 
   private async follow(): Promise<void> {
