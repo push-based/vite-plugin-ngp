@@ -14,6 +14,8 @@ import {AheadProgram, BuildCompiler} from '../dist/build-ahead.js';
 import {CompilePool} from '../dist/compile-pool.js';
 import {NgpCompiler} from '../dist/compiler.js';
 import {ngp} from '../dist/index.js';
+import {nativeBindingPath} from '../dist/ngp-api.js';
+import {openSharedAnalyzer} from '../dist/shared-analyzer.js';
 import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
 
 const skip = availableParallelism() < 4 && 'needs four cores';
@@ -261,6 +263,17 @@ test('a build whose compile threads stop does the same without them', {skip, tim
   const app = path.join(root, 'src/app.ts');
   await fs.writeFile(app, (await fs.readFile(app, 'utf8')).replace('{{ status }}', '{{ missing }}'));
   await assert.rejects(build(root, {cache: false}, {logger: recordingLogger().logger}), /Property 'missing' does not exist on type 'App'/);
+});
+
+test('a build whose replacement cannot be read lets go of the analysis', {skip}, async (t) => {
+  const root = await copyFixture('ng-build-app', 'ahead-unread');
+  const engine = nativeBindingPath(toolchain);
+  // They're numbered.
+  const before = openSharedAnalyzer(engine, {tsconfigPath: path.join(root, 'tsconfig.json'), optimize: true, enableHmr: false});
+  t.after(() => before.close());
+  // A folder is there, and can't be read as a file.
+  await assert.rejects(build(root, {cache: false, typeCheck: false, fileReplacements: [{replace: 'src/main.ts', with: 'src'}]}), /EISDIR/);
+  assert.throws(() => openSharedAnalyzer(engine, before.id + 1), /the analyzer is closed/);
 });
 
 test('a type error in a template fails the build, and nothing is written', {skip}, async () => {

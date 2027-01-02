@@ -52,8 +52,14 @@ export class CompilePool implements ProgramCompiler {
   static async open(options: CompilerOptions, cache: WorkerData['cache'], size: number): Promise<CompilePool> {
     const {config, cache: _, preprocessInlineStyle, onFoundStale: _g, ...rest} = options;
     const analyzer = openSharedAnalyzer(nativeBindingPath(options.toolchainDir), {tsconfigPath: options.analyzerTsconfig, optimize: true, enableHmr: false});
-    for (const [file, replacement] of options.fileReplacements ?? []) {
-      await analyzer.updateFileContent([{filePath: file, content: await fs.readFile(replacement, 'utf8')}]);
+    try {
+      for (const [file, replacement] of options.fileReplacements ?? []) {
+        await analyzer.updateFileContent([{filePath: file, content: await fs.readFile(replacement, 'utf8')}]);
+      }
+    } catch (error) {
+      // The engine keeps it, and the program with it, until it's closed.
+      await analyzer.close();
+      throw error;
     }
     const data: WorkerData = {analyzer: analyzer.id, options: rest, cache, styles: Boolean(preprocessInlineStyle)};
     const pool = new CompilePool(analyzer, data, options, size, config!.options());
