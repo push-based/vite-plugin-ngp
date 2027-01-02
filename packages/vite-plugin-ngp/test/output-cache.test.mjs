@@ -20,16 +20,21 @@ const compilesOnThreads = availableParallelism() >= 4;
 /** A statement Rolldown keeps, so a cached module that carries it shows in the bundle. */
 const MARKER = '\nglobalThis.__ngpCacheMarker = "from-cache";\n';
 
-test('stableJson drops the analyzer ids and spans', () => {
+test('stableJson drops the analyzer ids and where a span is', () => {
   const value = {
     fileId: 3,
     classes: [{symbolId: 9, className: 'App', span: {start: 1, end: 2}, nameSpan: {start: 1, end: 4}, removalSpans: [], selector: 'app-root'}],
     filePath: '/work/app/src/app.ts',
   };
-  assert.equal(stableJson(value), '{"classes":[{"className":"App","selector":"app-root"}],"filePath":"/work/app/src/app.ts"}');
+  assert.equal(stableJson(value), '{"classes":[{"className":"App","span":0,"nameSpan":0,"removalSpans":"[]","selector":"app-root"}],"filePath":"/work/app/src/app.ts"}');
   // The same analysis from another run, with other ids and the class moved down a line.
   const again = {...value, fileId: 7, classes: [{...value.classes[0], symbolId: 2, span: {start: 20, end: 21}}]};
   assert.equal(stableJson(again), stableJson(value));
+  // Which of an NgModule's imports its injector gets follows from the files it imports.
+  const injector = (...indexes) => stableJson({injectorImports: [], injectorImportRawSpans: indexes.map((index) => ({index, span: {start: 1, end: 4}}))});
+  assert.notEqual(injector(0), injector());
+  assert.notEqual(stableJson({importsSpan: {start: 1, end: 2}}), stableJson({importsSpan: null}));
+  assert.equal(stableJson({importsSpan: undefined}), stableJson({importsSpan: null}));
   // Only a form control's methods mean something to who uses the class.
   const methods = (...publicMethods) => stableJson({className: 'App', publicMethods});
   assert.equal(methods('open', 'writeValue'), methods('writeValue', 'close'));
@@ -92,6 +97,27 @@ test('builds read the cache, and miss when a template, a used input or the code 
   await fs.writeFile(banner, bannerSource.replace("import {Component} from '@angular/core';", "import {Component, Input} from '@angular/core';").replace('export class Banner {}', 'export class Banner {\n  @Input() tone = \'\';\n}'));
   await build(root, {});
   assert.doesNotMatch(await bundle(), /__ngpCacheMarker/, 'App was compiled again');
+});
+
+test('an NgModule is compiled again when a component it imports starts or stops importing one', async () => {
+  const root = await copyFixture('ng-build-app', 'cache-injector');
+  const write = (file, content) => fs.writeFile(path.join(root, 'src', file), content);
+  const solo = (imports) => `import {Component} from '@angular/core';\nimport {Other} from './other.module';\n@Component({selector: 'x-solo', imports: [${imports}], template: 'solo'})\nexport class Solo { other = Other; }\n`;
+  await write('other.module.ts', `import {NgModule} from '@angular/core';\n@NgModule({providers: [{provide: 'token', useValue: 1}]})\nexport class Other {}\n`);
+  await write('m.module.ts', `import {NgModule} from '@angular/core';\nimport {Solo} from './solo';\n@NgModule({imports: [Solo]})\nexport class M {}\n`);
+  await write('solo.ts', solo(''));
+  await fs.appendFile(path.join(root, 'src/main.ts'), `\nimport {M} from './m.module';\nconsole.log(M);\n`);
+  const injector = async (options) => {
+    await build(root, options, {config: {build: {minify: false}}});
+    const code = (await readOutput(path.join(root, 'dist'))).map((file) => file.content).join('\n');
+    return /ɵinj = [^;]*;/.exec(code.slice(code.indexOf('var M = class')))[0].replace(/\s+/g, ' ');
+  };
+  for (const imports of ['', 'Other', '']) {
+    await write('solo.ts', solo(imports));
+    const kept = await injector({});
+    assert.equal(kept, await injector({cache: false}));
+    assert.equal(kept.includes('Solo'), imports !== '');
+  }
 });
 
 test('a module read from the cache is still type-checked, with the block that was cached with it', {skip: compilesOnThreads ? false : 'the block is cached only where a build compiles on threads'}, async () => {
