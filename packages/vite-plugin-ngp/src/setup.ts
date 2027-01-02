@@ -14,7 +14,7 @@ export function setupOf(config: ResolvedConfig, hasDefines = true): string {
   return JSON.stringify(
     [
       config.plugins.map(({name}) => name),
-      [...files].map((file) => statSync(file, {throwIfNoEntry: false})?.mtimeMs),
+      [...files].map((file) => statSync(file, {throwIfNoEntry: false})).map((stat) => stat && [stat.mtimeMs, stat.size]),
       [mode, root, base, env, server.origin],
       hasDefines && [define, Object.entries(environments).map(([name, {define}]) => [name, define])],
       config.css.preprocessorOptions,
