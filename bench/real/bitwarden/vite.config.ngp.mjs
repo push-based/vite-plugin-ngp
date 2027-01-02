@@ -39,8 +39,8 @@ import {ngp} from '@push-based/vite-plugin-ngp';
 //   dev server, which runs with `hot: false`.
 // - `typeChecker: 'tsgo'`, where the bench's other apps check with tsrs. tsrs
 //   0.16.0-ts7.1.0-dev.20260929 reports TS7022 on `groupComponent` in
-//   libs/components/src/toggle-group/toggle.component.ts, which fails the build. tsgo
-//   passes the same commit with the same plugin code.
+//   libs/components/src/toggle-group/toggle.component.ts, which failed the build, where tsgo
+//   7.0.2 passed it. tsgo 7.1.2 reports it too, and the patch now declares the field's type.
 
 // The repository root, whatever the working directory: Vite keeps import.meta.url pointing here.
 const here = path.dirname(fileURLToPath(import.meta.url));
