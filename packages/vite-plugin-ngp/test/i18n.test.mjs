@@ -299,6 +299,22 @@ test('a chunk has another name when a locale takes its files in another order, o
   await fs.rm(root, {recursive: true});
 });
 
+test('a chunk has another name when another locale is in it', async () => {
+  const root = await fs.mkdtemp(path.join(import.meta.dirname, '.tmp/i18n-'));
+  await fs.writeFile(path.join(root, 'index.html'), '<html><head></head><body><script type="module" src="/main.ts"></script></body></html>');
+  await fs.writeFile(path.join(root, 'main.ts'), 'console.log($localize.locale);');
+  const names = new Set();
+  for (const code of ['en-US', 'de', 'fr']) {
+    const plugins = [i18nPlugin({sourceLocale: {code, subPath: ''}}, () => [path.join(root, 'main.ts')])];
+    const {output} = await build({root, configFile: false, logLevel: 'silent', build: {write: false}, plugins});
+    const {fileName, source} = output.find(({fileName}) => fileName.endsWith('.js'));
+    assert.match(String(source), new RegExp(`["'\`]${code}["'\`]`));
+    names.add(fileName);
+  }
+  assert.equal(names.size, 3, [...names].join());
+  await fs.rm(root, {recursive: true});
+});
+
 test('vite preview finds the locale of a page, also one at the root or several folders down', async () => {
   const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-i18n-'));
   await fs.mkdir(path.join(outDir, 'de/assets'), {recursive: true});
