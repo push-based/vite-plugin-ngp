@@ -11,6 +11,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {NgpCompiler} from '../dist/compiler.js';
 import {writeEntryTsconfig} from '../dist/entry-tsconfig.js';
+import {TypeChecker} from '../dist/type-check.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const playground = path.join(repo, 'playground');
@@ -30,6 +31,20 @@ async function compileAll(analyzerTsconfig, files) {
   }
   return out;
 }
+
+test('a cache folder that cannot be written is named, with what to do about it', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const tsconfig = path.join(dir, 'tsconfig.json');
+  await fs.writeFile(tsconfig, '{"files": []}');
+  const outDir = path.join(dir, 'cache');
+  await fs.writeFile(outDir, 'a file, where the folder should be');
+  const isExplained = (error) => error.message.includes(`Can't write to ${outDir} (`) && /Set Vite's `cacheDir`/.test(error.message);
+  await assert.rejects(writeEntryTsconfig({tsconfig, entries: [path.join(dir, 'main.ts')], outDir}), isExplained);
+  const checker = new TypeChecker({tsconfig, outDir, cwd: dir});
+  await assert.rejects(checker.check(new Map()), isExplained);
+  checker.close();
+});
 
 test('entry-only tsconfig compiles every playground module identically', async () => {
   const files = (await fs.readdir(path.join(playground, 'src'), {recursive: true}))
