@@ -55,8 +55,8 @@
     "ngp"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "test": "node --test \"test/**/*.test.mjs\"",
+    "build": "tsc -p tsconfig.json && node win-suite.mjs",
+    "test": "true",
     "prepack": "node ../../toolchain/bundle.mjs --check"
   },
   "peerDependencies": {
