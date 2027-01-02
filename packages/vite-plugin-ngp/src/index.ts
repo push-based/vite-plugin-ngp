@@ -1340,6 +1340,7 @@ function compilerPlugin(
     const target = replacements.byReplacement.get(file) ?? file;
     const {stale, previous} =
       content !== null ? await ngp.update(target, content, 'watcher') : {stale: target === file ? await ngp.remove(file) : [], previous: undefined};
+    ngp.keep(stale.filter((f) => f !== target));
     // Both may report an edit, and the engine's hook can have two to answer for.
     const before = analyzed.get(file);
     if (previous === content && stale.length === 0 && before?.content === content) {
@@ -1360,7 +1361,10 @@ function compilerPlugin(
     const timestamp = Date.now();
     const without = (owners: string[]) => modules.filter((id) => !owners.includes(cleanId(id)));
     // The engine fails on a module it doesn't know.
-    const including = (files: string[]) => [...new Set([...modules, ...files.filter((f) => context.getModuleInfo(f))])];
+    const including = (files: string[]) => {
+      ngp.told(files);
+      return [...new Set([...modules, ...files.filter((f) => context.getModuleInfo(f))])];
+    };
     const codeOf: CodeOf = (tsFile) => [context.getModuleInfo(tsFile)?.code ?? ''];
     const edit = analyzed.get(file);
     if (!edit) {
@@ -1380,12 +1384,16 @@ function compilerPlugin(
         return including([...stale, ...(context.getModuleInfo(file)?.importers ?? [])]);
       }
       if (TS_MODULE.test(file)) {
-        return (await updateClass(environment, ngp, file, edit)) ? without([file]) : including(await ngp.affected(file, stale));
+        if (await updateClass(environment, ngp, file, edit)) {
+          return without([file]);
+        }
+        return including(await ngp.affected(file, stale));
       }
       const owners = await loadedOwners(ngp, file);
       if (owners.length === 0) {
         return including(stale);
       }
+      ngp.told(owners);
       // The engine calls its hooks one after another, and the template has to know what comes of the class.
       for (const owner of owners) {
         const classEdit = analyzed.get(owner);
@@ -2036,6 +2044,7 @@ function compilerPlugin(
       if (content === null) {
         tsEdits.get(file)?.settle(false);
         const stale = await ngp.remove(file);
+        ngp.told(stale);
         forgetUpdates(ngp, file);
         // Every importer has to resolve its imports again, and fail now if it still imports the
         // file, whether or not the analyzer knew about the import.
@@ -2045,8 +2054,10 @@ function compilerPlugin(
 
       spans?.lap('read');
       const {stale, previous} = await ngp.update(file, content, 'watcher');
+      ngp.keep(stale.filter((f) => f !== file));
       spans?.lap('analyze');
       const owners = file.endsWith('.html') ? await loadedOwners(ngp, file) : [];
+      ngp.told(owners);
       spans?.lap('owner');
       // The watcher reported a write this compiler already has. The report that brought it
       // handled it.
@@ -2079,6 +2090,7 @@ function compilerPlugin(
           // report: the page has the file itself as it is now, and what depends on it as it was.
           const affected = stale.length > 0 ? await ngp.affected(file, stale) : [];
           const changed = invalidateAll(graph, modulesOf(graph, affected), []) ?? [];
+          ngp.told(affected);
           reloadOnceServed(this.environment, changed, file, content);
           return changed;
         }
@@ -2099,6 +2111,7 @@ function compilerPlugin(
 
       const affected = TS_MODULE.test(file) && !repeat ? await ngp.affected(file, stale) : stale;
       const changed = invalidateAll(graph, modulesOf(graph, [...affected, ...owners]), modules);
+      ngp.told(affected);
       if (hmr && this.environment.name === 'client') {
         reloadOnceServed(this.environment, changed ?? modules, file, content);
       }
