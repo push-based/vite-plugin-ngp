@@ -276,6 +276,23 @@ test('a build whose replacement cannot be read lets go of the analysis', {skip},
   assert.throws(() => openSharedAnalyzer(engine, before.id + 1), /the analyzer is closed/);
 });
 
+test('a build that may not start a thread does without, and lets go of the analysis', {skip}, async (t) => {
+  const root = await copyFixture('ng-build-app', 'ahead-no-threads');
+  await build(root, {cache: false});
+  const expected = await output(root);
+  const engine = nativeBindingPath(toolchain);
+  const before = openSharedAnalyzer(engine, {tsconfigPath: path.join(root, 'tsconfig.json'), optimize: true, enableHmr: false});
+  t.after(() => before.close());
+  // As `new Worker` does under `node --permission`.
+  const start = t.mock.method(CompilePool.prototype, 'start', () => {
+    throw new Error('Access to this API has been restricted');
+  });
+  await build(root, {cache: false});
+  assert.equal(start.mock.callCount(), 1);
+  assert.deepEqual(await output(root), expected);
+  assert.throws(() => openSharedAnalyzer(engine, before.id + 1), /the analyzer is closed/);
+});
+
 test('a type error in a template fails the build, and nothing is written', {skip}, async () => {
   const root = await copyFixture('ng-build-app', 'build-ahead-type-error');
   const app = path.join(root, 'src/app.ts');
