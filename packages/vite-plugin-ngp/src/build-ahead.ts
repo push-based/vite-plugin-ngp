@@ -459,16 +459,29 @@ export class BuildCompiler {
     const checked = this.program.checked;
     if (checked && this.own) {
       const compiler = await this.own;
-      const blocks = await compiler.typeCheckBlocks(this.changed);
-      for (const file of this.changed) {
-        if (blocks.get(file) !== (await this.program.block(file))) {
-          // Two at once would take the memory of both.
-          await checked.catch(() => {});
-          return again(compiler, this.program.files());
-        }
+      if (await this.hasOtherBlocks(compiler)) {
+        // Two at once would take the memory of both.
+        await checked.catch(() => {});
+        return again(compiler, this.program.files());
       }
     }
     return checked;
+  }
+
+  private async hasOtherBlocks(compiler: NgpCompiler): Promise<boolean> {
+    // With those that Vite had asked for before the change came.
+    const affected = await this.edits.affected();
+    if (!affected) {
+      return true;
+    }
+    const files = new Set([...this.changed, ...affected].filter((file) => MODULE.test(file) && !file.includes('/node_modules/')));
+    const blocks = await compiler.typeCheckBlocks(files);
+    for (const file of files) {
+      if (blocks.get(file) !== (await this.program.block(file))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   async close(): Promise<void> {
