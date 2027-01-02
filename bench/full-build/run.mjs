@@ -45,6 +45,9 @@ if (!Number(args.builds)) {
   const {timeRebuilds} = await import('./rebuilds.mjs');
   const [root, offset] = [path.resolve(args.next), Number(args.offset)];
   const {timeRestarts} = await import('./restarts.mjs');
+  const plugin = path.join(fs.realpathSync(path.join(root, 'node_modules/@push-based/vite-plugin-ngp')));
+  const clocks = (await import('node:child_process')).spawnSync(process.execPath, [path.join(import.meta.dirname, 'clock.mjs'), path.join(plugin, 'dist'), path.join(plugin, 'ngp')], {encoding: 'utf8'});
+  console.log(clocks.stdout, clocks.stderr);
   const all = {};
   const save = () => fs.writeFileSync(args.out, JSON.stringify(all, null, 2));
   await timeRestarts({root, offset, save: (restarts) => save(Object.assign(all, {restarts}))});

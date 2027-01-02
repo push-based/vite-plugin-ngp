@@ -461,8 +461,10 @@ fn to_buffer(hashes: Vec<u128>) -> Buffer {
     hashes.into_iter().flat_map(u128::to_le_bytes).collect::<Vec<_>>().into()
 }
 
+/// A microsecond early. A number of milliseconds is rounded, and a file with that very stamp mustn't
+/// count as older.
 fn since_1970(milliseconds: f64) -> SystemTime {
-    UNIX_EPOCH + Duration::from_secs_f64(milliseconds.max(0.0) / 1000.0)
+    UNIX_EPOCH + Duration::from_secs_f64(milliseconds.max(0.0) / 1000.0).saturating_sub(Duration::from_micros(1))
 }
 
 /// A promise for what `work` returns on a thread of its own. Rejects when that panics.

@@ -1,5 +1,6 @@
 import {mkdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import * as path from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
 
 let count = 0;
 
@@ -20,4 +21,21 @@ export function diskNow(folder: string): number {
   } finally {
     rmSync(file, {force: true});
   }
+}
+
+/**
+ * `diskNow`, but later than the stamp of every file that's already written. Most disks count in steps
+ * of a few milliseconds, so by `diskNow` a file that was just written can count as written after it.
+ */
+export async function diskNext(folder: string): Promise<number> {
+  const now = diskNow(folder);
+  for (let tries = 0; tries < 50; tries++) {
+    await sleep(1);
+    const next = diskNow(folder);
+    if (next > now + 0.01) {
+      return next;
+    }
+  }
+  // Steps of a second or two, as on a USB stick. Files can then be checked once more than they have to.
+  return now;
 }

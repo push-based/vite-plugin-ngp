@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import {diskNow} from './disk-clock.js';
+import {diskNext} from './disk-clock.js';
 import {nthHash, type FileReader} from './program-files.js';
 import {CheckedFiles, isSomethingMissing, MOST_EDITED, readKept, realCase, writeKept, type KeptCheck} from './type-check-edits.js';
 import {diagnosticsOf, fileKey, type CheckedDiagnostic, type TypeChecker, type TypeCheckResult} from './type-check.js';
@@ -42,7 +42,7 @@ export class BuildCheck {
     if (found || this.isAborted) {
       return found ?? [];
     }
-    const since = diskNow(path.dirname(buildInfo));
+    const since = await diskNext(path.dirname(buildInfo));
     const checked = await this.checker.checkAllWritten(blocks);
     if (checked.isComplete && !this.isAborted) {
       this.saved = this.save({identity, found: checked.found}, kept?.info ?? null, since).catch(() => {});

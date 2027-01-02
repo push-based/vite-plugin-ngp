@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import {diskNow} from './disk-clock.js';
+import {diskNext} from './disk-clock.js';
 import {NO_HASH, nthHash, type FileReader, type SeenFiles} from './program-files.js';
 import type {TsconfigContents} from './tsconfig.js';
 import {vitePath} from './windows-paths.js';
@@ -87,7 +87,7 @@ export class EditChecks {
     const tsconfig = await this.options.tsconfig();
     const blocks = await this.options.blocks();
     await checker.write(blocks);
-    const since = diskNow(path.dirname(buildInfo));
+    const since = await diskNext(path.dirname(buildInfo));
     const checked = await checker.checkAll(blocks);
     const info = checked.isComplete ? CheckedFiles.read(buildInfo) : null;
     let whole: Whole | null = null;
@@ -373,7 +373,7 @@ export class CheckedFiles {
    * that aren't the same. One with another stamp can have the same text, in another checkout.
    */
   async changedOnDisk(reader: FileReader): Promise<string[]> {
-    const since = diskNow(this.folder);
+    const since = await diskNext(this.folder);
     const touched = await this.seen!.changed();
     if (touched.length > 0) {
       this.seen = await reader.seeFiles(this.notOwn(), since);
