@@ -8,6 +8,7 @@ import type {Connect, Logger, Plugin, ResolvedConfig} from 'vite';
 import {contentHash} from './kept-program.js';
 import {LastUsedEntries, packageVersion, type OutputCache} from './output-cache.js';
 import type {TranslationWorkerData} from './translation-worker.js';
+import {readWritten} from './read-written.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {vitePath} from './windows-paths.js';
 
@@ -125,12 +126,20 @@ export function i18nPlugin(
   /** And none that the last build had as well. By environment. */
   const keptScans = new Map<string, LastUsedEntries>();
   const reported = new Set<string>();
+  /** Angular's data for each locale, in a build. */
+  const localeData = new Map<string, string>();
 
   function loadLocale(locale: Locale): Promise<Translations> {
     let loaded = translations.get(locale.code);
     loaded ??= loadTranslationFiles(locale, config.logger, parsedAhead, getCache(), hashed);
     translations.set(locale.code, loaded);
     return loaded;
+  }
+
+  function dataOf(code: string): string {
+    const data = localeData.get(code) ?? readLocaleData(code, config.root, config.logger);
+    localeData.set(code, data);
+    return data;
   }
 
   function scan(code: string, environment: string): Promise<LocalizeSites> {
@@ -272,11 +281,12 @@ export function i18nPlugin(
 
     // Editing a translation file reloads the page with the new text. On the server every module runs
     // again: one that has a text in a constant imports nothing that says so.
-    hotUpdate({file}) {
+    async hotUpdate({file}) {
       const locale = devLocaleOf(options, locales);
       if (!locale.files.includes(file)) {
         return;
       }
+      await readWritten(file);
       const prelude = this.environment.moduleGraph.getModuleById(RESOLVED_PRELUDE_ID);
       if (prelude) {
         this.environment.moduleGraph.invalidateModule(prelude);
@@ -300,8 +310,11 @@ export function i18nPlugin(
           return [file, {contents, hash: contentHash(contents)}];
         }),
       );
-      // A locale's later file replaces what an earlier one has, so their order counts too.
-      return JSON.stringify(locales.map(({files}) => files.map((file) => hashed!.get(file)!.hash)));
+      // A locale's later file replaces what an earlier one has, so their order counts too. A chunk
+      // can also have the locale's code and its data in it.
+      return JSON.stringify(
+        locales.map(({code, files}) => [code, contentHash(dataOf(code)), ...files.map((file) => hashed!.get(file)!.hash)]),
+      );
     },
 
     async closeBundle() {
@@ -328,7 +341,7 @@ export function i18nPlugin(
         const publicFiles = this.environment.config.consumer === 'client' ? listFiles(config.publicDir) : [];
         for (const locale of locales) {
           const translations = await loadLocale(locale);
-          const localeData = readLocaleData(locale.code, config.root, config.logger);
+          const localeData = dataOf(locale.code);
           const emit = (fileName: string, source: string | Uint8Array) =>
             this.emitFile({type: 'asset', fileName: path.posix.join(locale.subPath, fileName), source});
           for (const file of files) {
