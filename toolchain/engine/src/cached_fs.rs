@@ -60,6 +60,11 @@ impl Folder {
     /// any Unicode form, so that's only sure where every name is plain and none is like it.
     fn lacks(&self, name: &OsStr) -> bool {
         let name = name.as_encoded_bytes();
+        // Windows has a second, short name for many, such as `RUNNER~1`, and ignores dots and spaces at the
+        // end of one.
+        if cfg!(windows) && (name.contains(&b'~') || name.ends_with(b".") || name.ends_with(b" ")) {
+            return false;
+        }
         let differs = |entry: &[u8]| entry.is_ascii() && !entry.eq_ignore_ascii_case(name);
         name.is_ascii()
             && match &self.names {
@@ -174,8 +179,8 @@ impl CachedFs {
             Ok(Folder { real: self.real_folder(path)?, stamp, names: Names::Listed(entries), asked })
         };
         let folder = list().ok().map(Arc::new);
-        self.folders.write().unwrap().insert(path.into(), folder.clone());
-        folder
+        // Another thread may have listed it since. That one has noted names already.
+        self.folders.write().unwrap().entry(path.into()).or_insert(folder).clone()
     }
 
     /// A folder's real path: its name in its parent's, unless it's a link. A system call finds the

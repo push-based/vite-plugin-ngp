@@ -11,6 +11,7 @@ import {Worker} from 'node:worker_threads';
 import type {FromWorker, ToWorker, WorkerData} from './compile-worker.js';
 import type {ApartModule, InlineStylePreprocessor} from './compiler.js';
 import type {Linked} from './linker.js';
+import {sendable} from './thread-errors.js';
 import type {TsconfigContents} from './tsconfig.js';
 
 /**
@@ -121,7 +122,7 @@ export class StartThreads {
         worker.postMessage(
           await this.preprocessInlineStyle!(style).then(
             (result): ToWorker => ({type: 'style', id, result}),
-            (error): ToWorker => ({type: 'style', id, result: null, error}),
+            (error): ToWorker => ({type: 'style', id, result: null, error: sendable(error)}),
           ),
         );
       } else {

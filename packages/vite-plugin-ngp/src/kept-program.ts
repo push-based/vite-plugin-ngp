@@ -14,7 +14,9 @@
 
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
-import type {CompiledModule, ComponentStyle, InlineStylePreprocessor, TransformResult} from './compiler.js';
+import * as path from 'node:path';
+import type {CheckedFile, CompiledModule, ComponentStyle, InlineStylePreprocessor, TransformResult} from './compiler.js';
+import {diskNow} from './disk-clock.js';
 import type {OutputCache} from './output-cache.js';
 import {NO_HASH, nthHash, readProgram, type ReadingProgram} from './program-files.js';
 
@@ -91,6 +93,8 @@ export interface BuiltProgram {
   compiled: Iterable<[file: string, module: CompiledModule | null]>;
   /** The files the compiler leaves as they are. */
   unchanged: Iterable<string>;
+  /** The files that were type-checked and not compiled. */
+  onlyChecked: Iterable<CheckedFile>;
   /** The type-check blocks on disk. */
   blocks: Iterable<string>;
 }
@@ -101,7 +105,7 @@ type Closures = Map<string, {closure: string; reached: boolean}>;
 export class KeptProgram {
   private readonly key: string;
   private readonly engine: Engine;
-  private readonly started = Date.now();
+  private readonly started: number;
   /** Those that come out as they did last time. */
   private readonly modules = new Map<string, KeptModule>();
   private closures: Promise<Closures | null> | null = null;
@@ -117,6 +121,7 @@ export class KeptProgram {
   private broken = false;
 
   constructor(private readonly options: KeptProgramOptions) {
+    this.started = diskNow(path.dirname(options.record));
     this.key = options.cache.key(['program', options.tsconfig]);
     this.engine = createRequire(import.meta.url)(options.binding) as Engine;
   }
@@ -218,6 +223,7 @@ export class KeptProgram {
       return;
     }
     const [compiled, unchanged, blocks] = [new Map(built.compiled), new Set(built.unchanged), new Set(built.blocks)];
+    const onlyChecked = new Map([...built.onlyChecked].map(({file, templates}) => [file, templates]));
     const added: Omit<KeptModule, 'block' | 'resources'>[] = [];
     for (const [file, {closure, reached}] of closures) {
       const module = compiled.get(file);
@@ -230,7 +236,7 @@ export class KeptProgram {
       return;
     }
     const hasBlock = ({file}: {file: string}) => blocks.has(blockPath(file));
-    const resourcesOf = ({file}: {file: string}) => compiled.get(file)?.resources ?? [];
+    const resourcesOf = ({file}: {file: string}) => compiled.get(file)?.resources ?? onlyChecked.get(file) ?? [];
     const [resourceHashes, blockHashes, changed] = await Promise.all([
       this.hash(added.flatMap(resourcesOf), this.started),
       this.hash(added.filter(hasBlock).map(({file}) => blockPath(file)), null),
@@ -247,7 +253,6 @@ export class KeptProgram {
         resources: resourcesOf(module).map((resource): [string, string] => [resource, resourceHashes.get(resource)!]),
       })),
     ];
-    await cache.settled();
     await cache.put(this.key, {identity: await this.options.identity(), modules} satisfies Manifest);
     if (this.broken) {
       await cache.remove(this.key);

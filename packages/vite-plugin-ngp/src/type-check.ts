@@ -1,11 +1,11 @@
-import * as os from 'node:os';
-import {spawn, type ChildProcess} from 'node:child_process';
+import type {ChildProcess} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
-import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
 import type {ViteDevServer} from 'vite';
+import {CheckerProcess} from './checker-process.js';
 import {
   codeFrame,
   formatDiagnostic,
@@ -15,9 +15,10 @@ import {
   parseTscOutput,
   type Diagnostic,
 } from './type-check-diagnostics.js';
-import {blockPathIn, withAbsoluteImports} from './type-check-blocks.js';
+import type {Selection} from './entry-tsconfig.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {Tsconfig} from './tsconfig.js';
+import {vitePath} from './windows-paths.js';
 
 /** Which TypeScript 7 runs the check: Microsoft's Go port, or Oxc's Rust port. */
 export type TypeCheckerKind = 'tsgo' | 'tsrs';
@@ -33,8 +34,6 @@ export interface TypeCheckerOptions {
   cwd: string;
   /** `tsgo`, which the plugin installs, or `tsrs`, which the app installs. Defaults to `tsgo`. */
   checker?: TypeCheckerKind;
-  /** Whether this is a build that checks once and exits. */
-  oneShot?: boolean;
 }
 
 export interface CheckedDiagnostic extends Diagnostic {
@@ -45,6 +44,14 @@ export interface CheckedDiagnostic extends Diagnostic {
 export interface TypeCheckResult {
   diagnostics: CheckedDiagnostic[];
   durationMs: number;
+}
+
+/** What one run of the checker found. */
+export interface Checked {
+  /** By `fileKey` of the file the checker named, and under '' what it named none for. */
+  found: Map<string, CheckedDiagnostic[]>;
+  /** Whether it got to the types. It doesn't when a file can't be parsed, or for a mistake in the tsconfig. */
+  isComplete: boolean;
 }
 
 /** The type-check blocks on disk for one check. */
@@ -58,32 +65,34 @@ interface WrittenBlocks {
  * Type-checks the app the way ngc would: TypeScript 7 (`tsgo`, or `tsrs` when asked) checks the
  * app's own sources together with ngp's type-check blocks, in a child process.
  *
- * The blocks are written under `outDir`, and import the app's sources by absolute path
- * (type-check-blocks.ts). TypeScript reports errors in those sources at their real positions. Errors
- * inside a block are mapped to the template.
+ * The blocks are written under `outDir`, at each component's absolute path, and the check's
+ * tsconfig lists them in `rootDirs` next to the filesystem root. Their relative imports, like
+ * `import * as i0 from './app'`, then resolve to the app's sources, and TypeScript reports errors
+ * in those sources at their real positions. Errors inside a block are mapped to the template.
  */
 export class TypeChecker {
   private readonly checker: TypeCheckerKind;
   private readonly tcbDir: string;
-  private readonly configFile: string;
   /** The checker's command line before its flags: tsgo's native binary, or Node and tsrs's launcher. */
   private command: string[] | null = null;
   /** Block contents on disk, by block path. */
   private readonly written = new Map<string, string>();
+  private writing: Promise<unknown> = Promise.resolve();
   private readonly config: Tsconfig;
-  private child: ChildProcess | null = null;
+  private readonly process = new CheckerProcess();
+  /** For `checkEdited`, which doesn't wait for a check of the whole app. */
+  private readonly quick = new CheckerProcess();
 
   constructor(private readonly options: TypeCheckerOptions) {
     this.checker = options.checker ?? 'tsgo';
     this.config = options.config ?? new Tsconfig(options.tsconfig);
     this.tcbDir = path.join(options.outDir, 'blocks');
-    this.configFile = path.join(options.outDir, 'tsconfig.json');
   }
 
   /** The app's .ts files, as its tsconfig includes them: these are what get checked. */
   async programFiles(): Promise<string[]> {
     const {rootNames} = await this.config.read();
-    return rootNames.filter((f) => /\.[cm]?ts$/.test(f) && !/\.d\.[cm]?ts$/.test(f)).map((f) => path.resolve(f));
+    return rootNames.filter((f) => /\.[cm]?ts$/.test(f) && !/\.d\.[cm]?ts$/.test(f)).map((f) => vitePath(path.resolve(f)));
   }
 
   /** Call when a file is added or deleted, so the next check re-expands the tsconfig's globs. */
@@ -91,107 +100,152 @@ export class TypeChecker {
     this.config.filesChanged();
   }
 
+  get child(): ChildProcess | null {
+    return this.process.child;
+  }
+
   /** Runs one check over `blocks`, the type-check block of each component file. */
   check(blocks: Map<string, string>): Promise<TypeCheckResult> {
-    return this.checkBlocks(async () => {
-      const snapshot = await this.writeBlocks(blocks);
-      return {paths: [...snapshot.keys()], read: async (block) => snapshot.get(block)};
-    });
+    return timed(async () => diagnosticsOf([...(await this.checkAll(blocks)).found.values()]));
   }
 
   /** Runs one check over blocks already written, each to `blockPath` of its component file. */
   checkWritten(blocks: string[]): Promise<TypeCheckResult> {
     const paths = new Set(blocks);
-    return this.checkBlocks(async () => ({
-      paths: blocks,
-      read: async (block) => (paths.has(block) ? fs.readFile(block, 'utf8') : undefined),
-    }));
+    return timed(async () => {
+      const read = async (block: string) => (paths.has(block) ? fs.readFile(block, 'utf8') : undefined);
+      return diagnosticsOf([...(await this.checkApp({paths: blocks, read})).found.values()]);
+    });
   }
 
-  private async checkBlocks(write: () => Promise<WrittenBlocks>): Promise<TypeCheckResult> {
-    const started = performance.now();
+  /** `check`, for what's told of each file. */
+  async checkAll(blocks: Map<string, string>): Promise<Checked> {
+    const snapshot = await this.inTurn(() => this.writeBlocks(blocks));
+    return this.checkApp({paths: [...snapshot.keys()], read: async (block) => snapshot.get(block)});
+  }
+
+  private async checkApp(blocks: WrittenBlocks): Promise<Checked> {
+    const {selection} = await this.config.read();
+    // The app's own sources are checked too. Its lists are restated, not inherited: the blocks would
+    // replace its `files`, an app with neither list would lose its default `include`, and a
+    // `${configDir}` in one would mean this config's folder.
+    const files = {files: [...selection.files, ...blocks.paths.sort()], include: selection.include, exclude: selection.exclude};
+    return this.run(this.process, 'tsconfig', files, blocks);
+  }
+
+  /**
+   * Checks `files` and what they import, and nothing else of the app. Their blocks are as
+   * `writeEdited` left them.
+   */
+  checkEdited(files: string[]): Promise<Checked> {
+    return this.run(this.quick, 'edited', {files, include: []}, {paths: [], read: async (block) => this.written.get(block)});
+  }
+
+  /** Where the checker keeps what it knows of the app, or of the files of the last `checkEdited`. */
+  buildInfo(name: 'tsconfig' | 'edited'): string {
+    return path.join(this.options.outDir, `${name}.${this.checker}.tsbuildinfo`);
+  }
+
+  private async run(checker: CheckerProcess, name: 'tsconfig' | 'edited', files: Partial<Selection>, blocks: WrittenBlocks): Promise<Checked> {
     // A checker the app hasn't installed is one error, reported like any other, until it is.
     try {
       this.command ??= this.checker === 'tsrs' ? [process.execPath, tsrsBin(this.options.cwd)] : [tsgoBin()];
     } catch (error) {
-      return {diagnostics: [{code: 'TS0', message: error instanceof Error ? error.message : String(error)}], durationMs: performance.now() - started};
+      return failed(error instanceof Error ? error.message : String(error));
     }
-    const blocks = await write();
-    await this.writeConfig(blocks.paths);
-    const output = await this.run(this.command);
+    const config = path.join(this.options.outDir, `${name}.json`);
+    await this.writeConfig(config, name, files);
+    // Both CLIs take tsc's flags and print tsc's `file(line,col): error TSxxxx: message` lines.
+    const [command, ...args] = this.command;
+    const output = await checker.run(command!, [...args, '-p', config, '--pretty', 'false'], this.options.cwd);
     const raw = parseTscOutput(output.text, this.options.cwd);
-    const diagnostics = await this.map(raw, blocks);
     // The checker failed without printing a single error: a crash, or a missing binary.
     if (raw.length === 0 && output.code !== 0) {
-      diagnostics.push({code: 'TS0', message: `${this.checker} exited with code ${output.code}:\n${output.text.trim()}` + seeTroubleshooting('checker-exited')});
+      return failed(`${this.checker} exited with code ${output.code}:\n${output.text.trim()}` + seeTroubleshooting('checker-exited'));
     }
-    return {diagnostics, durationMs: performance.now() - started};
-  }
-
-  signal(name: NodeJS.Signals): void {
-    this.child?.kill(name);
+    return {found: await this.map(raw, blocks), isComplete: raw.every(isAboutTypes)};
   }
 
   /** Stops a running checker. The check it belongs to then resolves with whatever it printed. */
   abort(): void {
-    this.child?.kill();
+    this.process.abort();
+    this.quick.abort();
   }
 
-  /** Both CLIs take tsc's flags and print tsc's `file(line,col): error TSxxxx: message` lines. */
-  private run([command, ...args]: string[]): Promise<{code: number | null; text: string}> {
-    return new Promise((resolve, reject) => {
-      const checkers = this.options.oneShot && this.checker === 'tsrs' && availableParallelism() >= TSRS_CHECKERS ? ['--checkers', String(TSRS_CHECKERS)] : [];
-      const child = spawn(command, [...args, '-p', this.configFile, '--pretty', 'false', ...checkers], {cwd: this.options.cwd, env: {RAYON_NUM_THREADS: TSRS_READERS, ...process.env}});
-      this.child = child;
-      const began = performance.now();
-      const race = process.env['NGP_RACE'];
-      if (race?.startsWith('nice') && child.pid) {
-        os.setPriority(child.pid, Number(race.slice(4)));
-      }
-      child.on('close', () => process.env['NGP_RACE'] && console.log(`@@check ${Math.round(performance.now() - began)}`));
-      let text = '';
-      child.stdout.on('data', (chunk) => (text += chunk));
-      child.stderr.on('data', (chunk) => (text += chunk));
-      child.on('error', reject);
-      child.on('close', (code) => {
-        this.child = null;
-        resolve({code, text});
-      });
-    });
+  /** Has a running checker use no processor until `resume`, and one that starts meanwhile wait. */
+  pause(): void {
+    this.process.pause();
+    this.quick.pause();
+  }
+
+  resume(): void {
+    this.process.resume();
+    this.quick.resume();
   }
 
   /** Where a component file's block goes. */
   blockPath(file: string): string {
-    return blockPathIn(this.tcbDir, file);
+    const relative = path.relative(path.parse(file).root, file);
+    return path.join(this.tcbDir, relative.replace(/\.[cm]?ts$/, '.ngtypecheck.ts'));
+  }
+
+  /**
+   * Writes the blocks that changed since the last check, and returns their component files. Null when
+   * one is gone, which is left for `check`: a checker that's running may still read it.
+   */
+  writeEdited(blocks: Map<string, string>): Promise<string[] | null> {
+    return this.inTurn(() => this.writeEditedNow(blocks));
+  }
+
+  private async writeEditedNow(blocks: Map<string, string>): Promise<string[] | null> {
+    const edited = [...blocks].filter(([file, tcb]) => this.written.get(this.blockPath(file)) !== tcb);
+    const added = edited.filter(([file]) => !this.written.has(this.blockPath(file))).length;
+    if (this.written.size + added !== blocks.size) {
+      return null;
+    }
+    await Promise.all(edited.map(([file, tcb]) => this.writeBlock(this.blockPath(file), tcb)));
+    return edited.map(([file]) => file);
+  }
+
+  private async writeBlock(block: string, tcb: string): Promise<void> {
+    await fs.mkdir(path.dirname(block), {recursive: true});
+    await fs.writeFile(block, tcb);
+    this.written.set(block, tcb);
+  }
+
+  /** Two checks never write at once: the older text of a block could be the one that stays. */
+  private inTurn<T>(write: () => Promise<T>): Promise<T> {
+    const turn = this.writing.then(write);
+    this.writing = turn.catch(() => {});
+    return turn;
   }
 
   /** Writes blocks that changed, deletes ones that are gone, and returns what's on disk now. */
   private async writeBlocks(blocks: Map<string, string>): Promise<Map<string, string>> {
     const next = new Map<string, string>();
     for (const [file, tcb] of blocks) {
-      next.set(this.blockPath(file), withAbsoluteImports(tcb, file));
+      next.set(this.blockPath(file), tcb);
     }
     const writes: Promise<unknown>[] = [];
     for (const [block, tcb] of next) {
       if (this.written.get(block) !== tcb) {
-        writes.push(fs.mkdir(path.dirname(block), {recursive: true}).then(() => fs.writeFile(block, tcb)));
+        writes.push(this.writeBlock(block, tcb));
       }
     }
     for (const block of this.written.keys()) {
       if (!next.has(block)) {
+        this.written.delete(block);
         writes.push(fs.rm(block, {force: true}));
       }
     }
     await Promise.all(writes);
-    this.written.clear();
-    for (const [block, tcb] of next) {
-      this.written.set(block, tcb);
-    }
     return next;
   }
 
-  private async writeConfig(blocks: string[]): Promise<void> {
+  private async writeConfig(file: string, name: 'tsconfig' | 'edited', files: Partial<Selection>): Promise<void> {
     const fsRoot = path.parse(this.options.tsconfig).root;
+    // A mistake in the tsconfig is the checker's to report: its own config extends that one.
+    const {options, selection} = await this.config.read();
     const config = {
       extends: this.options.tsconfig,
       compilerOptions: {
@@ -204,30 +258,24 @@ export class TypeChecker {
         declarationDir: null,
         isolatedDeclarations: false,
         composite: false,
-        ...this.buildInfo(),
+        // Rechecks only what an edit can affect. The build info is a cache, kept next to the blocks,
+        // one per checker: neither reads the other's.
+        incremental: true,
+        tsBuildInfoFile: this.buildInfo(name),
         // The blocks live outside the app. With a narrower rootDir, TypeScript would reject them.
         rootDir: fsRoot,
+        rootDirs: [this.tcbDir, fsRoot, ...((options['rootDirs'] as string[] | undefined) ?? [])],
+        ...selection.paths,
       },
-      // `include` is inherited from the app's tsconfig, so the app's own sources are checked too.
-      files: blocks.sort(),
+      files: files.files,
+      include: files.include,
+      exclude: files.exclude,
     };
     await fs.mkdir(this.options.outDir, {recursive: true});
-    await fs.writeFile(this.configFile, JSON.stringify(config, null, 2) + '\n');
+    await fs.writeFile(file, JSON.stringify(config, null, 2) + '\n');
   }
 
-  /**
-   * With build info a check redoes only what an edit can affect. It's a cache, kept next to the
-   * blocks, one per checker: neither reads the other's. A build with tsrs does without. On an app
-   * of 34,000 files its check takes 1.8 s with no build info or up-to-date build info, and 2.6 s
-   * when it has to write it.
-   */
-  private buildInfo(): {incremental: boolean; tsBuildInfoFile: string | null} {
-    return this.options.oneShot && this.checker === 'tsrs'
-      ? {incremental: false, tsBuildInfoFile: null}
-      : {incremental: true, tsBuildInfoFile: path.join(this.options.outDir, `tsconfig.${this.checker}.tsbuildinfo`)};
-  }
-
-  private async map(raw: Diagnostic[], blocks: WrittenBlocks): Promise<CheckedDiagnostic[]> {
+  private async map(raw: Diagnostic[], blocks: WrittenBlocks): Promise<Checked['found']> {
     const texts = new Map<string, Promise<string | null>>();
     const read = (file: string) => {
       let text = texts.get(file);
@@ -237,7 +285,7 @@ export class TypeChecker {
       }
       return text;
     };
-    const out = new Map<string, CheckedDiagnostic>();
+    const found: Checked['found'] = new Map();
     for (const d of raw) {
       let mapped: CheckedDiagnostic = d;
       const tcb = d.file ? await blocks.read(path.resolve(d.file)) : undefined;
@@ -262,13 +310,47 @@ export class TypeChecker {
           mapped = {...mapped, frame: codeFrame(text, mapped.line, mapped.column)};
         }
       }
-      // Two components can share a template; report each error there once.
-      out.set(`${mapped.file}:${mapped.line}:${mapped.column}:${mapped.code}:${mapped.message}`, mapped);
+      const key = d.file ? fileKey(d.file) : '';
+      const others = found.get(key);
+      if (others) {
+        others.push(mapped);
+      } else {
+        found.set(key, [mapped]);
+      }
     }
-    return [...out.values()].sort(
-      (a, b) => (a.file ?? '').localeCompare(b.file ?? '') || (a.line ?? 0) - (b.line ?? 0) || (a.column ?? 0) - (b.column ?? 0),
-    );
+    return found;
   }
+}
+
+/**
+ * How one file is told from another. A checker's build info has the paths of a disk that ignores case
+ * in lower case.
+ */
+export function fileKey(file: string): string {
+  const named = vitePath(file);
+  return process.platform === 'linux' ? named : named.toLowerCase();
+}
+
+/** TypeScript checks no types before every file parses and the options are right. Those are errors 1000 to 1999, and ones elsewhere. */
+function isAboutTypes({file, code}: Diagnostic): boolean {
+  return file !== undefined && /\.[cm]?tsx?$/.test(file) && !/^TS1\d{3}$/.test(code);
+}
+
+function failed(message: string): Checked {
+  return {found: new Map([['', [{code: 'TS0', message}]]]), isComplete: false};
+}
+
+async function timed(check: () => Promise<CheckedDiagnostic[]>): Promise<TypeCheckResult> {
+  const started = performance.now();
+  return {diagnostics: await check(), durationMs: performance.now() - started};
+}
+
+/** In order, and each once: two components can share a template. */
+export function diagnosticsOf(found: CheckedDiagnostic[][]): CheckedDiagnostic[] {
+  const each = new Map(found.flat().map((d) => [`${d.file}:${d.line}:${d.column}:${d.code}:${d.message}`, d]));
+  return [...each.values()].sort(
+    (a, b) => (a.file ?? '').localeCompare(b.file ?? '') || (a.line ?? 0) - (b.line ?? 0) || (a.column ?? 0) - (b.column ?? 0),
+  );
 }
 
 /**
@@ -302,16 +384,6 @@ export function tsgoBin(platform: string = process.platform, arch: string = proc
   }
   return exe;
 }
-
-/**
- * How many threads tsrs reads and parses files on, unless the environment says. It takes one per
- * core, and on macOS they wait for each other to open files: over 27,000 files on 16 cores, all of
- * them took 2.9 s and 26 s of processor time, and six took 2.5 s and 10 s.
- */
-const TSRS_READERS = String(Math.min(6, availableParallelism()));
-
-/** tsrs's checkers, in a build whose check has the machine to itself. Its default is 4, and with 8 the check is a fifth faster. */
-const TSRS_CHECKERS = 8;
 
 /**
  * tsrs's CLI, resolved from the app: the plugin lists tsrs only as an optional peer dependency, so
@@ -533,12 +605,14 @@ export function startDevTypeCheck(options: {
   server: ViteDevServer;
   /** What the server is doing. The middleware is installed here; compiles are marked by the caller. */
   activity: ServerActivity;
-  run: () => Promise<TypeCheckResult>;
+  /** Checks the whole app. `isCurrent` is false when something was edited meanwhile. */
+  checkAll: () => Promise<{result: TypeCheckResult; isCurrent: boolean}>;
+  /** Checks the edited files. Without `isWhole`, or for null, the whole app has to be checked next. */
+  checkEdits: () => Promise<{result: TypeCheckResult; isWhole: boolean} | null>;
   /** Called when a .ts file is added or deleted. */
   filesChanged: () => void;
-  /** Stops a running check. */
-  abort: () => void;
-  signal: (name: NodeJS.Signals) => void;
+  /** Null until the first check. */
+  checker: () => Pick<TypeChecker, 'abort' | 'pause' | 'resume'> | null;
   overlay: boolean;
 }): {schedule(): void; close(): Promise<void>} {
   const {server} = options;
@@ -548,19 +622,51 @@ export function startDevTypeCheck(options: {
   let reported = '';
   let overlayError: object | null = null;
   let closed = false;
-  let paused = 0;
+  let edits = 0;
+
+  /** What the check returns, or null if it failed. */
+  const attempt = async <T>(check: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await check();
+    } catch (error) {
+      if (!closed) {
+        logger.error(`[vite-plugin-ngp] type-check failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}` + seeTroubleshooting('type-check-failed'), {timestamp: true});
+      }
+      return null;
+    }
+  };
 
   const scheduler = new CheckScheduler(async () => {
-    let result: TypeCheckResult;
-    try {
-      result = await options.run();
-    } catch (error) {
-      if (closed) {
-        return;
-      }
-      logger.error(`[vite-plugin-ngp] type-check failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}` + seeTroubleshooting('type-check-failed'), {timestamp: true});
-      return;
+    const checked = await attempt(options.checkEdits);
+    if (checked) {
+      report(checked.result);
     }
+    if (!checked?.isWhole && !closed) {
+      if (whole) {
+        isWholeAgain = true;
+      } else {
+        whole = checkAll().finally(() => (whole = null));
+      }
+    }
+  }, EDIT_CHECK_DELAY_MS, () => options.activity.whenIdle(EDIT_CHECK_MAX_WAIT_MS, EDIT_CHECK_QUIET_MS));
+
+  /** The check of the whole app, while it runs. An edit doesn't wait for it: on a large app it takes seconds. */
+  let whole: Promise<void> | null = null;
+  /** Whether an edit called for another one meanwhile. */
+  let isWholeAgain = false;
+  const checkAll = async () => {
+    isWholeAgain = false;
+    const checked = await attempt(options.checkAll);
+    if (checked) {
+      report(checked.result);
+    }
+    // The edits made meanwhile are judged by this check now, and may not call for another.
+    if (isWholeAgain || (checked && !checked.isCurrent)) {
+      scheduler.schedule(0);
+    }
+  };
+
+  const report = (result: TypeCheckResult) => {
     const {diagnostics} = result;
     const text = formatReport(diagnostics, root, true);
     if (closed || text === reported) {
@@ -587,7 +693,18 @@ export function startDevTypeCheck(options: {
     if (options.overlay) {
       hot.send(EVENT, {error: overlayError});
     }
-  }, EDIT_CHECK_DELAY_MS, () => options.activity.whenIdle(EDIT_CHECK_MAX_WAIT_MS, EDIT_CHECK_QUIET_MS));
+  };
+
+  /** Pauses the check an earlier edit started, as long as the next would wait to start: the page comes first. */
+  const makeRoom = async () => {
+    const edit = ++edits;
+    options.checker()?.pause();
+    await sleep(EDIT_CHECK_DELAY_MS, undefined, {ref: false});
+    await options.activity.whenIdle(EDIT_CHECK_MAX_WAIT_MS, EDIT_CHECK_QUIET_MS);
+    if (edit === edits) {
+      options.checker()?.resume();
+    }
+  };
 
   if (options.overlay) {
     // A page that loads after the check ran asks for the current errors.
@@ -617,18 +734,15 @@ export function startDevTypeCheck(options: {
     first();
   }
   return {
-    schedule: () => {
-      if (process.env['NGP_RACE'] === 'pause') {
-        const mine = ++paused;
-        options.signal('SIGSTOP');
-        setTimeout(() => void options.activity.whenIdle(EDIT_CHECK_MAX_WAIT_MS, EDIT_CHECK_QUIET_MS).then(() => mine === paused && options.signal('SIGCONT')), EDIT_CHECK_DELAY_MS);
-      }
+    schedule() {
+      void makeRoom();
       scheduler.schedule();
     },
     async close() {
       closed = true;
-      options.abort();
+      options.checker()?.abort();
       await scheduler.close();
+      await whole;
     },
   };
 }

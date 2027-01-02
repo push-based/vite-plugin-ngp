@@ -40,6 +40,12 @@ const {values: args} = parseArgs({
     tune: {type: 'boolean', default: false},
   },
 });
+if (!Number(args.builds)) {
+  // This commit times the type check after an edit, and nothing else.
+  const {timeChecks} = await import('./check.mjs');
+  await timeChecks({root: path.resolve(args.next), offset: Number(args.offset), out: args.out});
+  process.exit();
+}
 if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next));
 /** The ones with `compared` also build incrementally and serve, and those with `serves` only serve. */
 const VARIANTS = {

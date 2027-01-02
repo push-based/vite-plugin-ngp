@@ -16,13 +16,13 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {readConfiguration} from '@angular/compiler-cli';
 import {transform as esbuildTransform} from 'esbuild';
-import {preprocessCSS, type Plugin, type ResolvedConfig} from 'vite';
+import {preprocessCSS, type Plugin, type ResolvedConfig, type Rolldown} from 'vite';
 import {NgpCompiler, type InlineStylePreprocessor, type StylesheetPreprocessor} from './compiler.js';
 import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
 import {writeLibraryTsconfig} from './entry-tsconfig.js';
 import type {NgpPluginOptions} from './index.js';
 import {assetFiles, bundleFiles, packageFiles, readLibrary, type Library} from './library-package.js';
-import {bundleDeclarations, declarationPath, emitDeclarations, loadDeclarationBundlers} from './library-types.js';
+import {bundleDeclarations, declarationPath, emitDeclarations, loadDeclarationBundlers, type ParsedFiles} from './library-types.js';
 import {resolveToolchain} from './ngp-api.js';
 import {inlineStylePreprocessor, INLINE_STYLE_LANGUAGES} from './styles.js';
 import {seeTroubleshooting} from './troubleshooting.js';
@@ -67,10 +67,20 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
   let compiler: Promise<NgpCompiler> | null = null;
   let checker: TypeChecker | null = null;
   let check: Promise<TypeCheckResult> | null = null;
+  /** What `emitDeclarations` resolved to for the bundle being written. */
+  let declarations: Map<string, string> | null = null;
+  /** What `vite build --watch` keeps for the next declarations. */
+  const parsed: ParsedFiles = new Map();
   /** ngp's output for each module of the bundle, as TypeScript, or null where it changed nothing. */
   const compiled = new Map<string, string | null>();
   /** The library's entry points by the name they're imported under, for `paths`. */
   let ownPaths: Record<string, string[]> = {};
+  /** The templates and `styleUrl` files of the modules built so far, which ngp's analyzer reads. */
+  const resources = new Set<string>();
+  /** What their styles read when they were compiled, such as Sass partials. */
+  const styleReads = new Set<string>();
+  /** The modules the bundle imports only for their types, so they never reach `transform`. */
+  const onlyTypes = new Set<string>();
 
   /**
    * The tsconfig's `paths`, restated as absolute paths so a config in another folder can extend
@@ -115,10 +125,39 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
         oneShot: !config.build.watch,
         preprocessInlineStyle,
         library: {stylesheet},
-        ...(options.compiler ? {compiler: options.compiler} : {}),
       });
     })();
     return compiler;
+  }
+
+  /** Compiles a module, says what's wrong with it, and has Rolldown watch what it was made from. */
+  async function compile(context: Rolldown.PluginContext, file: string, code: string) {
+    const result = await (await getCompiler()).transform(file, code);
+    if (!result) {
+      return null;
+    }
+    // ngp reads the first two itself and the style preprocessor reads the last, so Vite doesn't
+    // know the module depends on them. Watched, `vite build --watch` builds again after an
+    // edit to one, and transforms this module again.
+    for (const resource of [...(result.templates ?? []), ...(result.stylesheets ?? [])]) {
+      resources.add(resource);
+      context.addWatchFile(resource);
+    }
+    for (const dependency of result.styleDependencies ?? []) {
+      styleReads.add(dependency);
+      context.addWatchFile(dependency);
+    }
+    const read = readEachOnce();
+    for (const d of result.diagnostics) {
+      const log = await diagnosticLog(d, file, config.root, read);
+      // ts.DiagnosticCategory.Error
+      if (d.category === 1) {
+        context.error(log);
+      } else {
+        context.warn(log);
+      }
+    }
+    return result;
   }
 
   /** One check over every file the tsconfig includes, plus any other the build compiled. */
@@ -202,59 +241,76 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       filter: {id: {include: TS_MODULE, exclude: [/\.d\.[cm]?ts$/, /\/node_modules\//]}},
       async handler(code, id) {
         const file = id.replace(/[?#].*$/, '');
-        const ngp = await getCompiler();
-        const result = await ngp.transform(file, code);
+        const result = await compile(this, file, code);
         compiled.set(file, result?.code ?? null);
-        if (!result) {
-          return null;
-        }
-        // ngp reads these itself, so Vite doesn't know the module depends on them.
-        for (const dependency of [...(result.templates ?? []), ...(result.styleDependencies ?? [])]) {
-          this.addWatchFile(dependency);
-        }
-        const read = readEachOnce();
-        for (const d of result.diagnostics) {
-          const log = await diagnosticLog(d, file, config.root, read);
-          // ts.DiagnosticCategory.Error
-          if (d.category === 1) {
-            this.error(log);
-          } else {
-            this.warn(log);
-          }
-        }
-        return {code: result.code, map: result.map === '' ? {mappings: ''} : result.map};
+        return result && {code: result.code, map: result.map === '' ? {mappings: ''} : result.map};
       },
     },
 
-    // Type errors fail the build. The check starts once every module is transformed, and runs
-    // beside the declarations.
-    buildEnd(error) {
-      if ((options.typeCheck ?? true) && !error) {
-        check = runTypeCheck();
-        check.catch(() => {});
+    // `vite build --watch` transforms a component again after an edit to its template or to a
+    // stylesheet, but with the same code as before, and ngp hands back the output it has for it.
+    // So ngp hears of the edit here, as it does from the dev server's hotUpdate. Rolldown waits
+    // for this hook before it builds again.
+    async watchChange(id, {event}) {
+      const file = vitePath(id);
+      if (!compiler || !(resources.has(file) || styleReads.has(file) || onlyTypes.has(file))) {
+        return;
+      }
+      const ngp = await getCompiler();
+      // A Sass partial, say. The analyzer never reads one, so there's no content to send it.
+      if (styleReads.has(file)) {
+        await ngp.stylesheetReadChanged(file);
+      }
+      // The type check starts before a component that's only imported for its types is compiled again.
+      if (resources.has(file) || onlyTypes.has(file)) {
+        // Whether the file can be read decides, not the event: see hotUpdate in index.ts.
+        const content = event === 'delete' ? null : await fs.promises.readFile(file, 'utf8').catch(() => null);
+        await (content === null ? ngp.remove(file) : ngp.update(file, content, 'watcher'));
       }
     },
 
-    async generateBundle() {
-      const ngp = await getCompiler();
-      const declarations = await emitDeclarations({
+    async buildEnd(error) {
+      if (error) {
+        return;
+      }
+      // Type errors fail the build. The check starts once every module is transformed, and runs
+      // beside the declarations.
+      if (options.typeCheck ?? true) {
+        check = runTypeCheck();
+        check.catch(() => {});
+      }
+      // This compiles the components the bundle imports only for their types, styles included, so
+      // it can't wait for generateBundle. Vite closes its Sass compiler in its own buildEnd, which
+      // Rolldown runs after this one. A style compiled later starts another that nothing closes,
+      // and with sass-embedded, which is a process, `vite build` would never exit.
+      declarations = await emitDeclarations({
         tsconfig,
         entries: library.entryPoints.map((entry) => vitePath(entry.entryFile)),
         paths: ownPaths,
         compiled,
-        compile: async (file, code) => (await ngp.transform(file, code))?.code ?? null,
+        compile: async (file, code) => {
+          // Rolldown never loaded it, so it doesn't watch it either.
+          this.addWatchFile(file);
+          onlyTypes.add(file);
+          return (await compile(this, file, code))?.code ?? null;
+        },
+        parsed: config.build.watch ? parsed : undefined,
       });
+    },
+
+    async generateBundle() {
       for (const entry of library.entryPoints) {
         const bundle = await bundleDeclarations({
           entry: declarationPath(vitePath(entry.entryFile)),
           name: entry.flatModuleFile,
-          declarations,
+          declarations: declarations!,
           warn: (message) => this.warn(message),
         });
         for (const [name, source] of bundle) {
           this.emitFile({type: 'asset', fileName: path.posix.join(path.posix.dirname(bundleFiles(entry).types), name), source});
         }
       }
+      declarations = null;
       const {files, warnings} = packageFiles(library);
       for (const warning of warnings) {
         this.warn(warning);

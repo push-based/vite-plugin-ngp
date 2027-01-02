@@ -16,6 +16,7 @@ import type {OutputCache} from './output-cache.js';
 import {polyfillImports} from './polyfills.js';
 import {ServerRoutes, type RoutedServer, type SerializedRoute} from './server-routes.js';
 import {importForPage} from './server-edits.js';
+import {setupOf} from './setup.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import type {ServerActivity} from './type-check.js';
 
@@ -179,7 +180,10 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
             return [
               set,
               `import { readFile } from 'node:fs/promises';`,
-              `const index = { hash: '', size: 0, text: () => readFile(${index}, 'utf8') };`,
+              // Angular reads the routes from the page's <base> before Vite transforms the page, and Vite's
+              // names for its variables, such as %BASE_URL%, aren't ones it can read.
+              `const env = ${JSON.stringify(config.env)};`,
+              `const index = { hash: '', size: 0, text: async () => (await readFile(${index}, 'utf8')).replace(/%(\\S+?)%/g, (text, name) => String(env[name] ?? text)) };`,
               `const server = { ...index, text: async () => ${JSON.stringify(SERVER_TEMPLATE_MARK)} + (await index.text()) };`,
               `export const manifest = {`,
               `  baseHref: ${JSON.stringify(baseHrefOf(config.base))},`,
@@ -275,8 +279,8 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
       const clientConfig = this.environment.getTopLevelConfig().environments['client'];
       const clientDir = path.resolve(config.root, clientConfig?.build.outDir ?? config.build.outDir);
       const indexFile = path.join(clientDir, 'index.html');
-      if (this.environment.config.build.watch) {
-        const bundles = watchedBundles(clientDir);
+      const bundles = this.environment.config.build.watch ? watchedBundles(clientDir) : null;
+      if (bundles) {
         if (name === 'ssr') {
           bundles.serverDir = output.dir;
         } else {
@@ -288,7 +292,7 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
         if (isBuilding.has('client')) {
           // The other one does it once it's written, or repaired.
           if (![...isBuilding.values()].includes(true) && serverDir !== null && shell !== null) {
-            const writing = write.call(this, serverDir, clientDir, shell);
+            const writing = write.call(this, serverDir, clientDir, shell, bundles.pages);
             bundles.writing = writing.catch(() => {});
             await writing;
           }
@@ -298,14 +302,23 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
       if (!fs.existsSync(indexFile)) {
         this.error(`[vite-plugin-ngp] ${indexFile} is missing: the browser build has to run before the server build` + seeTroubleshooting('browser-build-first'));
       }
-      await write.call(this, output.dir, clientDir, await fs.promises.readFile(indexFile, 'utf8'));
+      const index = await fs.promises.readFile(indexFile, 'utf8');
+      // The last build of this bundle put its page of `/` there.
+      const shell = bundles && bundles.shell !== null && bundles.pages.get('index.html') === index ? bundles.shell : index;
+      if (bundles) {
+        bundles.shell = shell;
+      }
+      await write.call(this, output.dir, clientDir, shell, bundles?.pages);
     },
   };
 
   return [entries, routesAhead, zoneFirst, output];
 
-  /** `shell` is the browser build's index.html, which the prerendered page of `/` replaces. */
-  async function write(this: {error(message: string): never}, serverDir: string, clientDir: string, shell: string): Promise<void> {
+  /**
+   * `shell` is the browser build's index.html, which the prerendered page of `/` replaces. `before` has
+   * the pages an earlier build of the same watcher wrote, and gets this one's.
+   */
+  async function write(this: {error(message: string): never}, serverDir: string, clientDir: string, shell: string, before = new Map<string, string>()): Promise<void> {
     const baseHref = baseHrefOf(config.base);
     // Only the document Angular renders into gets the event dispatch contract. A `Client` route
     // is answered with the other one, which has nothing to replay.
@@ -332,6 +345,18 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
       await fs.promises.writeFile(path.join(clientDir, page), html);
       written.push(page);
     }
+    // A route that's no longer prerendered.
+    for (const page of [...before.keys()].filter((page) => !written.includes(page))) {
+      if (page === 'index.html') {
+        await fs.promises.writeFile(path.join(clientDir, page), shell);
+      } else {
+        await removePage(clientDir, page);
+      }
+      before.delete(page);
+    }
+    for (const page of written) {
+      before.set(page, assets.get(page)!);
+    }
     await writeAppManifest(serverDir, baseHref, assets, result.routes);
     if (written.length > 0) {
       config.logger.info(
@@ -351,6 +376,8 @@ interface WatchedBundles {
   serverDir: string | null;
   /** The browser build's index.html, as Vite wrote it. */
   shell: string | null;
+  /** The prerendered pages in the browser build's folder, with what was written. */
+  pages: Map<string, string>;
   /** Never rejects. */
   writing: Promise<void>;
 }
@@ -361,7 +388,7 @@ const watched = new Map<string, WatchedBundles>();
 function watchedBundles(clientDir: string): WatchedBundles {
   let bundles = watched.get(clientDir);
   if (!bundles) {
-    bundles = {isBuilding: new Map(), serverDir: null, shell: null, writing: Promise.resolve()};
+    bundles = {isBuilding: new Map(), serverDir: null, shell: null, pages: new Map(), writing: Promise.resolve()};
     watched.set(clientDir, bundles);
   }
   return bundles;
@@ -430,6 +457,18 @@ function pagePath(route: string, baseHref: string): string {
   return page ? `${page}/index.html` : 'index.html';
 }
 
+/** Removes a prerendered page, and the folders that only held it. */
+async function removePage(clientDir: string, page: string): Promise<void> {
+  await fs.promises.rm(path.join(clientDir, page), {force: true});
+  for (let dir = path.posix.dirname(page); dir !== '.'; dir = path.posix.dirname(dir)) {
+    try {
+      await fs.promises.rmdir(path.join(clientDir, dir));
+    } catch {
+      return;
+    }
+  }
+}
+
 /** Runs the prerender worker on the built server entry. */
 function prerender(entry: string): Promise<PrerenderResult> {
   return new Promise((resolve, reject) => {
@@ -472,15 +511,17 @@ export function angularSsrDevMiddleware(server: ViteDevServer, files: AngularSsr
     }
     return environment;
   };
+  const {hmr, ws} = server.config.server;
   const routes = new ServerRoutes(
     ssrEnvironment,
-    cache,
+    // A page that can't be told to load again would stay as the last server's routes had it.
+    hmr === false || ws === false ? null : cache,
     activity,
     () => {
       server.config.logger.info(`[vite-plugin-ngp] the app's routes aren't those of the last run: reloading the page`, {timestamp: true});
       server.environments.client.hot.send({type: 'full-reload', path: '*'});
     },
-    files.mainServer,
+    [files.mainServer, setupOf(server.config)],
   );
   // Angular keeps one server app, with its route tree and bootstrap, for the life of the process.
   // After an edit, the next request starts a new one from the reloaded modules.

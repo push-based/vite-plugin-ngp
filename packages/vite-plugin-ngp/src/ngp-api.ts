@@ -28,8 +28,6 @@ export interface NgpDiagnostic {
 export interface ProcessedFile {
   magicString: MagicStringLike;
   diagnostics?: NgpDiagnostic[];
-  /** Full-send only: whether it wrote the file's type-check block to `tcbPath`. */
-  wroteTcb?: boolean;
 }
 
 /** ngp's `FileUpdateType` enum, which crosses into Rust as a number. */
@@ -108,8 +106,6 @@ export interface AnalysisResult {
   classes: ClassMetadata[];
   /** The local TypeScript files this file imports or re-exports from, as resolved paths. */
   staticDependencies?: string[];
-  /** full-send only: a hash of the whole analysis, which the output cache's key takes in. */
-  fingerprint?: string;
 }
 
 /** An import, and the file it's in. */
@@ -134,11 +130,12 @@ export interface Analyzer {
   invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]): Promise<string[]>;
   /**
    * Replaces the tsconfig's files as what the program starts from. Resolves to every file whose
-   * analysis is now stale: none when they're the same files in the same order. Full-send finds them
-   * itself.
+   * analysis is now stale: none when they're the same files in the same order.
    */
-  setEntryPoints?(files: string[]): Promise<string[]>;
+  setEntryPoints(files: string[]): Promise<string[]>;
   getTsFileForTemplate(templatePath: string): Promise<{tsFilePath: string}[] | null>;
+  /** Each path as the analyzer's results spell it: with symlinks resolved, for one. */
+  canonicalPaths?(paths: string[]): Promise<string[]>;
   /**
    * Analyzes the whole program, yielding its files a chunk at a time. The native engine works
    * through it on its own threads, and a file it has analyzed is then ready for
@@ -151,8 +148,6 @@ export interface Analyzer {
    * `getMetadataForFile` doesn't have to do it on Node's. Safe beside edits and everything else.
    */
   analyzeFiles?(files: string[]): Promise<void>;
-  /** Not ngp's either: gives the system back what the engine's threads hold and don't use. */
-  trim?(): Promise<void>;
   /** Not ngp's either. Holds edits back while `work` asks the analyzer things from another thread. */
   whileUnedited?(work: () => Promise<void>): Promise<void>;
   /**
@@ -189,7 +184,7 @@ export interface Analyzer {
 /** A file the analyzer went through. */
 export interface ProgramFile {
   filePath: string;
-  /** Full-send only: a compile leaves the file as it is. */
+  /** Whether a compile leaves the file as it is. Only the shared analyzer says. */
   unchanged?: boolean;
 }
 
@@ -198,11 +193,13 @@ export interface HybridCompiler {
   /**
    * Drops ngp's cached analysis and metadata for `invalidatedTsFiles`, for invalidations already
    * sent to the analyzer directly. With no `updates`, nothing is recorded for incremental emit.
+   * Each of `updates` also drops the output of the files that read it while they were processed,
+   * such as a component whose stylesheet imports it. ngp looks those up under `canonicalPaths`,
+   * the analyzer's spelling of each update's path.
    */
-  applyInvalidations(updates: readonly {filePath: string; updateType: FileUpdateType}[], invalidatedTsFiles: readonly string[]): void;
+  applyInvalidations(updates: readonly {filePath: string; updateType: FileUpdateType}[], invalidatedTsFiles: readonly string[], canonicalPaths?: readonly string[]): void;
   /** `metadata` is the analyzer's result for the file, if already fetched; ngp looks it up otherwise. */
-  /** Full-send only: with `tcbPath`, it writes the file's type-check block there, if it has one. */
-  processFile(filePath: string, content: string, metadata?: AnalysisResult, tcbPath?: string): Promise<ProcessedFile>;
+  processFile(filePath: string, content: string, metadata?: AnalysisResult): Promise<ProcessedFile>;
   /**
    * The components that get no `dependencies`, as `<file>#<Class>`: something else sets their
    * scope with `ɵɵsetComponentScope`. ngp's own driver works the set out for each chunk of files
@@ -226,21 +223,6 @@ export interface HybridCompiler {
    * these ngp keeps compiling but runs no extended diagnostic at all, where ngtsc stops.
    */
   readonly optionDiagnostics: readonly {code: number; category: number; messageText: string}[];
-  /**
-   * Full-send only: `getMetadataForFile` and `processFile` in one, from the text the analyzer has.
-   * `processed` is null when the file has inline styles, which the plugin compiles first.
-   */
-  compileFile?(filePath: string, tcbPath?: string): Promise<{content: string; metadata: AnalysisResult | null; processed: ProcessedFile | null}>;
-  /**
-   * Full-send only (full-send.ts): writes the type-check block of each file that has one to the path
-   * beside it, and resolves to the paths written.
-   */
-  writeTcbs?(files: [file: string, path: string][]): Promise<string[]>;
-  /**
-   * Full-send only: it writes blocks in the background. Resolves once every one handed over so far
-   * is on disk, also after the analyzer is closed.
-   */
-  tcbsWritten?(): Promise<void>;
 }
 
 /** Which stylesheet ngp is asking `transformStylesheet` about. */
@@ -264,7 +246,7 @@ export interface HybridCompilerOptions {
   transformStylesheet?: (code: string, context: StylesheetContext) => Promise<{code: string; dependencies?: string[]} | null>;
   tcbConfig: unknown;
   rootDir: string;
-  supportJitMode?: boolean;
+  supportJitMode: boolean;
   enableHmr: boolean;
   /** Keep whitespace in templates. A component's own `preserveWhitespaces` wins. */
   preserveWhitespaces?: boolean;

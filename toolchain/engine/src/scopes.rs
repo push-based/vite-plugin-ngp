@@ -18,6 +18,7 @@ use ng_analyze::types::api::DeclarationMetadata;
 use ng_analyze::{AnalysisResult, Analyzer, ModuleRef};
 use siphasher::sip128::SipHasher13;
 
+use crate::paths::to_engine;
 use crate::shared::SharedAnalyzer;
 
 /// A file's metadata, with every `resolvedDeclarations` emptied.
@@ -108,13 +109,13 @@ impl Declarations {
     /// `analyzer.getMetadataForFile(file)`.
     #[napi]
     pub fn metadata(&self, analyzer: &Analyzer, file_path: String) -> Result<Option<NumberedMetadata>> {
-        self.answer(analyzer.get_metadata_for_file_checked(file_path).map_err(Error::from_reason)?)
+        self.answer(analyzer.get_metadata_for_file_checked(to_engine(file_path)).map_err(Error::from_reason)?)
     }
 
     /// The same from an analyzer that several threads share.
     #[napi]
     pub fn shared_metadata(&self, analyzer: &SharedAnalyzer, file_path: String) -> Result<Option<NumberedMetadata>> {
-        self.answer(analyzer.metadata_with_slots(file_path)?)
+        self.answer(analyzer.metadata_with_slots(to_engine(file_path))?)
     }
 
     /// `metadata` from an analyzer that several threads share, without the slots `sharedMetadata` adds.
@@ -140,7 +141,7 @@ impl Declarations {
         let (deferred, promise) = env.create_deferred()?;
         let pool = get_global_pool();
         let known = self.known.clone();
-        let request = analyzer.request_metadata_core(ModuleRef::Path(file_path), pool.clone()).map_err(Error::from_reason)?;
+        let request = analyzer.request_metadata_core(ModuleRef::Path(to_engine(file_path)), pool.clone()).map_err(Error::from_reason)?;
         pool.spawn_ok(request.map(move |answer| {
             let metadata = answer.ok().and_then(|answer| answer.ok()).flatten();
             let hashed = metadata.and_then(|metadata| Hashed::new(metadata, &known).ok());

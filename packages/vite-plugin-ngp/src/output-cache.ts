@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url';
  * linker and the build optimizer for a module whose inputs haven't changed (decision 66 in
  * docs/decisions.md). Each entry is one JSON file under `dir`, named by a hash of everything its
  * output depends on. A dev server uses it too, so a restart generates no code for a page it has
- * served before (decision 145).
+ * served before (decision 146).
  *
  * Every write goes to a temporary name and is renamed into place, because the client and server
  * environments of one build transform modules at the same time, and with the `cache.dir` option
@@ -148,25 +148,6 @@ export class OutputCache {
     } catch {
       rmSync(file, {force: true});
     }
-  }
-
-  /** Stores a value under a hash of it, which it returns. `settled` waits for the write. */
-  putByContent(value: unknown): string {
-    const text = JSON.stringify(value);
-    const key = this.key([text]);
-    const file = this.file(key);
-    const written = (async () => {
-      const dir = path.dirname(file);
-      if (!this.folders.has(dir)) {
-        await fs.mkdir(dir, {recursive: true});
-        this.folders.add(dir);
-      }
-      await fs.writeFile(file, text);
-    })()
-      .catch(() => fs.rm(file, {force: true}).catch(() => {}))
-      .then(() => void this.later.delete(written));
-    this.later.add(written);
-    return key;
   }
 
   private file(key: string): string {

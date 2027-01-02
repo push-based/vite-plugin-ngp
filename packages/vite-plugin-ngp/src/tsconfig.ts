@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {AbsoluteFsPath} from '@angular/compiler-cli';
+import {readSelection, type Selection} from './entry-tsconfig.js';
 import {packageVersion, type OutputCache} from './output-cache.js';
 
 /** What a tsconfig comes to, once its `extends` and `include` are followed. */
@@ -11,6 +12,8 @@ export interface TsconfigContents {
   options: Record<string, unknown>;
   /** The files it includes. */
   rootNames: string[];
+  /** What it selects them by. */
+  selection: Selection;
   /** Every file its options come from: itself, and what it extends. */
   configFiles: string[];
   asked: Asked;
@@ -47,7 +50,7 @@ export async function readTsconfig(file: string): Promise<TsconfigContents> {
     }
   }
   const {options, rootNames} = readConfiguration(file, undefined, new RecordingFileSystem());
-  return {options: options as Record<string, unknown>, rootNames, configFiles: [...texts.keys()], asked: {texts: [...texts], exists: [...exists]}};
+  return {options: options as Record<string, unknown>, rootNames, selection: readSelection(file), configFiles: [...texts.keys()], asked: {texts: [...texts], exists: [...exists]}};
 }
 
 /**

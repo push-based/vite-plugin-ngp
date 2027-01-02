@@ -15,5 +15,5 @@ for (const deps of [pkg.dependencies, pkg.devDependencies]) {
   }
 }
 pkg.devDependencies['@push-based/vite-plugin-ngp'] = `file:${path.resolve(tarball)}`;
-pkg.devDependencies['tsrs'] = '7.1.0';
+pkg.devDependencies['tsrs'] = '7.1.2';
 fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');

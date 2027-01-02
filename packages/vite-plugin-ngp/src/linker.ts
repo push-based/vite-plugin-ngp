@@ -29,8 +29,8 @@ export {LINKER_MARKER};
 const INLINE_CONSTANTS: DeclarationScope<null, Expression> = {getConstantScopeRef: () => null};
 
 const host = new OxcAstHost();
-// Not Angular's own from '@angular/compiler-cli': that entry brings TypeScript with it, 100 MB and
-// 150 ms, and the linker's has neither. The linker reads files only for source maps of its own.
+// Not Angular's own from '@angular/compiler-cli': that entry brings TypeScript with it, 80 MB and
+// 100 ms more than the linker's. The linker reads files only for source maps of its own.
 const fileSystem = undefined as unknown as ReadonlyFileSystem;
 const logger: Logger = {level: 2, debug() {}, info() {}, warn: (...args) => console.warn(...args), error: (...args) => console.error(...args)};
 

@@ -2,9 +2,10 @@ import {Worker} from 'node:worker_threads';
 import * as fs from 'node:fs/promises';
 import type {ProgramCompiler} from './build-ahead.js';
 import type {FromWorker, ToWorker, WorkerData} from './compile-worker.js';
-import type {CompiledModule, CompilerOptions} from './compiler.js';
+import type {CheckedFile, CompiledModule, CompilerOptions} from './compiler.js';
 import {nativeBindingPath, type ProgramFile} from './ngp-api.js';
 import {openSharedAnalyzer, type SharedAnalyzer} from './shared-analyzer.js';
+import {sendable} from './thread-errors.js';
 import type {TsconfigContents} from './tsconfig.js';
 import {vitePath} from './windows-paths.js';
 
@@ -12,7 +13,11 @@ type Request = Extract<ToWorker, {type: 'compile' | 'blocks'}>;
 
 /** Modules a thread has at a time: the next one is there when it's done, or waits for a style. */
 const AHEAD = 4;
-/** A thread loads Angular's compiler first and runs it cold, so another starts only when this many wait for each. */
+/**
+ * A thread loads Angular's compiler first and runs it cold, so another starts only when this many
+ * modules wait for each there is. On four cores a second one made a build of 550 modules slower and
+ * one of 1,600 faster (decision 143).
+ */
 const MODULES_PER_THREAD = 500;
 /** The files whose type-check blocks are written in one request. */
 const BLOCKS = 40;
@@ -44,13 +49,9 @@ export class CompilePool implements ProgramCompiler {
     private readonly ngOptions: Promise<TsconfigContents['options']>,
   ) {}
 
-  /** Null for an engine without an analyzer that threads can share. */
-  static async open(options: CompilerOptions, cache: WorkerData['cache'], size: number): Promise<CompilePool | null> {
-    const {config, cache: _, preprocessInlineStyle, ...rest} = options;
+  static async open(options: CompilerOptions, cache: WorkerData['cache'], size: number): Promise<CompilePool> {
+    const {config, cache: _, preprocessInlineStyle, onWrongGuess: _g, ...rest} = options;
     const analyzer = openSharedAnalyzer(nativeBindingPath(options.toolchainDir), {tsconfigPath: options.analyzerTsconfig, optimize: true, enableHmr: false});
-    if (!analyzer) {
-      return null;
-    }
     for (const [file, replacement] of options.fileReplacements ?? []) {
       await analyzer.updateFileContent([{filePath: file, content: await fs.readFile(replacement, 'utf8')}]);
     }
@@ -71,16 +72,13 @@ export class CompilePool implements ProgramCompiler {
     return this.ask((id) => ({type: 'compile', id, file, blockPath}));
   }
 
-  async writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<string[]> {
-    const parts: Promise<string[]>[] = [];
+  async writeTypeCheckBlocks(files: [file: string, path: string][]): Promise<CheckedFile[]> {
+    const parts: Promise<CheckedFile[]>[] = [];
     for (let i = 0; i < files.length; i += BLOCKS) {
       parts.push(this.ask((id) => ({type: 'blocks', id, files: files.slice(i, i + BLOCKS)})));
     }
     return (await Promise.all(parts)).flat();
   }
-
-  /** A block is on disk when its module is done. */
-  async blocksWritten(): Promise<void> {}
 
   /** Resolves once the threads are gone, and the analysis with them. */
   async close(): Promise<void> {
@@ -125,7 +123,7 @@ export class CompilePool implements ProgramCompiler {
         const {id, style} = message;
         const answer = await this.options.preprocessInlineStyle!(style).then(
           (result): ToWorker => ({type: 'style', id, result}),
-          (error): ToWorker => ({type: 'style', id, result: null, error}),
+          (error): ToWorker => ({type: 'style', id, result: null, error: sendable(error)}),
         );
         return thread.worker.postMessage(answer);
       }
@@ -143,6 +141,9 @@ export class CompilePool implements ProgramCompiler {
       }
     });
     thread.worker.on('error', (error) => this.fail(error));
+    thread.worker.on('messageerror', (error) => this.fail(error));
+    // Nobody would answer what it was asked. After `close` nobody waits.
+    thread.worker.on('exit', (code) => this.fail(new Error(`vite-plugin-ngp: a thread that compiles the app stopped with exit code ${code}.`)));
   }
 
   private fail(error: unknown): void {

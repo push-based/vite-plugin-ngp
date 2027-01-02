@@ -3,8 +3,9 @@
 
 import {parentPort, workerData} from 'node:worker_threads';
 import type {Linked} from './linker.js';
-import {NgpCompiler, type ApartModule, type CompiledModule, type CompilerOptions, type InlineStyle} from './compiler.js';
+import {NgpCompiler, type ApartModule, type CheckedFile, type CompiledModule, type CompilerOptions, type InlineStyle} from './compiler.js';
 import {OutputCache} from './output-cache.js';
+import {sendable} from './thread-errors.js';
 import type {TsconfigContents} from './tsconfig.js';
 
 /** What each thread starts with. */
@@ -31,7 +32,7 @@ export type ToWorker =
 export type FromWorker =
   /** It has loaded Angular's compiler. */
   | {type: 'ready'}
-  | {type: 'done'; id: number; result: CompiledModule | ApartModule | {linked: Linked | null} | string[] | null; error?: unknown}
+  | {type: 'done'; id: number; result: CompiledModule | ApartModule | {linked: Linked | null} | CheckedFile[] | null; error?: unknown}
   | {type: 'style'; id: number; style: InlineStyle};
 
 const {analyzer, options, cache, styles} = workerData as WorkerData;
@@ -79,7 +80,7 @@ port.on('message', async (message: ToWorker) => {
   try {
     port.postMessage({type: 'done', id, result: await answer(message)} satisfies FromWorker);
   } catch (error) {
-    port.postMessage({type: 'done', id, result: null, error: error instanceof Error ? error : String(error)} satisfies FromWorker);
+    port.postMessage({type: 'done', id, result: null, error: sendable(error)} satisfies FromWorker);
   }
 });
 

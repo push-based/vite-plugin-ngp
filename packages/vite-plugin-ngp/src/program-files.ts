@@ -48,10 +48,10 @@ interface Engine extends DeclarationsEngine {
   ProgramScan?: new (program: ProgramFiles, isVerbatim: boolean, paths: string[]) => {imports(file: string): ScannedImport[] | null};
   /** 16 bytes for each file's content, zeros for one that isn't there. Null when one has changed since. */
   hashFiles?(files: string[], unlessSince: number | null): Promise<Buffer | null>;
+  /** See type-check-edits.ts. */
+  declaresForOthers?(files: string[]): Promise<string[]>;
   /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
-  /** Gives the system back the memory the engine has freed. An older toolchain's has none. */
-  trim?(): Promise<void>;
   SharedAnalyzer?: new () => object;
 }
 
@@ -81,6 +81,12 @@ function lookUp(first: Map<string, string>, then: Map<string, string>): Hashes {
     return hash === NO_HASH ? undefined : hash;
   };
   return {get, has: (file) => get(file) !== undefined};
+}
+
+/** What looks through files for `EditChecks`, if the engine isn't one built by an older toolchain. */
+export function findsDeclarationsForOthers(nativeBinding: string): ((files: string[]) => Promise<string[]>) | null {
+  const {declaresForOthers} = createRequire(import.meta.url)(nativeBinding) as Engine;
+  return declaresForOthers ?? null;
 }
 
 /** The program that `readProgram` started to read. */
@@ -243,7 +249,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
   /** Makes the current entry points the analyzer's, at once. Resolves to the files that makes stale. */
   const setEntryPoints = async (files = program.entryPoints()): Promise<string[]> => {
     prepared.clear();
-    return files ? analyzer.setEntryPoints!(files) : [];
+    return files ? analyzer.setEntryPoints(files) : [];
   };
   // Closed, it has no entry points to give, and the analyzer keeps the tsconfig's.
   const ready = read.then(setEntryPoints).then(() => {}, () => program.close());
@@ -352,7 +358,6 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       }
       return answer;
     },
-    trim: async () => binding.trim?.(),
     updateFileContent: (updates) => threads.edit(() => follow(analyzer.updateFileContent(updates), program.updateFileContent(updates))),
     invalidateFiles: (updates) => threads.edit(() => follow(analyzer.invalidateFiles(updates), program.invalidateFiles(updates))),
     async getTsFileForTemplate(template) {

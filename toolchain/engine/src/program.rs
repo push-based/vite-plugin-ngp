@@ -85,19 +85,8 @@ struct Link {
 enum From<'a> {
     /// The disk, unless the file is as it was when it was recorded.
     Disk { recorded: &'a Record },
-    /// The host: the last content it was sent, else the disk. With where the imports of an edited
-    /// file are known to lead.
-    Host { known: &'a Targets },
-}
-
-/// By file, and by specifier.
-type Targets = HashMap<u32, HashMap<Box<str>, PathBuf>>;
-
-impl From<'_> {
-    fn target(self, file: u32, specifier: &str) -> Option<PathBuf> {
-        let Self::Host { known } = self else { return None };
-        known.get(&file)?.get(specifier).cloned()
-    }
+    /// The host: the last content it was sent, else the disk.
+    Host,
 }
 
 /// Texts, each once, by their place. A large program has 29,000 paths, so it matters that nothing
@@ -184,9 +173,6 @@ pub struct Program {
     closures: Closures,
     /// Set until `complete`: a library's files that an import leads to aren't read.
     is_partial: bool,
-    /// When reading it began.
-    since: Option<SystemTime>,
-    mapped: Mapped,
 }
 
 /// What `closures` found, and what edits have made of it since.
@@ -251,34 +237,13 @@ impl Found {
     }
 }
 
-/// The names a tsconfig maps.
-#[derive(Clone, Default)]
-struct Mapped {
-    names: HashSet<String>,
-    /// What stands before and after the star.
-    patterns: Vec<(String, String)>,
-}
-
-impl Mapped {
-    fn new(paths: impl IntoIterator<Item = String>) -> Self {
-        let (patterns, names): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| path.contains('*'));
-        let split = |path: String| path.split_once('*').map(|(before, after)| (before.into(), after.into()));
-        Self { names: names.into_iter().collect(), patterns: patterns.into_iter().filter_map(split).collect() }
-    }
-
-    fn has(&self, name: &str) -> bool {
-        let fits = |(before, after): &(String, String)| {
-            name.len() >= before.len() + after.len() && name.starts_with(&**before) && name.ends_with(&**after)
-        };
-        self.names.contains(name) || self.patterns.iter().any(fits)
-    }
-}
-
 /// How far a scan for the modules an app loads has come.
 #[derive(Default)]
 pub struct Scan {
     is_verbatim: bool,
-    mapped: Mapped,
+    paths: HashSet<String>,
+    /// What stands before and after the star.
+    patterns: Vec<(String, String)>,
     files: HashSet<u32>,
     imports: HashSet<(u32, u32, PathBuf)>,
 }
@@ -286,12 +251,26 @@ pub struct Scan {
 impl Scan {
     /// `paths` are the names the tsconfig maps, for a bundler that follows them too.
     pub fn new(is_verbatim: bool, paths: Vec<String>) -> Self {
-        Self { is_verbatim, mapped: Mapped::new(paths), ..Default::default() }
+        let (patterns, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| path.contains('*'));
+        let split = |path: String| path.split_once('*').map(|(before, after)| (before.into(), after.into()));
+        Self {
+            is_verbatim,
+            paths: paths.into_iter().collect(),
+            patterns: patterns.into_iter().filter_map(split).collect(),
+            ..Default::default()
+        }
     }
 
     /// Whether an import of `name` that leads to `target` leads there for the bundler too.
     fn follows(&self, name: &str, target: &Path) -> bool {
-        name.starts_with('.') || (self.mapped.has(name) && !is_package(target))
+        let is_mapped = || {
+            let fits = |(before, after): &(String, String)| {
+                name.len() >= before.len() + after.len() && name.starts_with(&**before) && name.ends_with(&**after)
+            };
+            self.paths.contains(name) || self.patterns.iter().any(fits)
+        };
+        let is_package = || target.components().any(|part| part.as_os_str() == "node_modules");
+        name.starts_with('.') || (is_mapped() && !is_package())
     }
 }
 
@@ -309,7 +288,8 @@ const MOST_CHANGES: usize = 200;
 
 /// A module of the app's, and not a declaration.
 fn is_ours(path: &str) -> bool {
-    (is_module(Path::new(path)) || path.ends_with(".cts")) && !path.contains("/node_modules/") && !path.ends_with(".d.cts")
+    let is_package = || has(path, "node_modules") && Path::new(path).components().any(|part| part.as_os_str() == "node_modules");
+    (is_module(Path::new(path)) || path.ends_with(".cts")) && !path.ends_with(".d.cts") && !is_package()
 }
 
 impl Program {
@@ -329,14 +309,13 @@ impl Program {
         is_partial: bool,
         closed: &Closed,
     ) -> Option<(Self, Option<Rest>)> {
-        let since = Some(SystemTime::now());
         let recorded = Arc::new(record.map(Record::load).unwrap_or_default());
         fs.trust(recorded.clone());
         if let Some(program) = Self::restore(analyzer, tsconfig, &recorded, &key, closed) {
             fs.take();
-            return (!closed.load(Ordering::Relaxed)).then_some((Self { since, ..program }, None));
+            return (!closed.load(Ordering::Relaxed)).then_some((program, None));
         }
-        let mut program = Self { is_partial, since, ..Self::default() };
+        let mut program = Self { is_partial, ..Self::default() };
         let roots = program.read_roots(analyzer, tsconfig)?;
         program.roots = roots.clone();
         let stamps = program.walk(analyzer.engine().host().as_ref(), roots, From::Disk { recorded: &recorded }, closed);
@@ -491,7 +470,7 @@ impl Program {
         for &id in &reshaped {
             self.closures.seen[id as usize] = seen(&self.node(id), &self.closures.paths, read_slots);
         }
-        if std::mem::take(&mut self.closures.is_regraphed) | std::env::var_os("NGP_RACE_OLD").is_some() {
+        if std::mem::take(&mut self.closures.is_regraphed) {
             self.closures.contexts = Contexts::new(&self.closures.seen, self.graph());
         } else if !reshaped.is_empty() {
             self.closures.contexts.follow(&self.closures.seen, &reshaped);
@@ -526,8 +505,8 @@ impl Program {
         for ((file, path), is_reached) in self.files.iter().zip(self.paths.iter()).zip(is_reached) {
             let links = self.links_of(file).iter().filter(|link| !link.name.is_lazy() && link.target != NONE);
             // A package's has declared its own classes already.
-            let is_declaration = !is_module(Path::new(path));
-            graph.add(links.map(|link| link.target), is_reached && file.names_ng_module && !is_declaration, file.may_be_declared && !is_declaration);
+            let is_source = is_source(Path::new(path));
+            graph.add(links.map(|link| link.target), is_reached && file.names_ng_module && is_source, file.may_be_declared && is_source);
         }
         graph
     }
@@ -548,46 +527,30 @@ impl Program {
         &self.links[start as usize..][..count as usize]
     }
 
-    /// Where an edited file's imports lead, by specifier, as far as that's sure from where they led.
-    /// To find it again is most of an edit: one import takes the tsconfigs and a listing of each
-    /// folder above, all forgotten by then.
-    fn targets(&self, id: u32, file: &File) -> HashMap<Box<str>, PathBuf> {
-        let links = self.links_of(file).iter().filter(|link| link.target != NONE);
-        let targets = links.map(|link| (self.names.get(link.name.place()), self.path(link.target)));
-        let sure = targets.filter(|(specifier, target)| self.still_leads(self.path(id), specifier, target));
-        sure.map(|(specifier, target)| (specifier.into(), target.to_path_buf())).collect()
-    }
-
-    /// The caller knows of every file that came or went, apart from those of packages: one can go,
-    /// its link lead to another folder, and its package.json name another entry.
-    fn still_leads(&self, importer: &Path, specifier: &str, target: &Path) -> bool {
-        if !target.exists() {
-            return false;
-        }
-        if specifier.starts_with('.') {
-            return names_directly(importer, specifier, target);
-        }
-        if self.mapped.has(specifier) && !is_package(target) {
-            return true;
-        }
-        let name_ends = specifier.match_indices('/').map(|(at, _)| at).nth(usize::from(specifier.starts_with('@')));
-        let package = &specifier[..name_ends.unwrap_or(specifier.len())];
-        let mut folders = importer.ancestors().skip(1).filter(|folder| !folder.ends_with("node_modules"));
-        let folder = folders.find_map(|folder| folder.join("node_modules").join(package).canonicalize().ok());
-        folder.is_some_and(|folder| {
-            let stamp = Stamp::of(&folder.join("package.json"));
-            target.starts_with(&folder) && stamp.zip(self.since).is_some_and(|(stamp, since)| stamp.is_settled(since))
-        })
-    }
-
     fn add_links(&mut self, links: impl Iterator<Item = Link>) -> (u32, u32) {
         let start = self.links.len();
         self.links.extend(links);
         (start as u32, (self.links.len() - start) as u32)
     }
 
+    /// Drops the links that edited files had before, once they're most of them.
+    fn drop_old_links(&mut self) {
+        let count: usize = self.files.iter().map(|file| file.links.1 as usize).sum();
+        if self.links.len() <= 2 * count + 1000 {
+            return;
+        }
+        let mut links = Vec::with_capacity(count);
+        for file in &mut self.files {
+            let (start, count) = file.links;
+            file.links.0 = links.len() as u32;
+            links.extend_from_slice(&self.links[start as usize..][..count as usize]);
+        }
+        self.links = links;
+    }
+
     /// Follows edits the analyzer has been told about. Whether the entry points changed.
     pub fn update(&mut self, analyzer: &Analyzer, tsconfig: &Path, changes: &[Change]) -> bool {
+        self.drop_old_links();
         let host = analyzer.engine().host().clone();
         let canonical = |path: &Path| analyzer.fs().canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let mut again = Vec::new();
@@ -622,8 +585,7 @@ impl Program {
         // A library's declarations wait for `complete`.
         let is_due = |id: u32| !self.files[id as usize].read && !(self.is_partial && !is_source(self.path(id)));
         let unread = (0..self.files.len() as u32).filter(|&id| is_due(id)).collect();
-        let known = if appeared.is_empty() && std::env::var_os("NGP_RACE_BEFORE").is_none() { before.iter().map(|(id, file)| (*id, self.targets(*id, file))).collect() } else { Targets::new() };
-        self.walk(host.as_ref(), unread, From::Host { known: &known }, &Closed::new(false));
+        self.walk(host.as_ref(), unread, From::Host, &Closed::new(false));
         if appeared.is_empty() {
             let changed = |is_other: &dyn Fn(&File, &File) -> bool| {
                 let changed = before.iter().filter(|(id, before)| is_other(&self.files[*id as usize], before));
@@ -655,7 +617,6 @@ impl Program {
     /// The tsconfig's files, as the analyzer takes them for its entry points.
     fn read_roots(&mut self, analyzer: &Analyzer, tsconfig: &Path) -> Option<Vec<u32>> {
         let config = load_and_resolve_tsconfig(tsconfig, analyzer.fs()).ok()?;
-        self.mapped = Mapped::new(config.compiler_options.paths.iter().flat_map(|paths| paths.keys().cloned()));
         let roots = config
             .files
             .into_iter()
@@ -678,15 +639,17 @@ impl Program {
     /// Finds again what an import leads to where a file that came or went can change the answer.
     fn resolve_again(&mut self, host: &dyn AnalysisHost, moved: &[PathBuf]) {
         let gone: HashSet<u32> = moved.iter().filter_map(|path| self.paths.find(&text_of(path))).collect();
-        let names: HashSet<String> = moved.iter().flat_map(|path| names_for(path)).collect();
+        let names: HashSet<String> = moved.iter().flat_map(|path| names_for(path)).map(|name| in_one_case(&name)).collect();
         // Every import of the same name from the same folder leads to the same file.
         let mut affected: HashMap<(&Path, u32), (u32, Vec<usize>)> = HashMap::new();
         for (id, file) in (0..).zip(&self.files) {
             for (at, link) in (file.links.0 as usize..).zip(self.links_of(file)) {
                 let specifier = self.names.get(link.name.place());
+                let last = last_part(specifier);
                 let keeps = link.target != NONE
                     && !gone.contains(&link.target)
-                    && !names.contains(last_part(specifier))
+                    && last.is_ascii()
+                    && !names.contains(&*in_one_case(last))
                     && names_directly(self.path(id), specifier, self.path(link.target));
                 if !keeps {
                     affected.entry((folder(self.path(id)), link.name.place())).or_insert((id, Vec::new())).1.push(at);
@@ -740,7 +703,7 @@ impl Program {
         }
         let threads = match from {
             From::Disk { .. } => std::thread::available_parallelism().map_or(1, |n| n.get()).min(THREADS),
-            From::Host { .. } => 1,
+            From::Host => 1,
         };
         let state = Mutex::new(State { program: self, queue, reading: 0, stamps: Vec::new(), panicked: false });
         let ready = Condvar::new();
@@ -765,7 +728,7 @@ impl Program {
                 };
                 let read = || {
                     let (source, stamp) = read_source(host, &path, from, &mut allocator);
-                    let targets: Vec<_> = source.specifiers.iter().map(|(name, ..)| from.target(id, name).or_else(|| resolve(host, &path, name))).collect();
+                    let targets: Vec<_> = source.specifiers.iter().map(|(name, ..)| resolve(host, &path, name)).collect();
                     (source, stamp, targets)
                 };
                 let Ok((source, stamp, targets)) = catch_unwind(AssertUnwindSafe(read)) else {
@@ -875,12 +838,14 @@ fn is_module(path: &Path) -> bool {
     (name.ends_with(".ts") && !name.ends_with(".d.ts")) || (name.ends_with(".mts") && !name.ends_with(".d.mts"))
 }
 
-fn is_package(path: &Path) -> bool {
-    path.components().any(|part| part.as_os_str() == "node_modules")
-}
-
 fn last_part(specifier: &str) -> &str {
     specifier.rsplit('/').next().unwrap_or_default()
+}
+
+/// The same for all names that a disk may take for one another, if one of them is ASCII. Disks that
+/// ignore case also take the Kelvin sign for a `k`.
+fn in_one_case(name: &str) -> String {
+    if name.is_ascii() { name.to_ascii_lowercase() } else { name.to_uppercase().to_lowercase() }
 }
 
 /// Without `.ts`, or `.d.ts`.
@@ -940,7 +905,7 @@ fn read_source(host: &dyn AnalysisHost, path: &Path, from: From, allocator: &mut
     }
     let text = match from {
         From::Disk { .. } => std::fs::read_to_string(path).ok().map(Into::into),
-        From::Host { .. } => None,
+        From::Host => None,
     };
     let text = text.or_else(|| {
         // What isn't text on disk may be to the analyzer, and that isn't recorded.
