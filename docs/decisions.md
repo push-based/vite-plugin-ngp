@@ -2687,3 +2687,17 @@ Waiting until a thread has loaded before it's stopped would leave the same crash
 **Checked.** bundled-dev.test.mjs holds Vite's watcher back by 300 ms, breaks and repairs a template and a file that a component takes its template from, with a page load in between, and saves the error again after an undo. It also starts a server on a broken template and repairs it.
 
 **Revisit when** Rolldown tells plugins which files changed before it builds the bundle again.
+
+## 202. Compile a component before its edit goes in place, in Vite's bundled dev mode
+
+*2 January 2027. Adds to [171](#171-support-vites-bundled-dev-mode-through-rolldowns-hook-for-edits).*
+
+**Decision.** In Vite's bundled dev mode, before the plugin sends the page an edit of a template or of an inline template in place, it compiles the component's file once and looks at what ngp reports (`hasError` in [index.ts](../packages/vite-plugin-ngp/src/index.ts)). With an error it sends nothing and hands the file to Rolldown, which compiles it again and fails with the error, as for any file. A warning is logged, and the edit goes in place.
+
+**Why.** ngp's update module for a component comes without what a compile reports. An element that nothing declares (NG8001), and an unknown property, reference target or pipe (NG8002 to NG8004), are found by the compile alone, so in this mode nobody was told: the bundle keeps the file as it was, and no page asks for it again, not even after a reload. Without the mode Vite drops the file, and the next page compiles it. Failing the file, instead of logging beside the update, puts the error where Vite keeps every other one: in the terminal, in the overlay, and there again for each page that loads until it's repaired.
+
+**Cost.** One more compile of the file for each template edit in the mode. The 33 ms for a template edit on [How it works](../site/content/how-it-works.md) was measured before this, and hasn't been measured again. A file with a warning logs it on each of its template edits.
+
+**Checked.** bundled-dev.test.mjs saves NG8001 to NG8004 into a template, and NG8001 into an inline one: each is printed once, reaches the page, comes again for a page that loads and once for another file's edit, and is gone with the repair. A warning (NG8109) is logged and the template updates in place.
+
+**Revisit when** ngp returns its diagnostics with an update module.

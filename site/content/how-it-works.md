@@ -295,20 +295,22 @@ The plugin needs no option for it. It pays off in a large app, because the brows
 | A template edit | 21 ms | 33 ms |
 | Memory after the edits | 411 MB | 612 MB |
 
-So you trade 200 MB, and 12 ms on a template edit, for faster starts and reloads. We haven't timed a small app, which has fewer modules to load in the first place.
+So you trade 200 MB, and 12 ms on a template edit, for faster starts and reloads. We haven't timed a small app, which has fewer modules to load in the first place. The template edit was timed before the plugin began to compile the component once more for its errors (below), and we haven't timed it again.
 
 Edits do what they do without it:
 
 - **A template, a stylesheet, an inline `template` or `styles`** updates in place, and the component keeps its state. So does a Sass partial that one of them uses.
 - **Any other `.ts` edit** reloads the page, with the edit in the bundle.
+- **A template edit with an error that only a compile finds**, such as an element that nothing declares (NG8001), doesn't update in place. The component's file is compiled again, and the error shows in the terminal and in the browser's overlay, as it does for any file. The plugin compiles the component once before each in-place update to find out. A warning is printed, and the edit still updates in place.
 
 What's different is underneath. Vite calls no plugin about an edit in this mode, and serves no single files. Rolldown, which makes the bundle, has a hook of its own for edits, and the plugin turns it on. Component stylesheets are compiled as part of the bundle, and a middleware of the plugin's hands them to the `<link>`s that Angular adds.
 
-Five limits:
+Six limits:
 
 - **No [`ssr`](server-rendering).** Vite bundles only the browser's side, and the page a server renders would ask for files nobody serves. The plugin stops with a message.
 - **Nothing can ask for a single file.** A page that a backend writes, with a script tag for `/src/main.ts`, doesn't load, and neither does what a plugin in your config fetches from `/@fs/`. Of six open-source apps we ran in the mode, these stopped two: openproject's page comes from Rails, and bitwarden's config loads its WebAssembly that way. Squidex, kavita, paperless-ngx and Super Productivity ran as they do without it.
 - **A reload can show an edited template a moment late.** An edit that updated in place isn't in the bundle until the component's `.ts` file changes too. After a reload the page starts with the older template and gets the update again right away.
+- **A page that loads while a file doesn't compile keeps the overlay after the repair.** Vite builds the whole bundle for that page, and the build fails. Once you repair the file the bundle is right, but Vite 8.3.4 sends that page nothing, so reload it. A page that was open before the error gets the repair as any edit.
 - **Use Vite 8.4.6 or newer if you can.** With Vite 8.3.4, a lazy route fails to load when `base` isn't `/`, and a `url()` in a component stylesheet loses what follows a `#`, such as the icon's name in `sprite.svg#icon`. Both work in 8.4.6.
 - **It's Vite's experiment.** Vite and Rolldown change this mode from one release to the next. The plugin's test runs on the Vite version the repo is pinned to, and was run by hand on 8.4.6 and 8.5.0-beta.0. If Rolldown stops asking the plugin, a template edit reloads the page instead of updating it.
 

@@ -1944,6 +1944,17 @@ export class NgpCompiler {
     return changed.every((name) => components.has(name)) ? this.emitUpdates(tsFile, changed) : null;
   }
 
+  /**
+   * What a compile of `tsFile` reports as it is now. An update module comes without it, and a page
+   * that got one doesn't ask for the module again in Vite's bundled dev mode.
+   */
+  async diagnose(tsFile: string): Promise<NgpDiagnostic[]> {
+    await this.updates;
+    const code = this.known.get(tsFile);
+    const metadata = await this.metadata(tsFile);
+    return (code === undefined ? null : await this.compile(tsFile, code, metadata))?.diagnostics ?? [];
+  }
+
   /** Resolves to null if ngp has no update module for one of the classes. */
   private async emitUpdates(tsFile: string, classNames: (string | undefined)[]): Promise<HmrUpdate[] | null> {
     const updates: HmrUpdate[] = [];

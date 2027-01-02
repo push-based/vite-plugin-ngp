@@ -1320,6 +1320,9 @@ function compilerPlugin(
       // A stylesheet the template names for the first time isn't in the bundle yet.
       const isServed = !bundled || updates.every(({code}) => stylesheetsIn(code).every((stylesheet) => linked.has(stylesheet)));
       if (updates.length > 0 && isServed) {
+        if (bundled && (await hasError(ngp, owner))) {
+          return 'failed';
+        }
         for (const name of updates.flatMap(({code}) => membersRead(code))) {
           onPage.add(name);
         }
@@ -1352,7 +1355,7 @@ function compilerPlugin(
     try {
       const made = ++clock;
       const updates = await ngp.inlineHmrUpdates(file, previous, content);
-      if (!updates) {
+      if (!updates || (bundled && updates.length > 0 && (await hasError(ngp, file)))) {
         return false;
       }
       // No updates: the edit changed only trivia that no component depends on.
@@ -1369,6 +1372,26 @@ function compilerPlugin(
       config.logger.error(`[vite-plugin-ngp] HMR update for ${file} failed, reloading: ${String(error)}` + seeTroubleshooting('hmr-update-failed'));
       return false;
     }
+  }
+
+  /**
+   * Whether ngp reports an error for a module whose component is about to get an edit in place, in
+   * Vite's bundled dev mode, such as an element that nothing declares. No page asks for the module
+   * again there, so nothing else would say so. With an error Rolldown compiles the module instead,
+   * and its transform reports it. Warnings are logged here.
+   */
+  async function hasError(ngp: NgpCompiler, file: string): Promise<boolean> {
+    const diagnostics = await ngp.diagnose(file);
+    // ts.DiagnosticCategory.Error
+    if (diagnostics.some((d) => d.category === 1)) {
+      return true;
+    }
+    const read = readEachOnce();
+    for (const d of diagnostics) {
+      const {message, id} = await diagnosticLog(d, file, config.root, read);
+      config.logger.warn(`[vite-plugin-ngp] ${id === file ? `${path.relative(config.root, file)}: ` : ''}${message}`, {timestamp: true});
+    }
+    return false;
   }
 
   /** Takes an edit Rolldown's engine or Vite's watcher reports into the analysis, in Vite's bundled dev mode. */

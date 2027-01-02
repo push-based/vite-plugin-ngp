@@ -24,7 +24,7 @@ const FILES = {
     include: ['src/**/*.ts'],
   }),
   'src/main.ts': "import {bootstrapApplication} from '@angular/platform-browser';\nimport {App} from './app';\n\nbootstrapApplication(App);\n",
-  'src/app.ts': `import {Component} from '@angular/core';
+  'src/app.ts': `import {Component, signal} from '@angular/core';
 import {Inline} from './inline';
 import {Left, Right} from './sides';
 import {Words} from './words';
@@ -32,6 +32,7 @@ import {Words} from './words';
 @Component({selector: 'app-root', imports: [Inline, Left, Right, Words], templateUrl: './app.html', styleUrl: './app.scss'})
 export class App {
   protected readonly label = 'label-one';
+  protected readonly count = signal(0);
 }
 `,
   'src/app.html': '<p>text-one {{ label }}</p><app-inline /><app-left /><app-right /><app-words />\n',
@@ -306,6 +307,78 @@ test('without the hook of Rolldown, a template edit is in the next bundle', asyn
 
 const errorsOf = (app) => app.logged.filter(({level}) => level === 'error').map(({message}) => message);
 const isError = ({type}) => type === 'error';
+
+// A page in the mode doesn't ask for a module again after an update in place, so the compile that
+// would say it never runs. Each of these is an error of ngp's that no type check finds.
+test('an error in an edited template is reported like any other, until it is repaired', async () => {
+  const other = await start();
+  try {
+    const cases = [
+      ['app.html', '<app-inline />', '<app-inline /><app-none />', /NG8001/],
+      ['app.html', '<app-inline />', '<app-inline [nope]="1" />', /NG8002/],
+      ['app.html', '<app-inline />', '<app-inline #ref="nope" />', /NG8003/],
+      ['app.html', '{{ label }}', '{{ label | nope }}', /NG8004/],
+      ['inline.ts', '<b>inline-one</b>', '<b>inline-one</b><app-none />', /NG8001/],
+    ];
+    for (const [i, [file, good, bad, code]] of cases.entries()) {
+      other.sent.length = 0;
+      other.logged.length = 0;
+      await other.edit(file, good, bad);
+      assert.ok(await until(() => errorsOf(other).length > 0), `${code} in ${file}`);
+      await settle();
+      assert.equal(errorsOf(other).length, 1);
+      assert.match(errorsOf(other)[0], code);
+      assert.match(other.sent.find(isError)?.err.message ?? '', code, 'the page shows it');
+      assert.deepEqual(other.updates(), []);
+
+      // A page that loads then has Vite build the bundle again, which fails with it.
+      other.sent.length = 0;
+      other.logged.length = 0;
+      await other.page();
+      assert.ok(await until(() => other.sent.some(isError)), `${code} after a reload`);
+      assert.match(errorsOf(other).join(), code);
+      await settle();
+
+      if (i === 0) {
+        // Another file's edit finds it still there, and says so once.
+        other.logged.length = 0;
+        await other.edit('text.ts', 'words-one', 'words-two');
+        assert.ok(await until(() => errorsOf(other).length > 0));
+        await settle();
+        await settle();
+        assert.equal(errorsOf(other).length, 1);
+        assert.match(errorsOf(other)[0], code);
+      }
+
+      other.logged.length = 0;
+      await other.edit(file, bad, `${good}repaired-${i}`);
+      assert.ok(await until(async () => (await other.page()).includes(`repaired-${i}`)), `${code} repaired`);
+      await settle();
+      assert.deepEqual(other.logged, []);
+    }
+  } finally {
+    await other.close();
+  }
+});
+
+test('a warning in an edited template is logged, and the template still updates in place', async () => {
+  const other = await start();
+  try {
+    other.sent.length = 0;
+    // NG8109: a signal that's read without a call.
+    await other.edit('app.html', '{{ label }}', '{{ label }}{{ count }}');
+    assert.ok(await until(() => other.updates().length > 0));
+    await settle();
+    assert.deepEqual(other.updates(), ['src/app.ts@App']);
+    assert.deepEqual(other.replaced(), []);
+    assert.deepEqual(errorsOf(other), []);
+    assert.deepEqual(other.logged.map(({level}) => level), ['warn']);
+    assert.match(other.logged[0].message, /src\/app\.html:1:\d+: NG8109: /);
+    assert.ok(!other.sent.some(isError));
+  } finally {
+    await other.close();
+  }
+});
 
 // After a build of the whole bundle that failed, Rolldown builds it again on the next edit and tells
 // no plugin which file that was. Vite's watcher does, a moment later: here always too late.
