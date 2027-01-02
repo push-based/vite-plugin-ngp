@@ -1253,7 +1253,7 @@ function convertBuilds(context: Context, {found, earlier}: ReturnType<typeof bui
     }
   }
   if (able.length > 0) {
-    wantSass(context, able.flatMap(({plan}) => (plan?.kind === 'app' ? [plan.usual, ...plan.byMode.values()].map((s) => s.inlineStyleLanguage) : [])));
+    wantSass(context, able.flatMap(({plan}) => (plan!.kind === 'app' ? [plan!.usual, ...plan!.byMode.values()] : [plan!]).map((s) => s.inlineStyleLanguage)));
   }
 
   if (workspace.readsViteConfigs && able.length > 0) {
