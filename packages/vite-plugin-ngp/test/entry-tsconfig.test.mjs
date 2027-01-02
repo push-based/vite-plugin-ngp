@@ -172,4 +172,12 @@ test('the paths of an extended tsconfig are found whatever its comments say', as
   }
   // That takes a load of TypeScript, which an app without one doesn't pay for.
   assert.equal(await isAsked('// "extends": "./base.json"\n{"extends": "./plain.json"}'), false);
+  // JSON may escape what it likes.
+  for (const extended of [String.raw`".\/base.json"`, String.raw`".\u002fbase.json"`, String.raw`[".\/plain.json", ".\/base"]`]) {
+    assert.ok(await isAsked(`{"extends": ${extended}}`), extended);
+  }
+  assert.equal(await isAsked(String.raw`{"extends": ".\/plain.json"}`), false);
+  // TypeScript names the files of a circle.
+  await write('circle.json', '{"extends": "./tsconfig.json"}');
+  assert.equal(await isAsked('{"extends": "./circle.json"}'), false);
 });
