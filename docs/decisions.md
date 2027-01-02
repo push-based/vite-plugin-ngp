@@ -2488,3 +2488,16 @@ A type check that misses an error is worth less than a slow one, and nobody can 
 
 **Revisit when** TypeScript 7 gets an API that keeps a program in memory, or its build info lets it go without reading every file.
 
+## 191. Send a shared template to every component a page has loaded
+
+*2 January 2027.*
+
+**Decision.** An edit to a template goes to every component that uses it and that a browser has loaded. The page reloads when one of them can't take it. Two sources name the components: the analyzer, and the plugin's own program for files the analyzer hasn't read.
+
+**Why.** The plugin sent the edit to the first component in ngp's list, and ngp moves a file to the end of its list when it analyzes it again. DSpace's home page has its template from a base class that two themes extend. In one [run on a GitHub runner](https://github.com/push-based/vite-plugin-ngp/actions/runs/53247447717) the edit went to a theme that wasn't on the page, and nothing changed there. In the run before, it had gone to the right one by luck. Since the dev server analyzes only what a page asks for, the list can also miss a component after a restart.
+
+**Cost.** One update module for each loaded component, and a look at the analysis of those that aren't loaded.
+
+**Checked.** Tests have two components share a template, in the normal and in the bundled dev mode, with a third one that the page knows of and hasn't loaded, and ask for the list after the analyzer has seen only one of them.
+
+**Revisit when** Angular's runtime can find a component's subclasses by itself.

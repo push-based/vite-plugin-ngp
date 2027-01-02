@@ -26,13 +26,14 @@ const FILES = {
   'src/main.ts': "import {bootstrapApplication} from '@angular/platform-browser';\nimport {App} from './app';\n\nbootstrapApplication(App);\n",
   'src/app.ts': `import {Component} from '@angular/core';
 import {Inline} from './inline';
+import {Left, Right} from './sides';
 
-@Component({selector: 'app-root', imports: [Inline], templateUrl: './app.html', styleUrl: './app.scss'})
+@Component({selector: 'app-root', imports: [Inline, Left, Right], templateUrl: './app.html', styleUrl: './app.scss'})
 export class App {
   protected readonly label = 'label-one';
 }
 `,
-  'src/app.html': '<p>text-one {{ label }}</p><app-inline />\n',
+  'src/app.html': '<p>text-one {{ label }}</p><app-inline /><app-left /><app-right />\n',
   'src/app.scss': "@use './partial' as p;\np { color: p.$color; background: url('./dot.png'); }\n",
   'src/_partial.scss': '$color: rgb(1, 1, 1);\n',
   'src/inline.ts': `import {Component} from '@angular/core';
@@ -41,6 +42,9 @@ export class App {
 export class Inline {}
 `,
   'src/_inline-partial.scss': '$color: rgb(2, 2, 2);\n',
+  'src/left.ts': "import {Component} from '@angular/core';\n\n@Component({selector: 'app-left', templateUrl: './side.html'})\nexport class Left {}\n",
+  'src/sides.ts': "import {Component} from '@angular/core';\nimport {Left} from './left';\n\n@Component({selector: 'app-right', templateUrl: './side.html'})\nexport class Right extends Left {}\nexport {Left};\n",
+  'src/side.html': '<i>side-one</i>\n',
   // Nothing imports it yet, as nothing has loaded the component of a route nobody opened.
   'src/late.ts': "import {Component} from '@angular/core';\n\n@Component({selector: 'app-late', templateUrl: './late.html'})\nexport class Late {}\n",
   'src/late.html': '<i>late-one</i>\n',
@@ -96,7 +100,7 @@ async function start(config = {}) {
   socket.addEventListener('message', ({data}) => sent.push(JSON.parse(data)));
   await new Promise((resolve) => socket.addEventListener('open', resolve, {once: true}));
   socket.send(JSON.stringify({type: 'custom', event: 'vite:client-connected', data: {clientId: 'page'}}));
-  await until(() => ['app.html', 'late.html'].every((file) => server.watcher.getWatched()[path.join(root, 'src')]?.includes(file)));
+  await until(() => ['app.html', 'side.html', 'late.html'].every((file) => server.watcher.getWatched()[path.join(root, 'src')]?.includes(file)));
   await settle();
   return {
     root,
@@ -149,6 +153,15 @@ test('a template edit updates the component in place', async () => {
   assert.deepEqual(app.replaced(), []);
   const update = await app.get(`/assets/@ng/component?c=${encodeURIComponent('src/app.ts@App')}&t=1`);
   assert.match(update.text, /text-two/);
+});
+
+test('a template two components share updates both of them', async () => {
+  app.sent.length = 0;
+  await app.edit('side.html', 'side-one', 'side-two');
+  assert.ok(await until(() => app.updates().length > 1));
+  await settle();
+  assert.deepEqual(app.updates().toSorted(), ['src/left.ts@Left', 'src/sides.ts@Right']);
+  assert.deepEqual(app.replaced(), []);
 });
 
 test('a page that loads after the edit is told of it again', async () => {
@@ -226,7 +239,7 @@ test('a component edited before anything imports it arrives with the edit', asyn
   await app.edit('late.html', 'late-one', 'late-two');
   await settle();
   await app.edit('app.ts', "import {Inline} from './inline';", "import {Inline} from './inline';\nimport {Late} from './late';");
-  await app.edit('app.ts', 'imports: [Inline]', 'imports: [Inline, Late]');
+  await app.edit('app.ts', 'imports: [Inline,', 'imports: [Inline, Late,');
   await app.edit('app.html', '<app-inline />', '<app-inline /><app-late />');
   assert.ok(await until(async () => (await app.page()).includes('late-two')));
 });

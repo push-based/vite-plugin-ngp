@@ -1013,7 +1013,7 @@ function compilerPlugin(
     // the update waits for the write, the way Vite's `read()` does, from its place in the queue.
     const read = fs.readFileSync(file, 'utf8');
     const content = read === '' ? readWritten(file).then((text) => text ?? '') : read;
-    let owner: string | null = null;
+    let owners: string[] | null = null;
     for (const [consumer, compiler] of compilers) {
       const ngp = await compiler;
       const replacedFile = replacements.byReplacement.get(file);
@@ -1021,19 +1021,19 @@ function compilerPlugin(
       if (replacedFile) {
         stale.push(replacedFile);
       }
-      owner ??= file.endsWith('.html') ? await ngp.componentForTemplate(file) : null;
+      owners ??= file.endsWith('.html') ? await ngp.componentsForTemplate(file) : [];
       for (const environment of Object.values(server.environments)) {
         if (environment.config.consumer !== consumer) {
           continue;
         }
-        for (const f of new Set([...stale, ...(owner ? [owner] : [])])) {
+        for (const f of new Set([...stale, ...owners])) {
           for (const mod of environment.moduleGraph.getModulesByFile(f) ?? []) {
             environment.moduleGraph.invalidateModule(mod);
           }
         }
       }
     }
-    if (owner) {
+    for (const owner of owners ?? []) {
       vitest?.watcher.onFileChange(owner);
     }
   }
@@ -1134,13 +1134,24 @@ function compilerPlugin(
   }
 
   /**
-   * Sends an edited template to the running component, or reloads the page when it can't. An
+   * The files of the components that an edit to a template has to reach: every one that uses it, but
+   * without those no page has loaded, such as another theme's. Those compile when one does.
+   */
+  async function loadedOwners(ngp: NgpCompiler, template: string): Promise<string[]> {
+    const owners = await ngp.componentsForTemplate(template);
+    const loaded = owners.filter((owner) => loads.has(owner));
+    return loaded.length > 0 ? loaded : owners;
+  }
+
+  /**
+   * Sends an edited template to every running component that uses it, or reloads the page when one
+   * can't take it: a subclass can have its base class's template, and each compiles it on its own. An
    * update module runs against the class already on the page. If the class changed too, the new
    * template may use members the page's class doesn't have yet, so the class's own change reloads
    * the page instead. A `.ts` change that was itself applied in place left the class as it was,
    * so the template update still goes out.
    *
-   * `file` can also be a file one of `owner`'s inline styles read when it was compiled, such as a
+   * `file` can also be a file an inline style of the one in `owners` read when it was compiled, such as a
    * Sass partial. The update module carries the whole component, template and styles, so the same
    * rules hold.
    */
@@ -1148,32 +1159,32 @@ function compilerPlugin(
     environment: DevEnvironment,
     ngp: NgpCompiler,
     file: string,
-    owner: string,
+    owners: string[],
     stale: string[],
     timestamp: number,
     spans?: Spans,
   ) {
     const graph = environment.moduleGraph;
     const invalidate = () => {
-      for (const f of new Set([...stale, owner])) {
+      for (const f of new Set([...stale, ...owners])) {
         for (const mod of graph.getModulesByFile(f) ?? []) {
           graph.invalidateModule(mod);
         }
       }
     };
     const codeOf: CodeOf = (tsFile) => [...(graph.getModulesByFile(tsFile) ?? [])].map((mod) => mod.transformResult?.code ?? '');
-    const outcome = await applyTemplate(environment, ngp, file, owner, timestamp, codeOf, spans);
-    if (outcome === 'sent') {
+    const outcomes = await Promise.all(owners.map((owner, i) => applyTemplate(environment, ngp, file, owner, timestamp, codeOf, i === 0 ? spans : undefined)));
+    if (outcomes.every((outcome) => outcome === 'sent')) {
       return;
     }
     // Where the class changed too, the page reloads for that, and then loads this template with it.
     invalidate();
-    if (outcome === 'failed') {
+    if (!outcomes.includes('reloading')) {
       environment.hot.send({type: 'full-reload'});
     }
   }
 
-  /** `updateTemplate` up to what becomes of the page when the template can't be sent. */
+  /** `updateTemplate` for one component, up to what becomes of the page when the template can't be sent. */
   async function applyTemplate(
     environment: DevEnvironment,
     ngp: NgpCompiler,
@@ -1320,22 +1331,28 @@ function compilerPlugin(
       if (TS_MODULE.test(file)) {
         return (await updateClass(environment, ngp, file, edit)) ? without([file]) : including(await ngp.affected(file, stale));
       }
-      const owner = await ngp.componentForTemplate(file);
-      if (!owner) {
+      const owners = await loadedOwners(ngp, file);
+      if (owners.length === 0) {
         return including(stale);
       }
       // The engine calls its hooks one after another, and the template has to know what comes of the class.
-      const classEdit = analyzed.get(owner);
-      if (classEdit) {
-        await updateClass(environment, ngp, owner, classEdit);
-      }
-      if (hmr && !failed.has(owner)) {
-        const spans = debug ? new Spans(file) : undefined;
-        if (edit.previous === content || (await applyTemplate(environment, ngp, file, owner, timestamp, codeOf, spans)) === 'sent') {
-          return without([owner]);
+      for (const owner of owners) {
+        const classEdit = analyzed.get(owner);
+        if (classEdit) {
+          await updateClass(environment, ngp, owner, classEdit);
         }
       }
-      return including([...stale, owner]);
+      if (hmr && !owners.some((owner) => failed.has(owner))) {
+        if (edit.previous === content) {
+          return without(owners);
+        }
+        const spans = debug ? new Spans(file) : undefined;
+        const outcomes = await Promise.all(owners.map((owner, i) => applyTemplate(environment, ngp, file, owner, timestamp, codeOf, i === 0 ? spans : undefined)));
+        if (outcomes.every((outcome) => outcome === 'sent')) {
+          return without(owners);
+        }
+      }
+      return including([...stale, ...owners]);
     } finally {
       analyzed.delete(file);
     }
@@ -1925,7 +1942,7 @@ function compilerPlugin(
         // compile for the browser failed isn't running, so the page reloads to see if it compiles now.
         const reloading = owners.filter((owner) => this.environment.name !== 'client' || failed.has(owner));
         for (const owner of owners.filter((o) => !reloading.includes(o))) {
-          void updateTemplate(this.environment, ngp, file, owner, [], timestamp);
+          void updateTemplate(this.environment, ngp, file, [owner], [], timestamp);
         }
         return invalidateAll(this.environment.moduleGraph, modulesOf(this.environment.moduleGraph, reloading), modules);
       }
@@ -1967,20 +1984,20 @@ function compilerPlugin(
       spans?.lap('read');
       const {stale, previous} = await ngp.update(file, content, 'watcher');
       spans?.lap('analyze');
-      const owner = file.endsWith('.html') ? await ngp.componentForTemplate(file) : null;
+      const owners = file.endsWith('.html') ? await loadedOwners(ngp, file) : [];
       spans?.lap('owner');
       // The watcher reported a write this compiler already has. The report that brought it
       // handled it.
       const repeat = previous === content;
 
-      if (owner && hmr && this.environment.name === 'client' && !failed.has(owner)) {
+      if (owners.length > 0 && hmr && this.environment.name === 'client' && !owners.some((owner) => failed.has(owner))) {
         // Decided in the background: Vite runs the other environments' hotUpdate only after this
         // one returns, and the server has to see the new template before the page reloads.
         const stylesheets = scanningStylesheets(graph, file);
         if (!repeat) {
           // The page gets the template first: Tailwind makes a stylesheet on the thread that has to
           // serve the template, and that can take ten times as long.
-          void updateTemplate(this.environment, ngp, file, owner, stale, timestamp, spans).then(async () => {
+          void updateTemplate(this.environment, ngp, file, owners, stale, timestamp, spans).then(async () => {
             for (const mod of stylesheets.filter((sheet) => !isComponentStylesheet(sheet))) {
               await this.environment.reloadModule(mod);
             }
@@ -2019,7 +2036,7 @@ function compilerPlugin(
       }
 
       const affected = TS_MODULE.test(file) && !repeat ? await ngp.affected(file, stale) : stale;
-      const changed = invalidateAll(graph, modulesOf(graph, [...affected, ...(owner ? [owner] : [])]), modules);
+      const changed = invalidateAll(graph, modulesOf(graph, [...affected, ...owners]), modules);
       if (hmr && this.environment.name === 'client') {
         reloadOnceServed(this.environment, changed ?? modules, file, content);
       }
