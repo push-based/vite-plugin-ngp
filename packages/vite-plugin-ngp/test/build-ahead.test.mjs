@@ -9,6 +9,7 @@ import * as fs from 'node:fs/promises';
 import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
+import {normalizePath} from 'vite';
 import {AheadProgram, BuildCompiler} from '../dist/build-ahead.js';
 import {CompilePool} from '../dist/compile-pool.js';
 import {NgpCompiler} from '../dist/compiler.js';
@@ -86,6 +87,59 @@ test('a component has its template from a module as another plugin changed it', 
   const code = await bundle(root);
   assert.match(code, /rewritten banner/);
   assert.doesNotMatch(code, /development banner/);
+});
+
+/** An app whose components come after the file that a plugin changes. */
+async function lazyBanner(name) {
+  const root = await copyFixture('ng-build-app', `build-ahead-${name}`);
+  await fs.appendFile(path.join(root, 'src/environments/environment.ts'), `\nexport const load = () => import('../bridge');\n`);
+  await fs.writeFile(path.join(root, 'src/main.ts'), `import {environment, load} from './environments/environment';\nvoid load().then(({show}) => console.log(environment, show()));\n`);
+  await fs.writeFile(path.join(root, 'src/bridge.ts'), `export const show = () => import('./banner').then(({Banner}) => Banner);\n`);
+  await fs.writeFile(path.join(root, 'src/injected.ts'), `console.log('injected');\n`);
+  return root;
+}
+const isRewritten = async (root) => {
+  const code = await bundle(root);
+  assert.match(code, /rewritten banner/);
+  assert.doesNotMatch(code, /development banner/);
+};
+
+for (const [how, hooks] of Object.entries({
+  'a load hook': (file, change) => ({async load(id) {
+    return id === file ? change(await fs.readFile(id, 'utf8')) : null;
+  }}),
+  'a transform that goes first': (file, change) => ({transform: {order: 'pre', handler: (code, id) => (id === file ? change(code) : null)}}),
+})) {
+  test(`a module that a plugin after the compiler changes with ${how} is compiled as changed`, {skip}, async () => {
+    const root = await lazyBanner(how.replaceAll(' ', '-'));
+    const file = normalizePath(path.join(root, 'src/environments/environment.ts'));
+    await build(root, {}, {extra: [{name: 'app:later', ...hooks(file, (code) => code.replace('development banner', 'rewritten banner'))}]});
+    await isRewritten(root);
+  });
+}
+
+test('a component stays compiled as changed after another change that leaves it alone', {skip}, async () => {
+  const root = await lazyBanner('rebased');
+  // The first one imports something new, so every file is looked at again. The second doesn't.
+  await build(root, {}, {extra: [rewrite(async (code, name) => {
+    if (name === 'environment.ts') {
+      return `import '../injected';\n${code.replace('development banner', 'rewritten banner')}`;
+    }
+    if (name === 'bridge.ts') {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return `${code}\n// changed`;
+    }
+    return null;
+  })]});
+  await isRewritten(root);
+});
+
+test('a component whose template can\u2019t be told beforehand is compiled again after a change', {skip}, async () => {
+  const root = await lazyBanner('unknown');
+  await fs.writeFile(path.join(root, 'src/extra.html'), '<p>extra</p>');
+  await fs.appendFile(path.join(root, 'src/banner.ts'), `\nconst url = './extra.html';\n@Component({selector: 'app-extra', templateUrl: url})\nexport class Extra {}\n`);
+  await build(root, {}, {extra: [rewrite((code, name) => (name === 'environment.ts' ? code.replace('development banner', 'rewritten banner') : null))]});
+  await isRewritten(root);
 });
 
 test('a change that no component has anything from leaves the others as the program has them', {skip}, async (t) => {

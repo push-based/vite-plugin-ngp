@@ -2361,10 +2361,19 @@ function modulesOf(graph: EnvironmentModuleGraph, files: string[]): EnvironmentM
   return files.flatMap((f) => [...(graph.getModulesByFile(f) ?? [])]);
 }
 
-/** Whether one of the app's plugins gets to change a module before the compiler has it. */
+/**
+ * Whether one of the app's plugins gets to change a module before the compiler has it. One further
+ * back in the list does so too with a `load` hook, as this plugin has none for a build, and with a
+ * `transform` that asks to go first.
+ */
 function isChangedBefore(plugins: readonly Plugin[]): boolean {
-  const before = plugins.slice(0, plugins.findIndex(({name}) => name === 'vite-plugin-ngp'));
-  return before.some(({name, load, transform}) => (load || transform) && !/^vite(?::|-plugin-ngp:)/.test(name));
+  const compiler = plugins.findIndex(({name}) => name === 'vite-plugin-ngp');
+  return plugins.some(({name, load, transform}, i) => {
+    if (/^vite(?::|-plugin-ngp(?::|$))/.test(name)) {
+      return false;
+    }
+    return !!load || (!!transform && (i < compiler || (typeof transform === 'object' && transform.order === 'pre')));
+  });
 }
 
 function resolveTsconfig(root: string, configured: string | undefined, testing: boolean): string {
