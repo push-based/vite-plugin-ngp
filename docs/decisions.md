@@ -2593,3 +2593,21 @@ It's filled before the plugin knows whether the edit goes in place, because the 
 **Checked.** A test renames a file under a running dev server and edits its template after that. It's skipped on a disk that tells the two names apart.
 
 **Revisit when** ngp's analyzer forgets a deleted file's name.
+
+## 196. Compare every loaded module once many files have changed with new ones among them
+
+*2 January 2027. Extends [165](#165-ask-again-about-every-module-with-an-error-and-ask-one-thing-first-after-an-edit) and [193](#193-report-what-an-in-place-edit-left-alone-with-the-next-edit).*
+
+**Decision.** When two or more edits come within two seconds of one another and one of them is a new or a deleted file, the compiler compares each module that a page has with the metadata it was compiled from, 300 ms after the last edit (`confirm`). Those that differ are compiled again and the page reloads. Type-check blocks of files no page has loaded are made again. A check waits for this before it takes the blocks. In Vite's bundled dev mode, which has no way to make a module again without an edit of it, the dev server restarts.
+
+**Why.** After a `git switch` the disk has every change, and ngp's analyzer hears of them one at a time. A new file makes it look up every import again. It then finds an NgModule that still imports a component by its old name, works out a scope without the component, and forgets its analysis of everyone who uses that NgModule (`evict_semantic_dependents` in its query engine). It reports none of them. What it holds no analysis of it doesn't report later either, so when the NgModule's own edit arrives, a page component keeps an import of the file that's gone. In OpenProject that was one of 1,450 modules after a switch of 300 files, in about half the tries. On random small apps it was one switch in six, and one in twelve in the released versions.
+
+Three other ways were ruled out. We don't patch ngp. Telling it of all edits in one call doesn't work, as the watcher hasn't reported them all by then. And dropping everything after a new file would reload the page for each one you add.
+
+Edits that leave every file in its place don't do it: 400 random switches without a rename left nothing stale.
+
+**Cost.** For such a switch only: about one metadata request per loaded module, on the engine's threads, most of them for an analysis that's there already. The wasm engine, which can't do that beside the page, doesn't compare.
+
+**Checked.** many-edits.test.mjs has orders of events that left a page stale before. Random switches: 1,170 on the compiler, 24 on a dev server and 24 in bundled dev mode, each there and back, every module compared with a new server's.
+
+**Revisit when** ngp's analyzer reports what it forgets while it answers a question.

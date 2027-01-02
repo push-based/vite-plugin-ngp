@@ -640,6 +640,8 @@ function compilerPlugin(
   let watcher: ViteDevServer['watcher'] | null = null;
   /** Null under Vitest, in a build, and before Vite has made one. */
   let devServer: ViteDevServer | null = null;
+  /** Vitest's. */
+  let testServer: ViteDevServer | null = null;
   const watchedResources = new Set<string>();
   /** How the dev server first spelled each file, by its path in lower case. */
   const spellings = new Map<string, string>();
@@ -925,7 +927,7 @@ function compilerPlugin(
 
   /** What the last build kept of this one's program: see kept-program.ts. */
   async function openKept(output: OutputCache): Promise<KeptProgram> {
-    const {cache: _, activity: _a, config: _c, preprocessInlineStyle: preprocess, fileReplacements = new Map<string, string>(), setup: _s, onWrongGuess: _g, ...rest} = await compilerOptions('server', {});
+    const {cache: _, activity: _a, config: _c, preprocessInlineStyle: preprocess, fileReplacements = new Map<string, string>(), setup: _s, onFoundStale: _g, ...rest} = await compilerOptions('server', {});
     const binding = nativeBindingPath(rest.toolchainDir);
     return new KeptProgram({
       binding,
@@ -988,7 +990,7 @@ function compilerPlugin(
       fileReplacements: replacements.byFile,
       cache,
       setup: setupOf(config),
-      onWrongGuess: (files) => refresh(consumer, files),
+      onFoundStale: (files, reason) => (bundled && reason === 'burst' ? restart('Many files changed') : refresh(consumer, files)),
       activity: config.command === 'serve' && !testing ? activity : undefined,
       // The browser's only. An app that renders on the server hasn't been measured.
       startThreads: config.command === 'serve' && !testing && consumer === 'client' ? startThreads : undefined,
@@ -1006,15 +1008,21 @@ function compilerPlugin(
     return created;
   }
 
-  /** Has the dev server compile `files` again, and the page load again if it has any of them. */
+  function restart(reason: string): void {
+    config.logger.info(`[vite-plugin-ngp] ${reason}. Restarting the dev server.`, {timestamp: true});
+    devServer?.restart().catch((error) => config.logger.error(`[vite-plugin-ngp] ${String(error)}`));
+  }
+
+  /** Has the dev server compile `files` again, and the page load again if it has any of them. Or the specs run again. */
   function refresh(consumer: Consumer, files: string[]): void {
-    for (const environment of Object.values(devServer?.environments ?? {}).filter(({config}) => config.consumer === consumer)) {
+    for (const environment of Object.values((devServer ?? testServer)?.environments ?? {}).filter(({config}) => config.consumer === consumer)) {
       const modules = modulesOf(environment.moduleGraph, files);
       modules.forEach((mod) => environment.moduleGraph.invalidateModule(mod));
-      if (modules.length > 0 && environment.name === 'client') {
+      if (modules.length > 0 && environment.name === 'client' && !testing) {
         environment.hot.send({type: 'full-reload'});
       }
     }
+    files.forEach((file) => vitest?.watcher.onFileChange(file));
   }
 
   function getCompiler(consumer: Consumer): Promise<NgpCompiler> {
@@ -1687,8 +1695,7 @@ function compilerPlugin(
         if (before !== undefined && before !== file && isSameFile(before, file)) {
           spellings.clear();
           const named = (f: string) => path.relative(config.root, f);
-          config.logger.info(`[vite-plugin-ngp] ${named(before)} is ${named(file)} now. Restarting the dev server.`, {timestamp: true});
-          server.restart().catch((error) => config.logger.error(`[vite-plugin-ngp] ${String(error)}`));
+          restart(`${named(before)} is ${named(file)} now`);
         }
       });
       // Reading the program back takes the engine's threads a moment, and the first module would
