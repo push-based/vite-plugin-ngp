@@ -152,6 +152,22 @@ A warning, from `vite build` and when the dev server starts. An [`assets`](confi
 
 A warning from `vite build`. An [`assets`](configuration#assets) entry matched a file whose output path is one of the build's own files, such as `index.html` or a chunk, and the build's file was kept. Change the entry's `output`, or leave the file out with `ignore`. The dev server doesn't know what a build would write, so there the copied file is the one served. [Configuration](configuration#assets)
 
+### `serviceWorker: ... doesn't exist`, `can't be read`, `isn't valid JSON`, `has to hold a JSON object` {#service-worker-config}
+
+`vite build` stops before it writes the manifest. The [`serviceWorker`](configuration#serviceworker) option names `ngsw-config.json` relative to Vite's root, not the workspace root as angular.json does: with `root: 'apps/shop'`, `apps/shop/ngsw-config.json` is `ngsw-config.json`. The file has to be a JSON object, the one `ng add @angular/pwa` writes. `can't be read` comes with the system's own error, such as `EISDIR` when the path names a folder. When the plugin stops because the option itself is wrong, the message says `serviceWorker has to be the path to ngsw-config.json, or false`: the older builder's `serviceWorker: true` with `ngswConfigPath` becomes the path `ngswConfigPath` named. [Configuration](configuration#serviceworker)
+
+### `serviceWorker: the build wrote no index.html into ...` {#service-worker-index}
+
+`vite build` stops after the browser build. The manifest names the page the worker answers navigations with, and the plugin sets it to `index.html`, as the CLI sets it to the build's page. A build whose input is another page, such as `home.html` in `build.rolldownOptions.input`, writes no `index.html`. Name the page `index.html`, or leave [`serviceWorker`](configuration#serviceworker) off for that build. [Configuration](configuration#serviceworker)
+
+### `serviceWorker: the locale folder ... is also where the build puts the scripts and styles` {#service-worker-locale-folder}
+
+`vite build` fails once the browser build is written, and a locale handled before the one it stops at may already have its manifest. With [`i18n`](configuration#i18n), one locale's folder lies inside another's, as every folder does when a locale sits at the root of the output (`subPath: ''`), and it is the outer locale's `assetsDir` (`assets` by default), a folder inside it, or a folder that contains it. That folder would hold the outer locale's scripts and the inner locale's whole app, and each locale's manifest lists its own files only. Give the inner locale another `subPath`. [Configuration](configuration#serviceworker)
+
+### `serviceWorker needs @angular/service-worker installed` {#service-worker-package}
+
+The plugin writes the manifest with the generator `@angular/service-worker` ships, and copies its worker scripts, so the package has to be installed in the app, at the same version as `@angular/core`: `npm install @angular/service-worker`. It's an optional peer, so installing the plugin doesn't add it. [Compatibility](compatibility#what-the-package-accepts)
+
 ### `... budgets exceeded: ...` {#budgets-exceeded}
 
 At least one budget's `error` size was exceeded. The lines above the message, marked `✘ [ERROR]`, say which and by how much. Lines marked `▲ [WARNING]` are budgets over their `warning` size, which don't stop the build. Make that part of the app smaller, or raise the budget in `budgets`. [Migrating from ng build](migrating-from-ng-build#budgets)
