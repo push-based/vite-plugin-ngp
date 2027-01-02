@@ -195,7 +195,7 @@ async function devSeries(app, active, metric) {
       }
       const warm = round < WARMUP;
       if (!warm) samples.get(tool.id).push(sample);
-      console.log(`  ${tool.id} ${metric} ${warm ? 'warm-up' : `#${round - WARMUP + 1}`}: FCP ${fmt(sample.fcp)} (answered ${fmt(sample.answered)}, ${sample.documents} document(s), memory ${mb(sample.memory.peak)} peak / ${mb(sample.memory.settled)} settled over ${sample.memory.settledProcesses} processes, load ${sample.load[0]})`);
+      console.log(`  ${tool.id} ${metric} ${warm ? 'warm-up' : `#${round - WARMUP + 1}`}: FCP ${fmt(sample.fcp)} (complete ${fmt(sample.rendered)}, answered ${fmt(sample.answered)}, ${sample.documents} document(s), memory ${mb(sample.memory.peak)} peak / ${mb(sample.memory.settled)} settled over ${sample.memory.settledProcesses} processes, load ${sample.load[0]})`);
     }
   }
   for (const tool of active) {
