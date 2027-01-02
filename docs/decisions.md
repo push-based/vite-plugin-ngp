@@ -2593,3 +2593,83 @@ It's filled before the plugin knows whether the edit goes in place, because the 
 **Checked.** A test renames a file under a running dev server and edits its template after that. It's skipped on a disk that tells the two names apart.
 
 **Revisit when** ngp's analyzer forgets a deleted file's name.
+
+## 196. Compare every loaded module once many files have changed with new ones among them
+
+*2 January 2027. Extends [165](#165-ask-again-about-every-module-with-an-error-and-ask-one-thing-first-after-an-edit) and [193](#193-report-what-an-in-place-edit-left-alone-with-the-next-edit).*
+
+**Decision.** When two or more edits come within two seconds of one another and one of them is a new or a deleted file, the compiler compares each module that a page has with the metadata it was compiled from, 300 ms after the last edit (`confirm`). Those that differ are compiled again and the page reloads. Type-check blocks of files no page has loaded are made again. A check waits for this before it takes the blocks. In Vite's bundled dev mode, which has no way to make a module again without an edit of it, the dev server restarts.
+
+**Why.** After a `git switch` the disk has every change, and ngp's analyzer hears of them one at a time. A new file makes it look up every import again. It then finds an NgModule that still imports a component by its old name, works out a scope without the component, and forgets its analysis of everyone who uses that NgModule (`evict_semantic_dependents` in its query engine). It reports none of them. What it holds no analysis of it doesn't report later either, so when the NgModule's own edit arrives, a page component keeps an import of the file that's gone. In OpenProject that was one of 1,450 modules after a switch of 300 files, in about half the tries. On random small apps it was one switch in six, and one in twelve in the released versions.
+
+Three other ways were ruled out. We don't patch ngp. Telling it of all edits in one call doesn't work, as the watcher hasn't reported them all by then. And dropping everything after a new file would reload the page for each one you add.
+
+Edits that leave every file in its place don't do it: 400 random switches without a rename left nothing stale.
+
+**Cost.** For such a switch only: about one metadata request per loaded module, on the engine's threads, most of them for an analysis that's there already. The wasm engine, which can't do that beside the page, doesn't compare.
+
+**Checked.** many-edits.test.mjs has orders of events that left a page stale before. Random switches: 1,170 on the compiler, 24 on a dev server and 24 in bundled dev mode, each there and back, every module compared with a new server's.
+
+**Revisit when** ngp's analyzer reports what it forgets while it answers a question.
+
+## 197. Compare every loaded module after an edit of an NgModule too
+
+*2 January 2027. Supersedes [196](#196-compare-every-loaded-module-once-many-files-have-changed-with-new-ones-among-them).*
+
+**Decision.** The comparison of decision 196 also runs after an edit of a TypeScript file that has or had `NgModule` in it. One such edit is enough, whenever it comes. A new or deleted file still counts only with the edit of another file beside it, and only `.ts` files count. A module that's being compiled then is compared once it's done, and no longer taken for one that differs. Modules that were last compiled with an error are compared too.
+
+**Why.** Decision 196 says that edits which leave every file in its place forget nothing. That was wrong. ngp's analyzer forgets whoever uses a component whenever that component belongs to another NgModule than before, and two saves of two existing files do that: one adds the component to an NgModule, the other takes it from the NgModule it was in. In random small apps that were edited one save at a time, 12 of 240 had a stale module in the end, and in the released versions as many. With the new rule none of 360 had.
+
+An edit of an `index.ts` that only passes names on never did it, in 300 tries. So there's no rule for that.
+
+**Cost.** On OpenProject, with 1,458 modules on the page, 89 to 97 ms on a laptop after an edit of an NgModule's file, 300 ms after that edit, in pieces of at most 18 ms on Node's own thread. The page reloads only if something differed. In bundled dev mode the dev server restarts then.
+
+**Checked.** many-edits.test.mjs. The random runs of decision 198 have these edits too, 202 of them one save at a time and 303 with renames behind an index file.
+
+**Revisit when** ngp's analyzer reports what it forgets while it answers a question.
+
+## 198. Leave the slow part of an edit to the last of many
+
+*2 January 2027. Extends [165](#165-ask-again-about-every-module-with-an-error-and-ask-one-thing-first-after-an-edit).*
+
+**Decision.** While edits of eight or more other files wait in the compiler's queue, an edit does only what it alone can: it tells the analyzer, and drops what the analyzer reports. Three things wait for the last edit in the queue. It asks again about the modules with an error, looks for the modules that a kept session served and that could come out another way, and hands the program record all files that changed. What it finds then isn't its own, so it reports that apart (`onFoundStale`) and the page reloads for it. A question to the program record before that has the record catch up first.
+
+**Why.** Each of the three costs about the same for one file as for three hundred. In Super Productivity, a switch of 350 files took 12 to 20 seconds until the page was right, on a laptop. Now it takes about 3, and the released versions take 4 to 5.
+
+A few files saved at once aren't worth it: a module that's found late costs the page a reload where its own edit may have gone in place. Eight is more than an editor saves for most renames. A file that's reported twice counts once, or a single save would look like two.
+
+**Cost.** A second way through `dropChanged` and the program record, which has to end in the same place as the first. A deadlock between an edit and a question's catch-up came with it, and random runs found it.
+
+**Checked.** edits-at-once.test.mjs runs the same edits with and without ten more files in the queue. 1,532 random runs came out as a new compiler's output, 564 of them with the limit at one file, so that two edits at once go the second way.
+
+**Revisit when** the analyzer takes many edits in one call and reports each one's stale files.
+
+## 199. Keep the macOS file watcher out of the compile threads
+
+*2 January 2027. Extends [162](#162-compile-a-cold-starts-first-page-on-a-thread).*
+
+**Decision.** The first thing a compile thread imports is a module that makes `require('fsevents')` fail there ([no-fsevents.ts](../packages/vite-plugin-ngp/src/no-fsevents.ts)).
+
+**Why.** A thread uses Vite's parser, and Vite's package loads `fsevents` as it's imported. When Node stops a thread while that loads, Node-API refuses `fsevents` its calls, and `fsevents` answers with `abort()`. That ends the process, so a save in the first moments of a dev server could take the server down. It happened twice in runs of the test suite, and a loop that stops such threads at random gets there in a few hundred tries. ngp's addon and Rolldown's each took 2,000 or more of those without one.
+
+Waiting until a thread has loaded before it's stopped would leave the same crash for a process that exits meanwhile. Taking the parser from Rolldown directly would depend on where a package manager, or Vite+, puts it.
+
+**Cost.** `Module._load`, which Node doesn't document but many tools replace, is replaced in these threads. Vite takes the missing package as it does on Linux, and the threads watch nothing.
+
+**Checked.** compile-worker.test.mjs asserts that a thread which has parsed a file hasn't loaded `fsevents`.
+
+**Revisit when** Vite loads its watcher only to watch. The test fails then.
+
+## 200. Compare every loaded module after any edit that reaches an NgModule
+
+*2 January 2027. Supersedes [197](#197-compare-every-loaded-module-after-an-edit-of-an-ngmodule-too).*
+
+**Decision.** The comparison of decision 197 runs after an edit of a TypeScript file when that file has or had `NgModule` in it, as before, and now also when the analyzer names such a file as stale for the edit. A file that no page has loaded counts as an NgModule's, once a loaded one is.
+
+**Why.** An NgModule can take its `declarations` from an array in another file. Then a component moves to another NgModule by two saves of files that don't mention `NgModule`, and the analyzer forgets whoever uses it all the same. It does name the NgModule's file for such an edit, so that's what the plugin goes by.
+
+**Cost.** In an app of NgModules the analyzer names the NgModule for most class edits too, so the comparison now follows nearly each of them. On OpenProject, with 1,458 modules on the page, that's 104 to 108 ms on a laptop for four of five edited components, and 265 ms for one that 205 files depend on. It starts 300 ms after the edit, and goes in pieces of about 20 ms on Node's own thread, 40 ms at most. An app of standalone components doesn't pay for it.
+
+**Checked.** many-edits.test.mjs moves a component between two such arrays, in both orders.
+
+**Revisit when** ngp's analyzer reports what it forgets while it answers a question.

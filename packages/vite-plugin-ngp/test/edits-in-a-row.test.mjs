@@ -22,12 +22,12 @@ const FILES = {
   'src/words.ts': WORDS('words-one'),
 };
 
-async function served(name, check) {
+async function served(name, check, files = {}) {
   const root = path.join(import.meta.dirname, '.tmp', `edits-in-a-row-${name}`);
   await fs.rm(root, {recursive: true, force: true});
   await fs.mkdir(path.join(root, 'src'), {recursive: true});
   const write = (file, content) => fs.writeFile(path.join(root, file), content);
-  for (const [file, content] of Object.entries(FILES)) {
+  for (const [file, content] of Object.entries({...FILES, ...files})) {
     await write(file, content);
   }
   const server = await createServer({
@@ -73,7 +73,7 @@ async function served(name, check) {
       assert.ok(!sent.some((message) => message?.type === 'full-reload'));
     };
     assert.match(await load(), /words-one/);
-    await check({write, loadUntil, inPlace, server});
+    await check({write, loadUntil, inPlace, server, sent});
   } finally {
     await server.close();
   }
@@ -99,6 +99,32 @@ test('a parent is compiled again for a child with another selector after an in-p
     await write('src/child.ts', CHILD('child-two'));
     assert.match(await loadUntil('words-one'), /words-one/);
   });
+});
+
+test('the page stays for a save of a file it never loaded, after an in-place edit too', async () => {
+  const files = {'src/unused.ts': 'export const UNUSED = 1;\n'};
+  await served('unused', async ({write, loadUntil, inPlace, sent}) => {
+    await write('src/child.ts', CHILD('child-two'));
+    await inPlace();
+    await delay(60);
+    await write('src/unused.ts', 'export const UNUSED = 2;\n');
+    await delay(500);
+    assert.ok(!sent.some((message) => message?.type === 'full-reload'));
+    // What the in-place edit left is still there for the next edit that counts.
+    await write('src/words.ts', WORDS('words-two'));
+    assert.match(await loadUntil('words-two'), /words-two/);
+  }, files);
+});
+
+test('an edit of an .mts file reaches the template made of it', async () => {
+  const files = {'src/words.mts': WORDS('words-one'), 'src/parent.ts': FILES['src/parent.ts'].replace('./words', './words.mjs')};
+  await served('mts', async ({write, loadUntil, inPlace}) => {
+    await write('src/child.ts', CHILD('child-two'));
+    await inPlace();
+    await delay(60);
+    await write('src/words.mts', WORDS('words-two'));
+    assert.match(await loadUntil('words-two'), /words-two/);
+  }, files);
 });
 
 test('two files saved at once are both in their parent', async () => {

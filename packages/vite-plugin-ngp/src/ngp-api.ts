@@ -151,6 +151,13 @@ export interface Analyzer {
   /** Not ngp's either. Holds edits back while `work` asks the analyzer things from another thread. */
   whileUnedited?(work: () => Promise<void>): Promise<void>;
   /**
+   * Not ngp's either. With more edits right behind the next one, the engine's own view of the program
+   * can wait for the last of them, or for a question: see `analyzeWhatsAsked`.
+   */
+  expectMore?(isMoreComing: boolean): void;
+  /** Of the files the last edit made stale, those that are stale for an edit before it. Empties the list. */
+  takeLate?(): string[];
+  /**
    * Not ngp's either. `analyzeFiles` for one file whose metadata is asked for next: the engine's
    * threads get that ready too. The next `getMetadataForFile` takes it, unless there's an edit first.
    */
