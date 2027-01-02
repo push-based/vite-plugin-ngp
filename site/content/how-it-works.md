@@ -493,7 +493,7 @@ On the 5,000-component app a warm build after one template edit took as long as 
 
 To see what a build reused, set `DEBUG=vite-plugin-ngp`: each module is logged as `compiled`, `reused` or `unchanged`, and the build ends with the hit and miss count. `cache: false` turns it off ([Configuration](configuration#cache)).
 
-Where it's weak: a hash with a missing input would serve a wrong module with no error. The repo has a test for each kind of input, from a template edit to a new input on a used component, and the metadata the key hashes is the analyzer's whole result for the file, with only its run-specific ids and spans removed. If a build ever comes out stale, `cache: false` is the check, and the key is the bug. The hashes a repeated build compares are a second such risk. They were tested by editing three open-source apps at random, 4,174 times, and comparing what the hashes called unchanged with what the analyzer said: none was wrong.
+Where it's weak: a hash with a missing input would serve a wrong module with no error. The repo has a test for each kind of input, from a template edit to a new input on a used component, and the metadata the key hashes is the analyzer's whole result for the file, with only its run-specific ids and most positions in the code removed. If a build ever comes out stale, `cache: false` is the check, and the key is the bug. The hashes a repeated build compares are a second such risk. They were tested by editing three open-source apps at random, 4,174 times, and comparing what the hashes called unchanged with what the analyzer said: none was wrong.
 
 ### Sharing one directory between projects
 
