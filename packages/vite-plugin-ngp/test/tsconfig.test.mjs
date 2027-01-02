@@ -51,6 +51,30 @@ test('reads once, and again after an edit to a config it extends or a new file',
   assert.deepEqual((await config.read()).rootNames, ['a', 'b'].map((name) => path.join(root, `src/${name}.ts`)));
 });
 
+test('reads again after a save in the same moment, and after one while it was read', async (t) => {
+  const {write, tsconfig} = app(t);
+  const config = new Tsconfig(tsconfig);
+  const save = (strictTemplates) => {
+    write('tsconfig.json', {angularCompilerOptions: {strictTemplates}, include: ['src']});
+    fs.utimesSync(tsconfig, 1_000, 1_000);
+  };
+  save(true);
+  assert.equal((await config.read()).options.strictTemplates, true);
+  save(false);
+  assert.equal((await config.read()).options.strictTemplates, false);
+
+  // In a process of its own, which has read it some time before its answer is here.
+  for (const after of [0, 100, 200, 300]) {
+    save(true);
+    const apart = new Tsconfig(tsconfig, true);
+    const reading = apart.read();
+    await new Promise((resolve) => setTimeout(resolve, after));
+    save(false);
+    await reading;
+    assert.equal((await apart.read()).options.strictTemplates, false, `a save ${after} ms into it`);
+  }
+});
+
 test('the next server has the options without a process, until something they came from changes', async (t) => {
   const {root, write, tsconfig} = app(t);
   write('node_modules/@config/strict/package.json', {name: '@config/strict', version: '1.0.0'});
