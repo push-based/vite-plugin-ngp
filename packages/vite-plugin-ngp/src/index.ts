@@ -1318,6 +1318,9 @@ function compilerPlugin(
         return 'sent';
       }
     } catch (error) {
+      if (ngp.isClosed) {
+        return 'failed';
+      }
       config.logger.error(`[vite-plugin-ngp] HMR update for ${file} failed, reloading: ${String(error)}` + seeTroubleshooting('hmr-update-failed'));
     }
     return 'failed';
@@ -1350,6 +1353,9 @@ function compilerPlugin(
       }
       return true;
     } catch (error) {
+      if (ngp.isClosed) {
+        return false;
+      }
       // Vite drops errors thrown from hotUpdate silently. Say so, and reload instead.
       config.logger.error(`[vite-plugin-ngp] HMR update for ${file} failed, reloading: ${String(error)}` + seeTroubleshooting('hmr-update-failed'));
       return false;
