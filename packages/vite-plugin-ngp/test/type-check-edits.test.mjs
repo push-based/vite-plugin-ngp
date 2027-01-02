@@ -146,7 +146,12 @@ for (const checker of ['tsgo', 'tsrs']) {
     const open = (outDir) => new TypeChecker({tsconfig, config, outDir: path.join(dir, outDir), cwd: dir, checker});
     const blocks = async () => compiler.typeCheckBlocks(await open('unused').programFiles());
     /** What a dev server starts with. */
-    const start = () => new EditChecks({checker: open('node_modules/.vite/type-check'), blocks, reader: fileReader(nativeBindingPath(toolchainDir))});
+    let inServer;
+    const start = () => {
+      inServer?.close();
+      inServer = open('node_modules/.vite/type-check');
+      return new EditChecks({checker: inServer, blocks, reader: fileReader(nativeBindingPath(toolchainDir))});
+    };
     let checks = start();
     const text = ({diagnostics}) => diagnostics.map((d) => `${path.relative(dir, d.file ?? '')}:${d.line}:${d.column} ${d.code} ${d.message}`);
 
@@ -315,7 +320,10 @@ for (const checker of ['tsgo', 'tsrs']) {
         await write({'base.json': '{}\n', ...files, 'src/tsconfig.json': JSON.stringify({extends: '../base.json', compilerOptions, include: ['*.ts']})});
         await link(links);
         const check = async (outDir) => {
-          const {diagnostics} = await new TypeChecker({tsconfig: path.join(dir, 'src/tsconfig.json'), outDir: path.join(dir, outDir), cwd: dir, checker}).check(new Map());
+          const typeChecker = new TypeChecker({tsconfig: path.join(dir, 'src/tsconfig.json'), outDir: path.join(dir, outDir), cwd: dir, checker});
+          const {diagnostics} = await typeChecker.check(new Map());
+          // The next one goes on from its build info.
+          typeChecker.close();
           return diagnostics.map((d) => `${path.basename(d.file ?? '')} ${d.code}`).sort();
         };
         assert.deepEqual(await check('kept'), [], name);

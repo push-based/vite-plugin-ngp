@@ -429,6 +429,7 @@ for (const checker of ['tsgo', 'tsrs']) {
     await fs.writeFile(path.join(dir, 'brand.d.ts'), 'declare const brand: number;\n');
     assert.deepEqual(await check(typeChecker), ['uses.ts:1 TS2322']);
     // The next build or dev server goes on from what this one kept.
+    typeChecker.close();
     await fs.writeFile(path.join(dir, 'shout.ts'), 'export {};\ndeclare global { interface String { shout(): number } }\n');
     assert.deepEqual(await check(open()), ['uses.ts:1 TS2322', 'uses.ts:2 TS2322']);
   });
