@@ -58,7 +58,7 @@ import {setupOf} from './setup.js';
 import {StartThreads} from './start-threads.js';
 import {KeptProgram} from './kept-program.js';
 import {PluginEdits} from './plugin-edits.js';
-import {findsDeclarationsForOthers, readProgram, type ReadingProgram} from './program-files.js';
+import {fileReader, readProgram, type ReadingProgram} from './program-files.js';
 import {cacheScope, OutputCache, stableJson, toolchainId} from './output-cache.js';
 import {polyfillImports, polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
 import {EditChecks} from './type-check-edits.js';
@@ -807,7 +807,7 @@ function compilerPlugin(
       blocks: () => typeCheckBlocks(),
       tsconfig: () => getTsconfig().read(),
       // THROWAWAY: the race's other side checks the whole app after each edit.
-      declaresForOthers: engine === 'native' && !process.env['NGP_RACE_WHOLE'] ? findsDeclarationsForOthers(nativeBindingPath(resolveToolchain(options.toolchain))) : null,
+      reader: engine === 'native' && !process.env['NGP_RACE_WHOLE'] ? fileReader(nativeBindingPath(resolveToolchain(options.toolchain))) : null,
     }));
   }
 

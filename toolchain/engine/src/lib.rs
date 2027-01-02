@@ -374,6 +374,39 @@ pub fn declares_for_others<'env>(env: &'env Env, files: Vec<String>) -> Result<O
     })
 }
 
+/// Files and folders as they were at one time.
+#[napi]
+pub struct SeenFiles {
+    /// Without a stamp for one that had just changed: whoever read it may not have seen that.
+    seen: Arc<Vec<(String, Option<Option<Stamp>>)>>,
+}
+
+/// Resolves to `files` as they are on the disk. Anything that changed after `since`, in milliseconds
+/// since 1970, counts as changed from then on.
+#[napi(ts_return_type = "Promise<SeenFiles>")]
+pub fn see_files<'env>(env: &'env Env, files: Vec<String>, since: f64) -> Result<Object<'env>> {
+    in_background(env, move || {
+        let stamps = closures::in_parallel(&files, |file| {
+            let stamp = Stamp::of(Path::new(file));
+            stamp.is_none_or(|stamp| stamp.is_older_than(since_1970(since))).then_some(stamp)
+        });
+        SeenFiles { seen: Arc::new(files.into_iter().zip(stamps).collect()) }
+    })
+}
+
+#[napi]
+impl SeenFiles {
+    /// Resolves to those that are no longer as they were, or that are there now, or gone.
+    #[napi(ts_return_type = "Promise<string[]>")]
+    pub fn changed<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        let seen = self.seen.clone();
+        in_background(env, move || {
+            let is_same = closures::in_parallel(&seen, |(file, stamp)| *stamp == Some(Stamp::of(Path::new(file))));
+            seen.iter().zip(is_same).filter(|(_, is_same)| !is_same).map(|((file, _), _)| file.clone()).collect::<Vec<_>>()
+        })
+    }
+}
+
 fn to_buffer(hashes: Vec<u128>) -> Buffer {
     hashes.into_iter().flat_map(u128::to_le_bytes).collect::<Vec<_>>().into()
 }

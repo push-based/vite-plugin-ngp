@@ -1,5 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import {diskNow} from './disk-clock.js';
+import type {FileReader, SeenFiles} from './program-files.js';
 import type {TsconfigContents} from './tsconfig.js';
 import {vitePath} from './windows-paths.js';
 import {diagnosticsOf, fileKey, type Checked, type CheckedDiagnostic, type TypeChecker, type TypeCheckResult} from './type-check.js';
@@ -7,16 +9,16 @@ import {diagnosticsOf, fileKey, type Checked, type CheckedDiagnostic, type TypeC
 /** More edited files than this, such as after a checkout, are checked with the whole app. */
 const MOST_EDITED = 32;
 
+/** A module, its types or a file that the checker found nowhere. */
+const NOT_FOUND = new Set(['TS2307', 'TS2732', 'TS2792', 'TS6053', 'TS7016']);
+
 export interface EditChecksOptions {
   checker: TypeChecker;
   /** The type-check block of each component file of the app, as it is now. */
   blocks: () => Promise<Map<string, string>>;
   tsconfig: () => Promise<TsconfigContents>;
-  /**
-   * Those of the files that say something about a module that isn't theirs, as the native engine finds
-   * them. Without it, every check is of the whole app.
-   */
-  declaresForOthers: ((files: string[]) => Promise<string[]>) | null;
+  /** The native engine's. Without it, every check is of the whole app. */
+  reader: FileReader | null;
 }
 
 /** The last check of the whole app. */
@@ -26,9 +28,13 @@ interface Whole {
   tsconfig: TsconfigContents;
   /** Files that others can depend on without importing them. */
   forOthers: string[];
+  /** What the checker read, and where packages are installed, as it was then. */
+  seen: SeenFiles;
+  /** Whether something wasn't there that can have come since. */
+  isMissing: boolean;
 }
 
-/** The files that `declaresForOthers` found, and those it looked through. */
+/** The files that the engine found to declare something for others, and those it looked through. */
 interface Searched {
   info: CheckedFiles;
   declaring: string[];
@@ -74,13 +80,19 @@ export class EditChecks {
   async checkAll(): Promise<{result: TypeCheckResult; isCurrent: boolean}> {
     const started = performance.now();
     const at = ++this.clock;
-    const {checker, declaresForOthers} = this.options;
-    this.searched ??= readSearched(checker.buildInfo('tsconfig'));
+    const {checker, reader} = this.options;
+    const buildInfo = checker.buildInfo('tsconfig');
+    this.searched ??= readSearched(buildInfo);
+    const since = diskNow(path.dirname(buildInfo));
     const tsconfig = await this.options.tsconfig();
     const checked = await checker.checkAll(await this.options.blocks());
-    const info = declaresForOthers && checked.isComplete ? CheckedFiles.read(checker.buildInfo('tsconfig')) : null;
-    const forOthers = info ? await this.forOthers(info, declaresForOthers!) : [];
-    this.whole = info && at > this.outdated ? {found: checked.found, info, tsconfig, forOthers} : null;
+    const info = checked.isComplete ? CheckedFiles.read(buildInfo) : null;
+    let whole: Whole | null = null;
+    if (reader && info) {
+      const [forOthers, seen] = await Promise.all([this.forOthers(info, reader), reader.seeFiles(info.onDisk(path.dirname(buildInfo)), since)]);
+      whole = {found: checked.found, info, tsconfig, forOthers, seen, isMissing: [...checked.found.values()].flat().some(({code}) => NOT_FOUND.has(code))};
+    }
+    this.whole = at > this.outdated ? whole : null;
     for (const [key, edit] of this.edited) {
       if (edit.at < at) {
         this.edited.delete(key);
@@ -123,7 +135,7 @@ export class EditChecks {
     if (!whole.info.areFew(files)) {
       return null;
     }
-    const checked = await checker.checkEdited([...files, ...whole.forOthers]);
+    const [checked, changedSince] = await Promise.all([checker.checkEdited([...files, ...whole.forOthers]), whole.seen.changed()]);
     // Another check of the whole app can have ended meanwhile.
     const now = this.whole;
     if (!checked.isComplete || !now) {
@@ -131,9 +143,12 @@ export class EditChecks {
     }
     this.latest = {files: new Set(files.map(fileKey)), found: checked.found};
     const info = CheckedFiles.read(checker.buildInfo('edited'));
+    // No edit was reported for the others: a package that was installed again, or the output of a library.
+    const isUnseen = changedSince.some((file) => !this.edited.has(fileKey(file)));
+    const isSame = info !== null && now.forOthers.join() === whole.forOthers.join() && now.info.agreesWith(info, sources, own);
     return {
       result: {diagnostics: this.merge(now.found), durationMs: performance.now() - started},
-      isWhole: info !== null && now.forOthers.join() === whole.forOthers.join() && now.info.agreesWith(info, sources, own),
+      isWhole: isSame && !isUnseen && !now.isMissing,
     };
   }
 
@@ -146,10 +161,10 @@ export class EditChecks {
   }
 
   /** Files that others can depend on without importing them. Only those with another text than last time are read. */
-  private async forOthers(info: CheckedFiles, find: NonNullable<EditChecksOptions['declaresForOthers']>): Promise<string[]> {
+  private async forOthers(info: CheckedFiles, reader: FileReader): Promise<string[]> {
     const changed = info.changedSince(this.searched?.info ?? null);
     const isOld = (file: string) => info.has(file) && !changed.includes(file);
-    this.searched = {info, declaring: [...(this.searched?.declaring ?? []).filter(isOld), ...(changed.length > 0 ? await find(changed) : [])]};
+    this.searched = {info, declaring: [...(this.searched?.declaring ?? []).filter(isOld), ...(changed.length > 0 ? await reader.declaresForOthers(changed) : [])]};
     writeSearched(this.options.checker.buildInfo('tsconfig'), this.searched.declaring);
     return [...new Set([...info.globals(), ...this.searched.declaring].map(realCase))].sort();
   }
@@ -262,6 +277,32 @@ export class CheckedFiles {
     return [...this.places].filter(isChanged).map(([name]) => this.pathOf(name));
   }
 
+  /** The files, and the folders where a package can be installed for them, without what's in `own`. */
+  onDisk(own: string): string[] {
+    const installed = new Set<string>();
+    // From where the checker looks for `@types`.
+    for (let folder = own, last = ''; folder !== last; last = folder, folder = path.dirname(folder)) {
+      installed.add(path.join(folder, 'node_modules')).add(path.join(folder, 'node_modules/@types'));
+    }
+    const files: string[] = [];
+    const isOwn = `${vitePath(own)}/`;
+    for (const name of this.places.keys()) {
+      const file = isPath(name) ? this.pathOf(name) : isOwn;
+      if (!file.startsWith(isOwn)) {
+        files.push(file);
+        // Every one a file is in: a package can have packages of its own.
+        for (const {0: folder, index} of file.matchAll(/\/node_modules(?=\/(@[^/]+)?)/g)) {
+          const end = index + folder.length;
+          installed.add(file.slice(0, end));
+          if (file[end + 1] === '@') {
+            installed.add(file.slice(0, file.indexOf('/', end + 1)));
+          }
+        }
+      }
+    }
+    return [...files, ...installed];
+  }
+
   /** Those that declare something global, without TypeScript's own. */
   globals(): string[] {
     return this.global.map((name) => this.pathOf(name));
@@ -319,7 +360,7 @@ export class CheckedFiles {
   }
 
   private pathOf(name: string): string {
-    return vitePath(path.resolve(this.folder, name));
+    return vitePath(path.isAbsolute(name) ? name : `${this.folder}/${name}`);
   }
 
   /** A path as TypeScript has it here: relative, where it can be. */

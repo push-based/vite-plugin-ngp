@@ -50,6 +50,8 @@ interface Engine extends DeclarationsEngine {
   hashFiles?(files: string[], unlessSince: number | null): Promise<Buffer | null>;
   /** See type-check-edits.ts. */
   declaresForOthers?(files: string[]): Promise<string[]>;
+  /** What changed since `since` counts as changed from then on. In milliseconds since 1970. */
+  seeFiles?(files: string[], since: number): Promise<SeenFiles>;
   /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
   SharedAnalyzer?: new () => object;
@@ -83,10 +85,19 @@ function lookUp(first: Map<string, string>, then: Map<string, string>): Hashes {
   return {get, has: (file) => get(file) !== undefined};
 }
 
-/** What looks through files for `EditChecks`, if the engine isn't one built by an older toolchain. */
-export function findsDeclarationsForOthers(nativeBinding: string): ((files: string[]) => Promise<string[]>) | null {
-  const {declaresForOthers} = createRequire(import.meta.url)(nativeBinding) as Engine;
-  return declaresForOthers ?? null;
+/** Files and folders as they were at one time. */
+export interface SeenFiles {
+  /** Those that aren't as they were. */
+  changed(): Promise<string[]>;
+}
+
+/** What the engine tells `EditChecks` of the files on the disk. */
+export type FileReader = Required<Pick<Engine, 'declaresForOthers' | 'seeFiles'>>;
+
+/** Null for an engine that an older toolchain built. */
+export function fileReader(nativeBinding: string): FileReader | null {
+  const {declaresForOthers, seeFiles} = createRequire(import.meta.url)(nativeBinding) as Engine;
+  return declaresForOthers && seeFiles ? {declaresForOthers, seeFiles} : null;
 }
 
 /** The program that `readProgram` started to read. */

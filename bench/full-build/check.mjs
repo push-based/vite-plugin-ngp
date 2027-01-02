@@ -77,8 +77,9 @@ async function run({root, id, checker, env = {}}) {
   try {
     while (!(await fetch(`http://127.0.0.1:${PORT}/`).then((response) => response.ok, () => false))) await sleep(20);
     await fetch(`http://127.0.0.1:${PORT}/@fs${page}.ts`).then((response) => response.text());
-    await says(/type-check: /, 0);
-    await quiet(2000);
+    // The first check says nothing when there's nothing wrong.
+    for (const started = Date.now(); cpu.size === 0; await sleep(20)) if (Date.now() - started > 90_000) throw new Error(`${id} never checked:\n${log.slice(-3000)}`);
+    await quiet(3000);
     const result = {first: {cpu: spent(), peak: Math.round(peak)}};
     for (const [kind, {file, at, bad, good}] of Object.entries(KINDS)) {
       const samples = [];
