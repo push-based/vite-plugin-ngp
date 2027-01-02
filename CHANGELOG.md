@@ -37,6 +37,41 @@
 - Akib @MeAkib
 - ChristopherPHolder
 
+## 22.3.7 (2027-01-02)
+
+### 🚀 Features
+
+- **vite-plugin-ngp:** write the service worker manifest with serviceworker ([#306](https://github.com/push-based/vite-plugin-ngp/pull/306), [#292](https://github.com/push-based/vite-plugin-ngp/issues/292))
+
+### 🩹 Fixes
+
+- **bench:** read all of a process's output before counting its tests ([7c5a8b10](https://github.com/push-based/vite-plugin-ngp/commit/7c5a8b10))
+- **vite-plugin-ngp:** keep a build from hanging when another plugin changes a module ([80d444e6](https://github.com/push-based/vite-plugin-ngp/commit/80d444e6))
+- **vite-plugin-ngp:** compile a cached module again when a slot it uses changes ([0f8764c5](https://github.com/push-based/vite-plugin-ngp/commit/0f8764c5))
+- **vite-plugin-ngp:** compile a repaired NgModule's other components again ([7725e56e](https://github.com/push-based/vite-plugin-ngp/commit/7725e56e))
+- **vite-plugin-ngp:** find a component stylesheet whatever its path ([4f1b06a6](https://github.com/push-based/vite-plugin-ngp/commit/4f1b06a6))
+- **vite-plugin-ngp:** keep a watched build in step with its translation files ([3d669b51](https://github.com/push-based/vite-plugin-ngp/commit/3d669b51))
+- **vite-plugin-ngp:** keep the page in step when edits and requests overlap ([f0768d2c](https://github.com/push-based/vite-plugin-ngp/commit/f0768d2c))
+- **vite-plugin-ngp:** compile a component again that was saved while it waited ([053efc61](https://github.com/push-based/vite-plugin-ngp/commit/053efc61))
+- **vite-plugin-ngp:** build again in vite build --watch when a template is saved ([b1c90a65](https://github.com/push-based/vite-plugin-ngp/commit/b1c90a65))
+- **vite-plugin-ngp:** prerender in vite build --watch whichever bundle comes last ([e323859a](https://github.com/push-based/vite-plugin-ngp/commit/e323859a))
+- **vite-plugin-ngp:** let two compilers write one generated tsconfig on windows ([b0d772cd](https://github.com/push-based/vite-plugin-ngp/commit/b0d772cd))
+- **vite-plugin-ngp:** check the types of the entry in a tsconfig's files list ([a346a944](https://github.com/push-based/vite-plugin-ngp/commit/a346a944))
+- **vite-plugin-ngp:** compile a cached module again when a slot is commented out ([6a6c2ae4](https://github.com/push-based/vite-plugin-ngp/commit/6a6c2ae4))
+- **vite-plugin-ngp:** remove the page of a route that a watched build stops prerendering ([1721ff76](https://github.com/push-based/vite-plugin-ngp/commit/1721ff76))
+- **vite-plugin-ngp:** render pages of an index.html whose base is %BASE_URL% in dev ([2a0a382a](https://github.com/push-based/vite-plugin-ngp/commit/2a0a382a))
+- **vite-plugin-ngp:** find the type errors an edit to a global type causes ([de76cccf](https://github.com/push-based/vite-plugin-ngp/commit/de76cccf))
+- **vite-plugin-ngp:** give the service worker the page from before prerendering in watch mode ([ec35a63b](https://github.com/push-based/vite-plugin-ngp/commit/ec35a63b))
+
+### 📦 Build
+
+- test with tsrs 7.1.0, the first stable release ([da5e3e5f](https://github.com/push-based/vite-plugin-ngp/commit/da5e3e5f))
+
+### ❤️ Thank You
+
+- Akib @MeAkib
+- ChristopherPHolder
+
 ## 22.4.0-next.2.7 (2026-12-31)
 
 ### 🩹 Fixes
