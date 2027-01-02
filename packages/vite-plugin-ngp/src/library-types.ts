@@ -31,6 +31,10 @@ export interface DeclarationOptions {
    * Resolves like an entry of `compiled`.
    */
   compile(file: string, code: string): Promise<string | null>;
+  /** Hears of every file outside `node_modules` that the declarations can follow from. */
+  follows(file: string): void;
+  /** Called once every file that the entry points lead to is compiled. */
+  onCompiled(): void;
   /** The files parsed for the last declarations, which the next ones start from. */
   parsed?: ParsedFiles;
 }
@@ -103,29 +107,65 @@ export async function emitDeclarations(options: DeclarationOptions): Promise<Map
   // Ambient declarations the tsconfig lists, such as a `typings.d.ts`, stay in the program.
   const rootNames = [...options.entries, ...parsed.fileNames.filter((file) => /\.d\.[cm]?ts$/.test(file))];
 
-  let program: TS.Program | undefined;
+  // It has a JSON file that's imported too.
+  const isSource = (file: TS.SourceFile) => !file.isDeclarationFile && /\.[cm]?ts$/.test(file.fileName);
+  const createProgram = (before?: TS.Program) => {
+    const program = ts.createProgram(rootNames, compilerOptions, host, before);
+    const files = program.getSourceFiles();
+    for (const {fileName} of files) {
+      if (!fileName.includes('/node_modules/')) {
+        options.follows(fileName);
+      }
+    }
+    return {program, sources: new Map(files.flatMap((file) => (isSource(file) ? [[declarationPath(file.fileName), file] as const] : [])))};
+  };
+  let {program, sources} = createProgram();
+  /** A file imported only for its types never went through the bundler, so ngp never compiled it. */
+  const compile = async (source: TS.SourceFile) => {
+    if (options.compiled.has(source.fileName)) {
+      return false;
+    }
+    const code = await options.compile(source.fileName, source.text);
+    options.compiled.set(source.fileName, code);
+    return code !== null;
+  };
+
+  // The declarations may have nothing of such a file, and what's wrong in its template still counts.
+  const own = new Set(options.entries.map(declarationPath));
+  let isStale = false;
+  for (const declaration of own) {
+    const source = sources.get(declaration);
+    if (source) {
+      isStale = (await compile(source)) || isStale;
+      for (const id of importedIn(source)) {
+        const imported = resolveDeclaration(id, declaration, sources);
+        if (imported) {
+          own.add(imported);
+        }
+      }
+    }
+  }
+  options.onCompiled();
+
   for (;;) {
-    program = ts.createProgram(rootNames, compilerOptions, host, program);
-    const sources = new Map(program.getSourceFiles().flatMap((file) => (file.isDeclarationFile ? [] : [[declarationPath(file.fileName), file] as const])));
+    if (isStale) {
+      ({program, sources} = createProgram(program));
+      isStale = false;
+    }
     const reached = new Set(options.entries.map(declarationPath));
     const declarations = new Map<string, string>();
     const errors: TS.Diagnostic[] = [];
-    let isStale = false;
     for (const declaration of reached) {
       const source = sources.get(declaration);
       if (!source) {
         continue;
       }
-      // A file imported only for its types never went through the bundler, so ngp never compiled
-      // it. An Angular class in one still needs its typed fields.
-      if (!options.compiled.has(source.fileName)) {
-        const code = await options.compile(source.fileName, source.text);
-        options.compiled.set(source.fileName, code);
-        isStale ||= code !== null;
-      }
+      // One that the library imports by a name of its `paths`. An Angular class in it needs its
+      // typed fields.
+      isStale = (await compile(source)) || isStale;
       const result = program.emit(source, (file, text) => declarations.set(file, text), undefined, true);
       errors.push(...result.diagnostics.filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error));
-      for (const id of importedIn(declaration, declarations.get(declaration) ?? '')) {
+      for (const id of importedIn(ts.createSourceFile(declaration, declarations.get(declaration) ?? '', ts.ScriptTarget.Latest))) {
         const imported = resolveDeclaration(id, declaration, sources);
         if (imported) {
           reached.add(imported);
@@ -144,8 +184,8 @@ export async function emitDeclarations(options: DeclarationOptions): Promise<Map
   }
 }
 
-/** What a declaration file imports, `import('./card').Card` in a type too, as written in it. */
-function importedIn(file: string, code: string): string[] {
+/** What a file imports, `import('./card').Card` in a type too, as written in it. */
+function importedIn(file: TS.SourceFile): string[] {
   const ts = typescript();
   const ids: string[] = [];
   const visit = (node: TS.Node): void => {
@@ -159,11 +199,11 @@ function importedIn(file: string, code: string): string[] {
     }
     ts.forEachChild(node, visit);
   };
-  visit(ts.createSourceFile(file, code, ts.ScriptTarget.Latest));
+  visit(file);
   return ids;
 }
 
-/** `./card`, `./card.js` and `./lib`, imported in a declaration file, each name another one. */
+/** `./card`, `./card.js` and `./lib`, imported in a file, each name another one, by the path of its declarations. */
 function resolveDeclaration(id: string, importer: string, declarations: ReadonlyMap<string, unknown>): string | undefined {
   if (!id.startsWith('.')) {
     return undefined;

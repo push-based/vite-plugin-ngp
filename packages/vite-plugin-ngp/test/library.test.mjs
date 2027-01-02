@@ -326,6 +326,39 @@ test('vite build --watch checks a component that is only imported for its type a
   }
 });
 
+test('vite build --watch writes an inferred type that follows from a file nothing else shows', {timeout: 120_000}, async () => {
+  const root = await copyFixture('library', 'watch-inferred');
+  const hidden = path.join(root, 'src/hidden.ts');
+  const types = () => read(path.join(root, 'dist'), 'types/acme-widgets.d.ts');
+  await fs.writeFile(hidden, `export type Hidden = {mode: 'before'};\n`);
+  await fs.appendFile(path.join(root, 'src/public-api.ts'), `\nimport type {Hidden} from './hidden';\nexport function mode(value: unknown) { return (value as Hidden).mode; }\n`);
+  const watch = await watchLibrary(root);
+  try {
+    assert.match(await types(), /mode\(value: unknown\): "before";/);
+    await watch.edit('hidden type', () => fs.writeFile(hidden, `export type Hidden = {mode: 'after'};\n`), async () => (await types()).includes('"after"'));
+  } finally {
+    await watch.close();
+  }
+});
+
+test('a component that only the library\u2019s own code has the type of is checked as any other', async () => {
+  for (const [name, template, error] of [
+    ['element', '<not-a-thing />', /NG8001/],
+    ['syntax', '<p></div>', /hidden\.ts[^]*NG5002/],
+    ['type', '{{ nothing }}', /TS2339[^]*nothing/],
+  ]) {
+    const root = await copyFixture('library', `type-only-${name}`);
+    // The files that the check has are the entry point and what it leads to, as \u2018ng generate library\u2019 had it.
+    const tsconfig = path.join(root, 'tsconfig.lib.json');
+    const {include, ...config} = JSON.parse(await fs.readFile(tsconfig, 'utf8'));
+    await fs.writeFile(tsconfig, JSON.stringify({...config, files: ['src/public-api.ts']}));
+    await fs.writeFile(path.join(root, 'src/hidden.ts'), `import {Component} from '@angular/core';\n@Component({selector: 'lib-hidden', template: '${template}'})\nexport class Hidden { label = 'one'; }\n`);
+    await fs.writeFile(path.join(root, 'src/between.ts'), `import type {Hidden} from './hidden';\nexport const labelOf = (value: unknown): string => (value as Hidden).label;\n`);
+    await fs.appendFile(path.join(root, 'src/public-api.ts'), `\nexport {labelOf} from './between';\n`);
+    await assert.rejects(build(root, {library: true}, {logger: recordingLogger().logger}), error, name);
+  }
+});
+
 test('a component that is only imported for its type leaves no Sass compiler open', async () => {
   const root = await copyFixture('library', 'type-only');
   await fs.writeFile(
