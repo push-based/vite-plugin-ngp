@@ -43,9 +43,9 @@ async function build({root, app, id, name, env}) {
   const code = await new Promise((resolve) => child.on('close', resolve));
   clearInterval(sampler);
   const check = output.match(/type-check: no errors \((\d+) ms\)/)?.[1];
-  const spent = output.match(/spent ([\d.]+) ([\d.]+)/);
+  const spent = output.match(/spent ([\d.]+)\S* ([\d.]+)/);
   if (code !== 0 || !check || !spent) throw new Error(`${id}: exit ${code}\n${output.slice(-4000)}`);
-  return {seconds: (performance.now() - started) / 1000, check: Number(check) / 1000, cpu: Number(spent[1]) + Number(spent[2]), peakMB};
+  return {seconds: (performance.now() - started) / 1000, check: Number(check) / 1000, cpu: parseFloat(spent[1]) + parseFloat(spent[2]), peakMB};
 }
 
 export async function timeRebuilds({root, offset, save}) {

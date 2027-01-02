@@ -44,6 +44,10 @@ if (!Number(args.builds)) {
   // This commit times the type check after an edit, and nothing else.
   const {timeRebuilds} = await import('./rebuilds.mjs');
   const [root, offset] = [path.resolve(args.next), Number(args.offset)];
+  // This commit has two of the runners say where a repeated build's time goes.
+  fs.writeFileSync(args.out, '{}');
+  if (offset < 2) (await import('./perf.mjs')).profileRebuild({root});
+  process.exit();
   const {timeRestarts} = await import('./restarts.mjs');
   const plugin = path.join(fs.realpathSync(path.join(root, 'node_modules/@push-based/vite-plugin-ngp')));
   const clocks = (await import('node:child_process')).spawnSync(process.execPath, [path.join(import.meta.dirname, 'clock.mjs'), path.join(plugin, 'dist'), path.join(plugin, 'ngp')], {encoding: 'utf8'});
