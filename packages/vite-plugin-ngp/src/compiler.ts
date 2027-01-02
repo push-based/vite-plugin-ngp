@@ -907,7 +907,16 @@ export class NgpCompiler {
   }
 
   private async compile(file: string, code: string, metadata: FileMetadata): Promise<TransformResult | null> {
-    const processed = await this.held.use(() => this.hybrid.processFile(file, code, metadata ?? undefined));
+    const processed = await this.held.use(() => {
+      // ngp goes on with the template it bound before if it couldn't tell what that was made of, as
+      // when the page came before the components it uses. Mostly an edit has dropped it. But not if the
+      // analyzer didn't report the file (see `confirm`). Anyone who reads the file's slots meanwhile
+      // finds them: `processFile` has them back before it waits for anything.
+      if (!this.oneShot) {
+        this.hybrid.applyInvalidations([], [file]);
+      }
+      return this.hybrid.processFile(file, code, metadata ?? undefined);
+    });
     if (this.oneShot) {
       this.compiled.add(file);
     }

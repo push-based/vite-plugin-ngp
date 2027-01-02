@@ -221,6 +221,26 @@ for (const [where, {files, edits}] of Object.entries(MOVES)) {
   });
 }
 
+test('a module the analyzer forgot has the errors of its new scope when it is compiled again', async (t) => {
+  const {compiler, at, write, tell} = await start(t, MOVING);
+  write('c1.ts', `// A line more.\n${MOVING['c1.ts']}`);
+  await tell('c1.ts');
+  const page = () => compiler.transform(at('page1.ts'), MOVING['page1.ts']);
+  // Before the components it uses, whose templates ngp would tell its own copy of the page's by.
+  assert.deepEqual((await page()).diagnostics, []);
+  const {analyzer} = compiler;
+  compiler.analyzer = new Proxy(analyzer, {
+    get(target, key) {
+      const value = target[key];
+      return key === 'updateFileContent' ? async (files) => (await target.updateFileContent(files)).filter((file) => path.basename(file) !== 'page1.ts') : typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  // Without M0, which has the first component.
+  write('m1.ts', ngModule('M1', [2]));
+  await tell('m1.ts');
+  assert.deepEqual((await page()).diagnostics.map(({code}) => code), [8001]);
+});
+
 test('an edit that leaves the rest of the page as it is finds nothing stale', async (t) => {
   const files = {
     ...MOVING,
