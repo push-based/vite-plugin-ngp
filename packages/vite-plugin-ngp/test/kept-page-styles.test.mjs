@@ -136,6 +136,8 @@ test('a restarted server answers with the stylesheets it had, and compiles them 
     assert.deepEqual(again.map(({text, type}) => [type, text]), [link, imported].map(({text, type}) => [type, text]));
     const head = await get('/src/page.css', LINK, 'HEAD');
     assert.deepEqual([head.status, head.type, head.text], [200, 'text/css', '']);
+    const direct = await get('/src/page.css?direct', {accept: '*/*'});
+    assert.deepEqual([direct.type, direct.text], [link.type, link.text], 'a URL can say itself that it is for a <link>');
 
     await waitFor(() => app.compiled.includes('page.css') && app.compiled.includes('imported.css'), 'not compiled');
     await sleep(300);
