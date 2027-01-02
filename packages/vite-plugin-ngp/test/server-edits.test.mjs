@@ -49,6 +49,8 @@ async function served(name, files, options, check) {
       for (const end = Date.now() + 5_000; last !== text && Date.now() < end; last = await page()) {
         await delay(50);
       }
+      // The watcher leaves out a change within 50 ms of the last it reported.
+      await delay(60);
       return last;
     };
     await check({root: normalizePath(root), server, write, page, pageOnceIts});
@@ -92,5 +94,22 @@ test('the server has the dev locale\u2019s translations as they are now, in cons
     assert.equal(await pageOnceIts('Moin Servus'), 'Moin Servus');
     await write('de.json', messages({bye: 'Servus'}));
     assert.equal(await pageOnceIts('Hello Servus'), 'Hello Servus', 'a translation that is gone is gone');
+  });
+});
+
+test('translations that were read in the middle of a save are there once it is over', async () => {
+  const messages = (hello) => JSON.stringify({locale: 'de', translations: {hello}});
+  const files = {
+    'src/main.ts': 'console.log($localize`:@@hello:Hello`);\n',
+    'src/main.server.ts': render('$localize`:@@hello:Hello`'),
+    'de.json': messages('Hallo'),
+  };
+  await served('half-saved', files, {i18n: {devLocale: 'de', locales: {de: 'de.json'}}}, async ({root, server, write, page, pageOnceIts}) => {
+    assert.equal(await page(), 'Hallo');
+    await write('de.json', '');
+    server.watcher.emit('change', `${root}/de.json`);
+    await delay(20);
+    await write('de.json', messages('Moin'));
+    assert.equal(await pageOnceIts('Moin'), 'Moin');
   });
 });
