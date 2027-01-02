@@ -53,7 +53,7 @@ import type {LinkHookOptions} from './link-hook.js';
 import {keptPageStyles} from './kept-page-styles.js';
 import {COMPILED_MODULE_CANDIDATE, isSideEffectFree, optimize, OPTIMIZER_CANDIDATE} from './optimizer.js';
 import {nativeBindingPath, resolveToolchain, type Engine} from './ngp-api.js';
-import {fetchInvalidated, importForPage, serverEditsPlugin} from './server-edits.js';
+import {fetchInvalidated, importForPage, invalidate, serverEditsPlugin} from './server-edits.js';
 import {canShareAnalyzer} from './shared-analyzer.js';
 import {setupOf} from './setup.js';
 import {StartThreads} from './start-threads.js';
@@ -1034,7 +1034,12 @@ function compilerPlugin(
   function refresh(consumer: Consumer, files: string[]): void {
     for (const environment of Object.values((devServer ?? testServer)?.environments ?? {}).filter(({config}) => config.consumer === consumer)) {
       const modules = modulesOf(environment.moduleGraph, files);
-      modules.forEach((mod) => environment.moduleGraph.invalidateModule(mod));
+      if (options.ssr && !testing && environment.name === 'ssr') {
+        // The pages' runner: as after an edit, what imported one of them from a path it made goes too.
+        invalidate(environment, modules);
+      } else {
+        modules.forEach((mod) => environment.moduleGraph.invalidateModule(mod));
+      }
       if (modules.length > 0 && environment.name === 'client' && !testing) {
         environment.hot.send({type: 'full-reload'});
       }

@@ -83,16 +83,7 @@ export function serverEditsPlugin(): Plugin {
         if (modules.length === 0 || !isRunnableDevEnvironment(environment) || failed.delete(environment) || handlesEdits(environment.runner, modules)) {
           return;
         }
-        const seen = new Set<EnvironmentModuleNode>();
-        for (const mod of modules) {
-          environment.moduleGraph.invalidateModule(mod, seen, timestamp, true);
-        }
-        // `seen` grows as the loop goes.
-        for (const mod of seen) {
-          for (const importer of importersThatRan(environment, mod)) {
-            environment.moduleGraph.invalidateModule(importer, seen, timestamp, true);
-          }
-        }
+        invalidate(environment, modules, timestamp, true);
         // Vite reports the page's reload for a file the browser has too.
         if (!server.environments.client.moduleGraph.getModulesByFile(file)?.size) {
           environment.logger.info(`server update ${path.posix.relative(environment.config.root, file)}`, {timestamp: true});
@@ -101,6 +92,26 @@ export function serverEditsPlugin(): Plugin {
       },
     },
   };
+}
+
+/**
+ * Drops the code of `modules` and of what imports them, also from a path that the importer made while
+ * the runner ran it. The runner then runs those again for the next page.
+ */
+export function invalidate(environment: DevEnvironment, modules: EnvironmentModuleNode[], timestamp = Date.now(), isHmr = false): void {
+  const seen = new Set<EnvironmentModuleNode>();
+  for (const mod of modules) {
+    environment.moduleGraph.invalidateModule(mod, seen, timestamp, isHmr);
+  }
+  if (!isRunnableDevEnvironment(environment)) {
+    return;
+  }
+  // `seen` grows as the loop goes.
+  for (const mod of seen) {
+    for (const importer of importersThatRan(environment, mod)) {
+      environment.moduleGraph.invalidateModule(importer, seen, timestamp, isHmr);
+    }
+  }
 }
 
 /** With those that import it from a path they make while they run, which Vite's graph doesn't have. */

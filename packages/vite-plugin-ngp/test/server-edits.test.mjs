@@ -78,6 +78,40 @@ test('a module that is imported from a path made while the server runs takes its
   });
 });
 
+test('a module that is found stale after an edit takes along what imported it from a path made while the server ran', async () => {
+  const ngModule = (name, declared) =>
+    `import {NgModule} from '@angular/core';\n${declared.map((c) => `import {${c}} from './${c.toLowerCase()}';\n`).join('')}@NgModule({declarations: [${declared}], exports: [${declared}]})\nexport class ${name} {}\n`;
+  const files = {
+    'tsconfig.json': JSON.stringify({compilerOptions: {target: 'es2022', module: 'preserve', types: []}, files: ['src/main.ts', 'src/main.server.ts']}),
+    'src/main.ts': `import './m0';\nimport './m1';\n`,
+    'src/main.server.ts': `import {page} from './page';${render('page')}`,
+    // The directives that the component's template has in its NgModule.
+    'src/page.ts': `const url = '/src/c1.ts';\nconst {C1} = await import(/* @vite-ignore */ url);\nexport const page = String(C1.ɵcmp.directiveDefs?.().map((each) => each.type.name));\n`,
+    'src/c0.ts': `import {Directive} from '@angular/core';\n@Directive({selector: '[mark]', standalone: false})\nexport class C0 {}\n`,
+    'src/c1.ts': `import {Component} from '@angular/core';\n@Component({selector: 'x-c1', standalone: false, template: '<button mark></button>'})\nexport class C1 {}\n`,
+    'src/c2.ts': `import {Component} from '@angular/core';\n@Component({selector: 'x-c2', standalone: false, template: ''})\nexport class C2 {}\n`,
+    'src/m0.ts': ngModule('M0', ['C0', 'C1']),
+    'src/m1.ts': ngModule('M1', ['C2']),
+  };
+  // Nothing in the component's file says which NgModule it's in, and the analyzer doesn't name it
+  // for this edit. The compiler finds it when it compares what the page has, a moment later.
+  const edited = ngModule('M1', ['C1', 'C2']);
+  let found;
+  await served('found-stale', files, {}, async ({root, server, write, page, pageOnceIts}) => {
+    assert.equal(await page(), 'C0');
+    await write('src/m1.ts', edited);
+    found = await pageOnceIts('undefined');
+    // And nothing drops it again: the page's modules stay as they are until the next edit.
+    await delay(700);
+    assert.equal(await page(), found);
+    assert.ok(server.environments.ssr.moduleGraph.getModuleById(`${root}/src/page.ts`)?.transformResult);
+  });
+  await served('found-stale-fresh', {...files, 'src/m1.ts': edited}, {}, async ({page}) => {
+    assert.equal(found, await page(), 'what a server that starts now shows');
+  });
+  assert.equal(found, 'undefined');
+});
+
 test('the server has the dev locale\u2019s translations as they are now, in constants too', async () => {
   const messages = (translations) => JSON.stringify({locale: 'de', translations});
   const files = {
