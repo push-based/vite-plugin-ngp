@@ -9,11 +9,12 @@ import * as fs from 'node:fs/promises';
 import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
-import {normalizePath} from 'vite';
+import {createBuilder, normalizePath} from 'vite';
 import {AheadProgram, BuildCompiler} from '../dist/build-ahead.js';
 import {CompilePool} from '../dist/compile-pool.js';
 import {NgpCompiler} from '../dist/compiler.js';
-import {build, copyFixture, readOutput, recordingLogger} from './fixture.mjs';
+import {ngp} from '../dist/index.js';
+import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
 
 const skip = availableParallelism() < 4 && 'needs four cores';
 
@@ -76,6 +77,71 @@ test('a module another plugin changed is compiled as changed, and so is its type
   const source = await fs.readFile(app, 'utf8');
   await fs.writeFile(app, source.replace('{{ status }}', '{{ missing }}'));
   await build(root, {}, {extra: [rewrite((code, name) => (name === 'app.ts' ? source : null))]});
+});
+
+test('a module another plugin changed leaves the errors of every other component', {skip}, async () => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-others');
+  // Only the entry is listed, so the tsconfig doesn't name the components.
+  const tsconfig = path.join(root, 'tsconfig.json');
+  const {include: _, ...config} = JSON.parse(await fs.readFile(tsconfig, 'utf8'));
+  await fs.writeFile(tsconfig, JSON.stringify({...config, files: ['src/main.ts']}));
+  const app = path.join(root, 'src/app.ts');
+  await fs.writeFile(app, (await fs.readFile(app, 'utf8')).replace('{{ status }}', '{{ missing }}'));
+  const extra = [rewrite((code, name) => (name === 'banner.ts' ? code.replace('template: `', 'template: `changed ') : null))];
+  for (const cache of [false, true, true]) {
+    await assert.rejects(build(root, {cache}, {extra, logger: recordingLogger().logger}), /Property 'missing' does not exist on type 'App'/);
+  }
+});
+
+test('vite build --watch checks what another plugin made of a template in every build', {skip, timeout: 60_000}, async () => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-changed-watch');
+  const app = path.join(root, 'src/app.ts');
+  const source = await fs.readFile(app, 'utf8');
+  const plugins = [rewrite((code, name) => (name === 'app.ts' ? code.replace('{{ status }}', '{{ missing }}') : null)), ngp({toolchain})];
+  const builder = await createBuilder({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', customLogger: recordingLogger().logger, plugins, build: {watch: {}}}, null);
+  const watcher = await builder.build(builder.environments.client);
+  const errors = [];
+  let resume;
+  watcher.on('event', ({code, error}) => {
+    if (code === 'ERROR' || code === 'END') {
+      errors.push(error?.message);
+      resume?.();
+    }
+  });
+  try {
+    for (let i = 1; i <= 3; i++) {
+      while (errors.length === 0) {
+        await new Promise((resolve) => (resume = resolve));
+      }
+      assert.match(errors[0] ?? 'no error', /Property 'missing' does not exist on type 'App'/, `build ${i}`);
+      // Rolldown says END after an ERROR as well, and watches from then on.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      errors.length = 0;
+      await fs.writeFile(app, `${source}\n// ${i}\n`);
+    }
+  } finally {
+    await watcher.close();
+  }
+});
+
+test('a component that another plugin takes out is not checked', {skip}, async () => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-taken-out');
+  await fs.writeFile(path.join(root, 'src/debug.ts'), `import {Component} from '@angular/core';\n@Component({selector: 'debug-widget', template: '{{ missing }}'})\nexport class Debug {}\n`);
+  await fs.appendFile(path.join(root, 'src/main.ts'), `\nimport {Debug} from './debug';\nconsole.log(Debug);\n`);
+  const logger = () => recordingLogger().logger;
+  await assert.rejects(build(root, {}, {logger: logger()}), /Property 'missing' does not exist on type 'Debug'/);
+  await build(root, {}, {logger: logger(), extra: [rewrite((_code, name) => (name === 'debug.ts' ? 'export class Debug {}' : null))]});
+  await assert.rejects(build(root, {}, {logger: logger()}), /Property 'missing' does not exist on type 'Debug'/, 'and is again without that plugin');
+});
+
+test('a build that fails for one bundle leaves no folder behind', {skip}, async () => {
+  const root = await copyFixture('angular-ssr-app', 'build-ahead-failed');
+  await fs.appendFile(path.join(root, 'src/main.ts'), `\nexport const wrong: number = 'text';\n`);
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(build(root, {ssr: true}, {logger: recordingLogger().logger}), /not assignable to type 'number'/);
+    const left = await fs.readdir(path.join(root, '.vite/vite-plugin-ngp'), {recursive: true});
+    assert.deepEqual(left.filter((file) => /\.lock$|type-check-\d$/.test(file)), []);
+  }
 });
 
 test('a component has its template from a module as another plugin changed it', {skip}, async () => {
