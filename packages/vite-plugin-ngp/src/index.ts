@@ -2063,11 +2063,13 @@ function compilerPlugin(
         // hotUpdate sends the component its new styles.
         const dependencies = result.styleDependencies ?? [];
         if (inBundle) {
+          // The file the analyzer reads for each: a replaced template's replacement, which Windows can't have.
+          const templates = (result.templates ?? []).map((template) => (process.platform === 'win32' ? template : (replacements.byFile.get(template) ?? template)));
           // Rolldown's engine watches what's in the bundle. An edit to one comes to `updateBundle`.
-          for (const resource of [...(result.templates ?? []), ...dependencies]) {
+          for (const resource of [...templates, ...dependencies]) {
             this.addWatchFile(resource);
           }
-          result.templates?.forEach((template) => bundledTemplates.add(template));
+          templates.forEach((template) => bundledTemplates.add(template));
           analyzed.delete(file);
         }
         for (const resource of [...(result.templates ?? []), ...(hmr ? dependencies : [])]) {

@@ -69,7 +69,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
 /**
  * An app in the mode, with a page's connection to its server: `sent` is what the page has been sent,
  * and `logged` the errors and warnings of the terminal. With `late`, Vite's watcher reports each
- * edit to the plugin that many ms late, as it can on a busy machine. `files` are the app's own.
+ * edit to the plugin that many ms late, as it can on a busy machine. `files` are the app's own, and
+ * `ngp` the plugin's options.
  */
 async function start(config = {}) {
   // Inside the repo, so Angular resolves from the root node_modules.
@@ -85,7 +86,7 @@ async function start(config = {}) {
   for (const level of ['error', 'warn']) {
     customLogger[level] = (message) => logged.push({level, message: String(message)});
   }
-  const plugins = ngp({toolchain, typeCheck: false, inlineStyleLanguage: 'scss'});
+  const plugins = ngp({toolchain, ...config.ngp, typeCheck: false, inlineStyleLanguage: 'scss'});
   if (config.late) {
     const compiler = plugins.find(({name}) => name === 'vite-plugin-ngp');
     const {watchChange} = compiler;
@@ -437,6 +438,49 @@ test('a template that was broken when the server started is compiled as it was r
     other.logged.length = 0;
     other.sent.length = 0;
     await other.edit('app.html', '<app-none />', '<app-inline />');
+    assert.ok(await until(async () => (await other.page()).includes('text-one')), 'repaired');
+    await settle();
+    assert.deepEqual(other.logged, []);
+    assert.ok(!other.sent.some(isError));
+  } finally {
+    await other.close();
+  }
+});
+
+// ngp reads a replaced template from its replacement, which no module imports and no compile names.
+const replaced = {fileReplacements: [{replace: 'src/app.html', with: 'src/alt.html'}]};
+const onWindows = process.platform === 'win32' && 'a template is not replaced on Windows';
+
+test('an edit of a template that replaces another is in the next bundle', {skip: onWindows}, async () => {
+  const other = await start({ngp: replaced, files: {'src/alt.html': FILES['src/app.html'].replace('text-one', 'text-one alt-one')}});
+  try {
+    assert.match(await other.page(), /alt-one/);
+    other.sent.length = 0;
+    await other.edit('alt.html', 'alt-one', 'alt-two');
+    assert.ok(await until(async () => (await other.page()).includes('alt-two')), 'edited');
+    assert.ok(await until(() => other.replaced().length > 0));
+    assert.deepEqual(other.updates(), []);
+    // The template that's replaced is nobody's.
+    await settle();
+    other.sent.length = 0;
+    await other.edit('app.html', 'text-one', 'text-unused');
+    await settle();
+    await settle();
+    assert.deepEqual(other.sent, []);
+    assert.doesNotMatch(await other.page(), /text-unused/);
+  } finally {
+    await other.close();
+  }
+});
+
+// As for any template: Rolldown names no file when it builds the bundle again, and Vite's watcher is late.
+test('a replacing template that was broken when the server started is compiled as it was repaired', {skip: onWindows}, async () => {
+  const other = await start({late: 300, ngp: replaced, files: {'src/alt.html': FILES['src/app.html'].replace('<app-inline />', '<app-none />')}});
+  try {
+    assert.match(errorsOf(other).join(), /NG8001/);
+    other.logged.length = 0;
+    other.sent.length = 0;
+    await other.edit('alt.html', '<app-none />', '<app-inline />');
     assert.ok(await until(async () => (await other.page()).includes('text-one')), 'repaired');
     await settle();
     assert.deepEqual(other.logged, []);
