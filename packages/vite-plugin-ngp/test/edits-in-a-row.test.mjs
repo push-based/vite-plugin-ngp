@@ -73,7 +73,7 @@ async function served(name, check) {
       assert.ok(!sent.some((message) => message?.type === 'full-reload'));
     };
     assert.match(await load(), /words-one/);
-    await check({write, loadUntil, inPlace});
+    await check({write, loadUntil, inPlace, server});
   } finally {
     await server.close();
   }
@@ -106,4 +106,32 @@ test('two files saved at once are both in their parent', async () => {
     await Promise.all([write('src/child.ts', CHILD('child-two')), write('src/words.ts', WORDS('words-two'))]);
     assert.match(await loadUntil('words-two'), /words-two/);
   });
+});
+
+test('a dozen templates saved at once, as by a git switch, all get to the page without a warning', async () => {
+  const warnings = [];
+  const note = (warning) => warnings.push(warning.message);
+  process.on('warning', note);
+  try {
+    await served('many', async ({write, server}) => {
+      const names = Array.from({length: 12}, (_, i) => `many${i}`);
+      for (const name of names) {
+        await write(`src/${name}.html`, 'before');
+        await write(`src/${name}.ts`, `import {Component} from '@angular/core';\n\n@Component({selector: 'x-${name}', templateUrl: './${name}.html'})\nexport class Many {}\n`);
+        await server.transformRequest(`/src/${name}.ts`);
+      }
+      await delay(300);
+      await Promise.all(names.map((name) => write(`src/${name}.html`, 'after')));
+      const left = new Set(names);
+      for (const end = Date.now() + 5_000; left.size > 0 && Date.now() < end; await delay(50)) {
+        for (const name of left) {
+          if ((await server.transformRequest(`/src/${name}.ts`)).code.includes('"after"')) left.delete(name);
+        }
+      }
+      assert.deepEqual([...left], []);
+    });
+  } finally {
+    process.off('warning', note);
+  }
+  assert.deepEqual(warnings, []);
 });
