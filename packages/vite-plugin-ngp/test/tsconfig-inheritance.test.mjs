@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import ts from 'typescript';
@@ -15,12 +15,13 @@ import {NgpCompiler} from '../dist/compiler.js';
 import {ngp} from '../dist/index.js';
 import {loadNgp} from '../dist/ngp-api.js';
 import {writeEntryTsconfig, writeFullTsconfig} from '../dist/entry-tsconfig.js';
+import {Tsconfig} from '../dist/tsconfig.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const toolchain = process.env.NGP_TOOLCHAIN ?? path.join(repo, 'toolchain/out');
 
 async function fixture(t, configs) {
-  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-tsconfig-')));
+  const dir = path.resolve(await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-tsconfig-'))));
   t.after(() => fs.rm(dir, {recursive: true, force: true}));
   const sources = ['project/src/app.ts', 'project/src/ignored.ts', 'project/dist/output.ts',
     'project/.wxt/wxt.d.ts', 'project/generated/seed.ts', 'project/extra.ts', 'neighbor/app.ts', 'src/outside.ts'];
@@ -39,7 +40,7 @@ async function analyzedFiles(tsconfig, engine) {
   const analyzer = await api.createAnalyzer(tsconfig, {backend: engine, optimize: true, enableHmr: false, ...binding});
   try {
     const files = [];
-    for await (const chunk of analyzer.analyze()) files.push(...chunk.files.map((file) => file.filePath));
+    for await (const chunk of analyzer.analyze()) files.push(...chunk.files.map((file) => path.normalize(file.filePath.replace(/^\\\\\?\\/, ''))));
     return [...new Set(files)].sort();
   } finally {
     analyzer.close();
@@ -135,8 +136,8 @@ test('the plugin hands the analyzer the restated config with entryOnlyTsconfig: 
   const dir = path.join(cacheDir, 'vite-plugin-ngp/tsconfig.full');
   const [written] = await fs.readdir(dir);
   const config = JSON.parse(await fs.readFile(path.join(dir, written), 'utf8'));
-  assert.equal(config.extends, tsconfig);
-  assert.deepEqual(config.include, [root + '/**/*', root + '/.wxt/wxt.d.ts']);
+  assert.equal(path.normalize(config.extends), tsconfig);
+  assert.deepEqual(config.include.map(path.normalize), [root + '/**/*', root + '/.wxt/wxt.d.ts']);
   assert.deepEqual(config.exclude, ['../../../project/**/node_modules', '../../../project/dist']);
 });
 
@@ -161,7 +162,7 @@ export class Child {}
       engine: 'native',
       tsconfig,
       analyzerTsconfig: entryOnlyTsconfig
-        ? await writeEntryTsconfig({tsconfig, entries: [path.join(root, 'src/app.ts')], outDir: path.join(root, '../cache')})
+        ? await writeEntryTsconfig({tsconfig, config: new Tsconfig(tsconfig), entries: [path.join(root, 'src/app.ts')], outDir: path.join(root, '../cache')})
         : await writeFullTsconfig({tsconfig, outDir: path.join(root, '../cache'), engine: 'native'}),
       enableHmr: false,
     });

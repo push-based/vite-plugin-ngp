@@ -59,6 +59,8 @@ export interface ScopeDeclaration {
   selector?: string;
   /** A pipe's name in templates. */
   pipeName?: string;
+  /** A component's slots, where the analyzer knows them. */
+  ngContentSelectors?: string[] | null;
   /** The declaration as the file of the component's NgModule names it. */
   refInDeclaringModule?: Reference;
 }
@@ -71,6 +73,8 @@ export interface ClassMetadata {
     /** Whether the component is standalone. NgModule-declared components have `false`. */
     standalone?: boolean;
     /** The NgModule that declares the component, if one does. */
+    /** True when something it imports can't be read: ngp compiles it without a scope or a diagnostic. */
+    isPoisoned?: boolean;
     declaringNgModule?: DeclaringNgModule;
     /**
      * Everything in the component's compilation scope, used by its template or not. For a
@@ -104,6 +108,15 @@ export interface AnalysisResult {
   staticDependencies?: string[];
 }
 
+/** An import, and the file it's in. */
+export interface ScannedImport {
+  specifier: string;
+  importer: string;
+}
+
+/** A hash for each file that has one, by its path. */
+export type Closures = Pick<ReadonlyMap<string, string>, 'get' | 'has'>;
+
 export interface Analyzer {
   getMetadataForFile(filePath: string): Promise<AnalysisResult | null>;
   /** Tells the analyzer a file changed. Resolves to every file whose analysis is now stale. */
@@ -115,6 +128,11 @@ export interface Analyzer {
    * module specifiers and read the tsconfig's file list again, which `Changed` doesn't.
    */
   invalidateFiles(updates: {filePath: string; updateType: FileUpdateType}[]): Promise<string[]>;
+  /**
+   * Replaces the tsconfig's files as what the program starts from. Resolves to every file whose
+   * analysis is now stale: none when they're the same files in the same order.
+   */
+  setEntryPoints(files: string[]): Promise<string[]>;
   getTsFileForTemplate(templatePath: string): Promise<{tsFilePath: string}[] | null>;
   /** Each path as the analyzer's results spell it: with symlinks resolved, for one. */
   canonicalPaths?(paths: string[]): Promise<string[]>;
@@ -124,8 +142,57 @@ export interface Analyzer {
    * `getMetadataForFile`. `updateFileContent` and `invalidateFiles` cancel a pass under way, which
    * then ends early without an error.
    */
-  analyzeOptimized(): AsyncIterable<{files: unknown[]}>;
-  close(): void;
+  analyzeOptimized(): AsyncIterable<{files: ProgramFile[]}>;
+  /**
+   * Not ngp's: `analyzeWhatsAsked` adds it. Analyzes files on the engine's threads, so that
+   * `getMetadataForFile` doesn't have to do it on Node's. Safe beside edits and everything else.
+   */
+  analyzeFiles?(files: string[]): Promise<void>;
+  /** Not ngp's either. Holds edits back while `work` asks the analyzer things from another thread. */
+  whileUnedited?(work: () => Promise<void>): Promise<void>;
+  /**
+   * Not ngp's either. With more edits right behind the next one, the engine's own view of the program
+   * can wait for the last of them, or for a question: see `analyzeWhatsAsked`.
+   */
+  expectMore?(isMoreComing: boolean): void;
+  /** Of the files the last edit made stale, those that are stale for an edit before it. Empties the list. */
+  takeLate?(): string[];
+  /**
+   * Not ngp's either. `analyzeFiles` for one file whose metadata is asked for next: the engine's
+   * threads get that ready too. The next `getMetadataForFile` takes it, unless there's an edit first.
+   */
+  prepareMetadata?(file: string): Promise<void>;
+  /**
+   * Not ngp's either. For each module of the program, a hash of all that its analysis follows from,
+   * edits included: see toolchain/engine/src/closures.rs. Null when the program can't be read.
+   *
+   * After an edit it only makes those again that can be another. With `isThorough` it looks at every
+   * template too, for a change nobody reported.
+   */
+  closures?(isThorough?: boolean): Promise<Closures | null>;
+  /** Nor this: a hash of each file, or null when one has changed since `unlessSince`. */
+  hashFiles?(files: string[], unlessSince: number | null): Promise<string[] | null>;
+  /**
+   * Nor this: the program's files that have changed since then, by `Date.now()`, whether or not the
+   * analyzer heard of it. Null when the program can't be read.
+   */
+  changedSince?(time: number): Promise<string[] | null>;
+  /**
+   * Not ngp's either. Starts a scan for the packages the program loads: a function that says which
+   * imports the scan goes on with from a file, or null for a file it has to read. `followsPaths` is
+   * whether Vite resolves the tsconfig's `paths` as well. Resolves to null when the program can't be
+   * read.
+   */
+  scanImports?(followsPaths: boolean): Promise<((file: string) => ScannedImport[] | null) | null>;
+  /** The one threads share (shared-analyzer.ts) resolves a promise once it has given its memory back. */
+  close(): void | Promise<void>;
+}
+
+/** A file the analyzer went through. */
+export interface ProgramFile {
+  filePath: string;
+  /** Whether a compile leaves the file as it is. Only the shared analyzer says. */
+  unchanged?: boolean;
 }
 
 export interface HybridCompiler {
@@ -264,7 +331,14 @@ export function nativeBindingPath(toolchainDir: string, platform = `${process.pl
   );
 }
 
+let musl: boolean | undefined;
+
+/** Asked for more than once while a server starts, and Node writes a whole report about itself to tell. */
 function isMusl() {
+  return (musl ??= readsMusl());
+}
+
+function readsMusl() {
   if (process.platform !== 'linux') return false;
   const report = process.report?.getReport() as {header?: {glibcVersionRuntime?: string}} | undefined;
   return !report?.header?.glibcVersionRuntime;

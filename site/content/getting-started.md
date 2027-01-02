@@ -79,7 +79,7 @@ Vite starts from `index.html`, not from `angular.json`. Put one in your project 
 </html>
 ```
 
-The `<link>` brings in your global stylesheet, which `angular.json` listed under `styles`. Point it at your file, `.scss` included once `sass` is installed, or import the file from `main.ts` instead ([Migrating from ng build](migrating-from-ng-build#where-every-option-goes)).
+The `<link>` brings in your global stylesheet, which `angular.json` listed under `styles`. Point it at your file, `.scss` included once [a Sass compiler](styles#which-sass) is installed, or import the file from `main.ts` instead ([Migrating from ng build](migrating-from-ng-build#where-every-option-goes)).
 
 Keep `main.ts` as `ng new` wrote it:
 

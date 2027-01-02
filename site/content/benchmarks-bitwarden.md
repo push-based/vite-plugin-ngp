@@ -60,7 +60,6 @@ The app's [`vite.config.ngp.mjs`](https://github.com/push-based/vite-plugin-ngp/
 - **The Rust SDK's WebAssembly.** A small plugin instantiates the file and exports its exports.
 - The dev server's proxy: the same prefixes to the same targets.
 - `cssMinify: false`, for a Tailwind rule Lightning CSS rejects.
-- **`hmr: false`**, working around a plugin bug. With HMR on, ngp lists every component in a component's NgModule scope as a dependency, used or not, and imports each one's file. Two components in one scope then import each other, and the app doesn't start. A template edit then reloads the page, as it does under webpack's dev server, which runs with `hot: false`.
 
 ## What changed in the sources
 
@@ -105,6 +104,5 @@ The plugin's side is one Vitest project over the same 26 Jest projects ([`vitest
 
 - **The licensed build.** The bench covers the open-source edition, not `bit-web`.
 - **A `.ts` edit**, for the reason above.
-- **A template edit in place.** With HMR off, every edit reloads the page under both tools, so the edit series measures a workaround, not the plugin's edit path.
 
 A result that was measured and isn't published is listed under [What isn't on this page](benchmarks#what-isnt-on-this-page), with the reason.

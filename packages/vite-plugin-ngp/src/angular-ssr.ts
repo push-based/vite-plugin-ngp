@@ -9,11 +9,16 @@ import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {Worker} from 'node:worker_threads';
-import {isRunnableDevEnvironment, type Connect, type Plugin, type ResolvedConfig, type ViteDevServer} from 'vite';
+import {isRunnableDevEnvironment, type Connect, type InlineConfig, type Plugin, type ResolvedConfig, type ViteDevServer} from 'vite';
 import {appPackageJson} from './angular-libraries.js';
 import {addEventDispatchContract} from './event-dispatch.js';
+import type {OutputCache} from './output-cache.js';
 import {polyfillImports} from './polyfills.js';
+import {ServerRoutes, type RoutedServer, type SerializedRoute} from './server-routes.js';
+import {importForPage} from './server-edits.js';
+import {setupOf} from './setup.js';
 import {seeTroubleshooting} from './troubleshooting.js';
+import type {ServerActivity} from './type-check.js';
 
 /** The app's server entry and Node server, as absolute paths in Vite's form (`vitePath`). */
 export interface AngularSsrFiles {
@@ -43,13 +48,6 @@ const APP_MANIFEST_FILE = 'angular-app-manifest.mjs';
 const ENGINE_MANIFEST_FILE = 'angular-app-engine-manifest.mjs';
 const ASSETS_DIR = 'assets-chunks';
 
-/** One route of `@angular/ssr`'s serialized route tree. */
-interface SerializedRoute {
-  route: string;
-  renderMode?: number;
-  redirectTo?: string;
-}
-
 /** What the prerender worker reports. */
 interface PrerenderResult {
   routes: SerializedRoute[];
@@ -58,9 +56,8 @@ interface PrerenderResult {
 }
 
 /** The slice of `@angular/ssr` that the dev middleware calls, through `MAIN_SERVER_ID`. */
-interface MainServerExports {
+interface MainServerExports extends RoutedServer {
   ɵgetOrCreateAngularServerApp(options: {allowStaticRouteRender: boolean}): AngularServerApp;
-  ɵdestroyAngularServerApp(): void;
   createWebRequestFromNodeRequest(req: Connect.IncomingMessage): Request;
   writeResponseToNodeResponse(response: Response, res: unknown): Promise<void>;
 }
@@ -111,10 +108,10 @@ const posix = (file: string) => file.split(path.sep).join('/');
  * index.html from the project. In `vite build` the entries import the manifest files, which are
  * left out of the bundle and written once the prerendered pages are known.
  */
-export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowedHosts: string[], polyfills: () => string[]): Plugin {
+export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowedHosts: string[], polyfills: () => string[]): Plugin[] {
   let config: ResolvedConfig;
   const manifestFiles = new Set([`./${APP_MANIFEST_FILE}`, `./${ENGINE_MANIFEST_FILE}`]);
-  return {
+  const entries: Plugin = {
     name: 'vite-plugin-ngp:angular-ssr',
     enforce: 'pre',
     configResolved(resolved) {
@@ -151,8 +148,14 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
             return [
               ...imports([...server, APP_MANIFEST_ID]),
               `export { ɵdestroyAngularServerApp, ɵextractRoutesAndCreateRouteTree, ɵgetOrCreateAngularServerApp } from '@angular/ssr';`,
-              // What the dev middleware needs from Node's side, loaded with the same Angular.
-              ...(build ? [] : [`export { createWebRequestFromNodeRequest, writeResponseToNodeResponse } from '@angular/ssr/node';`]),
+              // What the dev middleware needs: Node's side, loaded with the same Angular, and the
+              // manifest, for its routes.
+              ...(build
+                ? []
+                : [
+                    `export { createWebRequestFromNodeRequest, writeResponseToNodeResponse } from '@angular/ssr/node';`,
+                    `export { manifest as ngpManifest } from ${JSON.stringify(APP_MANIFEST_ID)};`,
+                  ]),
               `export { default } from ${mainServer};`,
               `export * from ${mainServer};`,
             ].join('\n');
@@ -182,11 +185,12 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
               `const env = ${JSON.stringify(config.env)};`,
               `const index = { hash: '', size: 0, text: async () => (await readFile(${index}, 'utf8')).replace(/%(\\S+?)%/g, (text, name) => String(env[name] ?? text)) };`,
               `const server = { ...index, text: async () => ${JSON.stringify(SERVER_TEMPLATE_MARK)} + (await index.text()) };`,
-              `ɵsetAngularAppManifest({`,
+              `export const manifest = {`,
               `  baseHref: ${JSON.stringify(baseHrefOf(config.base))},`,
               `  bootstrap: () => import(${mainServer}).then((m) => m.default),`,
               `  assets: { 'index.server.html': server, 'index.csr.html': index },`,
-              `});`,
+              `};`,
+              `ɵsetAngularAppManifest(manifest);`,
             ].join('\n');
           }
           case ENGINE_MANIFEST_ID: {
@@ -200,41 +204,82 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
         return null;
       },
     },
+  };
 
-    async buildStart() {
-      const {name, config: environment} = this.environment;
-      if (environment.build.watch && getFiles() && (name === 'ssr' || name === 'client')) {
-        const bundles = watchedBundles(path.resolve(config.root, this.environment.getTopLevelConfig().environments['client']?.build.outDir ?? config.build.outDir));
-        bundles.isBuilding.set(name, true);
-        // It reads one bundle and writes into both.
-        await bundles.writing;
-      }
+  // Before the dev server's first page, Angular goes through all of the app's routes and waits for
+  // the file behind each `loadChildren`, one after another. So each is transformed once the routes
+  // that name it are, as Vite does with a static import. One that's missed is only as late as before.
+  const routesAhead: Plugin = {
+    name: 'vite-plugin-ngp:angular-ssr-routes',
+    enforce: 'pre',
+    apply: 'serve',
+    applyToEnvironment: (environment) => environment.name === 'ssr' && getFiles() !== null,
+    transform: {
+      filter: {id: {include: /\.[cm]?ts$/, exclude: /[\\/]node_modules[\\/]/}, code: /\bloadChildren\b/},
+      handler(code, id) {
+        const {environment} = this;
+        if (environment.mode !== 'dev' || !environment.config.dev.preTransformRequests) {
+          return;
+        }
+        for (const [, , specifier] of code.matchAll(LAZY_ROUTES)) {
+          void this.resolve(specifier!, id).then(
+            (resolved) => {
+              if (resolved && !resolved.external) {
+                void environment.warmupRequest(devUrl(resolved.id, config.root));
+              }
+            },
+            // Angular's own import reports it.
+            () => {},
+          );
+        }
+      },
     },
+  };
+
+  // The next two are plugins of their own because Rolldown copies every chunk into JavaScript for
+  // each plugin with an output hook, whether or not the hook looks at it.
+  const zoneFirst: Plugin = {
+    name: 'vite-plugin-ngp:angular-ssr-zone',
+    enforce: 'pre',
+    apply: 'build',
+    applyToEnvironment: (environment) =>
+      environment.name === 'ssr' && getFiles() !== null && polyfillImports(polyfills(), config.root, 'server').includes('zone.js/node'),
 
     // Rolldown puts the chunk the two entries share, Angular included, ahead of the polyfills
     // each entry imports first. zone.js has to patch Promise before anything else loads, so it
     // goes first in each entry chunk, as the CLI's server bundle has it in a banner.
     renderChunk(code, chunk) {
-      if (!getFiles() || config.command !== 'build' || this.environment.name !== 'ssr' || !chunk.isEntry) {
-        return null;
+      return chunk.isEntry ? {code: `import 'zone.js/node';\n${code}`, map: null} : null;
+    },
+  };
+
+  const output: Plugin = {
+    name: 'vite-plugin-ngp:angular-ssr-output',
+    enforce: 'pre',
+    apply: 'build',
+    applyToEnvironment: ({name, config: {build}}) => (name === 'ssr' || (name === 'client' && Boolean(build.watch))) && getFiles() !== null,
+
+    async buildStart() {
+      if (this.environment.config.build.watch) {
+        const bundles = watchedBundles(config);
+        bundles.isBuilding.set(this.environment.name, true);
+        // It reads one bundle and writes into both.
+        await bundles.writing;
       }
-      const zone = polyfillImports(polyfills(), config.root, 'server').filter((p) => p === 'zone.js/node');
-      return zone.length > 0 ? {code: `import 'zone.js/node';\n${code}`, map: null} : null;
     },
 
     // After the server bundle is written: write the manifests, then prerender in a worker, which
     // loads the bundle with a fresh copy of Angular and its own globals, and write the manifest
     // again with the pages and the route tree.
     async writeBundle(output) {
-      const {name} = this.environment;
-      const isWatching = Boolean(this.environment.config.build.watch);
-      if (!getFiles() || config.command !== 'build' || !(name === 'ssr' || (isWatching && name === 'client')) || !output.dir) {
+      if (!output.dir) {
         return;
       }
+      const {name} = this.environment;
       const clientConfig = this.environment.getTopLevelConfig().environments['client'];
       const clientDir = path.resolve(config.root, clientConfig?.build.outDir ?? config.build.outDir);
       const indexFile = path.join(clientDir, 'index.html');
-      const bundles = isWatching ? watchedBundles(clientDir) : null;
+      const bundles = this.environment.config.build.watch ? watchedBundles(config) : null;
       if (bundles) {
         if (name === 'ssr') {
           bundles.serverDir = output.dir;
@@ -265,7 +310,22 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
       }
       await write.call(this, output.dir, clientDir, shell, bundles?.pages);
     },
+
+    // A script can start another build with the same configuration after this one.
+    closeWatcher() {
+      const bundles = watchedBundles(config);
+      bundles.isBuilding.delete(this.environment.name);
+      if (this.environment.name === 'ssr') {
+        // The browser's goes on by itself, and this one is of the app as it was.
+        bundles.serverDir = null;
+      }
+      if (bundles.isBuilding.size === 0) {
+        watched.delete(config.inlineConfig);
+      }
+    },
   };
+
+  return [entries, routesAhead, zoneFirst, output];
 
   /**
    * `shell` is the browser build's index.html, which the prerendered page of `/` replaces. `before` has
@@ -335,16 +395,28 @@ interface WatchedBundles {
   writing: Promise<void>;
 }
 
-/** By the browser build's folder: each environment has a plugin of its own. */
-const watched = new Map<string, WatchedBundles>();
+/**
+ * By the configuration that Vite's builder was made with. That's what its environments have in common:
+ * each has a resolved one of its own, and plugins too if they come from a config file.
+ */
+const watched = new WeakMap<InlineConfig, WatchedBundles>();
 
-function watchedBundles(clientDir: string): WatchedBundles {
-  let bundles = watched.get(clientDir);
+function watchedBundles({inlineConfig}: ResolvedConfig): WatchedBundles {
+  let bundles = watched.get(inlineConfig);
   if (!bundles) {
     bundles = {isBuilding: new Map(), serverDir: null, shell: null, pages: new Map(), writing: Promise.resolve()};
-    watched.set(clientDir, bundles);
+    watched.set(inlineConfig, bundles);
   }
   return bundles;
+}
+
+/** `loadChildren: () => import('./admin.routes')`, as the router's docs and schematics write it. */
+const LAZY_ROUTES = /\bloadChildren\s*:\s*(?:async\s*)?\(\s*\)\s*=>\s*\(?\s*(?:await\s+)?import\(\s*(['"`])([^'"`]+)\1\s*\)/g;
+
+/** The URL Vite gives a file's module. Under another one, a module that's being transformed is transformed twice. */
+function devUrl(id: string, root: string): string {
+  const folder = root.endsWith('/') ? root : `${root}/`;
+  return id.startsWith(folder) ? id.slice(folder.length - 1) : path.posix.join('/@fs/', id);
 }
 
 /** The engine manifest's source. `entry` is the code that imports the server entry. */
@@ -447,13 +519,33 @@ function handlerKind(value: unknown): 'node' | 'web' | null {
  * Otherwise the plugin hands page requests to Angular's server app directly. Prerendered routes
  * render on each request, as `ng serve` renders them.
  */
-export function angularSsrDevMiddleware(server: ViteDevServer, files: AngularSsrFiles): Connect.NextHandleFunction {
+export function angularSsrDevMiddleware(server: ViteDevServer, files: AngularSsrFiles, cache: OutputCache | null, activity: ServerActivity): Connect.NextHandleFunction {
+  const ssrEnvironment = () => {
+    const environment = server.environments['ssr'];
+    if (!environment || !isRunnableDevEnvironment(environment)) {
+      throw new Error('the ssr environment has no module runner');
+    }
+    return environment;
+  };
+  const {hmr, ws} = server.config.server;
+  const routes = new ServerRoutes(
+    ssrEnvironment,
+    // A page that can't be told to load again would stay as the last server's routes had it.
+    hmr === false || ws === false ? null : cache,
+    activity,
+    () => {
+      server.config.logger.info(`[vite-plugin-ngp] the app's routes aren't those of the last run: reloading the page`, {timestamp: true});
+      server.environments.client.hot.send({type: 'full-reload', path: '*'});
+    },
+    [files.mainServer, setupOf(server.config)],
+  );
   // Angular keeps one server app, with its route tree and bootstrap, for the life of the process.
   // After an edit, the next request starts a new one from the reloaded modules.
   let stale = false;
   for (const event of ['change', 'add', 'unlink'] as const) {
     server.watcher.on(event, () => {
       stale = true;
+      routes.edited();
     });
   }
   // Both of the manifest's documents come through here. The contract goes into the one Angular
@@ -463,25 +555,30 @@ export function angularSsrDevMiddleware(server: ViteDevServer, files: AngularSsr
     const page = await server.transformIndexHtml(url.pathname, rendered ? html.slice(SERVER_TEMPLATE_MARK.length) : html, url.pathname + url.search);
     return rendered ? addEventDispatchContract(page, server.config.root, server.config.html?.cspNonce) : page;
   };
+  // A page can ask while an edit is still being handled, and get the modules from before it.
+  let lastMain: MainServerExports | null = null;
   let hookedApp: AngularServerApp | null = null;
   let hookedEngine: ServerExports['AngularAppEngine'] | null = null;
   let warned = false;
   return (req, res, next) => {
     void (async () => {
-      const environment = server.environments['ssr'];
-      if (!environment || !isRunnableDevEnvironment(environment)) {
-        throw new Error('the ssr environment has no module runner');
-      }
-      const main = await environment.runner.import<MainServerExports>(MAIN_SERVER_ID);
-      if (stale) {
+      const environment = ssrEnvironment();
+      const main = await importForPage<MainServerExports>(environment, MAIN_SERVER_ID);
+      if (stale || main !== lastMain) {
         stale = false;
+        lastMain = main;
         main.ɵdestroyAngularServerApp();
+        main.ngpManifest.routes = undefined;
       }
       // Vite's SPA fallback rewrote page requests to /index.html; Angular needs the URL asked for.
       const page = isPageRequest(req);
       req.url = req.originalUrl ?? req.url;
+      // Any other request may be one that server.ts answers itself, without Angular.
+      if (page) {
+        await routes.provide(main, new URL(req.url ?? '/', `${server.config.server.https ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}`));
+      }
       if (files.server) {
-        const exports = await environment.runner.import<ServerExports>(SERVER_ID);
+        const exports = await importForPage<ServerExports>(environment, SERVER_ID);
         const kind = handlerKind(exports.reqHandler);
         if (kind) {
           const engine = exports.AngularAppEngine;

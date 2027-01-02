@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {createServer} from 'vite';
@@ -29,7 +29,9 @@ async function serve(t, files, config = {}) {
   );
   for (const [file, text] of Object.entries({'main.ts': MAIN, ...files})) await write(file, text);
   const plugin = ngp({toolchain, typeCheck: false});
-  const server = await createServer({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', plugins: [plugin], server: {middlewareMode: true, ws: false, watch: null, preTransformRequests: false}, ...config});
+  const {plugins = [], ...rest} = config;
+  // With discovery, Vite reloads the page once it has bundled the packages it found.
+  const server = await createServer({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', plugins: [...plugins, plugin], optimizeDeps: {noDiscovery: true}, server: {middlewareMode: true, ws: false, watch: null, preTransformRequests: false}, ...rest});
   t.after(async () => {
     await server.close();
     await fs.rm(root, {recursive: true, maxRetries: 5});
@@ -165,6 +167,27 @@ test('what depends on a file reloads when the browser fetched the edit before it
   assert.equal(page.reloads(), 2);
 });
 
+// Another plugin's code differs from the file, so each transform brings something that the analyzer
+// reports. That waits for the watcher's next report, and goes with that one alone: a page that has
+// left a lazy route never asks for it again.
+test('a save reported twice reloads the page once, also with another plugin that changes every module', async (t) => {
+  const stamp = {name: 'stamp', enforce: 'pre', transform: (code, id) => (/\/src\/.*\.ts$/.test(id) ? `${code}\nexport const STAMP = 1;\n` : undefined)};
+  const child = (selector) => component('Child', selector, `template: '<i>child</i>'`);
+  const uses = (name, selector) => component(name, selector, `imports: [Child], template: '<app-child />'`, '', `import {Child} from './child';\n`);
+  for (const plugins of [[], [stamp]]) {
+    const page = await serve(t, {'app.ts': uses('App', 'app-root'), 'lazy.ts': uses('Lazy', 'app-lazy'), 'child.ts': child('app-child')}, {plugins});
+    for (const file of ['main.ts', 'app.ts', 'lazy.ts', 'child.ts']) await page.get(file);
+    await page.edit('child.ts', child('app-kid'));
+    await page.until(() => page.reloads() === 1);
+    // macOS reports the write once more, before the page has asked for anything again.
+    page.report('child.ts');
+    await sleep(300);
+    assert.equal(page.reloads(), 1);
+    // What the first report named is compiled as the child is now, also for the route the page left.
+    for (const file of ['app.ts', 'lazy.ts']) await assert.rejects(page.get(file), {message: /NG8001/});
+  }
+});
+
 test('an edit during the first compile of a module reloads the page', async (t) => {
   let hold;
   let entered;
@@ -182,6 +205,34 @@ test('an edit during the first compile of a module reloads the page', async (t) 
   await first;
   await page.until(() => page.reloads() > 0);
   assert.deepEqual(versions(await page.get('app.ts')), ['v1']);
+});
+
+test('a request has what another plugin made of a save that is reported while that plugin works', async (t) => {
+  const app = (version) => component('App', 'app-root', `template: '<i>${version}</i>'`);
+  const entered = Promise.withResolvers();
+  const go = Promise.withResolvers();
+  const stamp = {
+    name: 'stamp',
+    enforce: 'pre',
+    async transform(code, id) {
+      if (id.endsWith('/src/app.ts')) {
+        entered.resolve();
+        await go.promise;
+        return `export const STAMP = 1;\n${code}`;
+      }
+    },
+  };
+  const page = await serve(t, {'app.ts': app('v0')}, {plugins: [stamp]});
+  await page.get('main.ts');
+  await page.write('app.ts', app('v1'));
+  const first = page.get('app.ts');
+  await entered.promise;
+  page.report('app.ts');
+  await sleep(300);
+  go.resolve();
+  const code = await first;
+  assert.deepEqual(versions(code), ['v1']);
+  assert.match(code, /STAMP = 1/);
 });
 
 test('a template saved while its component waits for its styles is compiled', async (t) => {
@@ -213,6 +264,11 @@ test('a page gets its update after another page has loaded the component', async
   assert.deepEqual(versions(await page.fetch(update)), ['v1']);
   // One that asks without having been told has it in the component.
   assert.equal(await page.fetch({...update, timestamp: update.timestamp + 1}), '');
+});
+
+test('a page can ask for the update of a component named error', async (t) => {
+  const page = await serve(t, {'app.ts': component('App', 'app-root', `template: ''`)});
+  assert.equal(await request(page.server, '/@ng/component?c=error'), '');
 });
 
 test('a type-check block comes back as it was when an edit is undone', async (t) => {

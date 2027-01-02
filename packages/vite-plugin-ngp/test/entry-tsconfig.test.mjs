@@ -11,6 +11,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {NgpCompiler} from '../dist/compiler.js';
 import {writeEntryTsconfig} from '../dist/entry-tsconfig.js';
+import {TypeChecker} from '../dist/type-check.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const playground = path.join(repo, 'playground');
@@ -30,6 +31,20 @@ async function compileAll(analyzerTsconfig, files) {
   }
   return out;
 }
+
+test('a cache folder that cannot be written is named, with what to do about it', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const tsconfig = path.join(dir, 'tsconfig.json');
+  await fs.writeFile(tsconfig, '{"files": []}');
+  const outDir = path.join(dir, 'cache');
+  await fs.writeFile(outDir, 'a file, where the folder should be');
+  const isExplained = (error) => error.message.includes(`Can't write to ${outDir} (`) && /Set Vite's `cacheDir`/.test(error.message);
+  await assert.rejects(writeEntryTsconfig({tsconfig, entries: [path.join(dir, 'main.ts')], outDir}), isExplained);
+  const checker = new TypeChecker({tsconfig, outDir, cwd: dir});
+  await assert.rejects(checker.check(new Map()), isExplained);
+  checker.close();
+});
 
 test('entry-only tsconfig compiles every playground module identically', async () => {
   const files = (await fs.readdir(path.join(playground, 'src'), {recursive: true}))
@@ -120,4 +135,52 @@ test('a tsconfig that Windows won’t let two compilers write at once is there f
 
   mocked(() => Promise.reject(refuse('ENOSPC')));
   await assert.rejects(write('/app/third.ts'), {code: 'ENOSPC'});
+});
+
+test('a tsconfig that says the same is left as it is, and a damaged one is replaced', async () => {
+  const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-entry-'));
+  try {
+    const options = {tsconfig: '/app/tsconfig.json', entries: ['/app/src/main.ts'], outDir};
+    const file = await writeEntryTsconfig(options);
+    const [{ino}, text] = [await fs.stat(file), await fs.readFile(file, 'utf8')];
+    assert.equal(await writeEntryTsconfig(options), file);
+    assert.equal((await fs.stat(file)).ino, ino);
+    await fs.writeFile(file, text.slice(0, 10));
+    assert.equal(await writeEntryTsconfig(options), file);
+    assert.equal(await fs.readFile(file, 'utf8'), text);
+  } finally {
+    await fs.rm(outDir, {recursive: true});
+  }
+});
+
+test('the paths of an extended tsconfig are found whatever its comments say', async () => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-')));
+  const write = (file, text) => fs.writeFile(path.join(dir, file), text);
+  await write('base.json', JSON.stringify({compilerOptions: {paths: {'@app/*': ['${configDir}/src/*']}}}));
+  await write('plain.json', JSON.stringify({$schema: 'https://json.schemastore.org/tsconfig'}));
+  const tsconfig = path.join(dir, 'tsconfig.json');
+  let asked = 0;
+  const config = {options: async () => (asked++, {paths: {'@app/*': [`${dir}/src/*`]}})};
+  const isAsked = async (text) => {
+    asked = 0;
+    await write('tsconfig.json', text);
+    await writeEntryTsconfig({tsconfig, config, entries: [path.join(dir, 'main.ts')], outDir: path.join(dir, 'out')});
+    return asked > 0;
+  };
+  for (const comment of ['', '// "extends": "./plain.json"\n', '/* "extends": "./plain.json" */']) {
+    assert.ok(await isAsked(`${comment}{"extends": "./base.json"}`), comment);
+  }
+  // That takes a load of TypeScript, which an app without one doesn't pay for.
+  assert.equal(await isAsked('// "extends": "./base.json"\n{"extends": "./plain.json"}'), false);
+  // JSON may escape what it likes.
+  await write('od]d.json', '{}');
+  await write('base.jsonc', await fs.readFile(path.join(dir, 'base.json')));
+  await write('bare', await fs.readFile(path.join(dir, 'base.json')));
+  for (const extended of ['["./plain.json", "./od]d.json", "./base.json"]', String.raw`".\/base.json"`, String.raw`".\u002fbase.json"`, String.raw`[".\/plain.json", ".\/base"]`, '"./base.jsonc"', '"./bare"']) {
+    assert.ok(await isAsked(`{"extends": ${extended}}`), extended);
+  }
+  assert.equal(await isAsked(String.raw`{"extends": ".\/plain.json"}`), false);
+  // TypeScript names the files of a circle.
+  await write('circle.json', '{"extends": "./tsconfig.json"}');
+  assert.equal(await isAsked('{"extends": "./circle.json"}'), false);
 });

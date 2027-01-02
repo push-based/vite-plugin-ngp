@@ -9,8 +9,8 @@ import {fileURLToPath} from 'node:url';
  * Compiled output kept between runs, so `vite build` and Vitest skip ngp's code generation, the
  * linker and the build optimizer for a module whose inputs haven't changed (decision 66 in
  * docs/decisions.md). Each entry is one JSON file under `dir`, named by a hash of everything its
- * output depends on. The dev server never uses it: a restart already compiles only what the first
- * page needs, and most of its cold start is Vite's own dependency pre-bundling, which Vite caches.
+ * output depends on. A dev server uses it too, so a restart generates no code for a page it has
+ * served before (decision 146).
  *
  * Every write goes to a temporary name and is renamed into place, because the client and server
  * environments of one build transform modules at the same time, and with the `cache.dir` option
@@ -21,6 +21,10 @@ export class OutputCache {
   hits = 0;
   misses = 0;
   private counter = 0;
+  /** What `putLater` hasn't finished writing. */
+  private readonly later = new Set<Promise<void>>();
+  /** Those known to exist. */
+  private readonly folders = new Set<string>();
   /**
    * Part of every temporary name, with the process id and the counter. Two caches in one process
    * count from zero each, and two machines on one network directory can share a process id, so
@@ -34,8 +38,16 @@ export class OutputCache {
    */
   constructor(
     readonly dir: string,
-    private readonly scope: string,
+    readonly scope: string,
   ) {}
+
+  /** Whether there's an entry, without counting it as a hit or a miss. */
+  has(key: string): Promise<boolean> {
+    return fs.access(this.file(key)).then(
+      () => true,
+      () => false,
+    );
+  }
 
   /** The entry for `parts`: a hash over the scope and each part, as written or as JSON. */
   key(parts: readonly unknown[]): string {
@@ -69,6 +81,22 @@ export class OutputCache {
     }
   }
 
+  /** Deletes an entry, if it's there. */
+  remove(key: string): Promise<void> {
+    return fs.rm(this.file(key), {force: true}).catch(() => {});
+  }
+
+  /** `put`, for whoever has something better to do than wait for it. */
+  putLater(key: string, value: unknown): void {
+    const written = this.put(key, value).then(() => void this.later.delete(written));
+    this.later.add(written);
+  }
+
+  /** Resolves once everything `putLater` was given is on disk. */
+  async settled(): Promise<void> {
+    await Promise.all(this.later);
+  }
+
   /** `compute`'s result for `parts`: read from the cache, or computed and kept for the next run. */
   async reuse<T>(parts: readonly unknown[], compute: () => T | Promise<T>): Promise<T> {
     const key = this.key(parts);
@@ -87,24 +115,39 @@ export class OutputCache {
    * or write is a miss.
    */
   reuseSync<T>(parts: readonly unknown[], compute: () => T): T {
-    const file = this.file(this.key(parts));
-    try {
-      const hit = JSON.parse(readFileSync(file, 'utf8')) as {result: T};
-      this.hits++;
+    const key = this.key(parts);
+    const hit = this.getSync<{result: T}>(key);
+    if (hit) {
       return hit.result;
-    } catch {
-      this.misses++;
     }
     const result = compute();
-    const tmp = `${file}.${process.pid}.${this.writer}.${++this.counter}.tmp`;
-    try {
-      mkdirSync(path.dirname(file), {recursive: true});
-      writeFileSync(tmp, JSON.stringify({result}));
-      renameSync(tmp, file);
-    } catch {
-      rmSync(tmp, {force: true});
-    }
+    this.putSync(key, {result});
     return result;
+  }
+
+  getSync<T>(key: string): T | undefined {
+    try {
+      const value = JSON.parse(readFileSync(this.file(key), 'utf8')) as T;
+      this.hits++;
+      return value;
+    } catch {
+      this.misses++;
+      return undefined;
+    }
+  }
+
+  putSync(key: string, value: unknown): void {
+    const file = this.file(key);
+    try {
+      const dir = path.dirname(file);
+      if (!this.folders.has(dir)) {
+        mkdirSync(dir, {recursive: true});
+        this.folders.add(dir);
+      }
+      writeFileSync(file, JSON.stringify(value));
+    } catch {
+      rmSync(file, {force: true});
+    }
   }
 
   private file(key: string): string {
@@ -113,12 +156,95 @@ export class OutputCache {
 }
 
 /**
+ * Entries of which the cache keeps only those the last build used. It's for a build's chunks: they're
+ * megabytes each, and most edits make a new one of the largest.
+ */
+export class LastUsedEntries {
+  private readonly used = new Set<string>();
+
+  /** `name` says whose they are, such as one environment of one project. */
+  constructor(
+    private readonly cache: OutputCache,
+    private readonly name: readonly unknown[],
+  ) {}
+
+  /** `OutputCache.reuse`, without waiting for a new entry to be written. */
+  async reuse<T>(parts: readonly unknown[], compute: () => Promise<T>): Promise<T> {
+    const key = this.cache.key(parts);
+    this.used.add(key);
+    const hit = await this.cache.get<{result: T}>(key);
+    if (hit) {
+      return hit.result;
+    }
+    const result = await compute();
+    this.cache.putLater(key, {result});
+    return result;
+  }
+
+  /** At the end of a build: deletes what the last one used and this one didn't. */
+  async removeOthers(): Promise<void> {
+    await this.cache.settled();
+    const list = this.cache.key(this.name);
+    const before = (await this.cache.get<string[]>(list)) ?? [];
+    const gone = before.filter((key) => !this.used.has(key));
+    if (gone.length > 0 || before.length !== this.used.size) {
+      await Promise.all(gone.map((key) => this.cache.remove(key)));
+      await this.cache.put(list, [...this.used]);
+    }
+    this.used.clear();
+  }
+}
+
+/**
  * `value` as JSON, without what differs between runs of the same code: the ids ngp's analyzer
- * hands out in the order it meets files and symbols (`fileId`, `symbolId`), and every span, which
- * follows from the module's own code, already in the key.
+ * hands out in the order it meets files and symbols (`fileId`, `symbolId`), and where a span is. It
+ * can be in another file's code, where an edit moves it. That there is one can say something: which
+ * part of a decorator ngp takes over, or takes out, can follow from what's in another file. A list of
+ * them is always of the module's own code, which is in the key, and says it by its positions:
+ * `injectorImportRawSpans` are the imports that an NgModule's injector gets.
+ *
+ * Nor most of `publicMethods`, the names of a class's public methods. Angular asks for three of
+ * them, to tell a form control (`CONTROL_METHODS`), and with the rest in here a method added to a
+ * component changed everyone who can use it. A test reads Angular's code for others.
  */
 export function stableJson(value: unknown): string {
-  return JSON.stringify(value, (key, v: unknown) => (key === 'fileId' || key === 'symbolId' || /span/i.test(key) ? undefined : v)) ?? 'undefined';
+  return (
+    JSON.stringify(value, function (this: Record<string, unknown>, key, v: unknown) {
+      if (key === 'fileId' || key === 'symbolId') {
+        return undefined;
+      }
+      if (/span/i.test(key)) {
+        return Array.isArray(v) ? JSON.stringify(v) : v ? 0 : undefined;
+      }
+      if (key === 'publicMethods' && Array.isArray(v)) {
+        return CONTROL_METHODS.filter((name) => v.includes(name));
+      }
+      // An app's component without slots says so where a build's threads share an analyzer, and leaves
+      // it open anywhere else. The key has the slots of those that have any: see slotsUsedBy.
+      if (key === 'ngContentSelectors' && Array.isArray(v) && v.length === 0 && typeof this['filePath'] === 'string' && !/\.d\.[cm]?ts$/.test(this['filePath'])) {
+        return undefined;
+      }
+      // Not `v`, which is what the scope's `toJSON` made of it: numbers that mean nothing to
+      // another run (declarations.ts).
+      const scope = key === 'resolvedDeclarations' ? this[key] : null;
+      return Array.isArray(scope) ? (scope as object[]).map(declarationKey) : v;
+    }) ?? 'undefined'
+  );
+}
+
+/** `ControlValueAccessor`'s, which the compiler looks for in a directive's `publicMethods`. */
+export const CONTROL_METHODS = ['writeValue', 'registerOnChange', 'registerOnTouched'];
+
+const declarationKeys = new WeakMap<object, string>();
+
+/** A hash of a declaration's `stableJson`. The files that can use it share the object. */
+function declarationKey(declaration: object): string {
+  let key = declarationKeys.get(declaration);
+  if (key === undefined) {
+    key = createHash('sha256').update(stableJson(declaration)).digest('base64');
+    declarationKeys.set(declaration, key);
+  }
+  return key;
 }
 
 /**
@@ -126,15 +252,18 @@ export function stableJson(value: unknown): string {
  * generates the output. Not the Angular commit in `BUILD.json`: a patched or locally rebuilt
  * preprocessor keeps that commit and generates other code. About 50 files and 0.6 MB, hashed once
  * per compiler. The native engine isn't hashed: its analysis is in the key already, as metadata.
+ *
+ * On this thread, where it takes 3 ms. Read one after the other without blocking, each file waited
+ * for its turn between everything else a dev server does as it starts, 60 ms in all.
  */
-export async function toolchainId(toolchainDir: string): Promise<string> {
+export function toolchainId(toolchainDir: string): string {
   const dir = path.join(toolchainDir, 'preprocessor');
-  const files = (await fs.readdir(dir, {recursive: true})).filter((name) => name.endsWith('.js')).sort();
+  const files = (readdirSync(dir, {recursive: true}) as string[]).filter((name) => name.endsWith('.js')).sort();
   const hash = createHash('sha256');
   for (const name of files) {
     // Names hashed with `/` as the separator. The order isn't portable yet: `files` is sorted
     // with the platform's own separator, so Windows can order a build differently (#50).
-    hash.update(name.split(path.sep).join('/')).update('\0').update(await fs.readFile(path.join(dir, name))).update('\0');
+    hash.update(name.split(path.sep).join('/')).update('\0').update(readFileSync(path.join(dir, name))).update('\0');
   }
   return `preprocessor:${hash.digest('hex')}`;
 }
@@ -154,6 +283,11 @@ function pluginId(): string {
     }
   }
   return hash.digest('hex');
+}
+
+/** The version of a package this plugin uses, for the key of what that package made. */
+export function packageVersion(name: string): string {
+  return (createRequire(import.meta.url)(`${name}/package.json`) as {version: string}).version;
 }
 
 /**

@@ -70,9 +70,9 @@ Getting each app to run under the plugin took a day or two, and most of it wasn'
 
 **Stricter checks.** The plugin type-checks with TypeScript 7, which removed `baseUrl` and always has `esModuleInterop` on, so `import * as moment` can't be called (65 files in Ever Gauzy). ngp's type-check blocks also report a few errors ngc's don't, such as TS2341 on `private` members a template reads; [pull request #190](https://github.com/push-based/vite-plugin-ngp/pull/190) drops the ones Angular's compiler drops.
 
-**Plugin bugs.** Some setups work around bugs in the plugin, and say so: a pipe class with a type parameter (Kavita), inputs with a `transform` (Ever Gauzy, OpenProject, Bitwarden), NgModule scopes that add import cycles in the dev server (OpenProject, and HMR off on Ever Gauzy and Bitwarden), a nested copy of `@angular/router` (Ever Gauzy), and a library whose declarations ngp can't read (OpenProject). Each app's page says where its own are worked around.
+**Plugin bugs.** Some setups work around bugs in the plugin, and say so: a pipe class with a type parameter (Kavita), inputs with a `transform` (Ever Gauzy, OpenProject, Bitwarden), NgModule scopes that add import cycles in the dev server (OpenProject), a nested copy of `@angular/router` (Ever Gauzy), and a library whose declarations ngp can't read (OpenProject). Each app's page says where its own are worked around.
 
-**Smaller things.** tsconfig `paths` become Vite aliases. Packages a CLI build never resolves, because no code path imports them, get a stub for Vite's pre-bundling. A few component stylesheets use Sass features Angular's compiler handles and Vite's Sass call needs told about.
+**Smaller things.** tsconfig `paths` become Vite aliases. Packages a CLI build never resolves, because no code path imports them, get a stub for Vite's pre-bundling. A few component stylesheets use Sass features Angular's compiler handles and Vite's Sass call needs told about. The plugin's side compiles Sass with [`sass-embedded`](styles#which-sass), which `@angular/build` installs next to `sass`. With `sass` alone it's slower.
 
 ## The stub backends
 
@@ -101,7 +101,7 @@ Three things differ from what a developer would run:
 | Metric | From | To |
 |---|---|---|
 | Dev server, cold start | spawning the dev server, with every cache the tool keeps deleted | the first contentful paint of the rendered app in headless Chrome |
-| Dev server, restart | the same, keeping the caches the previous start wrote | the same |
+| Dev server, restart | the same, keeping the caches the previous start wrote, which stayed up for 15 seconds after its page had settled | the same |
 | Template edit | writing an external template of the first page | the new element in the DOM, and whether the page reloaded to get it |
 | `.ts` edit | changing a string in a component class of the first page, on the three apps that render one | the new text in the DOM |
 | Type error | writing a type error into a template of the first page | the dev server's terminal naming it |

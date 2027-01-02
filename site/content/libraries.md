@@ -107,7 +107,7 @@ You don't need a `paths` entry for those names. The build maps each of the libra
 
 ## Watch mode
 
-`vite build --watch` builds again when you edit a `.ts` file, a component's template, its `styleUrl` file, or a file one of its styles imports, such as a Sass partial, and writes the edit into the package. A test edits each of the four by itself and reads the bundle. Another edits a file that's only imported for its types and reads the declarations. A template you delete fails that build with `NG2008`, and the next build after you put it back succeeds.
+`vite build --watch` builds again when you edit a `.ts` file, a component's template, its `styleUrl` file, or a file one of its styles imports, such as a Sass partial, and writes the edit into the package. A test edits each of the four by itself and reads the bundle. Others edit a file that's only imported for its types, and one that only an inferred type follows from, and read the declarations. A template you delete fails that build with `NG2008`, and the next build after you put it back succeeds.
 
 Two kinds of file aren't watched. An edit to an asset starts no build, though the next build copies it. `package.json` and `ng-package.json` are read once, when the build starts: restart it after you edit one.
 
@@ -119,7 +119,7 @@ A component's styles ship inside its code. `styleUrl` files and inline `styles` 
 
 ## Type-checking
 
-[`typeCheck`](configuration#typecheck) works as in an app's build: after the modules compile, TypeScript 7 checks your TypeScript and every template, and an error stops the build. The declarations are written without a type-check of their own, so with `typeCheck: false` a library with type errors still builds.
+[`typeCheck`](configuration#typecheck) works as in an app's build: after the modules compile, TypeScript 7 checks your TypeScript and every template, and an error stops the build. A component that your code only imports for its type isn't in the bundle, and its template is checked too. The declarations are written without a type-check of their own, so with `typeCheck: false` a library with type errors still builds.
 
 ## In an Nx workspace
 
@@ -148,7 +148,7 @@ The build is Vite's library mode with one plugin in it. The app plugins, the lin
 
 1. **Entry points.** The plugin reads `ng-package.json`, finds the secondary entry points, and sets `build.lib` with one entry each, ES modules only, everything that isn't a path external, and no tree shaking, since nothing in a library is unused until an app imports it.
 2. **Compile.** Each module goes through ngp with `compilationMode: 'partial'`, one at a time like an app's. ngp reads `styleUrl` files itself and hands each to the plugin, which compiles it with Vite and minifies it. Vite never loads a template, a `styleUrl` file or a Sass partial, so in watch mode the plugin adds each to the files the build watches, and tells ngp when one changes: ngp would otherwise hand back the output it has for a component whose `.ts` file is the same.
-3. **Declarations.** In partial mode ngp gives every Angular class a typed static field, such as `static ɵcmp: i0.ɵɵComponentDeclaration<Card, 'lib-card', ...>`. A consumer's compiler reads the selector, inputs and outputs from that type, so the declarations have to come from ngp's output, not from your source. TypeScript emits them from a program that reads each compiled module in place of its file, and Rolldown flattens each entry point's tree into one file with `rolldown-plugin-dts`, the package ng-packagr uses for the same step.
+3. **Declarations.** In partial mode ngp gives every Angular class a typed static field, such as `static ɵcmp: i0.ɵɵComponentDeclaration<Card, 'lib-card', ...>`. A consumer's compiler reads the selector, inputs and outputs from that type, so the declarations have to come from ngp's output, not from your source. TypeScript emits them from a program that reads each compiled module in place of its file, for the entry points and what they reach by relative imports: another library that your tsconfig's `paths` map to its source stays an import by name. Rolldown then flattens each entry point's tree into one file with `rolldown-plugin-dts`, the package ng-packagr uses for the same step.
 4. **The package.** `package.json`, the nested ones, `.npmignore` and the assets are written with the bundles.
 
 [Decision 135](https://github.com/push-based/vite-plugin-ngp/blob/main/docs/decisions.md#135-build-libraries-with-ngps-partial-mode-in-ng-packagrs-layout) has the reasoning.

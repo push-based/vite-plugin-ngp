@@ -72,6 +72,43 @@ test('fileReplacements: an edit to the replacement recompiles what uses it, in d
   }
 });
 
+// Each with what `a`, `b`, `both` and `other` say after an edit to `both`.
+for (const [what, more, after] of [
+  ['replaces two files', [], ['after', 'after', 'after', 'other']],
+  ['no longer replaces one of two', [['a', 'other']], ['other', 'after', 'after', 'other']],
+  ['replaces two and is replaced itself', [['both', 'other']], ['after', 'after', 'other', 'other']],
+]) {
+  test(`fileReplacements: an edit to a file that ${what} recompiles what uses any, in dev`, async (t) => {
+    const root = await copyFixture('ng-build-app', `replacements-shared-${after.join('-')}`);
+    const write = (name, text) => fs.writeFile(path.join(root, `src/${name}.ts`), text);
+    const names = ['a', 'b', 'both', 'other'];
+    for (const name of names) {
+      await write(name, `export const TEXT = '${name === 'both' ? 'before' : name}';\n`);
+      await write(`shows-${name}`, `import {Component} from '@angular/core';\nimport {TEXT} from './${name}';\n@Component({selector: 'app-${name}', template: TEXT})\nexport class Shows {}\n`);
+    }
+    await write('main', names.map((name) => `import './shows-${name}';\n`).join(''));
+    const fileReplacements = [['a', 'both'], ['b', 'both'], ...more].map(([name, other]) => ({replace: `src/${name}.ts`, with: `src/${other}.ts`}));
+    const server = await createServer({
+      root,
+      cacheDir: path.join(root, '.vite'),
+      configFile: false,
+      logLevel: 'silent',
+      server: {middlewareMode: true, ws: false},
+      plugins: ngp({toolchain, typeCheck: false, fileReplacements}),
+    });
+    t.after(() => server.close());
+    const text = async (name) => /ɵɵtext\(0, *["'](\w+)/.exec((await server.environments.client.transformRequest(`/src/shows-${name}.ts`)).code)?.[1];
+    const all = async () => [await text('a'), await text('b'), await text('both'), await text('other')];
+    assert.deepEqual(await all(), after.map((said) => (said === 'after' ? 'before' : said)));
+    await write('both', `export const TEXT = 'after';\n`);
+    server.watcher.emit('change', path.join(root, 'src/both.ts'));
+    for (let i = 0; i < 40 && (await all()).includes('before'); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.deepEqual(await all(), after);
+  });
+}
+
 test('fileReplacements: a missing replacement fails like the CLI does', async () => {
   const root = await copyFixture('ng-build-app', 'replacements-missing');
   await assert.rejects(
@@ -146,6 +183,16 @@ test('budgets: warnings are logged and errors fail `vite build`', async () => {
   const banner = messages.warnings.find((w) => w.includes('src/banner.css exceeded maximum budget'));
   const measured = Number(/with a total of (\d+) bytes/.exec(banner ?? '')?.[1]);
   assert.ok(measured > 50 && measured < bannerCss / 2, `banner.css measured ${measured} bytes, the file is ${bannerCss}`);
+
+  // A repeated build measures nothing again and says the same. An edited stylesheet is measured.
+  const again = async () => {
+    const {logger, messages} = recordingLogger();
+    await build(root, {budgets: [{type: 'anyComponentStyle', maximumWarning: '50b'}]}, {logger});
+    return messages.warnings.find((w) => w.includes('src/banner.css exceeded maximum budget'));
+  };
+  assert.equal(await again(), banner);
+  await fs.appendFile(path.join(root, 'src/banner.css'), '\n.added {\n  color: red;\n}\n');
+  assert.match(await again(), new RegExp(`with a total of ${measured + '.added{color:red}'.length} bytes`));
 
   await assert.rejects(build(root, {budgets: [{type: 'initial', maximumError: '10kB'}]}, {logger}), /1 budget exceeded: bundle initial/);
   assert.ok(messages.errors.some((e) => e.includes('bundle initial exceeded maximum budget')));

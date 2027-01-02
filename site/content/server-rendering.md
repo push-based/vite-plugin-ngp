@@ -75,7 +75,7 @@ export const reqHandler = createNodeRequestHandler(app);
 
 To keep the server somewhere else, name it: `ssr: {server: 'server/main.ts'}`. Without a `server.ts`, the dev server still renders pages, and `vite build` builds `main.server.js` alone for a server you bring.
 
-**In the dev server**, every request Vite doesn't answer itself goes to `server.ts`'s `reqHandler`, so the API routes you add there answer in dev too. Pages render with `index.html` as Vite transformed it, plus the script [event replay](server-rendering#event-replay) needs, and `Prerender` routes render on each request, as `ng serve` renders them. Angular's host check is off in dev: Vite already checks the `Host` header against `server.allowedHosts`. After you edit a file, the next request starts a fresh Angular server app, so it sees the edit.
+**In the dev server**, every request Vite doesn't answer itself goes to `server.ts`'s `reqHandler`, so the API routes you add there answer in dev too. Pages render with `index.html` as Vite transformed it, plus the script [event replay](server-rendering#event-replay) needs, and `Prerender` routes render on each request, as `ng serve` renders them. Angular's host check is off in dev: Vite already checks the `Host` header against `server.allowedHosts`. After you edit a file, the next request starts a fresh Angular server app, so it sees the edit. Your `server.ts` runs again only when the edit is to a file it imports ([After an edit](server-rendering#after-an-edit)).
 
 **In `vite build`**, the server folder gets what the CLI's does, with `.js` where the CLI writes `.mjs`:
 
@@ -85,6 +85,8 @@ To keep the server somewhere else, name it: `ssr: {server: 'server/main.ts'}`. W
 | `dist/server/main.server.js` | The app, as `AngularNodeAppEngine` loads it |
 | `dist/server/angular-app-manifest.mjs` | The route tree, and the HTML each page renders into |
 | `dist/server/angular-app-engine-manifest.mjs` | The base path and the allowed hosts |
+
+The files in your `public` folder go to `dist/client` only, as with the CLI, whose server reads them from there too. For a server that reads them from its own folder, set `environments: {ssr: {build: {copyPublicDir: true}}}` in your Vite config.
 
 Then the build prerenders. It loads the server bundle in a worker thread, finds the routes as the CLI does, calling `getPrerenderParams` for parameterized ones, and renders every `Prerender` route. Each page goes to `dist/client/<route>/index.html` and into the manifest, from which the engine serves it with an `ETag`. A route that fails to render fails the build, and so does a `Prerender` route with parameters but no `getPrerenderParams`, as in `ng build`. A parameter value `getPrerenderParams` didn't list is rendered on request, unless the route's `fallback` says otherwise.
 
@@ -153,6 +155,21 @@ This works in Vite's middleware mode too, when your own Node server mounts `vite
 The server's Angular libraries are pre-bundled and cached, like the browser's. Vite leaves `node_modules` to Node in server environments and turns its dependency optimizer off there, so without this every Angular package was linked and transformed again on each start. The plugin turns the optimizer on for the `ssr` environment, scanning your server entry, and the linked bundle lives in `node_modules/.vite/deps_ssr` next to the browser's `deps`. It's rebuilt when the lockfile or the Vite config changes, when a library is first imported while the server runs, or with `vite --force`; `DEBUG=vite:deps` shows when. Only Angular libraries go into the bundle: rxjs and everything else they import stay with Node, so your app and the bundle share one copy. On the playground, a warm restart's first page went from 1.3 s to 0.74 s with the cache, measured on 17 October 2026 on an M2 Max as the median of six restarts. The first start after an install pays about 0.35 s to build the bundle.
 
 One thing you give up: the server bundle has no source maps, because Vite read and combined them on every start, about 170 ms of the playground's first page. A server stack trace from inside Angular points into the readable, unminified file under `deps_ssr`, not into `@angular/core/fesm2022`. Your own modules keep their maps.
+
+### The first page
+
+The server renders a page only after every module it needs has run, and Vite's module runner asks for them one at a time. The plugin shortens that wait:
+
+- **Modules are transformed before the runner asks.** The plugin sets `dev: {preTransformRequests: true}` for the `ssr` environment, as Vite does for the browser. With `@angular/ssr`, it also transforms the file behind each `loadChildren: () => import('./admin.routes')` as soon as it sees the import, because Angular loads all of them before the first page to learn the app's routes. On a GitHub runner with 4 cores, a demo of 26,000 files shows its first page in 16.0 s with an empty cache instead of 18.5, and after a restart in 10.5 s instead of 13.4. It costs about 150 MB in that demo. Set `environments: {ssr: {dev: {preTransformRequests: false}}}` to turn it off.
+- **A restart starts with the routes of the last run.** With `@angular/ssr`, the plugin keeps the app's routes in Vite's cache directory, with the size and change time of every file that had run when Angular found them. If none has changed, the next server uses them, and the same demo shows its first page in 7.4 s instead of 10.5. Routes can also depend on something else, such as an environment variable. So once the server is quiet, the plugin has Angular find them again, and if they differ it reloads the page. Until then, a route that's new this way answers 404.
+
+### After an edit
+
+The next page runs the edited file again on the server, and every module that imports it, directly or through others. Everything else keeps running: Angular, the rest of your app, and the `server.ts` with what it holds, such as an in-memory database or an open connection. On a GitHub runner with 4 cores, a class edit in a demo of 26,000 files shows in 221 ms, where running everything again took 1,498.
+
+To start your server over, edit one of its files or restart Vite. The plugin leaves an edit to Vite, which runs everything again, in three cases: when a module on the way accepts updates with `import.meta.hot`, when your server listens for `vite:beforeFullReload`, and after a page failed because a module threw as it loaded.
+
+### What runs where
 
 **In server environments**, the plugin compiles your components with their own ngp compiler, without HMR code, because HMR code imports updates from URLs only a browser can load. It defines `ngServerMode` as `true`. It also bundles every Angular library into the server build and links it: `@angular/*`, plus every package in your `dependencies` or `peerDependencies` that depends on `@angular/core`, such as Angular Material or NgRx. Vite usually leaves `node_modules` for Node to load, and Node would load those libraries unlinked, which only works with the JIT compiler. An Angular library listed under `devDependencies` isn't found; add it to `resolve.noExternal` yourself.
 

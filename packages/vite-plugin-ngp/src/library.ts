@@ -22,7 +22,7 @@ import {diagnosticLog, readEachOnce} from './diagnostic-log.js';
 import {writeLibraryTsconfig} from './entry-tsconfig.js';
 import type {NgpPluginOptions} from './index.js';
 import {assetFiles, bundleFiles, packageFiles, readLibrary, type Library} from './library-package.js';
-import {bundleDeclarations, declarationPath, emitDeclarations, loadDeclarationBundlers} from './library-types.js';
+import {bundleDeclarations, declarationPath, emitDeclarations, loadDeclarationBundlers, type ParsedFiles} from './library-types.js';
 import {resolveToolchain} from './ngp-api.js';
 import {inlineStylePreprocessor, INLINE_STYLE_LANGUAGES} from './styles.js';
 import {seeTroubleshooting} from './troubleshooting.js';
@@ -69,6 +69,8 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
   let check: Promise<TypeCheckResult> | null = null;
   /** What `emitDeclarations` resolved to for the bundle being written. */
   let declarations: Map<string, string> | null = null;
+  /** What `vite build --watch` keeps for the next declarations. */
+  const parsed: ParsedFiles = new Map();
   /** ngp's output for each module of the bundle, as TypeScript, or null where it changed nothing. */
   const compiled = new Map<string, string | null>();
   /** The library's entry points by the name they're imported under, for `paths`. */
@@ -77,8 +79,8 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
   const resources = new Set<string>();
   /** What their styles read when they were compiled, such as Sass partials. */
   const styleReads = new Set<string>();
-  /** The modules the bundle imports only for their types, so they never reach `transform`. */
-  const onlyTypes = new Set<string>();
+  /** What the declarations followed from so far. Many of them never reach `transform`. */
+  const declaredFrom = new Set<string>();
 
   /**
    * The tsconfig's `paths`, restated as absolute paths so a config in another folder can extend
@@ -168,7 +170,7 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       checker: options.typeChecker ?? 'tsgo',
     });
     const ngp = await getCompiler();
-    const files = new Set([...checker.programFiles(), ...ngp.knownFiles().filter((file) => TS_MODULE.test(file))]);
+    const files = new Set([...(await checker.programFiles()), ...compiled.keys()]);
     return checker.check(await ngp.typeCheckBlocks(files));
   }
 
@@ -251,7 +253,7 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
     // for this hook before it builds again.
     async watchChange(id, {event}) {
       const file = vitePath(id);
-      if (!compiler || !(resources.has(file) || styleReads.has(file) || onlyTypes.has(file))) {
+      if (!compiler || !(resources.has(file) || styleReads.has(file) || declaredFrom.has(file))) {
         return;
       }
       const ngp = await getCompiler();
@@ -260,7 +262,7 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
         await ngp.stylesheetReadChanged(file);
       }
       // The type check starts before a component that's only imported for its types is compiled again.
-      if (resources.has(file) || onlyTypes.has(file)) {
+      if (resources.has(file) || declaredFrom.has(file)) {
         // Whether the file can be read decides, not the event: see hotUpdate in index.ts.
         const content = event === 'delete' ? null : await fs.promises.readFile(file, 'utf8').catch(() => null);
         await (content === null ? ngp.remove(file) : ngp.update(file, content, 'watcher'));
@@ -271,27 +273,35 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
       if (error) {
         return;
       }
-      // Type errors fail the build. The check starts once every module is transformed, and runs
-      // beside the declarations.
-      if (options.typeCheck ?? true) {
-        check = runTypeCheck();
-        check.catch(() => {});
-      }
       // This compiles the components the bundle imports only for their types, styles included, so
       // it can't wait for generateBundle. Vite closes its Sass compiler in its own buildEnd, which
       // Rolldown runs after this one. A style compiled later starts another that nothing closes,
       // and with sass-embedded, which is a process, `vite build` would never exit.
+      const outDir = vitePath(path.resolve(config.root, config.build.outDir));
       declarations = await emitDeclarations({
         tsconfig,
         entries: library.entryPoints.map((entry) => vitePath(entry.entryFile)),
+        basePath: vitePath(library.basePath),
         paths: ownPaths,
         compiled,
-        compile: async (file, code) => {
-          // Rolldown never loaded it, so it doesn't watch it either.
-          this.addWatchFile(file);
-          onlyTypes.add(file);
-          return (await compile(this, file, code))?.code ?? null;
+        compile: async (file, code) => (await compile(this, file, code))?.code ?? null,
+        // Rolldown watches what it loads, and it loads nothing for a type. An inferred type can
+        // follow from any of them.
+        follows: (file) => {
+          if (!file.startsWith(`${outDir}/`)) {
+            this.addWatchFile(file);
+            declaredFrom.add(file);
+          }
         },
+        // Type errors fail the build. The check starts once every module is compiled, and runs
+        // beside the declarations.
+        onCompiled: () => {
+          if (options.typeCheck ?? true) {
+            check = runTypeCheck();
+            check.catch(() => {});
+          }
+        },
+        parsed: config.build.watch ? parsed : undefined,
       });
     },
 
@@ -330,11 +340,19 @@ export function libraryPlugin(options: NgpPluginOptions): Plugin {
 
     async closeBundle() {
       const created = compiler;
-      // `vite build --watch` builds again with the same compiler.
-      if (created && !config.build.watch) {
+      // `vite build --watch` builds again with the same compiler, and the same checker.
+      if (config.build.watch) {
+        return;
+      }
+      checker?.close();
+      if (created) {
         compiler = null;
         (await created.catch(() => null))?.close();
       }
+    },
+
+    closeWatcher() {
+      checker?.close();
     },
   };
 }

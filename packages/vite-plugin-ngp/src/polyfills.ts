@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import MagicString from 'magic-string';
 import type {Plugin} from 'vite';
+import {LastUsedEntries, packageVersion, type OutputCache} from './output-cache.js';
 
 /**
  * Whether the app runs on zone.js, decided the way @angular/build's `isZonelessApp` decides it:
@@ -68,10 +69,13 @@ export function polyfillsPlugin(polyfills: string[], entries: () => string[]): P
  * same with esbuild, and only that: Rolldown's own lowering can only target a whole ES version,
  * which would also rewrite optional chaining, spread and class fields.
  *
- * Builds lower each output chunk once. The dev server lowers each module as it's served, the
- * pre-bundled dependencies included.
+ * Builds lower each output chunk once, and not again as long as it comes out the same: the largest
+ * chunk is megabytes, and Rolldown minifies none before the last one is back. The dev server lowers
+ * each module as it's served, the pre-bundled dependencies included.
+ *
+ * @param getCache Where lowered chunks are kept, once Vite's config is read.
  */
-export function zoneAsyncPlugin(): Plugin {
+export function zoneAsyncPlugin(getCache: () => OutputCache | null = () => null): Plugin {
   const lower = async (code: string, file: string, sourcemap: boolean) => {
     const esbuild = await import('esbuild');
     const result = await esbuild.transform(code, {
@@ -85,6 +89,7 @@ export function zoneAsyncPlugin(): Plugin {
     return {code: result.code, map: sourcemap ? result.map : null};
   };
   let build = false;
+  const kept = new Map<string, LastUsedEntries>();
   return {
     name: 'vite-plugin-ngp:zone-async',
     enforce: 'post',
@@ -100,8 +105,21 @@ export function zoneAsyncPlugin(): Plugin {
     renderChunk: {
       filter: {code: /\basync\b/},
       handler(code, chunk) {
-        return lower(code, chunk.fileName, !!this.environment.config.build.sourcemap);
+        const {name, config} = this.environment;
+        const sourcemap = !!config.build.sourcemap;
+        const run = () => lower(code, chunk.fileName, sourcemap);
+        const cache = getCache();
+        if (!cache) {
+          return run();
+        }
+        const entries = kept.get(name) ?? new LastUsedEntries(cache, ['zone-async chunks', config.root, name]);
+        kept.set(name, entries);
+        // Without a map nothing in the result names the file.
+        return entries.reuse(['zone-async', packageVersion('esbuild'), sourcemap ? chunk.fileName : '', code], run);
       },
+    },
+    async closeBundle() {
+      await kept.get(this.environment.name)?.removeOthers();
     },
   };
 }

@@ -125,7 +125,7 @@ Every option of `@angular/build:application`, as of Angular 22.3:
 | `fileReplacements` | The plugin's [`fileReplacements`](migrating-from-ng-build#file-replacements) |
 | `budgets` | The plugin's [`budgets`](migrating-from-ng-build#budgets) |
 | `assets` | Vite's `public/` directory, which is what `ng new`'s default `{"glob": "**/*", "input": "public"}` copies. Every other entry goes in the plugin's [`assets`](migrating-from-ng-build#assets) |
-| `styles` | `import './styles.css'` in `main.ts`, or a `<link rel="stylesheet" href="/src/styles.css">` in `index.html`. Vite compiles `.scss` once `sass` is installed |
+| `styles` | `import './styles.css'` in `main.ts`, or a `<link rel="stylesheet" href="/src/styles.css">` in `index.html`. Vite compiles `.scss` once `sass-embedded` or `sass` [is installed](styles#which-sass). `@angular/build` brings its own |
 | `scripts` | Put them in `public/` and add a plain `<script src>` to `index.html`. Vite leaves classic scripts as they are. For one that lives in `node_modules`, copy it with [`assets`](configuration#assets) and give its tag the `vite-ignore` attribute, which is what the [generator](converting-a-workspace#what-the-new-config-keeps) writes |
 | `baseHref` | Vite's `base`, plus `<base href="%BASE_URL%">` in `index.html`. Vite fills in `%BASE_URL%` from `base` |
 | `deployUrl` | Vite's `base`, or `experimental.renderBuiltUrl` for a CDN. The CLI deprecated it |
@@ -269,9 +269,9 @@ Deleting `emitDecoratorMetadata` from your tsconfig works too, unless something 
 
 **What you see.** Type errors in code `ng build` accepts: in the terminal and Vite's overlay in the dev server, and a failed `vite build`.
 
-**Why.** `ng build` checks types with TypeScript 6, which Angular 22.3 needs. ngp doesn't check types at all, so the plugin runs its own [type-check](type-checking) with TypeScript 7, against your tsconfig, and TypeScript 7 infers some types differently. In Super Productivity's date picker it inferred `cal.activeDate` as `unknown` where TypeScript 6 inferred `Date`, and reported TS18046 and TS2769. In Bitwarden, 7.1 can't infer a field whose type leads back to itself, and reports TS7022. It also refuses a tsconfig `paths` target that doesn't start with `./` when there's no `baseUrl`, with TS5090.
+**Why.** `ng build` checks types with TypeScript 6, which Angular 22.3 needs. ngp doesn't check types at all, so the plugin runs its own [type-check](type-checking) with TypeScript 7, against your tsconfig, and TypeScript 7 infers some types differently. In Super Productivity's date picker it inferred `cal.activeDate` as `unknown` where TypeScript 6 inferred `Date`, and reported TS18046 and TS2769. In Bitwarden, 7.1 can't infer a field whose type leads back to itself, and reports TS7022. Some answers also depend on the order in which TypeScript reads your files, and version 7 divides them between four checkers. In OpenProject's velocity chart, 7.1 rejects a `Plugin` of any chart type where a `Plugin<'bar'>` belongs, with TS2322, and accepts the same line when it has eight checkers. TypeScript 6 accepts it in the app's own order and rejects it in another. It also refuses a tsconfig `paths` target that doesn't start with `./` when there's no `baseUrl`, with TS5090.
 
-**Fix.** Make the code say what TypeScript 6 inferred. Two `as Date` casts fixed Super Productivity, and a declared type fixed Bitwarden's field. They change nothing at runtime. Start `paths` targets with `./`. To move first and fix later, [`typeCheck: false`](configuration) turns the check off; until you turn it back on, nothing in Vite checks your types or templates, and `vite build` passes with errors.
+**Fix.** Make the code say what TypeScript 6 inferred. Two `as Date` casts fixed Super Productivity, a declared type fixed Bitwarden's field, and two more casts fixed OpenProject's chart. They change nothing at runtime. Start `paths` targets with `./`. To move first and fix later, [`typeCheck: false`](configuration) turns the check off; until you turn it back on, nothing in Vite checks your types or templates, and `vite build` passes with errors.
 
 ### Template errors ngc doesn't report
 

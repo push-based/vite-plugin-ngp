@@ -59,7 +59,7 @@ Where this is weak: nobody has diffed a whole app's output from ngp against ngc'
 - **`@oxc-angular/vite`** doesn't either. VoidZero's launch post says so, and the plugin has no type-checker for app builds.
 - **vite-plugin-ngp** asks ngp for a type-check block per component and runs TypeScript 7 over your app and those blocks in a child process. Errors land where `ng build` puts them, show in Vite's overlay, and fail `vite build` ([Type-checking](type-checking)).
 
-Where vite-plugin-ngp is weak here: every check is whole-program, so on a large app an error takes over a second to appear ([Type-checking](type-checking#where-its-weak)). It never holds up an edit, but it isn't per-file the way compiling is.
+Where vite-plugin-ngp is weak here: an error in another file than the one you edited takes a check of the whole program, so on a large app it takes over a second to appear ([Type-checking](type-checking#where-its-weak)). It never holds up an edit, but it isn't per-file the way compiling is.
 
 ## HMR
 
@@ -70,7 +70,7 @@ Four of them use the CLI's runtime protocol: the compiler adds an HMR initialize
 - **`fastCompile`** is the exception. Behind the same `liveReload` flag, it lets Vite replace the whole module and copies the new class's compiled definitions onto the running one with Angular's `ɵɵreplaceMetadata`. Root components reload ([COMPILER.md](https://github.com/analogjs/analog/blob/2c8d0dabd037dc189636f6f1795171ac59ace518/packages/vite-plugin-angular/src/lib/compiler/COMPILER.md?plain=1#L231)). We haven't run it.
 - **Analog's `compilation: 'ngp'`** reloads the page on every edit unless you set `liveReload: true`. Then it follows the CLI's rule, and also updates in place when you change a `templateUrl` or `styleUrl` value.
 - **`@oxc-angular/vite`** turns `liveReload` on by default and compares the file with its `template` and `styles` emptied out, which is close to the CLI's rule.
-- **vite-plugin-ngp** ports the CLI's rule from `@angular/build` ([How it works](how-it-works#component-hmr)). Two cases reload here that update in place under `ng serve`: a template kept in a constant outside the decorator, and a change to `templateUrl` or `styleUrl`. It also holds a template update until 50 ms after the template was written, in case the same save changed the class.
+- **vite-plugin-ngp** ports the CLI's rule from `@angular/build` ([How it works](how-it-works#component-hmr)). Two cases reload here that update in place under `ng serve`: a template kept in a constant outside the decorator, and a change to `templateUrl` or `styleUrl`. It also holds a template update until 50 ms after the template was written when the template reads a member that neither the class nor the templates on the page name, in case the same save adds it.
 
 ## Server rendering
 

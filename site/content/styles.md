@@ -14,10 +14,10 @@ This page is for you if your components use stylesheet files or inline `styles`,
 Install the preprocessor, as for any Vite app:
 
 ```bash
-pnpm add -D sass
+pnpm add -D sass-embedded
 ```
 
-That's all for stylesheet files. Vite's `css` options apply to component stylesheets too, so a Sass load path goes in `css.preprocessorOptions.scss`, where angular.json had `stylePreprocessorOptions`. A load path doesn't reach [a Sass file a package doesn't export](styles#unexported-sass-files), though. Global stylesheets work the Vite way: import them from `main.ts` or link them from `index.html`.
+`sass` works too: [which Sass to install](styles#which-sass) has the difference. Less is `less`. That's all for stylesheet files. Vite's `css` options apply to component stylesheets too, so a Sass load path goes in `css.preprocessorOptions.scss`, where angular.json had `stylePreprocessorOptions`. A load path doesn't reach [a Sass file a package doesn't export](styles#unexported-sass-files), though. Global stylesheets work the Vite way: import them from `main.ts` or link them from `index.html`.
 
 Inline `styles` go through Vite as well. Sass or Less in them needs one option more, [below](styles#inline-styles).
 
@@ -89,6 +89,28 @@ Your PostCSS config then never sees an inline style, and an `@import` in one rea
 
 The cost depends on what your PostCSS config does. On 200 generated components with a four-line plain-CSS inline style each, compiling them all in the dev server took 211 ms with `processInlineCss: false` and 213 ms by default, 241 ms with autoprefixer 10.7.1 in the PostCSS config, 224 ms with `@tailwindcss/postcss` 4.3.5 and styles that use nothing of Tailwind's, and 498 ms when each style started with `@reference "tailwindcss"` and used `@apply`. So the path itself costs nothing we could measure, autoprefixer about 0.15 ms a style, Tailwind about 0.06 ms on a style that doesn't use it, and about 1.4 ms on one that does. An `@import` of a file cost about 0.15 ms a style in an earlier run. Those are medians of five runs with Vite 8.3.4 on an Apple M4 Max.
 
+## Which Sass to install {#which-sass}
+
+Dart Sass comes as two packages, and Vite takes either. With both installed it uses `sass-embedded`, and neither needs an option in your config.
+
+- **`sass-embedded`** is the compiler as a native program, in a process of its own. Install this one unless you have a reason not to. The table below says what it saves.
+- **`sass`** is the same compiler translated to JavaScript, and Vite runs it on the thread that does everything else. Pick it where a native program can't run or can't be downloaded: `sass-embedded` installs one for your platform, as an optional dependency.
+
+Medians of five runs on GitHub runners with 4 cores, `sass` first and `sass-embedded` second, both 1.108.2:
+
+| | First page, empty cache | First page after a restart | Full build | Repeated build |
+|---|---|---|---|---|
+| [squidex](benchmarks-squidex) | 5.72 → 3.71 s | 4.14 → 2.05 s | 10.06 → 6.72 s | 7.44 → 3.41 s |
+| [kavita](benchmarks-kavita) | 5.32 → 3.77 s | 3.58 → 1.96 s | 7.90 → 6.34 s | 4.49 → 2.49 s |
+| [Super Productivity](benchmarks-super-productivity) | 9.78 → 9.17 s | 7.97 → 7.54 s | 13.38 → 11.02 s | 9.23 → 7.11 s |
+| [openproject](benchmarks-openproject) | 10.83 → 9.83 s | 6.93 → 5.86 s | 16.65 → 15.57 s | 8.92 → 7.68 s |
+
+How much you save depends on how much Sass your app has. The [real-app benchmarks](benchmarks) ran with `sass-embedded`.
+
+To switch, install `sass-embedded` in the version your `sass` has, then remove `sass` if nothing else needs it. In the same version they wrote the same CSS for the 950 Sass files of kavita, openproject, squidex and Super Productivity. In bitwarden two files came out with a comment indented differently, which minifying drops. In another version, colors and comments can print differently, as with any Sass update: bitwarden on `sass` 1.99 and `sass-embedded` 1.108 had `rgb(20.1037037037, …)` in one and the same color in percent in the other.
+
+An app on `ng build` often has neither in its `package.json`, because `@angular/build` brings its own: only `sass` up to 22.1, both since 22.2. Vite finds those too, as long as the package is there and your package manager hoists it. So add `sass-embedded` when you move. Otherwise the styles stop compiling the day `@angular/build` goes. The [`convert` generator](converting-a-workspace) adds it for you.
+
 ## Sass files a package doesn't export {#unexported-sass-files}
 
 Under `ng build`, a stylesheet can `@use` any Sass file in a package, whether or not the package's `exports` list it:
@@ -139,6 +161,32 @@ Checked with Vite 8.3.4 and sass 1.105.2, on a component whose `styleUrl` file h
 Angular's runtime adds a `<link>` for each of a component's stylesheets, with the component's encapsulation id in the query: `card.ngp-de07cd19.css?ngcomp=ng-c1189429506&e=0`. Vite compiles the file, and the plugin scopes the result to that id with Angular's own encapsulation code. Components with `ViewEncapsulation.None` or `ShadowDom` get the CSS unscoped. The name is the file's name plus a hash of its path, with no directory, because Angular only reuses server-rendered `<link>`s whose URL has no directory in it.
 
 When you save a stylesheet, or a Sass partial it uses, the plugin reloads that stylesheet's `<link>`s in place and nothing else. The same goes for a template the stylesheet is built from: one that imports Tailwind, as a `ShadowDom` component's does to use Tailwind's classes inside its shadow root, is reloaded when you save a template Tailwind scans, so a class used for the first time gets its CSS, scoped to the component as before. Before 31 December 2026 it wasn't, and the class had no style until a page reload ([#282](https://github.com/push-based/vite-plugin-ngp/issues/282)). Component state survives. On the playground's Styles page, a meter set to level 3 stays at level 3 while its colors change. `ShadowDom` components update in place too, where `ng serve` reloads the page for them.
+
+With [Vite's bundled dev mode](how-it-works#bundled-dev-mode), Vite compiles each component stylesheet into its bundle, and the plugin serves it from there under the same name. Editing one works the same.
+
+### The page's own stylesheets after a restart {#page-stylesheets}
+
+A `<link rel="stylesheet">` in your `index.html`, or an `import './styles.css'` in your code, goes to Vite without this plugin. The browser paints nothing until the `<link>`s are there, and with Tailwind 3 or a large Sass theme that can take longer than the rest of the page: Tailwind reads your whole app for class names, on the one thread that also answers the browser.
+
+Since 1 January 2027 a restarted dev server answers with what the last one compiled. It keeps the time and size of every file a stylesheet came from, and of their folders, so that a new template Tailwind would read counts too. If any of them changed, Vite compiles the stylesheet before it answers, as it always did.
+
+On GitHub runners with 4 cores, medians of 7 restarts ([run 53179371057](https://github.com/push-based/vite-plugin-ngp/actions/runs/53179371057)):
+
+| App | First paint | Rendered |
+|---|---|---|
+| bitwarden | 6.43 → 0.55 s | 11.19 → 7.00 s |
+| super-productivity | 6.23 → 0.53 s | 7.45 → 7.04 s |
+| openproject | 5.17 → 0.55 s | 5.50 → 4.63 s |
+| squidex | 2.47 → 1.76 s | 3.45 → 2.85 s |
+| kavita | 2.20 → 1.75 s | 2.63 → 2.17 s |
+| ghostfolio | 1.99 → 1.61 s | 2.17 → 1.84 s |
+| ever-gauzy | 10.52 → 9.72 s | 9.06 → 8.26 s |
+| paperless-ngx | 1.75 → 1.62 s | 1.76 → 1.64 s |
+
+- **The first paint of bitwarden, super-productivity and openproject is their loading screen.** It used to wait for the stylesheet. "Rendered" is when the app itself is there.
+- **Vite still compiles each stylesheet,** once nothing has been asked of the server for a second, or as soon as you save a file. An edit in the first moments waits for that.
+- **If the new one differs, the page takes it in place.** That's what happens after an update of a PostCSS plugin, which no file of yours shows. Until then you see the old styles, for a few seconds at most.
+- **Off without Vite's HMR.** With `server.hmr: false` the page couldn't take a correction, so nothing is served from the last start. The same goes for `cache: false` and for [Vite's bundled dev mode](how-it-works#bundled-dev-mode). With `css.devSourcemap` on, a stylesheet with a source map isn't kept.
 
 ### Pages on another origin {#pages-on-another-origin}
 

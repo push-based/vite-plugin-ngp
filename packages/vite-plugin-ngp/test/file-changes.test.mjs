@@ -9,12 +9,14 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import {realpathSync} from 'node:fs';
 import * as os from 'node:os';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
 import {NgpCompiler} from '../dist/compiler.js';
+import {loadPendingUpdates} from '../dist/component-updates.js';
 import {ngp} from '../dist/index.js';
+import {devStylesheetUrl, rewriteToUrls} from '../dist/styles.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -29,7 +31,7 @@ const EVENT_TIMEOUT = 10_000;
 async function startApp({plugins = []} = {}) {
   // realpath: on macOS the temp dir is behind a /var -> /private/var symlink, and the analyzer and
   // Vite both report real paths.
-  const root = realpathSync(await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-files-')));
+  const root = path.resolve(realpathSync(await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-files-'))));
   await fs.cp(fixture, root, {recursive: true});
   // The fixture has no dependencies of its own; borrow the repo's (pnpm installs them hoisted).
   await fs.symlink(path.join(repo, 'node_modules'), path.join(root, 'node_modules'), 'dir');
@@ -197,13 +199,16 @@ function logger(errors) {
  * disk now. That's the output the long-lived dev-server compiler has to match.
  */
 async function fresh(app, files) {
+  const urlFor = devStylesheetUrl({base: '/', server: {}}, 'client');
   const tsconfig = path.join(app.root, 'tsconfig.json');
   const compiler = await NgpCompiler.create({toolchainDir, engine: 'native', tsconfig, analyzerTsconfig: tsconfig, enableHmr: true});
   try {
     const out = {};
     for (const rel of files) {
       const code = await app.read(rel);
-      out[rel] = (await compiler.transform(path.join(app.root, rel), code))?.code ?? code;
+      const result = await compiler.transform(path.join(app.root, rel), code);
+      // What the dev server adds: its stylesheets' URLs, and its own HMR code.
+      out[rel] = result ? loadPendingUpdates(rewriteToUrls(result.code, '', urlFor, true).code) : code;
     }
     return out;
   } finally {
@@ -463,6 +468,12 @@ test('a transform that read a file before an edit leaves the edit in place', asy
       assert.match(await app.served('src/app/greeting.ts'), /before/);
 
       const {held, release} = holdNextTransform();
+      // Vite asks for an import ahead of the browser. If it's done with this one, nothing is left to hold.
+      const {moduleGraph} = app.server.environments.client;
+      const text = await moduleGraph.getModuleByUrl('/src/app/text.ts');
+      if (text) {
+        moduleGraph.invalidateModule(text);
+      }
       const transform = app.server.environments.client.transformRequest('/src/app/text.ts').catch(() => {});
       assert.match(await held, /before/, 'the held transform read the file before the edit');
       await app.write({'src/app/text.ts': "export const TEXT = '<p>after</p>';\n"});

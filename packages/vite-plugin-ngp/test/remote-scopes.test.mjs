@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import * as path from 'node:path';
+import * as path from './paths.mjs';
 import {after, before, test} from 'node:test';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {createServer, parseSync} from 'vite';
@@ -92,6 +92,7 @@ const APP = {
 };
 
 let root;
+const aliases = () => ({'@extras': path.join(root, 'src/extras.ts'), '@deep': path.join(root, 'src/deep')});
 /** One dev server per `hmr` value, started when a test first asks. */
 const servers = new Map();
 let runs = 0;
@@ -105,7 +106,7 @@ async function serverWith(hmr) {
         cacheDir: path.join(root, `.vite-${hmr}`),
         configFile: false,
         logLevel: 'silent',
-        resolve: {alias: {'@extras': path.join(root, 'src/extras.ts'), '@deep': path.join(root, 'src/deep')}},
+        resolve: {alias: aliases()},
         plugins: [ngp({toolchain, typeCheck: false, hmr})],
         server: {middlewareMode: true, ws: false},
       }),
@@ -134,7 +135,7 @@ function staticImports(code) {
  * Runs the modules the dev server serves for `entries`, in that order, as a browser would for a
  * page that imports them in that order, and resolves to each entry's exports. Every module the
  * entries reach is written out with its imports pointed at the other files written, at the real
- * `@angular/*` packages, and at a stand-in for Vite's client.
+ * `@angular/*` packages, and at stand-ins for Vite's client and the plugin's.
  */
 async function run(server, entries) {
   const dir = path.join(root, '.run', String(runs++));
@@ -152,6 +153,8 @@ async function run(server, entries) {
       let target;
       if (specifier === '/@vite/client') {
         target = path.relative(from, path.join(dir, 'vite-client.mjs'));
+      } else if (specifier.endsWith('ngp:pending-updates')) {
+        target = path.relative(from, path.join(dir, 'pending-updates.mjs'));
       } else if (specifier.startsWith('/src/')) {
         // Without the `?t=` Vite adds to a module the watcher has reported.
         const module = specifier.split('?')[0];
@@ -174,6 +177,7 @@ async function run(server, entries) {
     path.join(dir, 'vite-client.mjs'),
     'export const createHotContext = () => ({on() {}, send() {}});\nexport const injectQuery = (url) => url;\n',
   );
+  await fs.writeFile(path.join(dir, 'pending-updates.mjs'), 'export const pending = new Set();\n');
   for (const url of entries) {
     await write(url);
   }
@@ -428,4 +432,23 @@ test('setScopesCode writes one list of directives and one of pipes for a module'
   assert.match(lines[3], /^  if \(Object\.getOwnPropertyDescriptor\(ɵngpType, 'ɵcmp'\)\?\.value\) ɵngpSetComponentScope\(ɵngpType, \(\) => \(console\.warn\(.*\), \[\]\), \[\]\);$/);
   assert.equal(lines[6], '  const ɵngpDirectives = () => [A];');
   assert.equal(setScopesCode([], []), '');
+});
+
+test('a restarted server gives an unchanged NgModule the scope its components have now', async () => {
+  const cacheDir = path.join(root, '.vite-restart');
+  const start = () => createServer({root, cacheDir, configFile: false, logLevel: 'silent', resolve: {alias: aliases()}, plugins: [ngp({toolchain, typeCheck: false})], server: {middlewareMode: true, ws: false}});
+  const other = path.join(root, 'src/other.module.ts');
+  const original = await fs.readFile(other, 'utf8');
+  let server = await start();
+  try {
+    // OtherModule's own scope is in its file. A's is in SharedModule's, and has what OtherModule exports.
+    assert.match(await served(server, '/src/shared.module.ts'), /CComponent/);
+    await server.close();
+    await fs.writeFile(other, original.replace('exports: [CComponent]', 'exports: []'));
+    server = await start();
+    assert.doesNotMatch(await served(server, '/src/shared.module.ts'), /CComponent/);
+  } finally {
+    await server.close();
+    await fs.writeFile(other, original);
+  }
 });

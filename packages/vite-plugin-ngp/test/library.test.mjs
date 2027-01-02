@@ -269,6 +269,21 @@ test('vite build --watch writes an edited template, stylesheet and Sass partial'
   }
 });
 
+test('the declarations follow every way to import a file', async () => {
+  const root = await copyFixture('library', 'imports');
+  const lib = (name, code) => fs.writeFile(path.join(root, 'src/lib', name), code);
+  await lib('sizes.ts', 'export const small = 1;\n');
+  await lib('color.ts', 'export interface Color { hue: number }\nexport const color = (): Color => ({hue: 1});\n');
+  await lib('shape.ts', 'export interface Shape { sides: number }\n');
+  await lib('paint.ts', `import {color} from './color';\nexport const paint = color();\nexport type Square = import('./shape').Shape;\n`);
+  await fs.appendFile(path.join(root, 'src/public-api.ts'), `\nexport * as sizes from './lib/sizes';\nexport * from './lib/paint';\n`);
+  await build(root, {library: true});
+  const types = await read(path.join(root, 'dist'), 'types/acme-widgets.d.ts');
+  for (const declaration of ['declare const small = 1;', 'interface Color {', 'interface Shape {', 'declare const paint: Color;']) {
+    assert.ok(types.includes(declaration), `no ${declaration} in ${types}`);
+  }
+});
+
 test('vite build --watch writes an edited declaration', {timeout: 120_000}, async () => {
   const root = await copyFixture('library', 'watch-types');
   const file = (name) => path.join(root, 'src/lib', name);
@@ -311,6 +326,42 @@ test('vite build --watch checks a component that is only imported for its type a
   }
 });
 
+test('vite build --watch writes an inferred type that follows from a file nothing else shows', {timeout: 120_000}, async () => {
+  const root = await copyFixture('library', 'watch-inferred');
+  const hidden = path.join(root, 'src/hidden.ts');
+  const types = () => read(path.join(root, 'dist'), 'types/acme-widgets.d.ts');
+  await fs.writeFile(hidden, `export type Hidden = {mode: 'before'};\n`);
+  await fs.appendFile(path.join(root, 'src/public-api.ts'), `\nimport type {Hidden} from './hidden';\nexport function mode(value: unknown) { return (value as Hidden).mode; }\n`);
+  const watch = await watchLibrary(root);
+  try {
+    assert.match(await types(), /mode\(value: unknown\): "before";/);
+    await watch.edit('hidden type', () => fs.writeFile(hidden, `export type Hidden = {mode: 'after'};\n`), async () => (await types()).includes('"after"'));
+  } finally {
+    await watch.close();
+  }
+});
+
+test('a component that only the library\u2019s own code has the type of is checked as any other', async () => {
+  for (const [name, template, error, from = './hidden'] of [
+    ['element', '<not-a-thing />', /NG8001/],
+    ['syntax', '<p></div>', /hidden\.ts[^]*NG5002/],
+    ['type', '{{ nothing }}', /TS2339[^]*nothing/],
+    ['element-by-name', '<not-a-thing />', /NG8001/, '#hidden'],
+    ['type-by-name', '{{ nothing }}', /TS2339[^]*nothing/, '#hidden'],
+  ]) {
+    const root = await copyFixture('library', `type-only-${name}`);
+    // The files that the check has are the entry point and what it leads to, as \u2018ng generate library\u2019 had it.
+    const tsconfig = path.join(root, 'tsconfig.lib.json');
+    const {include, ...config} = JSON.parse(await fs.readFile(tsconfig, 'utf8'));
+    config.compilerOptions.paths = {...config.compilerOptions.paths, '#hidden': ['./src/hidden.ts']};
+    await fs.writeFile(tsconfig, JSON.stringify({...config, files: ['src/public-api.ts']}));
+    await fs.writeFile(path.join(root, 'src/hidden.ts'), `import {Component} from '@angular/core';\n@Component({selector: 'lib-hidden', template: '${template}'})\nexport class Hidden { label = 'one'; }\n`);
+    await fs.writeFile(path.join(root, 'src/between.ts'), `import type {Hidden} from '${from}';\nexport const labelOf = (value: unknown): string => (value as Hidden).label;\n`);
+    await fs.appendFile(path.join(root, 'src/public-api.ts'), `\nexport {labelOf} from './between';\n`);
+    await assert.rejects(build(root, {library: true}, {logger: recordingLogger().logger}), error, name);
+  }
+});
+
 test('a component that is only imported for its type leaves no Sass compiler open', async () => {
   const root = await copyFixture('library', 'type-only');
   await fs.writeFile(
@@ -350,6 +401,28 @@ export async function initAsyncCompiler() {
   const {open, styles} = globalThis.sassCompilers;
   assert.ok(styles.some((style) => style.includes('$red')), 'the type-only component was compiled');
   assert.equal(open, 0);
+  // An app that imports the type compiles against the same fields as the bundled components'.
+  assert.match(await read(path.join(root, 'dist'), 'types/acme-widgets.d.ts'), /ɵɵComponentDeclaration<BadgeComponent, 'lib-badge'/);
+});
+
+test('another library that the workspace maps to its source has no part in the declarations', async () => {
+  const root = await copyFixture('library', 'neighbor');
+  const neighbor = path.join(root, '../library-neighbor-source');
+  await fs.rm(neighbor, {recursive: true, force: true});
+  await fs.mkdir(neighbor, {recursive: true});
+  // TypeScript can't write this function's declaration: the class it returns has a private member.
+  await fs.writeFile(path.join(neighbor, 'index.ts'), `export interface Theme { name: string }\nexport function mixin() { return class { private secret = 1; }; }\n`);
+  const tsconfig = JSON.parse(await read(root, 'tsconfig.lib.json'));
+  tsconfig.compilerOptions.paths = {'@acme/theme': ['../library-neighbor-source/index.ts']};
+  await fs.writeFile(path.join(root, 'tsconfig.lib.json'), JSON.stringify(tsconfig));
+  const manifest = JSON.parse(await read(root, 'package.json'));
+  manifest.peerDependencies['@acme/theme'] = '^1.0.0';
+  await fs.writeFile(path.join(root, 'package.json'), JSON.stringify(manifest));
+  await fs.appendFile(path.join(root, 'src/public-api.ts'), `\nimport type {Theme} from '@acme/theme';\nexport interface Themed { theme: Theme }\n`);
+  await build(root, {library: true, typeCheck: false});
+  const types = await read(path.join(root, 'dist'), 'types/acme-widgets.d.ts');
+  assert.match(types, /import \{ Theme \} from "@acme\/theme"/);
+  assert.ok(!types.includes('mixin'), types);
 });
 
 test('the tsconfig `ng generate library` writes builds, with declarationMap on', async () => {

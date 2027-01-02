@@ -1,10 +1,14 @@
-import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import {createRequire} from 'node:module';
 import * as path from 'node:path';
+import {Worker} from 'node:worker_threads';
 import remapping from '@jridgewell/remapping';
 import MagicString from 'magic-string';
 import type {Connect, Logger, Plugin, ResolvedConfig} from 'vite';
+import {contentHash} from './kept-program.js';
+import {LastUsedEntries, packageVersion, type OutputCache} from './output-cache.js';
+import type {TranslationWorkerData} from './translation-worker.js';
+import {readWritten} from './read-written.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {vitePath} from './windows-paths.js';
 
@@ -59,6 +63,8 @@ interface SourceMapJson {
  * it with the locale code and its locale data. Same name the Angular CLI uses.
  */
 const LOCALE_PLACEHOLDER = '___NG_LOCALE_INSERT___';
+/** From how many bytes of translation files on a thread parses them sooner than it takes to start. */
+const WORTH_A_THREAD = 1_000_000;
 const PRELUDE_ID = 'virtual:ngp-i18n';
 const RESOLVED_PRELUDE_ID = '\0' + PRELUDE_ID;
 
@@ -96,12 +102,14 @@ export interface I18nApi {
  * the prelude's imports are pre-bundled there too, in the first run rather than when the first
  * render discovers them.
  * @param isCopiedAsset Whether the `assets` option put this file in the bundle.
+ * @param getCache Where the parsed translation files are kept, once Vite's config is read.
  */
 export function i18nPlugin(
   options: I18nOptions,
   getEntries: (root: string) => string[],
   ssrDeps = false,
   isCopiedAsset: (fileName: string) => boolean = () => false,
+  getCache: () => OutputCache | null = () => null,
 ): Plugin {
   const source = typeof options.sourceLocale === 'object' ? options.sourceLocale : {code: options.sourceLocale ?? 'en-US'};
   let config: ResolvedConfig;
@@ -111,15 +119,62 @@ export function i18nPlugin(
   /** The URL the app is deployed under. Each locale lives at `<base><subPath>/`. */
   let deployBase = '/';
   const translations = new Map<string, Promise<Translations>>();
+  /** The translation files a thread is parsing for this build. */
+  let parsedAhead = new Map<string, Promise<TranslationFile>>();
+  /** In a build, each translation file as the chunks' names have it. */
+  let hashed: Map<string, {contents: string; hash: string}> | null = null;
   /** Every locale renders the same code for a chunk, so each chunk is parsed once. */
   const scans = new Map<string, Promise<LocalizeSites>>();
+  /** And none that the last build had as well. By environment. */
+  const keptScans = new Map<string, LastUsedEntries>();
   const reported = new Set<string>();
+  /** The environments that the build under way has started. They share what's above. */
+  const started = new Set<string>();
+  /** Angular's data for each locale, in a build. */
+  const localeData = new Map<string, string>();
 
   function loadLocale(locale: Locale): Promise<Translations> {
     let loaded = translations.get(locale.code);
-    loaded ??= loadTranslationFiles(locale, config.logger);
+    loaded ??= loadTranslationFiles(locale, config.logger, parsedAhead, getCache(), hashed);
     translations.set(locale.code, loaded);
+    // One that was caught in the middle of a save may be right by now, and the watcher leaves out a
+    // change that comes soon after another.
+    loaded.catch(() => {
+      if (translations.get(locale.code) === loaded) {
+        translations.delete(locale.code);
+      }
+    });
     return loaded;
+  }
+
+  function dataOf(code: string): string {
+    const data = localeData.get(code) ?? readLocaleData(code, config.root, config.logger);
+    localeData.set(code, data);
+    return data;
+  }
+
+  function scan(code: string, environment: string): Promise<LocalizeSites> {
+    let scanned = scans.get(code);
+    if (!scanned) {
+      const cache = getCache();
+      if (cache && !keptScans.has(environment)) {
+        keptScans.set(environment, new LastUsedEntries(cache, ['localize sites', config.root, environment]));
+      }
+      const kept = keptScans.get(environment);
+      scanned = kept ? kept.reuse(['localize sites', packageVersion('vite'), code], () => scanChunk(code)) : scanChunk(code);
+      scans.set(code, scanned);
+    }
+    return scanned;
+  }
+
+  /** A script can build again with the same plugin, and the files can be others by then. */
+  function startOver(): void {
+    translations.clear();
+    localeData.clear();
+    parsedAhead.clear();
+    hashed = null;
+    reported.clear();
+    started.clear();
   }
 
   const api: I18nApi = {sourceLocale: source.code, folders: () => locales.map((l) => l.subPath), base: () => deployBase};
@@ -162,18 +217,26 @@ export function i18nPlugin(
 
     configResolved(resolved) {
       config = resolved;
+      startOver();
     },
 
+    // A server build starts here a second time, with the files already on their way.
     buildStart() {
-      if (command !== 'build' || extracting() || !this.meta.watchMode) {
+      const files = locales.flatMap((locale) => locale.files);
+      if (command === 'build' && !extracting()) {
+        if (this.meta.watchMode || started.has(this.environment.name)) {
+          startOver();
+        }
+        started.add(this.environment.name);
+        if (this.meta.watchMode) {
+          // An edit of one builds again: nothing imports them.
+          files.forEach((file) => this.addWatchFile(file));
+        }
+      }
+      if (command !== 'build' || extracting() || parsedAhead.size > 0 || sizeOf(files) < WORTH_A_THREAD) {
         return;
       }
-      // Again after every edit, which can be one of theirs: nothing imports them.
-      translations.clear();
-      reported.clear();
-      for (const file of locales.flatMap((locale) => locale.files)) {
-        this.addWatchFile(file);
-      }
+      parsedAhead = parseOnThread([...new Set(files)], getCache());
     },
 
     resolveId: {
@@ -200,8 +263,10 @@ export function i18nPlugin(
         const data = localeDataModule(locale.code, config.root);
         return [
           `import '@angular/localize/init';`,
-          `import {loadTranslations} from '@angular/localize';`,
+          `import {clearTranslations, loadTranslations} from '@angular/localize';`,
           data ? `import ${JSON.stringify(data.id)};` : '',
+          // Node's process can have those of a file's earlier text, or of another locale.
+          `clearTranslations();`,
           locale.files.length ? `loadTranslations(${JSON.stringify(messages)});` : '',
           `$localize.locale = ${JSON.stringify(locale.code)};`,
         ].join('\n');
@@ -227,16 +292,28 @@ export function i18nPlugin(
       return command === 'serve' ? localizeHtmlLang(html, devLocaleOf(options, locales).code) : html;
     },
 
-    // Editing a translation file reloads the page with the new text.
-    hotUpdate({file}) {
+    // Before any hotUpdate, and in Vite's bundled dev mode instead of one: the prelude then lists the
+    // file as its dependency, and is made again for the page that reloads.
+    watchChange(id) {
+      const locale = command === 'serve' ? devLocaleOf(options, locales) : undefined;
+      if (locale?.files.includes(vitePath(id))) {
+        translations.delete(locale.code);
+      }
+    },
+
+    // Editing a translation file reloads the page with the new text. On the server every module runs
+    // again: one that has a text in a constant imports nothing that says so.
+    async hotUpdate({file}) {
       const locale = devLocaleOf(options, locales);
-      if (this.environment.name !== 'client' || !locale.files.includes(file)) {
+      if (!locale.files.includes(file)) {
         return;
       }
-      translations.delete(locale.code);
+      await readWritten(file);
       const prelude = this.environment.moduleGraph.getModuleById(RESOLVED_PRELUDE_ID);
       if (prelude) {
         this.environment.moduleGraph.invalidateModule(prelude);
+      } else if (this.environment.name !== 'client') {
+        return;
       }
       this.environment.hot.send({type: 'full-reload'});
       return [];
@@ -248,17 +325,23 @@ export function i18nPlugin(
       if (command !== 'build' || extracting()) {
         return;
       }
-      const hash = createHash('sha256');
-      for (const locale of locales) {
-        for (const file of locale.files) {
-          hash.update(fs.readFileSync(file));
-        }
-      }
-      return hash.digest('hex');
+      // Rolldown asks for each chunk.
+      hashed ??= new Map(
+        locales.flatMap(({files}) => files).map((file) => {
+          const contents = fs.readFileSync(file, 'utf8');
+          return [file, {contents, hash: contentHash(contents)}];
+        }),
+      );
+      // A locale's later file replaces what an earlier one has, so their order counts too. A chunk
+      // can also have the locale's code and its data in it.
+      return JSON.stringify(
+        locales.map(({code, files}) => [code, contentHash(dataOf(code)), ...files.map((file) => hashed!.get(file)!.hash)]),
+      );
     },
 
-    closeBundle() {
+    async closeBundle() {
       scans.clear();
+      await keptScans.get(this.environment.name)?.removeOthers();
     },
 
     // Writes the bundle once per locale. Runs last (`post`), so Vite has emitted index.html and every
@@ -275,10 +358,12 @@ export function i18nPlugin(
         }
         // Rolldown also lists each chunk's map as an asset. Each locale writes its own map instead.
         const mapFiles = new Set(files.flatMap((f) => (f.type === 'chunk' && f.map ? [mapFileNameOf(f)] : [])));
+        // Rolldown has already appended the source map comment for where it would write the map.
+        const codeOf = new Map(files.flatMap((f) => (f.type === 'chunk' ? [[f, f.code.replace(/\n?\/\/# sourceMappingURL=[^\n]*\s*$/, '')]] : [])));
         const publicFiles = this.environment.config.consumer === 'client' ? listFiles(config.publicDir) : [];
         for (const locale of locales) {
           const translations = await loadLocale(locale);
-          const localeData = readLocaleData(locale.code, config.root, config.logger);
+          const localeData = dataOf(locale.code);
           const emit = (fileName: string, source: string | Uint8Array) =>
             this.emitFile({type: 'asset', fileName: path.posix.join(locale.subPath, fileName), source});
           for (const file of files) {
@@ -293,16 +378,16 @@ export function i18nPlugin(
               emit(file.fileName, html ? localizeHtml(String(file.source), locale.code, joinBase(deployBase, locale.subPath)) : file.source);
               continue;
             }
-            // Rolldown has already appended the source map comment for where it would write the map.
-            let code = file.code.replace(/\n?\/\/# sourceMappingURL=[^\n]*\s*$/, '');
+            let code = codeOf.get(file)!;
             let map = file.map ? (JSON.parse(file.map.toString()) as SourceMapJson) : null;
             if (code.includes('$localize') || code.includes(LOCALE_PLACEHOLDER)) {
               const result = await translateChunk(code, file.fileName, locale, {
+                sourceMap: map !== null,
                 translations,
                 // The source locale has no translations: every message is "missing", on purpose.
                 missingTranslation: locale.files.length ? (options.missingTranslation ?? 'warning') : 'ignore',
                 localeData,
-                cache: scans,
+                scan: (chunk) => scan(chunk, this.environment.name),
               });
               for (const {type, message} of result.diagnostics) {
                 // Once per locale, though the server bundle repeats the browser's messages.
@@ -323,7 +408,7 @@ export function i18nPlugin(
             if (map) {
               // One folder deeper than Rolldown wrote it, so relative sources need one more `..`.
               map.sources = map.sources.map((source) =>
-                source && !/^[a-z]+:|^\//i.test(source) ? path.posix.join(...locale.subPath.split('/').map(() => '..'), source) : source,
+                source && !/^[a-z]+:|^\//i.test(source) ? path.posix.join(...locale.subPath.split('/').filter(Boolean).map(() => '..'), source) : source,
               );
               const mapFileName = mapFileNameOf(file);
               if (outputOptions.sourcemap === 'inline') {
@@ -363,6 +448,11 @@ function mapFileNameOf(chunk: {fileName: string; sourcemapFileName?: string | nu
   return chunk.sourcemapFileName ?? `${chunk.fileName}.map`;
 }
 
+/** The files' size in bytes. One that isn't there is reported when it's read. */
+function sizeOf(files: string[]): number {
+  return files.reduce((bytes, file) => bytes + (fs.statSync(file, {throwIfNoEntry: false})?.size ?? 0), 0);
+}
+
 /** Every file below a directory, or none when it doesn't exist. */
 function listFiles(dir: string): string[] {
   if (!dir || !fs.existsSync(dir)) {
@@ -396,12 +486,48 @@ function targetMessage(translation: ParsedTranslation): string {
  * Reads a locale's translation files with @angular/localize's parsers, trying each format the CLI
  * accepts. Later files win over earlier ones for the same message id.
  */
-async function loadTranslationFiles(locale: Locale, logger: Logger): Promise<Translations> {
+async function loadTranslationFiles(
+  locale: Locale,
+  logger: Logger,
+  parsed: Map<string, Promise<TranslationFile>>,
+  cache: OutputCache | null,
+  hashed: Map<string, {contents: string; hash: string}> | null,
+): Promise<Translations> {
   const translations: Translations = {};
   for (const file of locale.files) {
-    Object.assign(translations, await parseTranslationFile(file, await fs.promises.readFile(file, 'utf8'), logger));
+    let result = await (parsed.get(file) ?? readTranslationFile(file, cache));
+    const named = hashed?.get(file);
+    if (named && named.hash !== result.hash) {
+      // It was saved in between, and the chunks' names are from this one.
+      result = await parseTranslationFile(file, named.contents);
+    }
+    for (const {type, message} of result.messages) {
+      if (type === 'error') logger.error(message);
+      else logger.warn(message);
+    }
+    Object.assign(translations, result.translations);
   }
   return translations;
+}
+
+/** What a translation file holds, and what to log about it. */
+export interface TranslationFile {
+  /** Of the file it was parsed from. */
+  hash?: string;
+  translations: Translations;
+  messages: {type: 'error' | 'warning'; message: string}[];
+}
+
+/**
+ * A translation file, as it was parsed last time if nothing in it changed. Angular's XML parser needs
+ * about 40 ms for a file of 0.9 MB, and an app has one or more for each locale.
+ */
+export async function readTranslationFile(file: string, cache: OutputCache | null): Promise<TranslationFile> {
+  const contents = await fs.promises.readFile(file, 'utf8');
+  const parse = () => parseTranslationFile(file, contents);
+  // The path is in there because the messages name the file, and its locale is checked against it.
+  const parsed = await (cache ? cache.reuse(['translations', packageVersion('@angular/localize'), file, contents], parse) : parse());
+  return {...parsed, hash: contentHash(contents)};
 }
 
 /**
@@ -410,15 +536,9 @@ async function loadTranslationFiles(locale: Locale, logger: Logger): Promise<Tra
  * error and the build goes on with what the parser read of it, as `ng build` does. Ghostfolio's
  * Catalan file has two such units, and `ng build` builds it with the errors in its log.
  */
-export async function parseTranslationFile(file: string, contents: string, logger: Logger): Promise<Translations> {
+export async function parseTranslationFile(file: string, contents: string): Promise<TranslationFile> {
   const tools = await import('@angular/localize/tools');
-  const parsers = [
-    new tools.Xliff2TranslationParser(),
-    new tools.Xliff1TranslationParser(),
-    new tools.XtbTranslationParser(),
-    new tools.SimpleJsonTranslationParser(),
-    new tools.ArbTranslationParser(),
-  ];
+  const parsers = parsersFor(contents).map((name) => new tools[name]());
   let parsed: ReturnType<(typeof parsers)[number]['parse']> | undefined;
   for (const parser of parsers) {
     const analysis = parser.analyze(file, contents);
@@ -430,17 +550,68 @@ export async function parseTranslationFile(file: string, contents: string, logge
   if (!parsed) {
     throw new Error(`vite-plugin-ngp: ${file} is not a translation file in a format @angular/localize reads.` + seeTroubleshooting('not-a-translation-file'));
   }
-  for (const {type, message} of parsed.diagnostics.messages) {
-    if (type === 'error') logger.error(`[vite-plugin-ngp] ${path.basename(file)}: ${message}`);
-    else logger.warn(`[vite-plugin-ngp] ${path.basename(file)}: ${message}`);
-  }
+  const name = path.basename(file);
+  const messages = parsed.diagnostics.messages.map(({type, message}) => ({type, message: `[vite-plugin-ngp] ${name}: ${message}`}));
   // The parsers take a file's locale from its header; a file configured under another code is
   // probably a mistake.
   const locale = (parsed as {locale?: string}).locale;
   if (locale && !file.includes(`.${locale}.`) && !file.includes(`/${locale}/`)) {
-    logger.warn(`[vite-plugin-ngp] ${path.basename(file)} says it is for locale '${locale}'.` + seeTroubleshooting('translation-locale-mismatch'));
+    messages.push({type: 'warning', message: `[vite-plugin-ngp] ${name} says it is for locale '${locale}'.` + seeTroubleshooting('translation-locale-mismatch')});
   }
-  return parsed.translations;
+  return {translations: parsed.translations, messages};
+}
+
+/**
+ * Parses translation files on a thread of their own, in order. The main thread has the bundler's
+ * plugins to run, and a build needs the translations only once it has bundled.
+ */
+function parseOnThread(files: string[], cache: OutputCache | null): Map<string, Promise<TranslationFile>> {
+  const waiting: {resolve(file: TranslationFile): void; reject(error: Error): void}[] = [];
+  const parsed = new Map<string, Promise<TranslationFile>>();
+  for (const file of files) {
+    const result = new Promise<TranslationFile>((resolve, reject) => waiting.push({resolve, reject}));
+    // Reported by whoever asks for the file, if the build gets that far.
+    result.catch(() => {});
+    parsed.set(file, result);
+  }
+  const fail = (error: Error) => waiting.splice(0).forEach(({reject}) => reject(error));
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./translation-worker.js', import.meta.url), {
+      workerData: {files, cache: cache && {dir: cache.dir, scope: cache.scope}} satisfies TranslationWorkerData,
+    });
+  } catch {
+    // Node may not start any, as under `--permission`. They're read once they're asked for.
+    return new Map();
+  }
+  worker.on('message', (result: TranslationFile | {error: Error}) => {
+    const next = waiting.shift()!;
+    if ('error' in result) {
+      next.reject(result.error);
+    } else {
+      next.resolve(result);
+    }
+  });
+  worker.on('error', (error) => fail(error as Error));
+  worker.on('exit', () => fail(new Error('vite-plugin-ngp: the thread that reads the translation files stopped.')));
+  return parsed;
+}
+
+type ParserName = 'Xliff1TranslationParser' | 'Xliff2TranslationParser' | 'XtbTranslationParser' | 'SimpleJsonTranslationParser' | 'ArbTranslationParser';
+
+/**
+ * The parsers to ask, the likeliest first. To say whether a file is its own, an XLIFF parser parses
+ * all of it, so asking in a fixed order read each XLIFF 1.2 file twice. The others look at the
+ * file's extension or for a key before that. At most one of them accepts a file, so the order
+ * changes nothing else.
+ */
+function parsersFor(contents: string): ParserName[] {
+  if (/^\s*\{/.test(contents)) {
+    return ['SimpleJsonTranslationParser', 'ArbTranslationParser'];
+  }
+  return /<xliff\s[^>]*\bversion=["']1\.2["']/.test(contents)
+    ? ['XtbTranslationParser', 'Xliff1TranslationParser', 'Xliff2TranslationParser']
+    : ['XtbTranslationParser', 'Xliff2TranslationParser', 'Xliff1TranslationParser'];
 }
 
 /**
@@ -485,10 +656,10 @@ interface AstNode {
  * translated string, every read of `$localize.locale` becomes the locale code, and the prelude's
  * placeholder becomes the locale code followed by the locale's data.
  *
- * The chunk is parsed with Vite's native parser and edited with MagicString, the approach the
- * CLI's inliner moved to from Babel. Messages are translated by @angular/localize's public
- * `translate`, which is what its Babel plugins call too. Most chunks are vendor code whose only
- * `$localize` is Angular reading `$localize.locale`, and Babel spent 150–400 ms on each of those.
+ * The chunk is parsed with Vite's native parser, the approach the CLI's inliner moved to from Babel.
+ * Messages are translated by @angular/localize's public `translate`, which is what its Babel plugins
+ * call too. Most chunks are vendor code whose only `$localize` is Angular reading `$localize.locale`,
+ * and Babel spent 150–400 ms on each of those.
  */
 export async function translateChunk(
   code: string,
@@ -498,90 +669,127 @@ export async function translateChunk(
     translations: Translations;
     missingTranslation: 'error' | 'warning' | 'ignore';
     localeData: string;
-    /** Scans by chunk code. Every locale renders the same code for a chunk, so one scan serves all. */
-    cache?: Map<string, Promise<LocalizeSites>>;
+    /** `scanChunk`, for a caller that remembers what it found: every locale renders the same code. */
+    scan?: (code: string) => Promise<LocalizeSites>;
+    /** Generate the edits' source map, which is the default. Off for a chunk that has no map to combine it with. */
+    sourceMap?: boolean;
   },
 ): Promise<{code: string; map: unknown; diagnostics: {type: 'error' | 'warning'; message: string}[]}> {
   const tools = await import('@angular/localize/tools');
-  let scan = options.cache?.get(code);
-  if (!scan) {
-    scan = scanChunk(code);
-    options.cache?.set(code, scan);
-  }
-  const sites = await scan;
+  const {sites, errors} = await (options.scan ?? scanChunk)(code);
   const diagnostics = new tools.Diagnostics();
-  for (const message of sites.errors) {
+  for (const message of errors) {
     diagnostics.error(`${fileName}: ${message}`);
   }
-  const s = new MagicString(code);
   const literal = JSON.stringify(locale.code);
-  for (const site of sites.messages) {
-    // Sites are in post-order, so a message nested in another's substitution is already replaced
-    // and the outer one copies the result.
-    const expressions = site.expressions.map(([start, end]) => s.slice(start, end));
+  const edits: Edit[] = [];
+  const insertions: Edit[] = [];
+  for (const site of sites) {
+    const {start, end} = site;
+    if (!site.message) {
+      edits.push({start, end, text: literal});
+      if (site.statementEnd !== undefined && options.localeData) {
+        // Semicolons on both sides: minified statements don't always end with one.
+        insertions.push({start: site.statementEnd, end: site.statementEnd, text: `\n;${options.localeData}\n;`});
+      }
+      continue;
+    }
+    // Sites are in post-order, so those in this message's substitutions are the last ones.
+    let outer = edits.length;
+    while (outer > 0 && edits[outer - 1]!.start >= start) {
+      outer--;
+    }
+    const inner = edits.splice(outer).sort((a, b) => a.start - b.start);
+    const expressions = site.message.expressions.map(([from, to]) => edited(code, from, to, inner));
     const [parts, substitutions] = tools.translate(
       diagnostics,
       options.translations,
-      site.messageParts,
+      Object.assign([...site.message.cooked], {raw: site.message.raw}) as unknown as TemplateStringsArray,
       expressions.map((_, i) => i),
       options.missingTranslation,
     );
-    s.overwrite(site.start, site.end, templateLiteral(parts, substitutions.map((i: number) => expressions[i]!)));
+    edits.push({start, end, text: templateLiteral(parts, substitutions.map((i: number) => expressions[i]!))});
   }
-  for (const [start, end] of sites.localeReads) {
-    s.overwrite(start, end, literal);
-  }
-  for (const site of sites.placeholders) {
-    s.overwrite(site.start, site.end, literal);
-    if (options.localeData) {
-      // Semicolons on both sides: minified statements don't always end with one.
-      s.appendRight(site.statementEnd, `\n;${options.localeData}\n;`);
-    }
-  }
-  return {
-    code: s.toString(),
-    map: s.hasChanged() ? s.generateMap({hires: 'boundary', source: fileName, includeContent: true}) : null,
-    diagnostics: diagnostics.messages,
-  };
+  const all = [...edits, ...insertions].sort((a, b) => a.start - b.start || a.end - b.end);
+  return {code: edited(code, 0, code.length, all), map: options.sourceMap !== false && all.length > 0 ? mapOf(code, fileName, all) : null, diagnostics: diagnostics.messages};
 }
 
-/** Where a chunk uses `$localize`, found once per chunk and reused for every locale. */
+interface Edit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** `code` from `start` to `end`, with those of the edits that are in there. They're in order. */
+function edited(code: string, start: number, end: number, edits: Edit[]): string {
+  let text = '';
+  let at = start;
+  for (const edit of edits) {
+    if (edit.start >= at && edit.end <= end) {
+      text += code.slice(at, edit.start) + edit.text;
+      at = edit.end;
+    }
+  }
+  return text + code.slice(at, end);
+}
+
+function mapOf(code: string, fileName: string, edits: Edit[]): unknown {
+  const s = new MagicString(code);
+  for (const {start, end, text} of edits) {
+    if (start === end) {
+      s.appendRight(start, text);
+    } else {
+      s.overwrite(start, end, text);
+    }
+  }
+  return s.generateMap({hires: 'boundary', source: fileName, includeContent: true});
+}
+
+/** Where a chunk uses `$localize`, in post-order. The output cache has it as JSON. */
 export interface LocalizeSites {
-  messages: {start: number; end: number; messageParts: TemplateStringsArray; expressions: [number, number][]}[];
-  localeReads: [number, number][];
-  placeholders: {start: number; end: number; statementEnd: number}[];
+  sites: LocalizeSite[];
   errors: string[];
 }
 
-async function scanChunk(code: string): Promise<LocalizeSites> {
+interface LocalizeSite {
+  start: number;
+  end: number;
+  /** A tagged template. Without one the site is for the locale's code. */
+  message?: {cooked: string[]; raw: string[]; expressions: [number, number][]};
+  /** The prelude's placeholder: where the statement it's in ends, which the locale's data goes after. */
+  statementEnd?: number;
+}
+
+export async function scanChunk(code: string): Promise<LocalizeSites> {
   const {parseAstAsync} = await import('vite');
   const program = (await parseAstAsync(code)) as unknown as AstNode;
-  const sites: LocalizeSites = {messages: [], localeReads: [], placeholders: [], errors: []};
+  const sites: LocalizeSite[] = [];
+  const errors: string[] = [];
   walk(program, [], (node, ancestors) => {
+    const {start, end} = node;
     const parent = ancestors[ancestors.length - 1];
     if (node.type === 'TaggedTemplateExpression' && isLocalize(node['tag'])) {
       const quasi = node['quasi'] as {quasis: {value: {raw: string; cooked: string | null}}[]; expressions: AstNode[]};
       if (quasi.quasis.some((q) => q.value.cooked == null)) {
-        sites.errors.push('malformed escape sequence in a $localize message.');
+        errors.push('malformed escape sequence in a $localize message.');
         return;
       }
-      const messageParts = Object.assign(
-        quasi.quasis.map((q) => q.value.cooked!),
-        {raw: quasi.quasis.map((q) => q.value.raw)},
-      ) as unknown as TemplateStringsArray;
-      const expressions = quasi.expressions.map((e): [number, number] => [e.start, e.end]);
-      sites.messages.push({start: node.start, end: node.end, messageParts, expressions});
+      const message = {
+        cooked: quasi.quasis.map((q) => q.value.cooked!),
+        raw: quasi.quasis.map((q) => q.value.raw),
+        expressions: quasi.expressions.map((e): [number, number] => [e.start, e.end]),
+      };
+      sites.push({start, end, message});
     } else if (isLocaleRead(node, parent)) {
       // `typeof $localize !== "undefined" && $localize.locale` collapses to the locale too.
       const guarded = parent?.type === 'LogicalExpression' && parent['operator'] === '&&' && parent['right'] === node && isLocalizeGuard(parent['left'] as AstNode);
-      const target = guarded ? parent : node;
-      sites.localeReads.push([target.start, target.end]);
+      sites.push(guarded ? {start: parent.start, end: parent.end} : {start, end});
     } else if (isPlaceholder(node, parent)) {
       const statement = [...ancestors].reverse().find((a) => a.type.endsWith('Statement'));
-      sites.placeholders.push({start: node.start, end: node.end, statementEnd: statement?.end ?? node.end});
+      sites.push({start, end, statementEnd: statement?.end ?? end});
     }
   });
-  return sites;
+  return {sites, errors};
 }
 
 function walk(node: AstNode, ancestors: AstNode[], visit: (node: AstNode, ancestors: AstNode[]) => void): void {
@@ -682,11 +890,13 @@ function joinBase(base: string, subPath: string): string {
 
 /**
  * Page requests under `/<subPath>/` that match no file get that locale's index.html. `/` redirects
- * to the first locale the browser accepts, else the source locale. With a `base` like `/app/`,
- * requests under it are served from the outDir as if the prefix weren't there.
+ * to the first locale the browser accepts, else the source locale, unless a locale has it as its own.
+ * With a `base` like `/app/`, requests under it are served from the outDir as if the prefix weren't
+ * there.
  */
 export function previewMiddleware(locales: Locale[], sourceLocale: string, outDir: string, base = '/'): Connect.NextHandleFunction {
   const prefix = base.startsWith('/') ? base.replace(/\/+$/, '') : '';
+  const deepestFirst = locales.toSorted((a, b) => b.subPath.length - a.subPath.length);
   return (req, res, next) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (prefix && (url.pathname === prefix || url.pathname.startsWith(prefix + '/'))) {
@@ -697,8 +907,7 @@ export function previewMiddleware(locales: Locale[], sourceLocale: string, outDi
     if ((req.method !== 'GET' && req.method !== 'HEAD') || !accept.includes('text/html')) {
       return next();
     }
-    const [first] = url.pathname.split('/').filter(Boolean);
-    const locale = locales.find((l) => l.subPath === first);
+    const locale = deepestFirst.find(({subPath}) => `${url.pathname}/`.startsWith(joinBase('/', subPath)));
     if (!locale) {
       if (url.pathname !== '/') {
         return next();
@@ -710,7 +919,7 @@ export function previewMiddleware(locales: Locale[], sourceLocale: string, outDi
     }
     const file = path.join(outDir, decodeURIComponent(url.pathname));
     if (!file.startsWith(outDir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-      req.url = `/${locale.subPath}/index.html`;
+      req.url = `${joinBase('/', locale.subPath)}index.html`;
     }
     next();
   };

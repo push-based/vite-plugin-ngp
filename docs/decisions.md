@@ -349,6 +349,7 @@ The `ng build` row is the playground copied into a CLI project with an `angular.
 **Cost.** Every app copies the same file, and an app that forgets the `afterEach` gets a confusing error. The plugin could export a ready-made setup module instead, at the cost of hiding which test environment runs.
 
 **Revisit when** apps start copying the file with changes nobody needs, or Angular's own Vitest builder settles on a setup the plugin could reuse.
+
 ## 29. Type-check with tsgo over the app's sources and ngp's type-check blocks, in a child process
 
 *16 October 2026. How `tsgo` is installed and run is replaced by 86.*
@@ -492,6 +493,7 @@ It also fixes the opposite mistake. Under 22, a template reported more than 50 m
 **Cost.** Inline `styles` are measured as written, because ngp compiles and ships them that way, so they come out larger than under `ng build`, which minifies them. The budgets plugin depends on running between `vite:css` and the styles plugin: if either moves, the measure silently changes. Lazy chunks are named after their file, which may not match the names `ng build` gave them.
 
 **Revisit when** ngp can minify inline styles, or hands them to Vite.
+
 ## 41. Serve one locale in dev, translated at runtime
 
 *16 October 2026*
@@ -555,6 +557,7 @@ It also fixes the opposite mistake. Under 22, a template reported more than 50 m
 **Cost.** A `load` hook call for every app `.ts` module, and a disk read in a transform that races an edit. When another plugin's `load` supplies a module, its read time is unknown, and after a watcher edit its transforms reach the analyzer only if their code matches disk.
 
 **Revisit when** Vite passes `transform` the time or version of the code it read.
+
 ## 47. Public repo, with the bench repo still private
 
 *17 October 2026*
@@ -604,7 +607,6 @@ Putting the bench's helpers into the plugin was the alternative. A `serviceWorke
 **Cost.** Two patches to apps we don't own, which have to be re-made when the pin moves, and a stub API whose saved response ages. The typia program adds seconds to the plugin's start and build on Super Productivity that are typia's, not ngp's, and the tables can't separate them. GitHub's runners differ from run to run, so a number is comparable within its run, not across runs. A full run costs about an hour of CI per app, so it's run by hand, not on every push.
 
 **Revisit when** the plugin grows a service-worker option, when a third real app with a different shape (a library-heavy enterprise app, or a Nx workspace with many libs) is pinned, or when the generated apps can run on CI without the disk noise the private bench repo measured.
-
 
 ## 51. Draw the benchmark figures as inline SVG from the site's tokens
 
@@ -1076,7 +1078,6 @@ The move itself was small on the plugin's side. Of the 52 JavaScript files `tsc`
 
 **Revisit when** the generated apps are measured again, and when Ghostfolio's pin moves to a commit whose own Nx runs the pinned CLI, which drops `nxVersion`.
 
-
 ## 83. Generate code with `ngp-generate`, a bin in the plugin's package with the CLI schematics' output
 
 *4 December 2026*
@@ -1155,7 +1156,6 @@ A fix in the plugin would wrap every path that goes into or comes out of ngp's a
 **Cost.** A message rewritten in a later version still sends older versions to the same entry, so an entry keeps its anchor, and covers the old wording, until no supported version prints it. The page repeats what the detail pages say, and has to be kept in step with them by hand; `docs:check` checks the anchors, not the advice. Messages that quote someone else's text word for word, the Angular CLI's `fileReplacements` message and `@angular/localize`'s missing translations, carry no link, and neither do two messages that open pull requests rewrite: the native-engine message (#149) and the checker's exit code (#138).
 
 **Revisit when** a message's entry outgrows a paragraph, which is a sign it wants its own page, or when the docs site is versioned, since a link could then point at the version that printed it.
-
 
 ## 89. Restate the user's tsconfig file lists for the analyzer when it reads the full config
 
@@ -1751,6 +1751,184 @@ The config says almost nothing, because the library build reads `ng-package.json
 
 **Revisit when** `@angular/service-worker` changes what `Generator` takes; when Vite's builder awaits the first write in watch mode, which would allow one write after every environment; or when someone measures `modulepreload` against the worker's prefetch and finds a reason to turn the links off by default.
 
+## 138. Find the files with NgModules first, so the dev server analyzes only what the page asks for
+
+*30 December 2026. 136 and 137 are taken by open pull requests.*
+
+**Decision.** The native engine is built from a crate of ours, `toolchain/engine`, that depends on Angular's `ng-analyze`, exports its N-API classes unchanged, and adds two things: `ProgramFiles` and `analyzeFiles`. `ProgramFiles` follows the program's imports from the tsconfig's files with the analyzer's own resolver, parses each file for its imports only, and lists the files that import `NgModule`, in the order the analyzer would reach them. In the dev server, and under Vitest when there are entries, the plugin makes that list the analyzer's entry points with its public `setEntryPoints`, before anything is analyzed, and again after an edit that changes it (`program-files.ts`). What was read is recorded in Vite's cache directory with each file's and folder's times, size and inode. `analyzeFiles` analyzes a list of files on the engine's threads, for the type-check. One-shot builds, `vite build --watch`, library builds, Windows and the wasm engine keep the tsconfig's entry points.
+
+**Why.** For the first directive or pipe, the analyzer builds a map from every class to the NgModule that declares it, and analyzes the whole program for it. On large-angular-vite-demo, 23,256 files of which the start page needs about 600, that was a large part of a restart and most of the dev server's memory. The entry points decide three things in the analyzer: which files are searched for NgModules, in what order, which settles which of two NgModules wins, and the graph it looks for import cycles in. It only looks for a cycle from what an NgModule declares, and the NgModule's file reaches that. A class counts as an NgModule only when the decorator is imported from `@angular/core`, so a file without that import can't change any of the three, and listing a file too many changes nothing either.
+
+One library, because the alternatives cost more. A second `.node` would carry the parser and the resolver twice and need every place that builds, uploads and bundles the first one to know about it. A walk in JavaScript would have to answer as ngp's resolver does with another resolver, on `paths`, `exports`, barrels and `.js` specifiers, and a wrong answer is a component without its scope. Angular's source stays as it is: the crate is a consumer of it, as `ng_analyze.node` was.
+
+`analyzeFiles` is there because the first version made the first type-check slower. When the tsconfig selects the whole app, the check asks for every file's block, and the pass over the program that used to have run by then no longer had, so each file was analyzed on Node's thread. The analyzer's `request_metadata_core` runs such a request on its own threads and restarts it after an edit.
+
+**Cost.** Code that has to agree with ngp's `extract_imports` and has nothing but tests to hold it there. An import it misses hides an NgModule, and that NgModule's components compile without their scope, with an error at best. So it was compared: metadata, code, diagnostics and type-check block of every file, with the change and without, on OpenProject, where 332 files hold a class an NgModule declares, paperless-ngx, Squidex and large-angular-vite-demo, 23,256 files, without a difference. The test repeats it on a small app through edits, new and deleted files. The record is one more cache that could go stale: a file changed within two seconds of being read isn't recorded, and an edit that keeps size and modification time is still seen by its change time, but a file system that reports neither honestly would fool it. The native engine grew by 0.5 MB, 7%, on macOS arm64. The crate builds in CI on every platform, and the change was tried by hand on macOS only. The plugin reads the engine's object from a field of ngp's `NapiAnalyzer` that TypeScript calls private; if it's gone, the type-check is slower and nothing else changes. An app whose tsconfig `include`s everything keeps the faster start, and holds as much memory as before after its first type-check. No runner has timed any of this yet.
+
+**Revisit when** ngp finds NgModules without analyzing the program, or lets its map be built from a list, which would delete all of this; when a runner's numbers are in; when someone can check it on Windows; or when a component loses its NgModule's scope in the dev server only, which is what a mistake here looks like.
+
+## 139. Hold a template update only when it needs the class to change, and check types once the page is back
+
+*30 December 2026. 136 to 138 are taken by open pull requests. Narrows 48, and changes 53 for checks after an edit.*
+
+**Decision.** Two waits after an edit now depend on what the edit does.
+
+A template update goes out at once if every member it reads is named in the class the page has. The plugin finds the members in the update module ngp generated (`ctx.count`, `ctx_r1.count`) and looks for each name among the words of the class file the browser last loaded. An update that reads any other name waits as before, until 50 ms after the template was written. Before either is sent, the plugin checks again that the class on the page is the latest one on disk, as in [decision 35](#35-hold-a-template-update-only-while-the-pages-class-is-out-of-date), and makes the update again if the class changed in place meanwhile.
+
+A type-check after an edit starts once 200 ms have passed without another edit and the server has been quiet for 100 ms, or 2 s after the 200 ms at the latest. It used to start 300 ms after the edit.
+
+**Why.** On an app of 26,000 modules, on five GitHub runners with four cores and three sessions each, with `typeChecker: 'tsrs'`: a template edit went from 67 to 23 ms until it's on the page, and an edit of a component's class from 1,011 to 730 ms. The two versions ran on different runners, and the second five were slower: a cold start took 16.6 s there, against 12.5 s. So the class edit gained more than that shows. Runs 52813855475 and 52822143526 of the `bench-full-build` workflow, on the branch `bench/full-send-refresh`.
+
+The 50 ms are there for one case: a save that writes the template and then the class, where the template uses something only the new class has. Its update would throw on the page's class, and the page would reload after an error. A template that only reads what the class already names can't fail that way, and that's nearly every template edit. Reading the names from ngp's output, not from the template, leaves the parsing to ngp.
+
+The type-check takes every core it can get. After an edit that reloads the page, 300 ms falls inside the reload on a machine with four cores.
+
+**Cost.** A name can stay while its meaning changes: a save that turns `count` from a signal into a number, template first, can show the wrong value or an error for the moment until the class's reload. The check of the class on disk right before sending leaves only the milliseconds between the two writes for that. A word in the class file that isn't a member counts as one, with the same effect. A template that reads a structural directive's own context (`ctx.ngIf`) waits without needing to. A type error after an edit that reloads the page is reported as much later as the reload runs past 200 ms, and up to 2 s later in an app that always has a request open, such as an event stream.
+
+**Revisit when** `.ts` edits can be applied in place. Then one update can carry both files, and nothing has to wait.
+
+## 140. Keep TypeScript and compiler-cli out of the dev server
+
+*30 December 2026. 136 to 139 are taken by open pull requests.*
+
+**Decision.** The dev server reads the tsconfig in a child process that exits (`tsconfig.ts`), decides whether an edit can be applied in place with Vite's parser instead of TypeScript (`hmr-candidates.ts`), and loads the linker, the library build and TypeScript itself only when something calls them. One reader serves the compilers and the type-check, and reads again when a file of the tsconfig's `extends` chain changes or a file is added or deleted. A build, Vitest and `entryOnlyTsconfig: false` read the tsconfig in their own process. This changes how [decision 23](#23-update-inline-templates-and-styles-in-place-with-the-clis-rules) compares an edit, not its rules.
+
+**Why.** ngp needs `@angular/compiler`, but not compiler-cli, and compiler-cli brings TypeScript. The plugin loaded both to answer a few small questions, and held them all day. On the marketplace demo (26,000 modules, warm start, macOS, two runs each) the server's process took 2,000 MB before and 1,930 after. A worker thread was tried for the tsconfig and gave none of the memory back. The edit comparison now runs before the plugin asks for the file's metadata, so an edit that reloads the page doesn't wait for the file's analysis.
+
+**Cost.** Starting the child takes about 40 ms longer than reading in process, beside the analyzer's own start and off the main thread. If it fails, the plugin reads in process, so a broken tsconfig reports what it did. A file Vite's parser rejects reloads the page, where TypeScript's would have compared what it could parse. A start with no cache still loads compiler-cli, to link the libraries it pre-bundles.
+
+**Revisit when** the analyzer hands out the options it reads from the tsconfig, which would leave the child only the type-check's list of files.
+
+## 141. Ask once per page for the updates it missed
+
+*30 December 2026. 136 to 140 are taken by open pull requests.*
+
+**Decision.** Angular's HMR code ends each component with `X_HmrLoad(Date.now())`, which imports the component's update module as the component loads. The plugin puts a condition in front of that call: the component's id is on the page's list of pending updates. The list is a client module, `/@ng/pending-updates`, that every compiled component imports. It runs before them, and sends one websocket message. The server answers with an `angular:component-update` event for each update it holds, the same event an edit sends ([component-updates.ts](../packages/vite-plugin-ngp/src/component-updates.ts)).
+
+**Why.** The CLI's dev server needs the call at load, because it doesn't compile a component again after a template edit. This plugin does, and drops the update it held when it does, so the module was empty on nearly every request. The start page of [large-angular-vite-demo](https://github.com/push-based/large-angular-vite-demo) sent 65 of them, a tenth of its requests, on every load and on the reload that shows a class edit. The call can't go altogether: a template saved after the browser fetched the component, and before the component listens for updates, would be lost. On a first load that gap can be seconds. The answer to the question arrives as an ordinary update event, so there's no race between the list and the listeners. A component that's running by then hears the event, and one that isn't finds its id on the list.
+
+**Cost.** The plugin rewrites one expression in ngp's output, found by its shape. If Angular changes that shape, the pattern matches nothing and each component goes back to its own request: slower, and still right. A test in `component-updates.test.mjs` fails then. The module's lines stay where they were, so the source map holds.
+
+**Revisit when** ngp has an option to leave the call at load out, or emits a different one.
+
+## 142. Hand each declaration over once, and compile again only what an edit can change
+
+*31 December 2026. 136 to 141 are taken by open pull requests.*
+
+**Decision.** Two things for apps built from NgModules, both in the dev server and on the native engine. The engine numbers the declarations in a component's scope by a hash of everything in them and sends each one to JavaScript once (`Declarations`, [scopes.rs](../toolchain/engine/src/scopes.rs)). And after an edit to a `.ts` file, the plugin compares the metadata of each file the analyzer calls stale with what that file was last compiled from, and leaves it in Vite's module graph when nothing its output is made from has changed (`affected`, [compiler.ts](../packages/vite-plugin-ngp/src/compiler.ts)).
+
+**Why.** ngp gives a component everything its NgModule can see. In OpenProject that's 90,000 declarations over the app's files, of which 2,800 differ, and turning them into JavaScript objects cost more time than the analysis and most of the memory. The same scope is why an edit was slow there: the analyzer reports a file whose result differs in any way, the position of a class is part of the result, and so a method added to one component made 303 modules stale. Their output came out the same. On a Mac, two runs each, serving all 1,465 modules of OpenProject's start page went from 11.6 s to 7.0 s cold and from 8.0 s to 6.3 s warm, with 4.6 GB after a cold start instead of 6.6. A class edit took 8.6 s until every module was served again and takes 1.1 s.
+
+What counts as unchanged is what the output cache already goes by: the metadata without ids and spans. Two lists would have drifted apart. The slots of the components a template uses are the one input that isn't in it ([design.md](design.md)), so a changed template in the edited file invalidates everything, as before. One thing came out of both: the names of a class's public methods, of which Angular's compiler asks for the three that make a form control.
+
+**Cost.** The metadata of every module served is kept, to compare with. It's mostly the shared declarations. A mistake here is a module that stays as it was after an edit, until the next restart, so the test compares every file the plugin keeps with what a new compiler makes of it: code, map, diagnostics and type-check block. Another reads Angular's compiler for public methods it asks for. ngp compares metadata as JSON after an edit, so a shared scope has a `toJSON` that gives its numbers instead of a megabyte, and code that wants the declarations as JSON has to copy the array.
+
+**Revisit when** the analyzer leaves positions out of what it compares, or hands out scopes by reference, which would delete one half or the other; or when Angular's compiler reads something else a declaration has.
+
+## 143. Compile a build's program on threads, before Vite asks for it
+
+*31 December 2026. 136 to 142 are taken by open pull requests.*
+
+**Decision.** `vite build` on the native engine, with four cores or more, compiles the program its entries import as soon as it starts, on worker threads that share one analyzer, and the transform hook hands out what's ready ([build-ahead.ts](../packages/vite-plugin-ngp/src/build-ahead.ts)). In a program of over 1,000 files the compile, the type-check and the bundling run one after the other. This supersedes [decision 117](#117-analyze-a-builds-program-on-the-analyzers-threads-ahead-of-the-transforms) where it applies.
+
+**Why.** ngp generates code in JavaScript, and Vite's hooks run on Node's main thread, so most of a large build was one core's work. The modules don't need each other's output, only the analysis. Vite also learns of a module only once it has parsed the one that imports it, while the tsconfig names the program from the start.
+
+- **One analysis, not one per thread.** An analyzer per thread would analyze the program once per thread and hold it as often. ngp's `Analyzer` can't cross threads because Node ties the object to the thread that made it, not because of the analyzer, whose methods the engine's own threads call all the time. So the crate from [decision 138](#138-find-the-files-with-ngmodules-first-so-the-dev-server-analyzes-only-what-the-page-asks-for) wraps it. Angular's source stays as it is.
+- **One after the other, not side by side.** Rolldown reads the whole program within half a second of being let at it and holds it to the end. Bundling beside the compiler and the check was tried and takes the sum of their memory. The compiler and the check keep the cores busy by themselves, so in a big program little is lost. A small one has neither problem and isn't held back.
+- **Half the cores, and a thread per 500 modules.** The first version started a thread per core. Raced on one 4-core runner per app ([run 52904048864](https://github.com/push-based/vite-plugin-ngp/actions/runs/52904048864), medians of 5 builds), that was slower than two threads in every one, and slower than none in two. A thread loads Angular's compiler and runs it cold, which only a long queue pays back. All four columns also had libraries linked on two threads of their own, tried in the same run and dropped ([decision 144](#144-give-the-library-passes-only-what-they-need)). On a demo app of 10,600 modules four threads were 3% faster than two (45.5 s against 46.8 s), too little to give up the rest for.
+
+  | App (TypeScript files) | No threads | 1 | 2 | 4 |
+  |---|---|---|---|---|
+  | paperless-ngx (250) | 8.29 s | 7.85 s | 7.84 s | 8.42 s |
+  | squidex (546) | 7.93 s | 7.00 s | 7.21 s | 7.95 s |
+  | kavita (914) | 8.84 s | 8.00 s | 7.83 s | 8.44 s |
+  | super-productivity (1,597) | 12.56 s | 11.18 s | 10.64 s | 11.12 s |
+  | bitwarden (5,128) | 28.72 s | 25.41 s | 23.82 s | 24.74 s |
+
+- **Give the memory back, not only free it.** The analysis is freed before bundling, but glibc keeps each thread's freed memory for that thread, and the engine's threads never ask again. `malloc_trim` after closing took OpenProject's peak from 4.9 to 3.4 GB, bitwarden's from 4.8 to 4.0, super-productivity's from 2.7 to 2.5 and squidex's from 1.8 to 1.7, with build times within 2% either way ([run 52912389024](https://github.com/push-based/vite-plugin-ngp/actions/runs/52912389024), medians of 5 builds). Another allocator, such as mimalloc, was the alternative, and is a dependency for what one call does.
+- **Both bundles from one compile.** A build has no HMR code, so the browser's and the server's modules come out the same.
+
+Bundling the browser and the server at once was tried too: 2 s faster on a 16-core laptop, with 2 GB more. That's left alone.
+
+**Cost.** Worker threads load Angular's compiler each. A plugin that changes a module before this one makes it compile twice, and a changed component has the types checked twice. The program is what the tsconfig and the entries say, so a module only Vite knows of, such as a virtual one, is compiled by a compiler of its own, as before. `SharedAnalyzer` calls ng-analyze below its N-API surface, so a new Angular commit can break its build, which is where it would show. The threads write an entry of the output cache in place, without the rename: on a Mac, 10,000 entries of 12 kB took 1.0 s instead of 2.5 s. A torn one doesn't parse, and is a miss.
+
+**Revisit when** ngp generates code in Rust, or compiles on threads itself; when someone can measure it with two cores; or when Windows paths ([windows-paths.ts](../packages/vite-plugin-ngp/src/windows-paths.ts)) are translated for the shared analyzer.
+
+## 144. Give the library passes only what they need
+
+*31 December 2026.*
+
+**Decision.** Three things the linker and the build optimizer did for nothing are gone. The linker imports `@angular/compiler-cli/linker` alone, with a logger of the plugin's own, so linking loads no TypeScript. A build that emits no source maps makes none for a library, as [decision 116](#116-run-the-build-optimizer-on-an-app-module-only-when-it-has-something-ngp-doesnt-mark) did for the rest. And the optimizer is two plugins, one for libraries and one for the app's modules, each with a filter Rolldown can run by itself.
+
+**Why.** `@angular/compiler-cli`'s main entry is there for a logger and a file system. It takes 111 ms and 84 MB to load, against 10 ms and 6 MB for the linker's own (Node 26 on a Mac, three runs, the same each time). The file system is for following a library's own source maps, which the plugin has turned off. Rolldown copies a module's code into a JavaScript string for each hook that takes it, on the main thread that every other plugin shares, and the optimizer took every compiled module of the app to return null for most. Together it's 0 to 3% of a full build and 0 to 2% of a repeated one on five real apps ([run 52911752321](https://github.com/push-based/vite-plugin-ngp/actions/runs/52911752321), medians of 5 builds): little, but it's less code run, not more.
+
+Linking and optimizing on worker threads was tried first. On a 4-core runner it gained nothing on four of five real apps and 3% on the fifth ([run 52904048864](https://github.com/push-based/vite-plugin-ngp/actions/runs/52904048864)), for up to 170 MB.
+
+**Cost.** The linker gets `undefined` for its file system. If Angular starts reading files with `sourceMapping` off, linking throws, and the linker's tests catch it. Entries without a map have a cache key of their own, so a build with maps and one without link a library once each.
+
+**Revisit when** `@angular/compiler-cli/linker` exports a logger, or the linker takes neither.
+
+## 145. Answer Vite's scan for packages from the program the engine has read
+
+*31 December 2026*
+
+**Decision.** In the dev server a Rolldown plugin sits among the ones Vite's dependency scan runs ([dependency-scan.ts](../packages/vite-plugin-ngp/src/dependency-scan.ts)). For a TypeScript file of the program it returns the imports the engine couldn't follow, as `import` lines, and no code. The engine reads them in the pass that finds NgModules (decision 138), and decides for each import whether it's still there once the types are gone ([loads.rs](../toolchain/engine/src/loads.rs)). Everything else is Vite's: it resolves each import from the file it's in, and picks what to bundle. The plugin also adds the entry points of its own that a library's main file re-exports, and the app's `polyfills`, which it imports itself when it serves an entry module, so no source names them.
+
+**Why.** Before it can bundle a page's packages, Vite reads and resolves every file the app imports, on the thread that also serves the page, and the engine has just done the same on all cores. Raced on GitHub runners with 4 cores, one per app ([run 52924521189](https://github.com/push-based/vite-plugin-ngp/actions/runs/52924521189), medians of 5 first paints from an empty cache), with the output cache of the next decision in the last two columns:
+
+| App | Before | Without the scan | With it |
+|---|---|---|---|
+| kavita | 5.05 s | 5.07 s | 3.91 s |
+| paperless-ngx | 5.64 s | 9.80 s | 5.05 s |
+| bitwarden | 9.07 s | 11.96 s | 7.17 s |
+| squidex | 3.03 s | 3.14 s | 2.97 s |
+| openproject | 13.00 s | 13.18 s | 12.88 s |
+| super-productivity | 18.36 s | 20.68 s | 19.64 s |
+
+The last three spread by more than they differ. The slow middle column is Vite bundling every package a second time, because it learns of one late: whether the page waits for that is a matter of timing, and polyfills were always late, since the plugin imports them itself. That's why this comes before the output cache. On a demo app of 26,000 files a cold start went from 10.9 to 4.0 s, in two runs. Listing the packages ourselves in `optimizeDeps.include` would skip the crawl too, but it would replace Vite's choice of what's a package with our copy of it. On OpenProject, Squidex and Paperless the scan names the same packages and the same files as Vite's own, 147, 40 and 66 of them, apart from the re-exported entry points it adds.
+
+**Cost.** Whether an import survives is worked out twice, by Oxc's transformer in Vite and by our copy of its rule. A wrong "no" means a package found late, which costs a reload and nothing else; a wrong "yes" bundles a package nobody loads. The plugin recognises the scan by the names of Vite's own plugins, which start with `vite:dep-scan`. If Vite renames them, the scan goes back to crawling. The record of the program is larger, and reading it takes about 25 ms more on 26,000 files.
+
+**Revisit when** Vite's scan resolves imports natively, or has an API for a list of them.
+
+## 146. Let a restarted dev server read the output cache
+
+*31 December 2026. Changes 66, which kept the dev server out of it.*
+
+**Decision.** The dev server keeps ngp's output for a module in the output cache and reads it on the next start, by the same key as a build. Four rules are its own. An entry's key is made and written once nothing has been asked of the server for three seconds ([keep-when-quiet.ts](../packages/vite-plugin-ngp/src/keep-when-quiet.ts)), and what isn't written when the server closes is dropped. A server looks nothing up until one with the same plugin, Angular and options has written an entry. A module that was edited since the server started isn't written. And the scope an NgModule's file sets for its components with HMR isn't in the entry: it's worked out each time and added.
+
+**Why.** [Decision 66](#66-reuse-compiled-output-between-builds-and-test-runs) left the dev server out because a restart painted in 0.57 s on a generated app. A real start page compiles more: on GitHub runners with 4 cores, one per app, the first paint after a restart took 2.54 s instead of 4.24 on paperless-ngx, 1.63 instead of 2.34 on squidex, 1.93 instead of 2.83 on kavita, 7.08 instead of 10.59 on openproject, 12.25 instead of 14.58 on super-productivity, and 6.96 instead of 7.32 on bitwarden, whose own Tailwind takes most of it ([run 52924521189](https://github.com/push-based/vite-plugin-ngp/actions/runs/52924521189), medians of 5). The first version made each key as the module was asked for and wrote the entry right after, and cold starts got slower for it, Bitwarden's from 11.8 to 14.5 s ([run 52915257536](https://github.com/push-based/vite-plugin-ngp/actions/runs/52915257536)). Hence the wait. An HMR update doesn't need the module to have been compiled in this process, since ngp makes it from the file's metadata.
+
+**Cost.** The key is still the whole risk, now with a page in front of it instead of a bundle. The scope code is the one input it lacked, and a test changes a scope between two starts. A key made seconds after the compile could also describe a template that was saved in between, so an entry is left out when a file its key reads has changed since the compile, by `ctime`. A developer's cache now holds dev entries next to the build's, because HMR code is another output. It grows by one entry for each file that changed between two starts, and still nothing prunes it.
+
+**Revisit when** the cache needs pruning, or ngp can start without loading Angular's compiler, which a start that finds everything in the cache has no use for.
+
+## 147. Record where each import led, and read the program as the dev server starts
+
+*31 December 2026. Changes 138, whose record held only what each file imports.*
+
+**Decision.** The record of the program ([record.rs](../toolchain/engine/src/record.rs)) also says which file each import led to, and everything that decided it: the names each folder was asked for, folders that weren't there, links, and the tsconfigs and package.jsons that were read. A start looks at whether all of that is still the same. If it is, it takes the whole program from the record and reads again only the sources that changed, up to 200 of them. If anything else changed, it follows the imports as before. The dev server opens its compiler in `configureServer`, not at the first module. The read comes before everything else there, since it needs only the engine and runs on its threads while Node loads Angular's compiler. And the plugin leaves its generated tsconfig alone when it already says the same.
+
+**Why.** Every start resolved every import again, on eight threads, with the folder listings from the record. On large-angular-vite-demo, 26,000 files, that took 204 ms on a laptop, and looking at the times takes 34 ms. The page's first module waited for it. The tsconfig matters because the plugin wrote it anew on each start, and a record that depends on it was stale every time. All of it is small. On that app, on a laptop, the first page of a cold start came in 1,965 ms instead of 2,241. On GitHub runners with 4 cores, six open-source apps showed no difference ([run 52924521189](https://github.com/push-based/vite-plugin-ngp/actions/runs/52924521189)).
+
+**Cost.** One more way to be stale: a file or folder that decides where an import leads and isn't in the list. The list is made by the file system the resolver reads through, which notes every question it's asked, so there's no second copy of the resolver's rules. Files that come and go in a folder without a name any import asked for don't count, or a log file would cost the whole gain. Tests change a package's `exports`, a link, an extended tsconfig, and folders that appear and disappear between two starts. A dev server that's never asked for a page now reads the program too.
+
+**Revisit when** a component loses its scope after a restart and gets it back once the cache is deleted.
+
+## 148. Keep what each module of a build followed from
+
+*31 December 2026. Adds to 66, whose key needs a module's analysis.*
+
+**Decision.** A build on threads keeps, for each module, a hash of every file its compiled output can follow from, and the next build compiles only the modules whose hash differs ([kept-program.ts](../packages/vite-plugin-ngp/src/kept-program.ts)). The engine makes the hash from the imports it reads anyway ([closures.rs](../toolchain/engine/src/closures.rs)). Of an imported file it takes an outline, not the text: comments, layout, function bodies, templates and styles are left out ([outline.rs](../toolchain/engine/src/outline.rs)).
+
+**Why.** A repeated build with every module in the output cache still analyzed the whole program and made every key, to learn that nothing had changed. On large-angular-vite-demo, 26,000 files, that was 17.5 of 43 seconds on a GitHub runner with 4 cores. With this decision a build after an edit to one page of it takes 48% of a full build's time, where it took 63%. Six open-source apps gain less, 2 to 23% with nothing changed ([run 52935737889](https://github.com/push-based/vite-plugin-ngp/actions/runs/52935737889)).
+
+The first version hashed the whole text of imported files. In OpenProject, whose files import each other in large cycles, any edit then changed hundreds of modules. With outlines, an edit to a comment, a method's body or a style changes one or two.
+
+**Cost.** This is a second list of what a compile depends on, next to the output cache's key, and a hole in it is worse: stale code, without an error, until something else changes. So the rules err on the side of compiling. What the analyzer evaluates in another file is kept in the outline: bodies that are one `return`, and constructors, where it looks for signals. A `templateUrl` that isn't a plain string gives the module no hash at all. An NgModule's file counts for every class that may be declared somewhere, whether or not this module declares it. To look for holes, a script made random edits to OpenProject, Squidex and Paperless and compared each module's metadata before and after: in 4,174 edits, no module changed while its hash stayed. Another compared 39 whole builds after edits with clean ones, and they were identical. If Angular's analyzer starts reading something new from other files, the outline has to follow; the tests cover what it reads today.
+
+**Revisit when** the analyzer changes what it takes from an imported file (`evaluator/foreign.rs`, `analyzer/signal_facts.rs`), or when Angular's own incremental build has an answer to the same question.
+
 ## 150. Let the whole-program pass finish before the analyzer hears about changed code
 
 *31 December 2026. 136 to 149 are taken by open pull requests.*
@@ -1762,6 +1940,178 @@ The config says almost nothing, because the library build reads `ng-package.json
 **Cost.** The first changed module waits for the rest of the pass, up to its whole length. The build keeps what the pass found, which a cancelled one threw away. The analyzer's own `analyzeOptimized` stays unsafe to interrupt, so nothing else may call `updateFileContent` or `invalidateFiles` beside it.
 
 **Revisit when** ngp's coordinator drains its channel after a cancellation.
+
+## 151. Keep the results of a build's other slow steps in the output cache
+
+*31 December 2026. Adds to 66, whose entries are all modules.*
+
+**Decision.** A step of `vite build` that takes long and follows only from its input goes through `OutputCache.reuse`: its result is an entry, named by the input and the version of the package that does the work. The first is reading a translation file, on whichever thread reads it.
+
+**Why.** Once a repeated build compiled only what changed ([decision 148](#148-keep-what-each-module-of-a-build-followed-from)), a profile of a GitHub runner showed what was left, and some of it was the same work on the same input every time. Parsing paperless-ngx's 37 XLIFF files, 44 MB, took a fifth of the processor time of its repeated build. Reading the stored messages takes 0.07 seconds on a laptop where parsing took 2.1. On the runner that build went from 5.7 to 4.5 seconds, and from 2.0 to 1.6 GB ([run 53007688464](https://github.com/push-based/vite-plugin-ngp/actions/runs/53007688464)).
+
+**Cost.** An entry per version of each file, which nothing prunes, as for modules. The key has to name everything the step reads, so a step that reads other files, such as Sass, doesn't belong here: only Sass knows which partials it looked for and didn't find.
+
+**Revisit when** the cache needs pruning.
+
+## 152. Keep the chunks rewritten for zone.js, those of the last build only
+
+*31 December 2026. Adds to 151.*
+
+**Decision.** `zoneAsyncPlugin` puts each chunk it rewrote into the output cache, by the chunk's code. When a build ends, `LastUsedEntries` deletes the chunks that the build before it used and this one didn't, for the same project and environment.
+
+**Why.** Rolldown minifies nothing until every chunk is back from `renderChunk`, and esbuild takes longest over the largest, which is megabytes. In a repeated build most chunks come out as they were. On GitHub runners with 4 cores that's 8 to 12% of a build with nothing changed on the three of six apps that have much to rewrite ([run 53007688464](https://github.com/push-based/vite-plugin-ngp/actions/runs/53007688464)). Entries for modules are never deleted, because one that's stale today is right again after a `git switch`. A chunk is a thousand times the size, and any edit to one of its modules makes a new one.
+
+The dev server doesn't do this. It rewrites one module at a time, and reading an entry takes about as long: OpenProject and Squidex started no sooner.
+
+**Cost.** Two builds of one project that take turns, with another mode or `define`, delete each other's chunks and each rewrites its own again, as before. A build whose process is killed leaves its chunks behind for good.
+
+**Revisit when** Rolldown can lower `async` functions alone, or ngp's apps no longer run on zone.js.
+
+## 153. Hash a module's declarations on the engine's threads
+
+*31 December 2026. Adds to 142.*
+
+**Decision.** In the dev server, `prepareMetadata` has the engine's threads do all of a module's metadata that isn't making JavaScript objects: the analysis, and the hash of each declaration in its scopes (`Declarations.hash`, [scopes.rs](../toolchain/engine/src/scopes.rs)). `getMetadataForFile` then only builds the objects Node doesn't have yet. An edit drops everything prepared.
+
+**Why.** Decision 142 made equal declarations one object, and still read every declaration of every scope on Node's thread to find out that they're equal. That's the thread that serves the page. On GitHub runners with 4 cores, medians of 9, OpenProject's start page is served in 9.65 s instead of 10.79 after a restart and in 17.48 s instead of 18.95 with no cache. After a restart, five other apps changed by 2% or less ([run 53017681954](https://github.com/push-based/vite-plugin-ngp/actions/runs/53017681954)).
+
+**Cost.** Two more classes in the engine, and a lock around the table of numbers. While a module's metadata waits for Node, it holds what the threads made. They share one copy of each declaration, because the first version, where each made its own, held 250 MB more on OpenProject.
+
+**Revisit when** 142 is.
+
+## 154. Keep edits apart from the engine's threads
+
+*31 December 2026. Adds to 138 and 142.*
+
+**Decision.** `Threads` in [program-files.ts](../packages/vite-plugin-ngp/src/program-files.ts) lets an edit through only when no request of ours is under way on the engine's threads, and holds back requests while an edit waits. The background pass over the program before a type-check asks for 10 files at a time instead of 200, so that an edit never waits long.
+
+**Why.** An edit makes the analyzer drop its requests and start them again. What a dropped request had already started runs on, and can store its analysis of the file as it was after the edit has cleared the file. The analyzer then answers with the old one until the file's next edit. A test that edits a component at twelve points of its compile failed in every run. No release has this: the requests came with 138 and 142. We don't patch ngp, and nothing tells us when such leftovers are done, except that a request that's left alone finishes after everything it started.
+
+**Cost.** An edit during that pass waits for one batch: at most 26 ms on squidex, on an Apple M4 Max, where 200 files at a time took 320. The pass got no slower, 255 ms instead of 370.
+
+**Revisit when** the analyzer waits for those leftovers itself.
+
+## 155. Check a page with the blocks its compile made
+
+*31 December 2026. Extends 114 to the dev server.*
+
+**Decision.** After a compile, `transform` takes the module's type-check block from the compiler that made it, and the output cache keeps the block in the module's entry. `typeCheckHybrid` makes the blocks nothing has compiled, and those of files an edit made stale without the page asking for them. A block whose compile an edit overtook isn't kept.
+
+**Why.** ngp's `processFile` always generates the block, because the template's diagnostics come out of it. The dev server's check then parsed the same templates in a second compiler and generated the same block, on the thread that serves the page. The two are equal: all 6,056 blocks of five open-source apps came out the same, byte for byte. On GitHub runners with 4 cores, medians of 7, from a restart until the first check is done, the server's process uses 12.8 s of processor time instead of 17.6 on OpenProject, 28.7 instead of 34.6 on Bitwarden, 8.0 instead of 11.3 on Kavita, 3.5 instead of 4.7 on Paperless, and 7% less on Squidex and Super Productivity. It then holds 2,103 MB instead of 2,463, 762 instead of 909, 634 instead of 708, and 1 to 8% less on the other three. The page isn't there any sooner, because the check waits for it ([run 53015101270](https://github.com/push-based/vite-plugin-ngp/actions/runs/53015101270)).
+
+**Cost.** The entries of the dev server's output cache grow by the block. An entry written before this has none, and its module's block is made once more.
+
+**Revisit when** ngp can report a template's diagnostics without making the block.
+
+## 156. Don't hold a template update for what the page's templates read before
+
+*31 December 2026. Narrows 139.*
+
+**Decision.** `readsOnly` also accepts a member that the component file's templates on the page read already (`membersOnPage`, [index.ts](../packages/vite-plugin-ngp/src/index.ts)). They're read from the module's code the browser loaded, and from each update sent since.
+
+**Why.** Decision 139 looks for a member's name in the component's own file. A member the class inherits isn't there, and neither is what a structural directive gives its template. A template that reads one waited out the 50 ms on every edit, for a class that had it all along. On GitHub runners with 4 cores, medians of 20 edits, a template edit went from 60 to 27 ms on Paperless and from 61 to 38 on Squidex ([run 53015101270](https://github.com/push-based/vite-plugin-ngp/actions/runs/53015101270)). On Kavita, OpenProject and Super Productivity the edited template had none and nothing changed.
+
+**Cost.** A save that takes a member out of a class and still reads it in the template is sent at once. That's an error with or without the wait. The first use of an inherited member still waits.
+
+**Revisit when** 139 is.
+
+## 157. Send an edited template before the stylesheets that scan it
+
+*31 December 2026.*
+
+**Decision.** After a template edit, `hotUpdate` no longer hands Vite the global stylesheets that list the template as a dependency. `updateTemplate` sends the component's update, waits until a page has fetched it, 100 ms at most, and then has Vite update those stylesheets with `reloadModule` ([index.ts](../packages/vite-plugin-ngp/src/index.ts)). An inline template's edit still hands them to Vite, after the same wait: Tailwind 4.2's own `hotUpdate` reloads the page when it gets an empty list.
+
+**Why.** Vite announced the stylesheet while the component's update was still being made. The browser asked for it at once, and Tailwind then kept Node's only thread busy while the template waited. On GitHub runners with 4 cores, a template edit on Bitwarden went from 874 to 102 ms ([run 53032741666](https://github.com/push-based/vite-plugin-ngp/actions/runs/53032741666)).
+
+**Cost.** For the time Tailwind takes, an element shows a class it has no style for yet. That's only for a class nothing used before, and its style arrives about when it did before: 0.4 s after the save on Bitwarden, on an Apple M4 Max. A component's own stylesheet that imports Tailwind still goes out at once.
+
+**Revisit when** Tailwind makes its CSS on a thread of its own.
+
+## 158. Share one answer per file until the next edit
+
+*31 December 2026. Adds to 153 and 154.*
+
+**Decision.** `prepareMetadata` starts one request per file on the engine's threads and gives it to everyone who asks meanwhile, and `getMetadataForFile` keeps the answer until the next edit instead of handing it out once ([program-files.ts](../packages/vite-plugin-ngp/src/program-files.ts)). Who asks while an edit waits for the threads waits for the edit first.
+
+**Why.** ngp asks for the file of each component a template can use, so a shared button's was asked for by every module that shows one, often at the same time, and each request made its own copy. OpenProject's start page made about 1,900 requests for 1,170 modules. On GitHub runners with 4 cores, medians of 7, its server uses 11.6 s of processor time instead of 12.2 until the first check after a restart is done, and 25.3 s instead of 27.0 with no cache. Super Productivity's cold start takes 37.4 s of it instead of 39.6. The other four changed by 2% or less ([run 53031732076](https://github.com/push-based/vite-plugin-ngp/actions/runs/53031732076)).
+
+**Cost.** The answers stay in memory between edits. ngp and the check for what an edit changed hold the same objects, so it adds nothing we could measure: 685 MB of heap on OpenProject with and without it, after a collection, on an Apple M4 Max.
+
+**Revisit when** ngp's own cache of metadata covers the components a template uses.
+
+## 159. Serve a restarted dev server's page without an analysis
+
+*31 December 2026. Extends 148 to the dev server, and 146.*
+
+**Decision.** The dev server keeps, for each module it served, the closure hash of decision 148 next to the name of its output-cache entry ([kept-session.ts](../packages/vite-plugin-ngp/src/kept-session.ts)). The next one serves the modules whose hashes match without asking the analyzer. After an edit it makes the hashes again, analyzes the served modules whose hash changed, and invalidates those that compile from something else. The rest of the program isn't analyzed ahead of the first class edit.
+
+To make the hashes again, the engine keeps what others see of each file. It reads the edited file, goes over the import graph once and returns the hashes that changed. It takes another look at every file only when one came or went, when a template has other `<ng-content>` tags, and before anything is written to the cache.
+
+**Why.** An entry is named by the module's metadata, and in an app of NgModules the first module's metadata takes an analysis of the whole program. All of that was done to find out that nothing had changed. On GitHub runners with 4 cores, medians of 7, OpenProject's page is there in 4.4 s after a restart instead of 5.6, for 6.9 s of processor time instead of 11.6, and its server holds 1,141 MB instead of 2,073. Bitwarden's holds 1,163 MB instead of 1,700. Super Productivity gains nothing and Squidex holds 48 MB more ([run 53031732076](https://github.com/push-based/vite-plugin-ngp/actions/runs/53031732076)).
+
+Every served module of six open-source apps came out the same as without it. The test makes the same first edit with and without it, eleven kinds of them, and compares the page. Seven faults put into the code on purpose were each caught by it.
+
+Making every hash again after each edit cost a large app more than the edit: on one with 24,000 modules, a class edit took 570 ms where Analog's `fastCompile` took 478, and before this change the two were level. With the changed hashes alone, a race of the two dev servers gives 347 ms with this and 336 without, medians of 50 edits on another runner ([run 53046302452](https://github.com/push-based/vite-plugin-ngp/actions/runs/53046302452)). On that app, OpenProject and Squidex, 430 rounds of random edits gave the hashes that a full pass gives.
+
+**Cost.** The first class edit analyzes what it reaches: 0.8 s instead of 0.35 on OpenProject, on an Apple M4 Max. Analyzing the program in the background once the page is there would hide that, and cost the memory this saves in every session that only edits templates. A module that another plugin rewrites before ngp sees it can't be kept, nor can those that import it, and on Super Productivity that's half of the page. A kept entry is only as good as the hash, the same risk as 148's.
+
+**Revisit when** ngp's analyzer can restore its own state, or somebody misses the first class edit's half second more than the memory.
+
+## 160. Keep the type-check blocks of the whole program between starts
+
+*31 December 2026. Extends 155 and 159.*
+
+**Decision.** The dev server keeps the type-check block of every file in the program, with the closure hash of decision 148 and a hash of each of the file's templates ([kept-blocks.ts](../packages/vite-plugin-ngp/src/kept-blocks.ts)). The first check of the next server takes the blocks where all of those match. It writes them once the server has been quiet for three seconds, and only when there's one the cache doesn't have.
+
+**Why.** Since decision 159 a restarted server serves its page without an analysis, and then the first type check analyzed the rest of the program to make its blocks. In an app whose start page is a small part of it, that's more work than the page. On GitHub runners with 4 cores, medians of 7, a restarted server on Squidex holds 554 MB instead of 753 once the first check is done, for 4.1 s of processor time instead of 6.5, and 628 MB instead of 762 after ten edits. Kavita, Paperless-ngx, OpenProject, Super Productivity and Bitwarden come out level. The page itself is there no sooner on any of them, and a cold start costs the same ([run 53039684848](https://github.com/push-based/vite-plugin-ngp/actions/runs/53039684848)).
+
+The tests make eleven kinds of edits, each while a server runs and while none does, and compare every block with a fresh server's. Five faults put into the code on purpose were each caught.
+
+**Cost.** The blocks of the page's files are in the cache twice, here and with their modules. One changed file makes the server write its whole entry of 500 again.
+
+**Revisit when** ngp's analyzer can restore its own state, which would make this and 159 unnecessary.
+
+## 161. Copy the public folder only into the browser's output
+
+*31 December 2026.*
+
+**Decision.** With `ssr`, the plugin sets `copyPublicDir: false` on the `ssr` environment, unless the app sets it there.
+
+**Why.** Vite copies the public folder into the output of every environment. Browsers get these files from the browser's folder, `ng build` writes them there only, and so did this plugin with `i18n` and for its `assets`. On an app with 24,000 modules and 58 MB of public files, a repeated build writes 2,047 files less and takes 24.6 s instead of 25.0 on a GitHub runner with 4 cores, medians of 9. It was faster in 7 of the 9 pairs, and the code it wrote was the same in all of them ([run 53040462268](https://github.com/push-based/vite-plugin-ngp/actions/runs/53040462268)).
+
+**Cost.** A server that reads a public file from its own folder has to turn the copy on again.
+
+**Revisit when** an app's server needs them there by default, on a host that deploys the server's folder alone.
+
+## 162. Compile a cold start's first page on a thread
+
+*1 January 2027.*
+
+**Decision.** A dev server that has nothing kept opens its analyzer as a `SharedAnalyzer` and starts threads for its first page: one on four to seven cores, two on more, none on fewer. They link the libraries Vite pre-bundles, and compile the page's modules, type-check blocks included. Each has at most eight modules waiting, and the server's own thread compiles while all of them have. They end after three quiet seconds, or with the first edit. Whether something is kept is a marker in the output cache, written with the first entries.
+
+**Why.** The server's thread is idle for 5 to 12% of a cold start until the page is served. ngp's JavaScript is 22 to 32% of the rest and the pre-bundling's hooks, mostly the linker, 10 to 25% (profiles of openproject, paperless-ngx, kavita and squidex on a Mac). Neither needs another module's result, so both can leave. On GitHub runners with 4 cores the first paint came 8 to 13% sooner on five apps, medians of 7 ([run 53060984989](https://github.com/push-based/vite-plugin-ngp/actions/runs/53060984989)). On Bitwarden it came 6% later and the page behind it 8% sooner: the first paint is a spinner that waits for Tailwind, whose work shares the server's thread with requests that now arrive earlier. An app with 26,000 modules, whose page needs few of them, went from 4.26 to 4.07 s and holds 70 MB more ([run 53060988422](https://github.com/push-based/vite-plugin-ngp/actions/runs/53060988422)).
+
+**How many.** With a second thread on those runners, four of the six painted later than with one. Two took a Mac with 14 cores from 2.17 to 1.52 s on paperless-ngx where one took it to 1.68, and a third gained nothing. Linking wasn't on them yet in those.
+
+**Compiling alone** was raced first and gained about half: 4% on squidex and 5% on kavita, where the linker is the larger part ([run 53059255030](https://github.com/push-based/vite-plugin-ngp/actions/runs/53059255030)).
+
+**Edits.** The threads' compilers don't hear of edits, which is why an edit ends them. Some apps have a plugin that rewrites modules as they load, which is an edit to the analyzer. Those only make the threads drop what the edit made stale, or a start of OpenProject or Squidex would lose them after five modules. The analyzer holds such an edit back while a thread compiles.
+
+**Cost.** Processor time goes up by 8 to 18%, and memory by 30 to 230 MB until the threads end. The server keeps the shared analyzer for as long as it runs. The modules the threads compiled aren't in its own ngp, which leaves its heap at 286 MB instead of 745 after a start of openproject, and the first edits took as long as before, within what two runs differ by.
+
+**Revisit when** an app that renders on the server is measured: the `ssr` environment still compiles on the server's thread. Also if the linker becomes part of ngp's engine, which would leave too little for a thread.
+
+## 163. Keep where a chunk has its messages
+
+*1 January 2027. Adds to 151 and 152.*
+
+**Decision.** `scanChunk` parses a finished chunk and returns the place of each `$localize` message, each read of `$localize.locale` and the prelude's placeholder, as plain JSON. The i18n plugin keeps that in the output cache by the chunk's code and Vite's version, and at the end of a build `LastUsedEntries` deletes what only the build before used. `translateChunk` joins the translated code from those places itself. MagicString does it again only for a chunk that has a source map.
+
+**Why.** In a repeated build of paperless-ngx, with 37 translation files, the parse was the largest step left that nothing had changed for. On a GitHub runner with 4 cores that build went from 4.57 to 3.43 s, one after a template edit from 5.16 to 4.90, and a full one from 9.14 to 8.84, where only the joining helps. Medians of 7, with the same files in all of them ([run 53066242153](https://github.com/push-based/vite-plugin-ngp/actions/runs/53066242153)).
+
+**Cost.** Code that replaces part of a message's substitutions has to do it in order, inner message first, which MagicString's `slice` did for us. A test has a message in a message, with the translation swapping the two.
+
+**Revisit when** the translation moves out of JavaScript, or Rolldown can hand out a chunk's syntax tree.
 
 ## 164. Ask again about components that had no NgModule
 
@@ -1800,3 +2150,596 @@ It's faster too. Checking eight real apps from nothing took 24 to 50% less time 
 **Cost.** A minor of TypeScript reports things the last one didn't, and the app can't pick the version. On the eight apps there was one new error: TS7022 in Bitwarden, for a field whose type leads back to itself, which the bench's patch now declares. tsrs has reported it since its 0.16 preview. The binary is 3 MB larger.
 
 **Revisit when** a new TypeScript 7 comes out: compare the errors on the real apps before the pins move.
+
+## 165. Ask again about every module with an error, and ask one thing first after an edit
+
+*1 January 2027. Extends [164](#164-ask-again-about-components-that-had-no-ngmodule).*
+
+**Decision.** The list of decision 164 now holds the metadata of each module that's being compiled, and of each one that was last compiled with a diagnostic, without its NgModule or with an import that ngp couldn't read. After an edit, those whose metadata is something else are stale. And of the requests that come after an edit, the first goes to the engine alone. The others wait until it's answered.
+
+**Why.** Since the dev server analyzes only what the page asks for, two more gaps showed, both only in this unreleased code. A standalone component that imports a broken NgModule wasn't reported once the module was repaired. And about 1 in 200 page loads with an edit right after the start kept a component without its scope: the first request after an edit has ngp work out again which NgModule declares what and drop the answers that changed, but a second request doesn't wait for that, and gets the old answer. 4,500 such loads now come out as a fresh start's do, and so does every page of the script from decision 164.
+
+**Cost.** One question per module with an error and edit, asked on the engine's threads. The requests after an edit start a little later, but what they wait for is work that each of them needs.
+
+**Revisit when** ngp's `ensure_singletons_fresh` waits for a refresh that's under way: then `Threads.request` can go. repairs.test.mjs has both cases.
+
+## 166. Record a file that was just written by its text
+
+*1 January 2027. Completes [147](#147-record-where-each-import-led-and-read-the-program-as-the-dev-server-starts).*
+
+**Decision.** The record of the program has a file's times and size for each tsconfig and package.json the resolver read. For one that was written less than two seconds before, where another write could leave the same times, it now has a hash of the text that was read, and the next start reads the file to compare. A question that got two answers while the program was read is recorded as one that nothing answers.
+
+**Why.** Such a file used to be recorded as unknown, which held the whole record back. A first start always has one: the plugin writes its entry tsconfig right before the engine reads it. So the second start followed every import again, and only the third used the record. On a laptop with cores to spare it takes a tenth of a second and no one saw it. On a GitHub runner with 4 cores the walk takes all four for half a second while the browser asks for the page: large-angular-vite-demo's first restart painted in 2,787 ms with the old record and in 2,437 with this one, medians of 10 starts each whose ranges don't touch ([run 53078913958](https://github.com/push-based/vite-plugin-ngp/actions/runs/53078913958)).
+
+**Cost.** One more kind of answer in the record, and a read of the few files that have it on each start that uses it. A source file or a folder that was just written keeps the old rule, because it holds nothing back: the source is read again and the folder listed.
+
+**Revisit when** decision 147 is.
+
+## 167. Trust a kept module only while nothing changed unseen
+
+*1 January 2027. Adds to [148](#148-keep-what-each-module-of-a-build-followed-from) and [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis).*
+
+**Decision.** The engine's program follows imports into a library's declarations and JavaScript, so a module's closure hash covers what it uses of a package ([program.rs](../toolchain/engine/src/program.rs)). An NgModule that nothing imports any more no longer counts in it. Before a dev server serves a module it kept, or writes one, it asks the engine which files of the program changed since it started, and trusts nothing once there's one the watcher hasn't reported ([kept-session.ts](../packages/vite-plugin-ngp/src/kept-session.ts)). What an edit dropped while it was being compiled isn't kept. With a template or stylesheet in `fileReplacements`, nothing is kept: the hashes are of the files on disk.
+
+**Why.** A review found each of them as wrong output. After an update of a library that renamed an input, a build served the app's modules as they were, and a clean build failed. An edit made and taken back during a compile stored the output of the version in between under the hash of the one on disk.
+
+**Cost.** On an Apple M4 Max, a restart's read of the program takes 2 to 5 ms longer, and a first one 27 ms on Squidex and 58 on OpenProject. The record grows by 0.1 to 0.7 MB. The question what changed takes a few milliseconds and is asked at most four times a second while a page loads.
+
+**Revisit when** a package's version alone can say that it's the same. A linked library in the workspace has none.
+
+## 168. Start a dev server's page without waiting for a process
+
+*1 January 2027. Extends [140](#140-keep-typescript-and-compiler-cli-out-of-the-dev-server) and [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis).*
+
+**Decision.** The dev server keeps the tsconfig's resolved options in the output cache, with what the disk was asked for them: the text of each file read, and whether each file looked for was there ([tsconfig.ts](../packages/vite-plugin-ngp/src/tsconfig.ts)). The next server takes them from there while every answer is still the same. The engine makes the closure hashes of decision 159 as soon as it has read the program, without waiting for the options.
+
+**Why.** Decision 140 reads the tsconfig in a process of its own, to keep TypeScript out of the server. That took 40 ms more on an Apple M4 Max, beside other work. On a GitHub runner with 4 cores a restarted server stood idle for about 290 ms of its first 580, because everything else needed the options first, the hashes among them ([run 53049856500](https://github.com/push-based/vite-plugin-ngp/actions/runs/53049856500)). With the options at hand, large-angular-vite-demo paints 7 to 8% sooner after a restart, over 24 starts each on seven runners: 2,201 ms instead of 2,392 on one, 1,318 instead of 1,469 on another ([run 53081116109](https://github.com/push-based/vite-plugin-ngp/actions/runs/53081116109), [run 53083233136](https://github.com/push-based/vite-plugin-ngp/actions/runs/53083233136)). Six open-source apps gain up to 4%, and a cold start nothing ([run 53091500651](https://github.com/push-based/vite-plugin-ngp/actions/runs/53091500651)).
+
+It also makes the spinner of two apps come later after a restart, bitwarden's by 0.2 to 1 second and Super Productivity's by 0.7, though the apps themselves are there as soon: modules that are ready sooner crowd out the stylesheet that the spinner waits for. Making the page's stylesheets before its modules brought the spinner back, but made Super Productivity appear 0.85 seconds later ([run 53101058972](https://github.com/push-based/vite-plugin-ngp/actions/runs/53101058972)), so the plugin doesn't.
+
+**Cost.** One more small entry in the cache. The included files aren't kept, so the type check still starts the process, once the page is there. An `extends` that TypeScript follows differently with the same files would be missed, which is why the key holds TypeScript's version.
+
+**Revisit when** the analyzer hands out the options it reads from the tsconfig.
+
+## 169. Put a component's stylesheet URLs in with the compile
+
+*1 January 2027. Changes one part of [32](#32-send-stylesheets-through-vites-css-pipeline-as-links-in-dev-and-inlined-in-builds).*
+
+**Decision.** In the dev server, the transform that compiles a component also replaces the stylesheet paths that ngp prints with their URLs, and moves the columns of ngp's source map by what that changed ([`rewriteToUrls`](../packages/vite-plugin-ngp/src/styles.ts)). Decision 32 did it in a transform of its own, after Vite's oxc step. Builds and Vitest still do.
+
+**Why.** A transform of its own needs a source map of its own. For each component of a page, the plugin made one that maps every word, and Vite combined it with the ones before. ngp prints the paths itself, so nothing has to run in between. On GitHub runners with 4 cores, a restarted server shows kavita's app 5% sooner, paperless-ngx's 8%, and the other four within 2%. A cold start of five of them is 1 to 4% sooner, and bitwarden is level in both ([run 53105899340](https://github.com/push-based/vite-plugin-ngp/actions/runs/53105899340)).
+
+**Cost.** The plugin reads and writes the column numbers in a source map itself, in about 90 lines. The [test](../packages/vite-plugin-ngp/test/stylesheet-map.test.mjs) compares the result with what `magic-string` and `@jridgewell/remapping` make of the same change. A plugin that transforms TypeScript between ngp and oxc now sees URLs and not paths.
+
+**Revisit when** ngp takes the URLs as an input.
+
+## 170. Read a library's declarations after a cold start's first page
+
+*1 January 2027. Changes one part of [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis) and [168](#168-start-a-dev-servers-page-without-waiting-for-a-process).*
+
+**Decision.** On a first start, the engine reads the app's files and finds where their imports lead, and stops there. The `.d.ts` files of libraries are read, and the record of decision 147 is written, once something asks for the closure hashes ([program.rs](../toolchain/engine/src/program.rs)). The server asks when a module or a type-check block is saved, which waits until the server is quiet, and before the first edit. It no longer asks as it starts ([`atStart`](../packages/vite-plugin-ngp/src/kept-session.ts)). A restart, and an app with `fileReplacements`, read everything at once, as before.
+
+**Why.** A module's closure hash covers the declarations it reaches, and a first start has no kept module to compare one with. Yet it read them all straight after the app's files, on every thread, and held the engine's lock until it was done. Vite's scan for packages needs that lock, and nothing of the page loads until the scan is over. On GitHub runners with 4 cores the scan of large-angular-vite-demo now ends 1,030 ms after the start instead of 1,216. Its page is there in 2,792 ms instead of 3,037 over nine rounds ([run 53112776406](https://github.com/push-based/vite-plugin-ngp/actions/runs/53112776406), which also had a change worth 12 ms that isn't in the plugin), and in 2,763 instead of 2,814 over seven ([run 53113669731](https://github.com/push-based/vite-plugin-ngp/actions/runs/53113669731)). Restarts and edits take as long as before.
+
+**Cost.** An edit in the first seconds of a first start waits until the declarations are read. The gain needs a program of that size, 26,000 files: six open-source apps start as they did ([run 53115160172](https://github.com/push-based/vite-plugin-ngp/actions/runs/53115160172)). A server stopped before it was ever quiet leaves no record, so the next start follows the imports again. What an import leads to is known while the file itself is unread, so the scan leaves such a file to Vite, or a package's JavaScript with types beside it would look like a file without imports.
+
+**Revisit when** a first start has something to compare the hashes with, such as a cache that a team shares.
+
+## 171. Support Vite's bundled dev mode through Rolldown's hook for edits
+
+*1 January 2027. Extends [32](#32-send-stylesheets-through-vites-css-pipeline-as-links-in-dev-and-inlined-in-builds) and the HMR decisions [22](#22-wait-50-ms-before-template-hmr-and-reload-if-the-class-changed-too) and [23](#23-update-inline-templates-and-styles-in-place-with-the-clis-rules).*
+
+**Decision.** When the app sets Vite's `experimental.bundledDev`, templates and styles update in place as they do without it ([bundled-dev.ts](../packages/vite-plugin-ngp/src/bundled-dev.ts)). There's no option of ours. The plugin turns on `experimental.devMode.hotUpdate` of Rolldown, which has the dev engine ask plugins what an edit changes, and answers it. Component stylesheets are modules of the bundle, and a middleware serves the CSS Vite made of them at the URLs of decision 32. `ssr` with the mode is an error.
+
+**Why.** A browser that loads a large app module by module makes thousands of requests, and the mode replaces them with a few chunks. On GitHub runners with 4 cores, over nine rounds of large-angular-vite-demo, a cold start takes 2,692 ms instead of 3,143, a restart 1,279 instead of 1,718 and a class edit 282 instead of 465 ([run 53120056743](https://github.com/push-based/vite-plugin-ngp/actions/runs/53120056743)). But without support in the plugin, an edited template or stylesheet never reached the page.
+
+Vite calls no plugin's `hotUpdate` in the mode, and doesn't watch the root. Three ways to hear of an edit were left. Watched files alone reload the page for a template. Vite's watcher alone can send an update, but nothing then tells Rolldown to make a module again when the update can't be applied. Rolldown's hook does both, and is there in the versions Vite 8.3 to 8.5 use. Where it isn't called, a watched template still reloads the page, so an edit is never lost.
+
+**Cost.**
+
+- The app pays with memory, which is why the mode stays the app's choice: 612 MB after the edits of that run instead of 411. A template edit takes 33 ms instead of 21.
+- Rolldown calls the hook of every plugin, with other arguments than Vite's. Plugins that expect a `server` would throw, and an exception there fails the build in Rolldown 1.2. So the plugin wraps the `hotUpdate` of each plugin in the config and lets only Vite's calls through. An app that sets `devMode.hotUpdate` itself keeps its plugins' hooks as they are.
+- After an update in place the bundle still has the component as it was. A page that loads then gets the update a second time, from the list of [decision 141](#141-ask-once-per-page-for-the-updates-it-missed), and can show the older template for a moment.
+- Nothing serves single modules, so a page from a backend and a plugin that fetches from `/@fs/` don't work, which is Vite's side of the mode. Run on the six open-source apps of the benchmark, squidex, kavita, paperless-ngx and Super Productivity had the same computed styles, template, style and class edits as without the mode, and openproject and bitwarden didn't start for that reason.
+- `vite:css` leaves a token where a URL of an asset goes, and the plugin puts the URL in. Vite before 8.4.6 keeps what follows a `#` in a table of its own, so it's missing from those URLs.
+
+**Revisit when** Vite calls `hotUpdate` in the mode itself, which [vitejs/vite#22956](https://github.com/vitejs/vite/pull/22956) proposes, or when the mode isn't experimental any more.
+
+## 172. Recommend sass-embedded
+
+*1 January 2027.*
+
+**Decision.** The docs say to install `sass-embedded`, where they said `sass`. The `convert` generator adds it to a workspace that has Sass files, or inline styles in Sass, and lists neither package ([`wantSass`](../packages/vite-plugin-ngp/src/generators/convert/convert.ts)). A workspace that lists `sass` keeps it.
+
+**Why.** Vite uses either without an option and prefers `sass-embedded`. It runs `sass`, which is JavaScript, on its main thread, and everything else waits. On GitHub runners with 4 cores and the same version of both, squidex restarts in 2.05 s instead of 4.14, and builds again in 3.41 instead of 7.44. Kavita, Super Productivity and openproject gain 5 to 45% on the same two ([run 53120354612](https://github.com/push-based/vite-plugin-ngp/actions/runs/53120354612)). `@angular/build` has depended on both since 22.2, so a converted app was fast until that package was removed, and then had no compiler at all. In one version, both wrote the same CSS for 950 Sass files of those four apps.
+
+**Cost.** A native program for the platform to download, and a platform without one needs `sass`. A converted workspace gets the newest 1.x, which can print colors and comments differently from the version `@angular/build` pins.
+
+**Revisit when** Vite chooses or brings a Sass compiler itself.
+
+## 173. Transform the server's modules before the runner asks
+
+*1 January 2027. Extends [54](#54-pre-bundle-the-servers-angular-libraries-once-without-source-maps) and [73](#73-run-angularssr-when-the-app-depends-on-it-by-writing-the-clis-manifests).*
+
+**Decision.** With `ssr`, the plugin turns Vite's `dev.preTransformRequests` on for the `ssr` environment, unless the app sets it. With `@angular/ssr`, a transform hook finds `loadChildren: () => import('…')` in the app's files and warms up what it names. The plugin wraps the environment's `fetchModule`, a public method, so the runner gets a module again that was invalidated since it got it.
+
+**Why.** Vite's module runner awaits each import in turn. Then `@angular/ssr` goes through all routes before it answers the first page, and awaits each `loadChildren` in turn as well. Nothing ran ahead of either, because Vite turns that off for servers. On a GitHub runner with 4 cores, large-angular-vite-demo shows its first page in 16.0 s instead of 18.5 with an empty cache, and in 10.5 s instead of 13.4 after a restart ([run 53128865025](https://github.com/push-based/vite-plugin-ngp/actions/runs/53128865025)).
+
+Vite's default has a reason. The runner asks whether the module it has is still good, and Vite answers by whether it has code for that module. Without transforms ahead, an invalidated module has none until the runner asks. With them it has some, so the runner kept the module from before an edit. Two tests show it: one where the code is there before the page asks, and one where the edit comes while the file is being transformed.
+
+**Cost.** Memory: after a restart the demo's server holds 1,125 MB instead of 970, and 1,737 instead of 1,588 after a start with an empty cache. A file behind a `loadChildren` is transformed even if the app never gets to it. The hook reads code with a regular expression, so an import written in another way, such as a constant, is as late as before. A wrapper around a method of Vite's.
+
+**Revisit when** Vite turns `preTransformRequests` on for servers itself, or the runner compares versions of a module.
+
+## 174. Keep the routes of @angular/ssr for the next dev server
+
+*1 January 2027. Extends [173](#173-transform-the-servers-modules-before-the-runner-asks).*
+
+**Decision.** Once a dev server is quiet, it writes the serialized routes that `@angular/ssr` read out of the app into the output cache, with the `ctime` and size of `index.html` and of every file of the app's that had run by then. The next server puts them into the app's manifest, where a build has them, if each file is as it was, and so is the setup of [decision 180](#180-start-from-what-other-plugins-made-of-a-module-last-time). Once quiet, it reads them from the app, and if they differ it replaces them and reloads the page. An edit before then drops them. Without Vite's HMR no page could be told to reload, so the routes aren't kept.
+
+**Why.** To find the routes, Angular starts the app and loads each `loadChildren` file, which a page then mostly doesn't use. On a GitHub runner with 4 cores, large-angular-vite-demo shows its first page after a restart in 7.4 s instead of 10.5, and the server holds 965 MB instead of 1,125 ([run 53128865025](https://github.com/push-based/vite-plugin-ngp/actions/runs/53128865025)).
+
+Files alone don't settle it. Routes are what code returns, and it can read an environment variable or ask a service. That's why they're read again, and not only compared by file.
+
+**Cost.** For a few seconds after a restart, routes that changed without a file are the old ones. Reading them again does the work the first page was spared, when nobody waits for it. Angular starts the app on the first page to find the routes, so that page's files are on the list, and a change to one of them while no server runs means the next start reads the routes first.
+
+**Revisit when** `@angular/ssr` finds routes without loading every file, or keeps them itself.
+
+## 175. Run only the modules an edit changed again on the server
+
+*1 January 2027. Extends [173](#173-transform-the-servers-modules-before-the-runner-asks).*
+
+**Decision.** In the dev server's `ssr` environment, a `hotUpdate` hook that runs after all others invalidates the modules of an edit and their importers in Vite's module graph, and returns an empty list. Vite then sends the module runner no full reload, which would clear everything it has. The next page's import of the entry runs the invalidated modules again and nothing else. Vite handles the edit itself if a module on the way accepts updates, if server code listens for `vite:beforeFullReload`, or if the last page failed while its modules were loading.
+
+**Why.** A class edit cost the server a start: Angular's bundle, the app and its `server.ts` all ran again. In large-angular-vite-demo, whose server compiles the schemas of an API as it starts, that was most of the edit. On a GitHub runner with 4 cores, the page shows a class edit in 221 ms instead of 1,498, and the dev server holds 903 MB after 30 edits instead of 1,535 ([run 53130854521](https://github.com/push-based/vite-plugin-ngp/actions/runs/53130854521)). Template edits already worked this way, because Vite clears the runner only for a file that ran, and a template didn't.
+
+A page asked for while everything ran again could also fail with `NG0203`, which the tests of this decision showed.
+
+**Cost.** State in server modules outlives an edit to a page. That's mostly what people want, but code that counted on a clean start gets one only from an edit to its own files. A module that failed for a reason outside its files, such as a database that was down, would stay failed, which is why a failed page hands the next edit to Vite.
+
+**Revisit when** Vite runs only what changed again in the module runner.
+
+## 176. Build again in watch mode as a repeated build does
+
+*1 January 2027. Supersedes what [104](#104-turn-ngps-incremental-compilation-off-in-a-build-that-runs-once) and the decisions after it say of `vite build --watch`.*
+
+**Decision.** Every build of `vite build --watch` compiles its program ahead, on threads, and keeps it for the next, which compiles only the modules whose inputs changed. Nothing stays open between two builds. The environments share the program of the first build. After it, each bundle rebuilds when one of its own files changes, so each gets a program of its own, and only the browser's checks the types and is kept.
+
+**Why.** Watch mode was left on the path from before the threads, for the incremental state ngp keeps in memory. It never used that state: Vite ends each build with `closeBundle`, which closed the compilers. So every save analyzed the app, went through all its modules on one thread and made each type-check block again. On a GitHub runner with 4 cores, large-angular-vite-demo without `ssr` builds again in 14 s instead of 61 after a template or a class edit, its first build takes 49 s instead of 97, and the process peaks at 4.3 to 4.4 GB instead of 9.5 to 12.5 ([run 53147831279](https://github.com/push-based/vite-plugin-ngp/actions/runs/53147831279)). After its last edit each watched build had written the same 7,373 files as a fresh one.
+
+**Cost.** Vite doesn't wait for a watched build to close before it starts the next, and doesn't close one that failed. So `buildStart` waits for the last close, and closes what a failure left open. Without that a build could report the last one's type errors, which a test shows. Each environment has its compiler under its own name, because with Vite's `sharedConfigBuild` one plugin serves them all and the server's build, on closing, stopped the browser's type check. The tsconfig is read again for each build, for files added since.
+
+**Revisit when** Rolldown's incremental builds are on by default in Vite. A build would then ask for the changed modules only.
+
+## 177. Write declarations only for the files that go in the package
+
+*1 January 2027. Extends [135](#135-build-libraries-with-ngps-partial-mode-in-ng-packagrs-layout).*
+
+**Decision.** A library build emits the declarations of its entry points and of every file those reach by a relative import, in `types` as in code, and nothing else. ngp compiles a file the bundle never loaded only if it's one of them. `vite build --watch` hands each file that stayed the same to the next TypeScript program already parsed.
+
+**Why.** An Nx workspace maps every library's name to its source in `tsconfig.base.json`, so the TypeScript program of one library holds the source of all those it imports. The build emitted all of it, and had ngp compile every Angular class in it first. None of that reached the package, because an import by name stays an import. In large-angular-vite-demo, `libs/blocks` has 335 modules and its build compiled 732 files of other libraries. On a GitHub runner with 4 cores that build takes 3.4 s instead of 6.4 and 0.7 GB instead of 1.1. Three more of the demo's libraries go from 4.9 to 2.4 s, 4.3 to 2.8 s and 3.6 to 3.1 s: the last one imports little (medians of 7).
+
+It also failed a library for another one's code: a class TypeScript can't write a declaration for, such as an exported mixin with a private member, stopped the build of everything that imported it.
+
+**Cost.** Each emitted declaration is parsed once more, to find what it imports. TypeScript orders the members of a union by when it first met them, so `'up' | 'down'` can come out as `'down' | 'up'` where it didn't before. Three libraries of the demo have such a change in 7 of 951 files, and the rest are the same byte for byte.
+
+**Revisit when** TypeScript 7 has an API that emits declarations. Most of what's left of this step is its checker working out the types an export doesn't spell.
+
+## 178. Analyze on four threads at most
+
+*1 January 2027.*
+
+**Decision.** The engine keeps all but four of ng-analyze's threads waiting ([pool.rs](../toolchain/engine/src/pool.rs)). A machine with four cores or fewer is as before.
+
+**Why.** ng-analyze starts a thread for each core. Every step of an analysis looks up files in one table behind one lock, and in an app of NgModules, where each component can use its module's whole scope, threads spend most of their time waiting for it with the processor busy. On a laptop with 16 cores, Ever Gauzy's build burned 60 seconds of processor time in the analysis, 45 of them in that table. Its cold build now takes 12.3 s there instead of 15.3 and 52 seconds of processor time instead of 112, and Bitwarden's 9.9 s instead of 11.2 and 23 instead of 37. Kavita, OpenProject and the demo of 26,000 files build in the same time. So does Ever Gauzy's first page, with 6 seconds less of processor time. Three and six threads came out the same as four. These are laptop numbers, one to three builds each: GitHub's runners have four cores and can't show it.
+
+**Cost.** ng-analyze has no option for the number, and its queries always run on its own pool. So the engine gives the other threads a task that never ends, as the first thing the pool hears of. That's an unusual thing to do, but it uses only what the crate exports, and Angular's source stays as it is. An app whose analysis would gain from more than four threads loses that. We know of none.
+
+**Revisit when** ng-analyze takes a pool size, or its file table stops being one lock.
+
+## 179. Keep a module with a warning for the next dev server
+
+*1 January 2027. Extends [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis).*
+
+**Decision.** The dev server keeps a module that ngp has a warning for, and the next one serves it with the warning. A module with an error still isn't kept. After an edit, a module with a warning is compiled again whenever its closure hash changed, without first asking whether it would come out the same.
+
+**Why.** Only modules without any diagnostic were kept. In an app of NgModules one module that isn't there costs the analysis of the whole program, so a single warning about a slot (NG8011) undid decision 159 for Ever Gauzy. On GitHub runners with 4 cores, medians of 7 restarts, its server holds 1,177 MB once the page is there instead of 1,571, for 11.1 s of processor time instead of 12.8, and the page paints in 10.57 s instead of 10.99. Seven apps without a warning on their start page come out the same ([run 53179371057](https://github.com/push-based/vite-plugin-ngp/actions/runs/53179371057)).
+
+**Cost.** After an edit, a few more modules are compiled again than have to be: those with a warning that the edit reaches.
+
+**Revisit when** ngp says which files a diagnostic follows from.
+
+## 180. Start from what other plugins made of a module last time
+
+*1 January 2027. Extends [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis), and removes the third cost it names.*
+
+**Decision.** The dev server writes down the code of each module that reached ngp otherwise than its file has it, next to a hash of the file. The next server gives that code to the analyzer before the first request, as it does a `fileReplacements` file, if the file is the same and so are the names of Vite's plugins, the times of the config and the files it imports, and the mode, base, `define` and variables Vite runs with ([setup.ts](../packages/vite-plugin-ngp/src/setup.ts)). A file that was edited while the server ran is left out.
+
+**Why.** The hash of decision 159 is made from files. A module that typia or another plugin had changed never matched it, and neither did any module that imports one. On Super Productivity that was 739 modules, half of the page. On a GitHub runner with 4 cores, medians of 7 restarts, its page paints in 6.23 s instead of 7.11, for 12.7 s of processor time instead of 15.8, and its server holds 1,531 MB instead of 1,722. Seven apps whose plugins leave the code alone come out the same ([run 53179371057](https://github.com/push-based/vite-plugin-ngp/actions/runs/53179371057)).
+
+**Cost.** It's a guess that the plugin does again what it did. When the module itself is asked for, its real code arrives, and if that's different, the server compiles what follows from it again. The page may have loaded a module that imports it by then, and then it loads again. It takes a plugin whose output follows from something else than the file, the config and its name, such as a file it reads by itself, and a module that reads a value from it at compile time. A first start has a gap without that: the analyzer reads the file before the plugin's code arrives, and the page gets the new one only after the next edit of a class or the next start.
+
+**Revisit when** Vite keeps the output of its plugins between starts.
+
+## 181. Answer with the page's last stylesheets, and check them afterwards
+
+*1 January 2027.*
+
+**Decision.** A restarted dev server answers a request for one of the page's own stylesheets with what the last server sent, if every file it came from, every folder those are in, and the setup of decision 180 are the same ([kept-page-styles.ts](../packages/vite-plugin-ngp/src/kept-page-styles.ts)). Vite compiles it once the page has been quiet for a second, and the page takes the new one over HMR if it differs, or loads again if there's an error to show. It uses only Vite's public API: a middleware, the `load` and `watchChange` hooks, `transformRequest` and `reloadModule`.
+
+**Why.** A page paints nothing before its `<link>`s are there, and Tailwind 3 holds Node's thread for seconds while the browser also waits for modules. With decisions 159 and 168 that was most of what was left of a restart. On GitHub runners with 4 cores, medians of 7 restarts, Bitwarden paints in 0.55 s instead of 6.43 and renders in 7.0 s instead of 11.2. OpenProject paints in 0.55 s instead of 5.17, Super Productivity in 0.53 instead of 6.23, and five more apps 7 to 29% sooner. Processor time rises by 0 to 3%, and memory is level or lower in all but two apps: Bitwarden holds 1,358 MB once its page has settled instead of 1,159, and Super Productivity 1,628 instead of 1,531, while peaks are lower or level in all ([run 53179371057](https://github.com/push-based/vite-plugin-ngp/actions/runs/53179371057)).
+
+This goes beyond Angular: these stylesheets never pass through ngp. It's here because people compare the dev server as a whole, and Vite has no cache for it.
+
+We also measured how far the same idea goes for JavaScript. With all 3,256 module responses of Bitwarden's start page played back from a file, so that Vite did nothing for them, the page rendered in 2.70 s instead of 2.74 on a laptop, medians of 3. The browser is what takes the time there, so modules still go through Vite.
+
+**Cost.** For a few seconds the page can show styles that are out of date for a reason no file shows, such as another version of a PostCSS plugin. Without Vite's HMR nobody would correct that, so it's off then. The compile now comes just after the page appears, and with Tailwind 3 an edit in that moment waits for it.
+
+**Revisit when** Vite keeps transformed modules between starts.
+
+## 182. Pause the type check while an edit reaches the page
+
+*1 January 2027. Adds to [decision 139](#139-hold-a-template-update-only-when-it-needs-the-class-to-change-and-check-types-once-the-page-is-back).*
+
+**Decision.** An edit that comes in while the dev server's checker runs stops it with `SIGSTOP`, and `SIGCONT` lets it go on once the next check could start: 200 ms after the last edit and once the server has been quiet for 100 ms, or 2 s after the 200 ms at the latest. A checker that starts meanwhile is stopped at once. Windows has no such signal, and there the check runs on as before.
+
+**Why.** Decision 139 keeps a check from starting while the page loads. It did nothing about one that an earlier edit had started, and `tsgo`, the default, takes every core for as long as it runs: 4.9 s in a demo of 26,000 files on a GitHub runner with 4 cores. Edits that come some 2 s apart, until they're on the page, medians of 15 sessions with 10 edits of each kind ([run 53201003030](https://github.com/push-based/vite-plugin-ngp/actions/runs/53201003030)):
+
+| | Class edit | Template edit | Check |
+|---|---|---|---|
+| `tsgo` before | 794 ms | 53 ms | 4.9 s |
+| at priority 10 | 635 ms | 38 ms | 4.9 s |
+| at priority 19, the lowest | 612 ms | 35 ms | 4.8 s |
+| **paused** | **461 ms** | **26 ms** | 5.4 s |
+| `tsrs` before, done in 1.3 s | 457 ms | 24 ms | 1.3 s |
+
+Ending the check instead would hide type errors from someone who saves every few seconds: no check would ever finish. A paused one does.
+
+**Cost.** A check that edits interrupt takes longer by what they take. Its memory stays while it's paused. If the server is killed in that moment, nothing tells the paused checker to go on, so a shell that waits on a pipe from the server ends it. That's one more process from a check's first pause to its end.
+
+**Checked.** `type-check.test.mjs` pauses the real `tsgo` before and after its process starts, lets it go on and compares what it reports, and closes it while it's paused. Another test kills the server with `SIGKILL` at that moment and finds the checker gone.
+
+**Revisit when** the checkers can stay open between checks and answer in a fraction of the time, or Windows is measured at a lower priority.
+
+## 184. Ask the engine what another plugin's change means for a build
+
+*1 January 2027. Extends [143](#143-compile-a-builds-program-on-threads-before-vite-asks-for-it).*
+
+**Decision.** When another plugin changed a module before ngp had it, a build on threads asks the engine which of the program's other modules compile to something else for it ([plugin-edits.ts](../packages/vite-plugin-ngp/src/plugin-edits.ts)). Those are compiled again, after the changed one, and the rest stay as they were compiled from disk. With a plugin of the app's that can change a module first, every module passes through the transform hook. That's one in front with a `transform`, one anywhere whose `transform` has `order: 'pre'`, and one anywhere with a `load` hook, as this plugin loads nothing in a build: Rolldown's filter for Angular's code would hide a changed file that only has constants.
+
+**Why.** The program is compiled from the files on disk. A component whose template is a constant in a file that a plugin rewrites got the constant as it is on disk, where a build on one thread has the rewritten one. Compiling every later module again would be right too, and would undo what the threads gain. The closures of [kept-program.ts](../packages/vite-plugin-ngp/src/kept-program.ts) already say what follows from a file's text.
+
+**Types.** The program's own check has the files as they are on disk. When a change gives a file another type-check block, or takes its block away, the build checks the whole program again with the blocks of what the program is then. That counts a component that Vite had before the change came: it's in the bundle as it was, and its types are checked as they are, as on one thread. That's in a folder of its own, `type-check-changed`: the next build goes on from the program's blocks, and must find those of the files on disk.
+
+**Cost.** The first such module has the build read the program once more, mostly from the record the last run left. A plugin that changes what every component follows from has all of them compiled twice. A module that Vite asked for before the changed one keeps what the disk says, as on one thread.
+
+**Revisit when** ngp compiles a program from content it's given.
+
+## 185. Run the fast dev server and the threaded build on Windows too
+
+*1 January 2027. Supersedes the Windows exceptions in decisions [138](#138-find-the-files-with-ngmodules-first-so-the-dev-server-analyzes-only-what-the-page-asks-for), [143](#143-compile-a-builds-program-on-threads-before-vite-asks-for-it), [145](#145-answer-vites-scan-for-packages-from-the-program-the-engine-has-read), [147](#147-record-where-each-import-led-and-read-the-program-as-the-dev-server-starts), [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis) and [162](#162-compile-a-cold-starts-first-page-on-a-thread), and adds to [182](#182-pause-the-type-check-while-an-edit-reaches-the-page).*
+
+**Decision.** `toolchain/engine` translates paths itself. Everything the plugin gives it goes through `to_engine`, and every path it hands out through `from_engine` ([paths.rs](../toolchain/engine/src/paths.rs)), so its callers see only Vite's spelling. The analyzer's own methods keep the wrapper of [decision 97](#97-on-windows-hand-the-analyzer-its-own-spelling-of-every-path-and-take-vites-back), which now translates at once, through the crate's `enginePaths`, and no longer waits for the analyzer's `canonicalPaths`. With that, everything the plugin left out on Windows runs there. Where Linux stops a running type check, Windows gives it the lowest priority.
+
+**Why.** Those features were left out because the crate compared paths as text, and nobody had a Windows machine to try them on. That left Windows with the dev server and the build of 22 December.
+
+On `windows-latest` with 4 cores, large-angular-vite-demo with and without this, medians of four builds and six starts on two runners each (runs [1](https://github.com/push-based/vite-plugin-ngp/actions/runs/53207920138), [2](https://github.com/push-based/vite-plugin-ngp/actions/runs/53207927124), [3](https://github.com/push-based/vite-plugin-ngp/actions/runs/53207933671), [4](https://github.com/push-based/vite-plugin-ngp/actions/runs/53207940309)):
+
+| | Without | With |
+|---|---|---|
+| Full build | 250 s, 11.3 GB | 108 s, 5.8 GB |
+| Build again after one page changed | 182 s, 11.2 GB | 39 s, 6.4 GB |
+| Cold start to the page | 24.5 s | 7.5 s |
+| Restart to the page | 10.5 s | 5.2 s |
+| Class edit | 1,035 ms | 915 ms |
+| Template edit | 44 ms | 39 ms |
+
+The output of every build was the same, file by file.
+
+A file's stamp in the program's record has its number on the disk and the time anything about it last changed. Rust's standard library gives neither on Windows, so [windows.rs](../toolchain/engine/src/windows.rs) asks the system with two calls. The modification time alone wouldn't do: npm gives every file of a package the same one.
+
+**Cost.** One `canonicalize` for each path that goes in, and a handle opened for each file that's stamped. 64 lines of Windows code with an `unsafe` block, which only CI compiles for real. A folder's listing can't say that a name isn't there when the name has a `~` or ends in a dot or a space, because Windows finds `RUNNER~1` under another name, so those are asked for one by one.
+
+**Checked.** The plugin's whole test suite ran on `windows-latest` for the first time ([run](https://github.com/push-based/vite-plugin-ngp/actions/runs/53212735687)). Of 752 tests, 692 passed, and the failures said nothing against the plugin or the engine. Most were tests that compared paths with `\` to paths with `/`, or read Vite's cache while it moved. They were changed and pass there now ([1](https://github.com/push-based/vite-plugin-ngp/actions/runs/53214924851), [2](https://github.com/push-based/vite-plugin-ngp/actions/runs/53216319690)). Reading them turned up one bug no test covers: a library's template on another drive than the app wasn't watched. 26 failures stay: 11 need the wasm engine, one a browser, ten compare what `ngp-generate` prints, and four of `convert`'s stop at a line ending or an absolute import path.
+
+**Revisit when** ngp's engine reads paths in Vite's spelling, which makes the translation unnecessary, or when Windows on arm64 gets an engine.
+
+## 186. Make only the closures again that an edit can change
+
+*2 January 2027. Adds to decisions [148](#148-keep-what-each-module-of-a-build-followed-from) and [159](#159-serve-a-restarted-dev-servers-page-without-an-analysis).*
+
+**Decision.** The engine keeps the graph that the closures were made from, with what it worked out for each group of files that import each other. After an edit it starts at the edited file's group and goes on only to the groups whose answer differs ([closures.rs](../toolchain/engine/src/closures.rs)): up to what imports it, then down from any NgModule among those to the files it may declare. An edit that changes what a file imports, whether it names NgModule, or whether it can be declared has everything made again, as before.
+
+**Why.** After a restart, every edit that others can see, such as another value of a field, waits for the closures before the page is told to reload. In large-angular-vite-demo, with 26,000 files, that was most of the plugin's share of a class edit, and all of the difference to Analog's `fastCompile`, which tells the page without analyzing the edit first. On GitHub runners with 4 cores the page is now told 5 ms after the save instead of 31, and the edit shows after 486 ms instead of 509, sooner on each of five runners (medians of 150 edits, [run](https://github.com/push-based/vite-plugin-ngp/actions/runs/53216316473)). Analog's took 486 ms in the same run.
+
+**Cost.** The graph and its groups stay in memory. An edit to a file that most of the app imports takes as long as it did.
+
+**Checked.** A test makes 120 random edits to 24 files with cycles and NgModules, and compares each answer with one made from scratch. It fails when the graph isn't made again for a new import, and when a module's change isn't passed down.
+
+**Revisit when** a changed import is common enough in a class edit to matter.
+
+## 188. Show the errors of the edited files before the whole app is checked
+
+*2 January 2027. Adds to decisions [139](#139-hold-a-template-update-only-when-it-needs-the-class-to-change-and-check-types-once-the-page-is-back) and [182](#182-pause-the-type-check-while-an-edit-reaches-the-page).*
+
+**Decision.** After an edit the dev server gives the checker a tsconfig with the edited files, their type-check blocks, and the files of the app that declare something global or add to another module. What it finds replaces what the last check of the whole app said of those files, and is shown. Then the whole app is checked, every time, and its answer replaces the whole list.
+
+**Why.** `incremental` saves the checking, not the reading: TypeScript reads and binds every file of the program to check one. On GitHub runners with 4 cores, in large-angular-vite-demo with 26,000 files, from a save until the terminal names the error (medians of 20 edits on five runners, [run](https://github.com/push-based/vite-plugin-ngp/actions/runs/53227744455)):
+
+| | Shown | Processor time | Memory |
+|---|---:|---:|---:|
+| `tsgo`, whole app | 5.59 s | 13.7 s | 1,573 MB |
+| `tsgo`, edited first, then the whole app | 0.56 s | 14.6 s | 1,602 MB |
+| `tsrs`, whole app | 1.83 s | 4.1 s | 627 MB |
+
+`tsrs` showed the error after 0.44 s.
+
+**What the first check can get wrong** lasts until the second one ends. It doesn't see what an edit does to other files, and an app whose files depend on each other without an import, in a way neither the build info nor the engine tells, can show an error in the edited file that isn't there.
+
+**Cost.** A second checker process for a tenth of a second per edit. After each check of the whole app, its build info is read again, 24 ms for the demo, and 5 MB of it stay in memory.
+
+**Left out.** Going without the second check: see [decision 189](#189-have-typescript-check-the-whole-app-every-time).
+
+**Checked.** A test makes 90 edits per checker and compares what's known each time with a check from nothing.
+
+**Revisit when** TypeScript 7 gets an API that keeps a program in memory: a check of the whole app could then be as quick.
+
+## 189. Have TypeScript check the whole app every time
+
+*2 January 2027.*
+
+**Decision.** What a check of the whole app finds comes from TypeScript alone, which reads every file each time and decides by its own build info what to check again. The plugin doesn't keep errors, skip the check when it sees no change, or check a part of the app in its place. That holds for `vite build`, for a dev server that starts again, and for the check after an edit.
+
+**Why.** A version that did the opposite was written and measured the same day, and never released. It compared a hash of every file with the last check's, and had only the files that differ checked while each of them offered others the same types. With the cache of the last build, large-angular-vite-demo with a changed method then built in 27.6 s instead of 35.2 on GitHub runners with 4 cores, with 82 s of processor time instead of 106 ([run](https://github.com/push-based/vite-plugin-ngp/actions/runs/53227744455)). Random edits of six real apps, some 500 of them, found no difference.
+
+A review did, in about a dozen ways, and each could let a build pass that `ng build` fails. What a file offers others isn't only its exports: a script that becomes a module takes its globals away, and an unused local in a function without a declared type is an error of its own. What an import leads to follows from places that no list had: an earlier target in `paths`, a `.cts` file next to a `.d.cts`, a package's folder that's a link to another one now. A mistake in a tsconfig that another one extends changed nothing that was compared. Each can be added to the rule, and the rule is then a second TypeScript that has to stay in step with the first.
+
+A type check that misses an error is worth less than a slow one, and nobody can tell which one they have.
+
+**Cost.** A repeated build of that demo takes the 35.2 s, with 6.0 GB of memory instead of 4.4. Each edit in the dev server costs the whole check's processor time, as it always has.
+
+**Checked.** Six of the review's cases are a test: a repeated check has to find what a check from nothing finds, with both checkers ([test](../packages/vite-plugin-ngp/test/type-check-edits.test.mjs)).
+
+**Revisit when** TypeScript 7 gets an API that keeps a program in memory, or its build info lets it go without reading every file.
+
+## 190. Give each run of Vite a type-check folder of its own
+
+*2 January 2027. Adds to [decision 29](#29-type-check-with-tsgo-over-the-apps-sources-and-ngps-type-check-blocks-in-a-child-process).*
+
+**Decision.** A build writes its type-check blocks, tsconfig and build info into `vite-plugin-ngp/type-check` in Vite's cache directory, and a dev server into `type-check-dev` beside it. The first write claims the folder with a lock file that has the process's number. While another run has it, the next free one of `type-check-2`, `type-check-3` and so on is used.
+
+**Why.** Two runs of an app share a cache directory: two configurations built at once, or a build beside a dev server. Both wrote a component's block to the same path. With a `fileReplacements` entry for a template in one of the two, a production build checked the other's template: in five tries with both at once, two production builds passed with a type error, and two development builds failed for one they didn't have. A dev server that ran beside a build also believed that its own blocks were still there, until an edit wrote them again.
+
+**A lock that's left behind.** A process that was killed can't remove its lock. Its number then belongs to no process, and the next run takes the folder over. The lock goes by the folder's real path, as a cache directory can be a link. Two runs that find the same old lock can't both have it: the one that creates a second file first looks again and moves that file into the lock's place. A lock from another machine counts for nothing, as in a cache that a CI job restored. So two containers that share a cache directory are as they were before.
+
+A worker thread that was terminated can't remove its lock either, and its process still runs. Node doesn't say from another thread whether that one is still there, so the lock counts until the process ends, and the next worker starts with an empty folder.
+
+**Cost.** The second of two runs at once has no build info of the first, and checks from nothing once. In watch mode and in the dev server the folder is claimed until the end.
+
+**Checked.** Tests claim a folder from several processes, one of which is killed, and build two configurations at once.
+
+**Revisit when** ngp's blocks don't have to be files.
+
+## 191. Send a shared template to every component a page has loaded
+
+*2 January 2027.*
+
+**Decision.** An edit to a template goes to every component that uses it and that a browser has loaded. The page reloads when one of them can't take it. Two sources name the components: the analyzer, and the plugin's own program for files the analyzer hasn't read.
+
+**Why.** The plugin sent the edit to the first component in ngp's list, and ngp moves a file to the end of its list when it analyzes it again. DSpace's home page has its template from a base class that two themes extend. In one [run on a GitHub runner](https://github.com/push-based/vite-plugin-ngp/actions/runs/53247447717) the edit went to a theme that wasn't on the page, and nothing changed there. In the run before, it had gone to the right one by luck. Since the dev server analyzes only what a page asks for, the list can also miss a component after a restart.
+
+**Cost.** One update module for each loaded component, and a look at the analysis of those that aren't loaded.
+
+**Checked.** Tests have two components share a template, in the normal and in the bundled dev mode, with a third one that the page knows of and hasn't loaded, and ask for the list after the analyzer has seen only one of them.
+
+**Revisit when** Angular's runtime can find a component's subclasses by itself.
+
+## 192. Let go of a stylesheet that a request waits for under another URL
+
+*2 January 2027. Adds to [decision 181](#181-answer-with-the-pages-last-stylesheets-and-check-them-afterwards).*
+
+**Decision.** While Vite's compile of a stylesheet is held back, the plugin looks every 50 ms at the requests that someone else is answering. It lets go of a stylesheet once one of them has its URL, and of all of them when requests are open and none has come or gone for a second. The stylesheets no longer depend on the app's `define`.
+
+**Why.** Decision 181 waits for a quiet server, and a server with an open request isn't quiet. DSpace's page asks for `/dspace-theme.css`, and a middleware in its Vite config gives that request the URL of a Sass file. The plugin held that file back while the page waited for it, so each waited for the other until the limit of 60 s: on a GitHub runner the page was complete 63 s after a restart instead of 7.5 ([run 53247447717](https://github.com/push-based/vite-plugin-ngp/actions/runs/53247447717)). Nothing in Vite says which request a `load` belongs to, but a middleware changes the URL on the request itself, where the plugin can see it. A plugin that calls `transformRequest` leaves no such trace, and for that there's the second.
+
+Bitwarden's config puts a random tag into `define`, and many apps put the time of the build there. [Decision 180](#180-start-from-what-other-plugins-made-of-a-module-last-time) counts `define` as part of the setup, so no start could use what the one before had kept. Vite writes no `define` into a stylesheet. What another plugin made of a module, and the routes of `@angular/ssr`, still depend on it.
+
+**Cost.** A timer for each stylesheet that's held back, and a page whose plugin asks Vite directly waits for a second.
+
+**Checked.** Three tests have a middleware that changes the URL at once, one that does so later, and one that calls `transformRequest`. Without the fix each of them waits for a minute.
+
+**Revisit when** decision 181 is.
+
+## 193. Report what an in-place edit left alone with the next edit
+
+*2 January 2027. Extends [165](#165-ask-again-about-every-module-with-an-error-and-ask-one-thing-first-after-an-edit).*
+
+**Decision.** The files that the analyzer reports stale with an edit go on the compiler's `untold` list at once. They leave it when Vite is told to compile them again, when the analyzer has been asked about them again and they came out the same (`affected`), or when they're compiled. An edit that the page gets in place leaves them on it, and every later report has them too.
+
+**Why.** An edit to an inline template changes that component only, so the plugin sends the page that one and leaves the rest as it is. But the analyzer has dropped the components that use it, and reports a file once: nothing that happens to one of them later is reported until somebody asks about it. So a parent kept its output through an edit of its child's selector, or of a constant in its own template. With type-checking on, the check asks about every file half a second later, which hid it. A test that edits random apps in a running dev server and compares every module with a new server's found it, and the released versions have it too. The list existed already, for what a transform's own code makes stale.
+
+It's filled before the plugin knows whether the edit goes in place, because the next edit may be in the compiler's queue already.
+
+**Cost.** The first edit after an in-place one asks the analyzer about those files again, which the type check would have done.
+
+**Checked.** edits-in-a-row.test.mjs and bundled-dev.test.mjs have the cases. 960 comparisons of a random app after random edits and restarts found no module that differs.
+
+**Revisit when** ngp's analyzer reports a file that it has dropped and not analyzed since.
+
+## 194. Key the output cache by where an import's injector span is, or that it has one
+
+*2 January 2027. Corrects [66](#66-reuse-compiled-output-between-builds-and-test-runs).*
+
+**Decision.** The cache key leaves out the metadata's ids, and the positions in the spans it has. It keeps the list `injectorImportRawSpans` as it is, and whether there's a span anywhere else.
+
+**Why.** The key left out everything with a span, as the code's own text, which is in the key too, says what's where. But ngp puts a span into `injectorImportRawSpans` for each import of an NgModule that its injector needs, and it needs a standalone component only when that component imports an NgModule itself. So a change to the component's file changed the NgModule's output and not its key. The next build took the old output, without that import, and its providers were missing in the browser. Nothing was reported. The released versions have it too. A reviewer found it with an adversarial pass over the cache.
+
+**Cost.** None we could measure: the list is there for NgModules only. Each module's entry is made once more with the new version, as with any change to the key.
+
+**Checked.** A test has a component start and stop importing an NgModule, and compares the NgModule's output with one from an empty cache.
+
+**Revisit when** ngp's metadata gets another field that depends on other files.
+
+## 195. Restart the dev server when a file's name changes only in case
+
+*2 January 2027.*
+
+**Decision.** When the watcher reports a new file, and the dev server has had the same file under a name that differs only in case, the plugin restarts the dev server and says so.
+
+**Why.** macOS and Windows take `child.ts` and `Child.ts` for one file. So does ngp's analyzer, which keeps the name it had first, whatever it's told later. The HMR id in the page's code then said `child.ts` and the update from the server `Child.ts`, so template edits never arrived, and a file that the analyzer reported stale was one Vite no longer used. Translating the name wherever the analyzer's results come in would take a change in a dozen places, for a rename that few make. A new analyzer has the right name from the start.
+
+**Cost.** A restart, for each rename or each folder of them. The dev server keeps the first spelling of each path that Vite loads.
+
+**Checked.** A test renames a file under a running dev server and edits its template after that. It's skipped on a disk that tells the two names apart.
+
+**Revisit when** ngp's analyzer forgets a deleted file's name.
+
+## 196. Compare every loaded module once many files have changed with new ones among them
+
+*2 January 2027. Extends [165](#165-ask-again-about-every-module-with-an-error-and-ask-one-thing-first-after-an-edit) and [193](#193-report-what-an-in-place-edit-left-alone-with-the-next-edit).*
+
+**Decision.** When two or more edits come within two seconds of one another and one of them is a new or a deleted file, the compiler compares each module that a page has with the metadata it was compiled from, 300 ms after the last edit (`confirm`). Those that differ are compiled again and the page reloads. Type-check blocks of files no page has loaded are made again. A check waits for this before it takes the blocks. In Vite's bundled dev mode, which has no way to make a module again without an edit of it, the dev server restarts.
+
+**Why.** After a `git switch` the disk has every change, and ngp's analyzer hears of them one at a time. A new file makes it look up every import again. It then finds an NgModule that still imports a component by its old name, works out a scope without the component, and forgets its analysis of everyone who uses that NgModule (`evict_semantic_dependents` in its query engine). It reports none of them. What it holds no analysis of it doesn't report later either, so when the NgModule's own edit arrives, a page component keeps an import of the file that's gone. In OpenProject that was one of 1,450 modules after a switch of 300 files, in about half the tries. On random small apps it was one switch in six, and one in twelve in the released versions.
+
+Three other ways were ruled out. We don't patch ngp. Telling it of all edits in one call doesn't work, as the watcher hasn't reported them all by then. And dropping everything after a new file would reload the page for each one you add.
+
+Edits that leave every file in its place don't do it: 400 random switches without a rename left nothing stale.
+
+**Cost.** For such a switch only: about one metadata request per loaded module, on the engine's threads, most of them for an analysis that's there already. The wasm engine, which can't do that beside the page, doesn't compare.
+
+**Checked.** many-edits.test.mjs has orders of events that left a page stale before. Random switches: 1,170 on the compiler, 24 on a dev server and 24 in bundled dev mode, each there and back, every module compared with a new server's.
+
+**Revisit when** ngp's analyzer reports what it forgets while it answers a question.
+
+## 197. Compare every loaded module after an edit of an NgModule too
+
+*2 January 2027. Supersedes [196](#196-compare-every-loaded-module-once-many-files-have-changed-with-new-ones-among-them).*
+
+**Decision.** The comparison of decision 196 also runs after an edit of a TypeScript file that has or had `NgModule` in it. One such edit is enough, whenever it comes. A new or deleted file still counts only with the edit of another file beside it, and only `.ts` files count. A module that's being compiled then is compared once it's done, and no longer taken for one that differs. Modules that were last compiled with an error are compared too.
+
+**Why.** Decision 196 says that edits which leave every file in its place forget nothing. That was wrong. ngp's analyzer forgets whoever uses a component whenever that component belongs to another NgModule than before, and two saves of two existing files do that: one adds the component to an NgModule, the other takes it from the NgModule it was in. In random small apps that were edited one save at a time, 12 of 240 had a stale module in the end, and in the released versions as many. With the new rule none of 360 had.
+
+An edit of an `index.ts` that only passes names on never did it, in 300 tries. So there's no rule for that.
+
+**Cost.** On OpenProject, with 1,458 modules on the page, 89 to 97 ms on a laptop after an edit of an NgModule's file, 300 ms after that edit, in pieces of at most 18 ms on Node's own thread. The page reloads only if something differed. In bundled dev mode the dev server restarts then.
+
+**Checked.** many-edits.test.mjs. The random runs of decision 198 have these edits too, 202 of them one save at a time and 303 with renames behind an index file.
+
+**Revisit when** ngp's analyzer reports what it forgets while it answers a question.
+
+## 198. Leave the slow part of an edit to the last of many
+
+*2 January 2027. Extends [165](#165-ask-again-about-every-module-with-an-error-and-ask-one-thing-first-after-an-edit).*
+
+**Decision.** While edits of eight or more other files wait in the compiler's queue, an edit does only what it alone can: it tells the analyzer, and drops what the analyzer reports. Three things wait for the last edit in the queue. It asks again about the modules with an error, looks for the modules that a kept session served and that could come out another way, and hands the program record all files that changed. What it finds then isn't its own, so it reports that apart (`onFoundStale`) and the page reloads for it. A question to the program record before that has the record catch up first.
+
+**Why.** Each of the three costs about the same for one file as for three hundred. In Super Productivity, a switch of 350 files took 12 to 20 seconds until the page was right, on a laptop. Now it takes about 3, and the released versions take 4 to 5.
+
+A few files saved at once aren't worth it: a module that's found late costs the page a reload where its own edit may have gone in place. Eight is more than an editor saves for most renames. A file that's reported twice counts once, or a single save would look like two.
+
+**Cost.** A second way through `dropChanged` and the program record, which has to end in the same place as the first. A deadlock between an edit and a question's catch-up came with it, and random runs found it.
+
+**Checked.** edits-at-once.test.mjs runs the same edits with and without ten more files in the queue. 1,532 random runs came out as a new compiler's output, 564 of them with the limit at one file, so that two edits at once go the second way.
+
+**Revisit when** the analyzer takes many edits in one call and reports each one's stale files.
+
+## 199. Keep the macOS file watcher out of the compile threads
+
+*2 January 2027. Extends [162](#162-compile-a-cold-starts-first-page-on-a-thread).*
+
+**Decision.** The first thing a compile thread imports is a module that makes `require('fsevents')` fail there ([no-fsevents.ts](../packages/vite-plugin-ngp/src/no-fsevents.ts)).
+
+**Why.** A thread uses Vite's parser, and Vite's package loads `fsevents` as it's imported. When Node stops a thread while that loads, Node-API refuses `fsevents` its calls, and `fsevents` answers with `abort()`. That ends the process, so a save in the first moments of a dev server could take the server down. It happened twice in runs of the test suite, and a loop that stops such threads at random gets there in a few hundred tries. ngp's addon and Rolldown's each took 2,000 or more of those without one.
+
+Waiting until a thread has loaded before it's stopped would leave the same crash for a process that exits meanwhile. Taking the parser from Rolldown directly would depend on where a package manager, or Vite+, puts it.
+
+**Cost.** `Module._load`, which Node doesn't document but many tools replace, is replaced in these threads. Vite takes the missing package as it does on Linux, and the threads watch nothing.
+
+**Checked.** compile-worker.test.mjs asserts that a thread which has parsed a file hasn't loaded `fsevents`.
+
+**Revisit when** Vite loads its watcher only to watch. The test fails then.
+
+## 200. Compare every loaded module after any edit that reaches an NgModule
+
+*2 January 2027. Supersedes [197](#197-compare-every-loaded-module-after-an-edit-of-an-ngmodule-too).*
+
+**Decision.** The comparison of decision 197 runs after an edit of a TypeScript file when that file has or had `NgModule` in it, as before, and now also when the analyzer names such a file as stale for the edit. A file that no page has loaded counts as an NgModule's, once a loaded one is.
+
+**Why.** An NgModule can take its `declarations` from an array in another file. Then a component moves to another NgModule by two saves of files that don't mention `NgModule`, and the analyzer forgets whoever uses it all the same. It does name the NgModule's file for such an edit, so that's what the plugin goes by.
+
+**Cost.** In an app of NgModules the analyzer names the NgModule for most class edits too, so the comparison now follows nearly each of them. On OpenProject, with 1,458 modules on the page, that's 104 to 108 ms on a laptop for four of five edited components, and 265 ms for one that 205 files depend on. It starts 300 ms after the edit, and goes in pieces of about 20 ms on Node's own thread, 40 ms at most. An app of standalone components doesn't pay for it.
+
+**Checked.** many-edits.test.mjs moves a component between two such arrays, in both orders.
+
+**Revisit when** ngp's analyzer reports what it forgets while it answers a question.
+
+## 201. Read the files again before a build of the whole bundle, in Vite's bundled dev mode
+
+*2 January 2027. Adds to [171](#171-support-vites-bundled-dev-mode-through-rolldowns-hook-for-edits).*
+
+**Decision.** In Vite's bundled dev mode, before a build of the whole bundle compiles its first module, the plugin reads every file the analyzer has the text of, and takes each one that differs into the analysis, as it does for an edit that's reported (`analyzeUnreported` in [index.ts](../packages/vite-plugin-ngp/src/index.ts)). A template that nobody has reported yet counts as changed when it was written after the analyzer opened. When the build before it failed, the plugin also drops what it kept of each edit for Rolldown's `hotUpdate`.
+
+**Why.** Rolldown builds the whole bundle again for a page that loads after an edit failed to compile, and for the next edit after such a build failed. For that edit it calls neither `watchChange` nor `hotUpdate`, so the plugin didn't know a file had changed. Vite's watcher said so 15 to 130 ms later on a laptop. By then a module that depends on the file could be compiled already: a component whose pipe had just been renamed back, or whose template had just been repaired, failed once more with the error that was gone, and the bundle stayed failed until the next save. A server that started on a broken template did the same for its repair. And an edit that's kept for a `hotUpdate` that never comes made the plugin ignore a later save that put the same text back.
+
+**Cost.** One read of each loaded file before such a build, which then compiles every module anyway. We haven't timed it on a large app. The first build has nothing loaded, and an edit that compiles doesn't start such a build. A file that's saved while the build runs is still found by the watcher alone.
+
+**Checked.** bundled-dev.test.mjs holds Vite's watcher back by 300 ms, breaks and repairs a template and a file that a component takes its template from, with a page load in between, and saves the error again after an undo. It also starts a server on a broken template and repairs it.
+
+**Revisit when** Rolldown tells plugins which files changed before it builds the bundle again.
+
+## 202. Compile a component before its edit goes in place, in Vite's bundled dev mode
+
+*2 January 2027. Adds to [171](#171-support-vites-bundled-dev-mode-through-rolldowns-hook-for-edits).*
+
+**Decision.** In Vite's bundled dev mode, before the plugin sends the page an edit of a template or of an inline template in place, it compiles the component's file once and looks at what ngp reports (`hasError` in [index.ts](../packages/vite-plugin-ngp/src/index.ts)). With an error it sends nothing and hands the file to Rolldown, which compiles it again and fails with the error, as for any file. A warning is logged, and the edit goes in place.
+
+**Why.** ngp's update module for a component comes without what a compile reports. An element that nothing declares (NG8001), and an unknown property, reference target or pipe (NG8002 to NG8004), are found by the compile alone, so in this mode nobody was told: the bundle keeps the file as it was, and no page asks for it again, not even after a reload. Without the mode Vite drops the file, and the next page compiles it. Failing the file, instead of logging beside the update, puts the error where Vite keeps every other one: in the terminal, in the overlay, and there again for each page that loads until it's repaired.
+
+**Cost.** One more compile of the file for each template edit in the mode. The 33 ms for a template edit on [How it works](../site/content/how-it-works.md) was measured before this, and hasn't been measured again. A file with a warning logs it on each of its template edits.
+
+**Checked.** bundled-dev.test.mjs saves NG8001 to NG8004 into a template, and NG8001 into an inline one: each is printed once, reaches the page, comes again for a page that loads and once for another file's edit, and is gone with the repair. A warning (NG8109) is logged and the template updates in place.
+
+**Revisit when** ngp returns its diagnostics with an update module.
+
+## 203. Ask Rolldown for one more build when an edit gets no `hotUpdate`, in Vite's bundled dev mode
+
+*2 January 2027. Adds to [171](#171-support-vites-bundled-dev-mode-through-rolldowns-hook-for-edits) and [201](#201-read-the-files-again-before-a-build-of-the-whole-bundle-in-vites-bundled-dev-mode).*
+
+**Decision.** In Vite's bundled dev mode, when an edit reaches a module the bundle has loaded and Rolldown has no `hotUpdate` for it, the plugin asks Rolldown's engine for one build of the whole bundle, and tells the page to reload once that's there (`rebuildBundle` in [index.ts](../packages/vite-plugin-ngp/src/index.ts)). There are two such edits:
+
+- **One that's saved during a build of the whole bundle,** the first build included. From the build's first compile until the engine says the build is over, the plugin notes each edit it takes into the analysis. Then it reads every file that was written since the build began, as decision 201 does before a build, for the saves nobody has reported (`followBuild`).
+- **One to a file Rolldown doesn't watch,** whenever it's saved: a file that's no module the bundle has loaded and no template of one. A component that failed when the server started never got to its imports, so the file its template comes from is one of these.
+
+One build answers every edit that's saved until it compiles its first module. An edit that comes during that build is followed by another.
+
+**Why.** Rolldown watches a file from the end of the build that first loads it, and calls no hook during a build. On Rolldown 1.2.14 a save in the `buildEnd` or `renderStart` of the first build got no `hotUpdate`, and one in its `generateBundle` got one. Vite's watcher reported these edits to the plugin, so the analyzer had them, but the bundle kept each module as it was compiled before: a template edit, a class edit, and an error (NG8001) that showed nowhere. Every page load got the older bundle until another file was saved. And a server that started on a broken template, with the template's text in a constant of another file, stayed broken after the repair.
+
+Two other ways were left. Restarting the dev server needs nothing private, but it closes the compilers and every page's connection and opens them all again, and we didn't try what it does to a server that's closing. Adding what a failed compile read to the watched files would repair the second case and not the first.
+
+**Cost.**
+
+- Vite keeps the engine private. The plugin reads `bundledDev.devEngine` and `bundledDev._closed` from the client environment. Rolldown 1.2.14 ends the process when it's asked for a build after it has closed, so the plugin asks only while `_closed` is `false`. In a Vite that has neither, it asks for nothing, and such an edit waits for the next save, as it did.
+- After each build of the whole bundle, one `stat` of every file the analyzer has the text of, and a read of those written since the build began. The build doesn't wait for it. We haven't timed it on a large app.
+- Sometimes a build more than needed, and a second reload. In a build after the first, Rolldown reports a save of a file it watched already once the build is over, and the plugin's build follows as well. After a build that failed, Rolldown builds again for a file it watches, and so does the plugin if the save came during that build. A save in the moment between the end of a build and the plugin's look at it counts as one during the build.
+- With HMR off and a plugin ahead of this one that changes modules, the analyzer never has a module as it is on disk, so each report of a save looks like news. The look after a build passes over a text it found the time before. Without that, one save during a build made nine builds in a row in one of six runs, and five in another.
+- Not covered: a chunk Rolldown compiles when a page first asks for it, such as a lazy route's. A save during that compile hasn't been tried.
+- Not covered either: a Sass partial that's saved during a build of the whole bundle, and a class that's saved in the moment between Vite's read of its file and the plugin's. The bundle has both as they were until the next save. Rolldown misses every file's save then, also in an app without this plugin, and the plugin makes up for it only where its analyzer knows the file.
+
+**Checked.** bundled-dev.test.mjs holds the first build while it saves a template, a class and a constant twice, and the build that follows while it saves another template: all four are in the bundle after three builds, and a fourth doesn't come. It saves an error during the first build and the repair when the build that follows has failed, closes a server while a build is due, and starts two servers on an error that a file they never loaded repairs. An edit of a file that nothing imports, or that only a type comes from, builds nothing.
+
+**Revisit when** Rolldown reports a save that comes during a build, or Vite has a public way to ask for a build.
+
+## 204. Compile a file as it was last saved when a save crosses its request, by the text Vite read
+
+*2 January 2027.*
+
+**Decision.** When a save of a file is reported after Vite read it for a request, and before the request is compiled, the compiler takes the text of the save: one it has already, one that waits behind another edit, or one that's reported while the analyzer works (`asSaved` in [compiler.ts](../packages/vite-plugin-ngp/src/compiler.ts)). It doesn't for a module that another plugin rewrote. To tell, the plugin compares what it's given with the text Vite read, which it takes from `originalCode` of the context Vite's dev server calls `transform` with (`originalOf` in [index.ts](../packages/vite-plugin-ngp/src/index.ts)). That field isn't public.
+
+**Why.** The analyzer describes the newest text by positions in it. With an older text the request failed with `Invalid code point NaN` or `range 64–147 is out of bounds`, or got code that doesn't run. Without the text Vite read, a rewritten module can't be told from an older one: one that a plugin made of the save was taken for older, and the page got it without the other plugin's change.
+
+**Cost.** In a Vite without the field, the compiler goes by what it has seen of a file before, as it did, and the first request for a rewritten module that a save crosses can lose the other plugin's change. The page reloads in either case. A module that was rewritten from the text before the save isn't covered: [Handling an edit](../site/content/how-it-works.md#handling-an-edit) says so.
+
+**Checked.** many-edits.test.mjs reports a save in each of these moments and compares the request with one made after the save. edit-order.test.mjs does it on a dev server with a slow plugin in front, and fails when Vite's field is gone.
+
+**Revisit when** a new Vite is supported: look whether `originalCode` is still there.

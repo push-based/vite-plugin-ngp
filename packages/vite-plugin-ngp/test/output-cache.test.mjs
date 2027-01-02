@@ -5,27 +5,40 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
+import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
 import fsPromises from 'node:fs/promises';
 import {createRequire, SourceMap, syncBuiltinESMExports} from 'node:module';
+import {createServer} from 'vite';
 import {cacheScope, OutputCache, stableJson} from '../dist/output-cache.js';
 import {ngp} from '../dist/index.js';
 import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
 
+const compilesOnThreads = availableParallelism() >= 4;
+
 /** A statement Rolldown keeps, so a cached module that carries it shows in the bundle. */
 const MARKER = '\nglobalThis.__ngpCacheMarker = "from-cache";\n';
 
-test('stableJson drops the analyzer ids and spans', () => {
+test('stableJson drops the analyzer ids and where a span is', () => {
   const value = {
     fileId: 3,
     classes: [{symbolId: 9, className: 'App', span: {start: 1, end: 2}, nameSpan: {start: 1, end: 4}, removalSpans: [], selector: 'app-root'}],
     filePath: '/work/app/src/app.ts',
   };
-  assert.equal(stableJson(value), '{"classes":[{"className":"App","selector":"app-root"}],"filePath":"/work/app/src/app.ts"}');
+  assert.equal(stableJson(value), '{"classes":[{"className":"App","span":0,"nameSpan":0,"removalSpans":"[]","selector":"app-root"}],"filePath":"/work/app/src/app.ts"}');
   // The same analysis from another run, with other ids and the class moved down a line.
   const again = {...value, fileId: 7, classes: [{...value.classes[0], symbolId: 2, span: {start: 20, end: 21}}]};
   assert.equal(stableJson(again), stableJson(value));
+  // Which of an NgModule's imports its injector gets follows from the files it imports.
+  const injector = (...indexes) => stableJson({injectorImports: [], injectorImportRawSpans: indexes.map((index) => ({index, span: {start: 1, end: 4}}))});
+  assert.notEqual(injector(0), injector());
+  assert.notEqual(stableJson({importsSpan: {start: 1, end: 2}}), stableJson({importsSpan: null}));
+  assert.equal(stableJson({importsSpan: undefined}), stableJson({importsSpan: null}));
+  // Only a form control's methods mean something to who uses the class.
+  const methods = (...publicMethods) => stableJson({className: 'App', publicMethods});
+  assert.equal(methods('open', 'writeValue'), methods('writeValue', 'close'));
+  assert.notEqual(methods('open'), methods('writeValue'));
 });
 
 test('a key changes with its scope and with any part', () => {
@@ -84,6 +97,53 @@ test('builds read the cache, and miss when a template, a used input or the code 
   await fs.writeFile(banner, bannerSource.replace("import {Component} from '@angular/core';", "import {Component, Input} from '@angular/core';").replace('export class Banner {}', 'export class Banner {\n  @Input() tone = \'\';\n}'));
   await build(root, {});
   assert.doesNotMatch(await bundle(), /__ngpCacheMarker/, 'App was compiled again');
+});
+
+test('an NgModule is compiled again when a component it imports starts or stops importing one', async () => {
+  const root = await copyFixture('ng-build-app', 'cache-injector');
+  const write = (file, content) => fs.writeFile(path.join(root, 'src', file), content);
+  const solo = (imports) => `import {Component} from '@angular/core';\nimport {Other} from './other.module';\n@Component({selector: 'x-solo', imports: [${imports}], template: 'solo'})\nexport class Solo { other = Other; }\n`;
+  await write('other.module.ts', `import {NgModule} from '@angular/core';\n@NgModule({providers: [{provide: 'token', useValue: 1}]})\nexport class Other {}\n`);
+  await write('m.module.ts', `import {NgModule} from '@angular/core';\nimport {Solo} from './solo';\n@NgModule({imports: [Solo]})\nexport class M {}\n`);
+  await write('solo.ts', solo(''));
+  await fs.appendFile(path.join(root, 'src/main.ts'), `\nimport {M} from './m.module';\nconsole.log(M);\n`);
+  const injector = async (options) => {
+    await build(root, options, {config: {build: {minify: false}}});
+    const code = (await readOutput(path.join(root, 'dist'))).map((file) => file.content).join('\n');
+    return /ɵinj = [^;]*;/.exec(code.slice(code.indexOf('var M = class')))[0].replace(/\s+/g, ' ');
+  };
+  for (const imports of ['', 'Other', '']) {
+    await write('solo.ts', solo(imports));
+    const kept = await injector({});
+    assert.equal(kept, await injector({cache: false}));
+    assert.equal(kept.includes('Solo'), imports !== '');
+  }
+});
+
+test('a module read from the cache is still type-checked, with the block that was cached with it', {skip: compilesOnThreads ? false : 'the block is cached only where a build compiles on threads'}, async () => {
+  const root = await copyFixture('ng-build-app', 'cache-blocks');
+  // It reads members of the App this replaces.
+  await fs.rm(path.join(root, 'src/main.server.ts'));
+  const write = (file, text) => fs.writeFile(path.join(root, 'src', file), text);
+  const card = (type) => `import {Component, Input} from '@angular/core';\n@Component({selector: 'app-card', template: ''})\nexport class Card {\n  @Input() size!: ${type};\n}\n`;
+  await write('app.ts', `import {Component} from '@angular/core';
+import {Card} from './card';
+@Component({selector: 'app-root', imports: [Card], template: '<app-card size="large" />'})
+export class App {}
+`);
+  await write('card.ts', card('string'));
+  const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
+  // The first build doesn't check, so its entries have no block. The second adds them.
+  await build(root, {typeCheck: false});
+  const blocks = async () => (await entries(cacheDir)).map(({value}) => value.block).filter(Boolean);
+  assert.equal((await blocks()).length, 0);
+  await build(root, {});
+  assert.ok((await blocks()).some((block) => block.includes('app-root') || block.includes('App')));
+  // Card's input is another type now. App is the same module with the same block, and wrong.
+  await write('card.ts', card('number'));
+  await assert.rejects(build(root, {}), /Type 'string' is not assignable to type 'number'/);
+  await write('card.ts', card('string'));
+  await build(root, {});
 });
 
 test('a build warns about content that misses its slot by the slots the component has now', async () => {
@@ -201,6 +261,90 @@ test('an edited preprocessor misses, even with the same Angular commit in BUILD.
   await fs.appendFile(processor, '\n// patched\n');
   await build(root, {toolchain: ngpBuild});
   assert.doesNotMatch(await bundle(), /__ngpCacheMarker/, 'App was compiled again');
+});
+
+/** Runs `use` with a dev server of its own for `root`, and what that serves for a file. */
+async function withServer(root, use, {watch} = {}) {
+  const server = await createServer({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', plugins: [ngp({toolchain, typeCheck: false})], server: {middlewareMode: true, ws: false, watch}});
+  try {
+    return await use(async (url) => (await server.environments.client.transformRequest(url)).code.replace(/\?v=\w+/g, ''));
+  } finally {
+    await server.close();
+  }
+}
+
+/** The cache's entries, none when nothing has written one. */
+const written = (dir) => entries(dir).catch(() => []);
+
+async function until(what, check) {
+  const deadline = Date.now() + 15_000;
+  while (!(await check())) {
+    assert.ok(Date.now() < deadline, what);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+test('a dev server reads what the last one compiled, and keeps nothing of a file while you edit it', async () => {
+  const root = await copyFixture('ng-build-app', 'cache-dev');
+  const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
+  const app = path.join(root, 'src/app.ts');
+  const entriesWith = async (text) => (await written(cacheDir)).filter((entry) => entry.value.result?.code.includes(text)).length;
+  // Long before the second server starts: a file its watcher reports as new counts as edited.
+  await fs.writeFile(path.join(root, 'src/other.ts'), `import {Component} from '@angular/core';\n@Component({selector: 'app-other', template: ''})\nexport class Other {}\n`);
+  const kept = async (count) => until(`${count} entries for App`, async () => (await entriesWith('app-root')) === count);
+
+  const first = await withServer(root, async (served) => {
+    const code = await served('/src/app.ts');
+    assert.equal(await entriesWith('app-root'), 0, 'nothing is written while someone may be waiting');
+    await kept(1);
+    return code;
+  });
+  const [app0] = (await written(cacheDir)).filter((entry) => entry.value.result?.code.includes('app-root'));
+  assert.match(app0.value.block, /_tcb/, 'the next server checks the module without making this again');
+  await markEntry(cacheDir, 'app-root');
+  await withServer(root, async (served) => {
+    const code = await served('/src/app.ts');
+    assert.match(code, /__ngpCacheMarker/);
+    assert.ok(code.length > first.length);
+    // Two saves. Each is served, and neither leaves an entry.
+    const original = await fs.readFile(app, 'utf8');
+    for (const name of ['one', 'two']) {
+      await fs.writeFile(app, original.replace("status = 'loading'", `status = 'saved ${name}'`));
+      await until(`the server still serves the file without '${name}'`, async () => (await served('/src/app.ts')).includes(`saved ${name}`));
+    }
+    // What's compiled after them is kept, so by then they would have been.
+    await served('/src/other.ts');
+    await until('an entry for Other', async () => (await entriesWith('app-other')) === 1);
+    assert.equal(await entriesWith('app-root'), 1);
+  });
+  // The next start finds the file as it was left, and keeps that.
+  await withServer(root, async (served) => {
+    assert.match(await served('/src/app.ts'), /saved two/);
+    await kept(2);
+  });
+});
+
+test('a dev server keeps no output made from a template that has changed since', async () => {
+  const root = await copyFixture('ng-build-app', 'cache-dev-changed');
+  const cacheDir = path.join(root, '.vite/vite-plugin-ngp/cache');
+  const file = (name) => path.join(root, 'src', name);
+  const kept = async (text) => (await written(cacheDir)).some((entry) => entry.value.result?.code.includes(text));
+  const component = (name, more) => `import {Component} from '@angular/core';\n@Component({selector: 'app-${name}', ${more}})\nexport class ${name[0].toUpperCase()}${name.slice(1)} {}\n`;
+  await fs.writeFile(file('changed.ts'), component('changed', "templateUrl: './changed.html'"));
+  await fs.writeFile(file('changed.html'), '<p>before</p>');
+  await fs.writeFile(file('same.ts'), component('same', "templateUrl: './same.html'"));
+  await fs.writeFile(file('same.html'), '<p>same</p>');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+
+  await withServer(root, async (served) => {
+    assert.match(await served('/src/changed.ts'), /before/);
+    // Nobody tells the server, as when it stores the entry before its watcher has seen the edit.
+    await fs.writeFile(file('changed.html'), '<p>after</p>');
+    await served('/src/same.ts');
+    await until('an entry for Same', () => kept('app-same'));
+    assert.equal(await kept('app-changed'), false);
+  }, {watch: null});
+  await withServer(root, async (served) => assert.match(await served('/src/changed.ts'), /after/));
 });
 
 test('cache: false writes nothing', async () => {
