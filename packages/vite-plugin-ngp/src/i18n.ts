@@ -128,6 +128,8 @@ export function i18nPlugin(
   /** And none that the last build had as well. By environment. */
   const keptScans = new Map<string, LastUsedEntries>();
   const reported = new Set<string>();
+  /** The environments that the build under way has started. They share what's above. */
+  const started = new Set<string>();
   /** Angular's data for each locale, in a build. */
   const localeData = new Map<string, string>();
 
@@ -163,6 +165,16 @@ export function i18nPlugin(
       scans.set(code, scanned);
     }
     return scanned;
+  }
+
+  /** A script can build again with the same plugin, and the files can be others by then. */
+  function startOver(): void {
+    translations.clear();
+    localeData.clear();
+    parsedAhead.clear();
+    hashed = null;
+    reported.clear();
+    started.clear();
   }
 
   const api: I18nApi = {sourceLocale: source.code, folders: () => locales.map((l) => l.subPath), base: () => deployBase};
@@ -205,19 +217,20 @@ export function i18nPlugin(
 
     configResolved(resolved) {
       config = resolved;
+      startOver();
     },
 
     // A server build starts here a second time, with the files already on their way.
     buildStart() {
       const files = locales.flatMap((locale) => locale.files);
-      if (command === 'build' && !extracting() && this.meta.watchMode) {
-        // Again after every edit, which can be one of theirs: nothing imports them.
-        translations.clear();
-        parsedAhead.clear();
-        hashed = null;
-        reported.clear();
-        for (const file of files) {
-          this.addWatchFile(file);
+      if (command === 'build' && !extracting()) {
+        if (this.meta.watchMode || started.has(this.environment.name)) {
+          startOver();
+        }
+        started.add(this.environment.name);
+        if (this.meta.watchMode) {
+          // An edit of one builds again: nothing imports them.
+          files.forEach((file) => this.addWatchFile(file));
         }
       }
       if (command !== 'build' || extracting() || parsedAhead.size > 0 || sizeOf(files) < WORTH_A_THREAD) {
@@ -562,9 +575,15 @@ function parseOnThread(files: string[], cache: OutputCache | null): Map<string, 
     parsed.set(file, result);
   }
   const fail = (error: Error) => waiting.splice(0).forEach(({reject}) => reject(error));
-  const worker = new Worker(new URL('./translation-worker.js', import.meta.url), {
-    workerData: {files, cache: cache && {dir: cache.dir, scope: cache.scope}} satisfies TranslationWorkerData,
-  });
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./translation-worker.js', import.meta.url), {
+      workerData: {files, cache: cache && {dir: cache.dir, scope: cache.scope}} satisfies TranslationWorkerData,
+    });
+  } catch {
+    // Node may not start any, as under `--permission`. They're read once they're asked for.
+    return new Map();
+  }
   worker.on('message', (result: TranslationFile | {error: Error}) => {
     const next = waiting.shift()!;
     if ('error' in result) {

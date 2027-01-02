@@ -279,6 +279,40 @@ test('a translation that is saved while the build runs is in the chunk its name 
   await fs.rm(root, {recursive: true});
 });
 
+test('a build with a plugin that has built before reads the translations again', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-i18n-')));
+  await fs.writeFile(path.join(root, 'index.html'), '<html><head></head><body><script type="module" src="/main.ts"></script></body></html>');
+  await fs.writeFile(path.join(root, 'main.ts'), 'console.log($localize`:@@hi:Hello`);');
+  const common = path.join(root, 'node_modules/@angular/common');
+  await fs.mkdir(common, {recursive: true});
+  await fs.writeFile(path.join(common, 'package.json'), JSON.stringify({name: '@angular/common', exports: {'./locales/global/de': './de.js'}}));
+  const file = path.join(root, 'de.json');
+  const translation = (text, unused) => fs.writeFile(file, JSON.stringify({locale: 'de', translations: {hi: text, unused}}));
+  const config = () => ({root, configFile: false, logLevel: 'silent', build: {write: false}, plugins: [i18nPlugin({locales: {de: 'de.json'}}, () => [path.join(root, 'main.ts')])]});
+  const files = ({output}) => new Map(output.filter(({fileName}) => fileName.endsWith('.js')).map((file) => [file.fileName, String(file.source ?? file.code)]));
+  // Also of a size that's parsed on a thread.
+  for (const unused of ['', 'x'.repeat(1_100_000)]) {
+    await translation('Alt', unused);
+    await fs.writeFile(path.join(common, 'de.js'), 'globalThis.dates = "old";');
+    const shared = config();
+    assert.match([...files(await build(shared)).values()].join(), /Alt/);
+    await translation('Neu', unused);
+    await fs.writeFile(path.join(common, 'de.js'), 'globalThis.dates = "new";');
+    const fresh = files(await build(config()));
+    assert.match([...fresh.values()].join(), /dates = "new"/);
+    assert.match([...fresh.values()].join(), /Neu/);
+    assert.deepEqual(files(await build(shared)), fresh);
+    // And with a builder that builds twice.
+    const builder = await createBuilder(shared);
+    await builder.build(builder.environments.client);
+    await translation('Andere', unused);
+    assert.match([...files(await builder.build(builder.environments.client)).values()].join(), /Andere/);
+    await fs.rm(file);
+    await assert.rejects(build(shared), /de\.json/);
+  }
+  await fs.rm(root, {recursive: true});
+});
+
 test('a chunk has another name when a locale takes its files in another order, or another locale has them', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-i18n-'));
   await fs.writeFile(path.join(root, 'index.html'), '<html><head></head><body><script type="module" src="/main.ts"></script></body></html>');
