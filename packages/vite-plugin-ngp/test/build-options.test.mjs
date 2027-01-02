@@ -72,6 +72,43 @@ test('fileReplacements: an edit to the replacement recompiles what uses it, in d
   }
 });
 
+// Each with what `a`, `b`, `both` and `other` say after an edit to `both`.
+for (const [what, more, after] of [
+  ['replaces two files', [], ['after', 'after', 'after', 'other']],
+  ['no longer replaces one of two', [['a', 'other']], ['other', 'after', 'after', 'other']],
+  ['replaces two and is replaced itself', [['both', 'other']], ['after', 'after', 'other', 'other']],
+]) {
+  test(`fileReplacements: an edit to a file that ${what} recompiles what uses any, in dev`, async (t) => {
+    const root = await copyFixture('ng-build-app', `replacements-shared-${after.join('-')}`);
+    const write = (name, text) => fs.writeFile(path.join(root, `src/${name}.ts`), text);
+    const names = ['a', 'b', 'both', 'other'];
+    for (const name of names) {
+      await write(name, `export const TEXT = '${name === 'both' ? 'before' : name}';\n`);
+      await write(`shows-${name}`, `import {Component} from '@angular/core';\nimport {TEXT} from './${name}';\n@Component({selector: 'app-${name}', template: TEXT})\nexport class Shows {}\n`);
+    }
+    await write('main', names.map((name) => `import './shows-${name}';\n`).join(''));
+    const fileReplacements = [['a', 'both'], ['b', 'both'], ...more].map(([name, other]) => ({replace: `src/${name}.ts`, with: `src/${other}.ts`}));
+    const server = await createServer({
+      root,
+      cacheDir: path.join(root, '.vite'),
+      configFile: false,
+      logLevel: 'silent',
+      server: {middlewareMode: true, ws: false},
+      plugins: ngp({toolchain, typeCheck: false, fileReplacements}),
+    });
+    t.after(() => server.close());
+    const text = async (name) => /ɵɵtext\(0, *["'](\w+)/.exec((await server.environments.client.transformRequest(`/src/shows-${name}.ts`)).code)?.[1];
+    const all = async () => [await text('a'), await text('b'), await text('both'), await text('other')];
+    assert.deepEqual(await all(), after.map((said) => (said === 'after' ? 'before' : said)));
+    await write('both', `export const TEXT = 'after';\n`);
+    server.watcher.emit('change', path.join(root, 'src/both.ts'));
+    for (let i = 0; i < 40 && (await all()).includes('before'); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.deepEqual(await all(), after);
+  });
+}
+
 test('fileReplacements: a missing replacement fails like the CLI does', async () => {
   const root = await copyFixture('ng-build-app', 'replacements-missing');
   await assert.rejects(
