@@ -58,6 +58,21 @@ test('a server that cannot start lets go of the analysis', async (t) => {
   assert.throws(() => openSharedAnalyzer(engine, before.id + 1), /the analyzer is closed/);
 });
 
+test('a server that may not start a thread does without', async (t) => {
+  // As `new Worker` does under `node --permission`.
+  const startThread = t.mock.method(StartThreads.prototype, 'open', () => {
+    throw new Error('Access to this API has been restricted');
+  });
+  const compiler = await open({cache: undefined, activity: new ServerActivity(1000), startThreads: new StartThreads(2)});
+  try {
+    const page = await new Page(compiler).load();
+    assert.ok(startThread.mock.callCount() > 0);
+    await page.isFresh();
+  } finally {
+    compiler.close();
+  }
+});
+
 test('without a cache as well', async () => {
   const {compiler, startThreads} = await openCold({cache: undefined});
   try {

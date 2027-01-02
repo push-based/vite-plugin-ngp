@@ -45,7 +45,7 @@ export class CompilePool implements ProgramCompiler {
     private readonly analyzer: SharedAnalyzer,
     private readonly data: WorkerData,
     private readonly options: CompilerOptions,
-    private readonly size: number,
+    private size: number,
     private readonly ngOptions: Promise<TsconfigContents['options']>,
   ) {}
 
@@ -56,16 +56,16 @@ export class CompilePool implements ProgramCompiler {
       for (const [file, replacement] of options.fileReplacements ?? []) {
         await analyzer.updateFileContent([{filePath: file, content: await fs.readFile(replacement, 'utf8')}]);
       }
+      const data: WorkerData = {analyzer: analyzer.id, options: rest, cache, styles: Boolean(preprocessInlineStyle)};
+      const pool = new CompilePool(analyzer, data, options, size, config!.options());
+      pool.ngOptions.catch((error) => pool.fail(error));
+      pool.start();
+      return pool;
     } catch (error) {
       // The engine keeps it, and the program with it, until it's closed.
       await analyzer.close();
       throw error;
     }
-    const data: WorkerData = {analyzer: analyzer.id, options: rest, cache, styles: Boolean(preprocessInlineStyle)};
-    const pool = new CompilePool(analyzer, data, options, size, config!.options());
-    pool.ngOptions.catch((error) => pool.fail(error));
-    pool.start();
-    return pool;
   }
 
   async *analyzeProgram(): AsyncIterable<ProgramFile[]> {
@@ -103,7 +103,12 @@ export class CompilePool implements ProgramCompiler {
       this.queue.push({message: message(id)});
       this.send();
       if (this.threads.length < this.size && this.queue.length > this.threads.length * MODULES_PER_THREAD) {
-        this.start();
+        try {
+          this.start();
+        } catch {
+          // The ones there are do it all.
+          this.size = this.threads.length;
+        }
       }
     });
   }
