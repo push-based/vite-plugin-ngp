@@ -43,7 +43,11 @@ const {values: args} = parseArgs({
 if (!Number(args.builds)) {
   // This commit times the type check after an edit, and nothing else.
   const {timeChecks} = await import('./check.mjs');
-  await timeChecks({root: path.resolve(args.next), offset: Number(args.offset), out: args.out});
+  const {timeRebuilds} = await import('./rebuilds.mjs');
+  const [root, offset] = [path.resolve(args.next), Number(args.offset)];
+  let rebuilds = {};
+  await timeRebuilds({root, offset, save: (now) => fs.writeFileSync(args.out, JSON.stringify({rebuilds: (rebuilds = now)}, null, 2))});
+  await timeChecks({root, offset, out: args.out, more: {rebuilds}});
   process.exit();
 }
 if (args.today) prepareAnalog(path.resolve(args.today), path.resolve(args.next));

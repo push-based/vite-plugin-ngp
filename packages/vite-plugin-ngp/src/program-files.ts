@@ -48,9 +48,8 @@ interface Engine extends DeclarationsEngine {
   ProgramScan?: new (program: ProgramFiles, isVerbatim: boolean, paths: string[]) => {imports(file: string): ScannedImport[] | null};
   /** 16 bytes for each file's content, zeros for one that isn't there. Null when one has changed since. */
   hashFiles?(files: string[], unlessSince: number | null): Promise<Buffer | null>;
-  /** See type-check-edits.ts. */
-  declaresForOthers?(files: string[]): Promise<string[]>;
-  /** What changed since `since` counts as changed from then on. In milliseconds since 1970. */
+  /** What changed since `since` counts as new, in `readFiles`, and in `seeFiles` as changed from then on. In milliseconds since 1970. */
+  readFiles?(files: string[], since: number | null): Promise<ReadFiles>;
   seeFiles?(files: string[], since: number): Promise<SeenFiles>;
   /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
@@ -85,19 +84,33 @@ function lookUp(first: Map<string, string>, then: Map<string, string>): Hashes {
   return {get, has: (file) => get(file) !== undefined};
 }
 
-/** Files and folders as they were at one time. */
+/** What files have to say to the type check: see type-check-edits.ts. */
+export interface ReadFiles {
+  /** As `hashFiles` has them. */
+  hashes: Buffer;
+  /**
+   * 16 bytes for each: with the same ones, every type that others can get from a file is the same.
+   * Zeros when that can't be told.
+   */
+  shapes: Buffer;
+  /** Those that declare something for files that don't import them, in a way that a build info doesn't tell. */
+  forOthers: string[];
+  hasNew: boolean;
+}
+
+/** Files as they were at one time. */
 export interface SeenFiles {
   /** Those that aren't as they were. */
   changed(): Promise<string[]>;
 }
 
-/** What the engine tells `EditChecks` of the files on the disk. */
-export type FileReader = Required<Pick<Engine, 'declaresForOthers' | 'seeFiles'>>;
+/** What the engine tells the type check of the files on the disk. */
+export type FileReader = Required<Pick<Engine, 'hashFiles' | 'readFiles' | 'seeFiles'>>;
 
 /** Null for an engine that an older toolchain built. */
 export function fileReader(nativeBinding: string): FileReader | null {
-  const {declaresForOthers, seeFiles} = createRequire(import.meta.url)(nativeBinding) as Engine;
-  return declaresForOthers && seeFiles ? {declaresForOthers, seeFiles} : null;
+  const {hashFiles, readFiles, seeFiles} = createRequire(import.meta.url)(nativeBinding) as Engine;
+  return hashFiles && readFiles && seeFiles ? {hashFiles, readFiles, seeFiles} : null;
 }
 
 /** The program that `readProgram` started to read. */

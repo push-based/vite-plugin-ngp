@@ -29,6 +29,8 @@ export interface ProgramCheck {
   blockPath(file: string): string;
   /** None for a build that doesn't report types. It keeps the blocks for the next one all the same. */
   run?(blocks: string[]): Promise<TypeCheckResult>;
+  /** Resolves once the next build has what it needs of this check. */
+  saved?(): Promise<void> | undefined;
   abort(): void;
 }
 
@@ -422,6 +424,6 @@ export class BuildCompiler {
   async close(): Promise<void> {
     this.program.release();
     (await this.own?.catch(() => null))?.close();
-    await Promise.all([this.edits.close(), this.program.keeping]);
+    await Promise.all([this.edits.close(), this.program.keeping, this.program.options.check?.saved?.()]);
   }
 }

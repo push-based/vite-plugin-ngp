@@ -1,16 +1,21 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {diskNow} from './disk-clock.js';
-import type {FileReader, SeenFiles} from './program-files.js';
+import {NO_HASH, nthHash, type FileReader, type SeenFiles} from './program-files.js';
 import type {TsconfigContents} from './tsconfig.js';
 import {vitePath} from './windows-paths.js';
 import {diagnosticsOf, fileKey, type Checked, type CheckedDiagnostic, type TypeChecker, type TypeCheckResult} from './type-check.js';
 
 /** More edited files than this, such as after a checkout, are checked with the whole app. */
-const MOST_EDITED = 32;
+export const MOST_EDITED = 32;
 
 /** A module, its types or a file that the checker found nowhere. */
 const NOT_FOUND = new Set(['TS2307', 'TS2732', 'TS2792', 'TS6053', 'TS7016']);
+
+/** Whether an error can go without a change to any file that was there. */
+export function isSomethingMissing(found: CheckedDiagnostic[][]): boolean {
+  return found.flat().some(({code}) => NOT_FOUND.has(code));
+}
 
 export interface EditChecksOptions {
   checker: TypeChecker;
@@ -26,18 +31,10 @@ interface Whole {
   found: Checked['found'];
   info: CheckedFiles;
   tsconfig: TsconfigContents;
-  /** Files that others can depend on without importing them. */
-  forOthers: string[];
-  /** What the checker read, and where packages are installed, as it was then. */
+  /** What the checker read, as it was then. */
   seen: SeenFiles;
   /** Whether something wasn't there that can have come since. */
   isMissing: boolean;
-}
-
-/** The files that the engine found to declare something for others, and those it looked through. */
-interface Searched {
-  info: CheckedFiles;
-  declaring: string[];
 }
 
 /**
@@ -46,9 +43,11 @@ interface Searched {
  * the edited files alone, with the files they import and those that declare something global.
  *
  * What it says of an edited file is then right, but an edit can also break a file that imports that
- * one. TypeScript tells by the declarations it would emit for the file, whose hash the checker leaves
- * in its build info. While those are what they were when the whole app was checked, what it said of
- * every other file still holds. Otherwise the whole app is checked again.
+ * one. TypeScript tells by the declarations it would emit for the file, and leaves their hash in its
+ * build info, but only from the second time on that it checks another text of the file. So the engine
+ * says it too, by what's written in the file (outline.rs). While one of the two is what it was when
+ * the whole app was checked, what the checker said of every other file still holds. Otherwise the
+ * whole app is checked again.
  */
 export class EditChecks {
   private whole: Whole | null = null;
@@ -56,7 +55,8 @@ export class EditChecks {
   private readonly edited = new Map<string, {file: string; at: number}>();
   /** What the last `checkEdits` found, and where it looked. */
   private latest: {files: Set<string>; found: Checked['found']} = {files: new Set(), found: new Map()};
-  private searched: Searched | null = null;
+  /** The last one that the engine has looked through. */
+  private searched: CheckedFiles | null = null;
   /** Counts edits and checks, to tell which was first. */
   private clock = 0;
   /** Before the last file was added or deleted. */
@@ -82,15 +82,18 @@ export class EditChecks {
     const at = ++this.clock;
     const {checker, reader} = this.options;
     const buildInfo = checker.buildInfo('tsconfig');
-    this.searched ??= readSearched(buildInfo);
+    this.searched ??= CheckedFiles.readSearched(buildInfo);
     const since = diskNow(path.dirname(buildInfo));
+    const own = `${vitePath(path.dirname(buildInfo))}/`;
     const tsconfig = await this.options.tsconfig();
     const checked = await checker.checkAll(await this.options.blocks());
     const info = checked.isComplete ? CheckedFiles.read(buildInfo) : null;
     let whole: Whole | null = null;
     if (reader && info) {
-      const [forOthers, seen] = await Promise.all([this.forOthers(info, reader), reader.seeFiles(info.onDisk(path.dirname(buildInfo)), since)]);
-      whole = {found: checked.found, info, tsconfig, forOthers, seen, isMissing: [...checked.found.values()].flat().some(({code}) => NOT_FOUND.has(code))};
+      const [seen] = await Promise.all([reader.seeFiles(info.onDisk().filter((file) => !file.startsWith(own)), since), info.search(reader, this.searched, since)]);
+      this.searched = info;
+      info.writeSearched(buildInfo);
+      whole = {found: checked.found, info, tsconfig, seen, isMissing: isSomethingMissing([...checked.found.values()])};
     }
     this.whole = at > this.outdated ? whole : null;
     for (const [key, edit] of this.edited) {
@@ -135,7 +138,7 @@ export class EditChecks {
     if (!whole.info.areFew(files)) {
       return null;
     }
-    const [checked, changedSince] = await Promise.all([checker.checkEdited([...files, ...whole.forOthers]), whole.seen.changed()]);
+    const [checked, changedSince, {shapes}] = await Promise.all([checker.checkEdited([...files, ...whole.info.forOthers]), whole.seen.changed(), this.options.reader!.readFiles(sources, null)]);
     // Another check of the whole app can have ended meanwhile.
     const now = this.whole;
     if (!checked.isComplete || !now) {
@@ -145,7 +148,7 @@ export class EditChecks {
     const info = CheckedFiles.read(checker.buildInfo('edited'));
     // No edit was reported for the others: a package that was installed again, or the output of a library.
     const isUnseen = changedSince.some((file) => !this.edited.has(fileKey(file)));
-    const isSame = info !== null && now.forOthers.join() === whole.forOthers.join() && now.info.agreesWith(info, sources, own);
+    const isSame = info !== null && now.info.forOthers.join() === whole.info.forOthers.join() && now.info.agreesWith(info, new Map(sources.map((file, i) => [file, nthHash(shapes, i)])), own);
     return {
       result: {diagnostics: this.merge(now.found), durationMs: performance.now() - started},
       isWhole: isSame && !isUnseen && !now.isMissing,
@@ -159,37 +162,6 @@ export class EditChecks {
     const of = (from: Checked['found'], isEdited: boolean) => [...from].filter(([key]) => edited.has(key) === isEdited).map(([, each]) => each);
     return diagnosticsOf([...of(found, false), ...of(this.latest.found, true)]);
   }
-
-  /** Files that others can depend on without importing them. Only those with another text than last time are read. */
-  private async forOthers(info: CheckedFiles, reader: FileReader): Promise<string[]> {
-    const changed = info.changedSince(this.searched?.info ?? null);
-    const isOld = (file: string) => info.has(file) && !changed.includes(file);
-    this.searched = {info, declaring: [...(this.searched?.declaring ?? []).filter(isOld), ...(changed.length > 0 ? await reader.declaresForOthers(changed) : [])]};
-    writeSearched(this.options.checker.buildInfo('tsconfig'), this.searched.declaring);
-    return [...new Set([...info.globals(), ...this.searched.declaring].map(realCase))].sort();
-  }
-}
-
-/**
- * What the last dev server found, if the build info is still the one it was found with. To look through
- * 25,000 files takes the processor a second.
- */
-function readSearched(buildInfo: string): Searched | null {
-  try {
-    const kept = JSON.parse(fs.readFileSync(`${buildInfo}.searched`, 'utf8')) as {of: string; declaring: string[]};
-    const info = kept.of === identityOf(buildInfo) ? CheckedFiles.read(buildInfo) : null;
-    return info && {info, declaring: kept.declaring};
-  } catch {
-    return null;
-  }
-}
-
-function writeSearched(buildInfo: string, declaring: string[]): void {
-  try {
-    fs.writeFileSync(`${buildInfo}.searched`, JSON.stringify({of: identityOf(buildInfo), declaring}));
-  } catch {
-    // The next dev server looks through the files again.
-  }
 }
 
 function identityOf(buildInfo: string): string {
@@ -198,7 +170,7 @@ function identityOf(buildInfo: string): string {
 }
 
 /** How the disk spells a file's name, where it ignores case and a build info doesn't keep it: the checker reports two spellings of one. */
-function realCase(file: string): string {
+export function realCase(file: string): string {
   if (process.platform === 'linux') {
     return file;
   }
@@ -215,7 +187,15 @@ interface BuildInfo {
   fileIdsList?: number[][];
   /** The list of the files that each one imports. */
   referencedMap?: [file: number, list: number][];
+  /** Those it read, and those it looked for and didn't find. */
+  packageJsons?: string[];
+  missingPackageJsons?: string[];
+  /** The files that the tsconfig names, alone or from one to another. */
+  root?: (number | [first: number, last: number])[];
 }
+
+/** Of a shape in `CheckedFiles.shapes`, in bytes. */
+const SHAPE = 16;
 
 /** What the checker knows of the files it checked. In typed arrays: an app has tens of thousands of files. */
 export class CheckedFiles {
@@ -226,17 +206,25 @@ export class CheckedFiles {
   /** The hash of its declarations, where that isn't the one of its text. Null when the checker can't tell. */
   private readonly signatures = new Map<number, string | null>();
   private readonly global: string[];
+  private readonly packages: string[];
   /** Which list has each one's imports, where each list starts, and the places in all of them. */
   private readonly listOf: Uint32Array;
   private readonly starts: Uint32Array;
   private readonly listed: Uint32Array;
+  private readonly roots: number[];
+  /** What the engine found of each source, by its place: see `ReadFiles`. */
+  private shapes: Buffer;
+  private declaring: string[] = [];
+  /** Files that others can depend on without importing them. Known after `search`. */
+  forOthers: string[] = [];
 
   private constructor(
-    {fileNames, fileInfos, fileIdsList = [], referencedMap = []}: BuildInfo,
+    {fileNames, fileInfos, fileIdsList = [], referencedMap = [], packageJsons = [], missingPackageJsons = [], root = []}: BuildInfo,
     private readonly folder: string,
   ) {
     const names = fileNames.slice(0, fileInfos.length);
     this.places = new Map(names.map((name, i) => [name, i]));
+    this.packages = [...packageJsons, ...missingPackageJsons];
     this.versions = fileInfos.map((info) => (typeof info === 'string' ? info : info.version));
     this.global = names.filter((name, i) => isPath(name) && typeof fileInfos[i] === 'object' && fileInfos[i].affectsGlobalScope);
     for (const [i, info] of fileInfos.entries()) {
@@ -252,6 +240,8 @@ export class CheckedFiles {
     lists.forEach((list, i) => list.forEach((id, j) => (this.listed[this.starts[i]! + j] = id - 1)));
     this.listOf = new Uint32Array(fileNames.length);
     referencedMap.forEach(([id, list]) => (this.listOf[id - 1] = list));
+    this.roots = root.flatMap((id) => (typeof id === 'number' ? [id - 1] : Array.from({length: id[1] - id[0] + 1}, (_, i) => id[0] - 1 + i)));
+    this.shapes = Buffer.alloc(names.length * SHAPE);
   }
 
   /** Null when it isn't there, or isn't what TypeScript writes today. */
@@ -262,6 +252,55 @@ export class CheckedFiles {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * What the last dev server left, if the build info is still the one it was of. To look through
+   * 25,000 files takes the processor seconds.
+   */
+  static readSearched(buildInfo: string): CheckedFiles | null {
+    try {
+      const kept = JSON.parse(fs.readFileSync(`${buildInfo}.searched`, 'utf8')) as {of: string; declaring: string[]; shapes: string};
+      const info = kept.of === identityOf(buildInfo) ? CheckedFiles.read(buildInfo) : null;
+      return info && Object.assign(info, {declaring: kept.declaring, shapes: Buffer.from(kept.shapes, 'base64')});
+    } catch {
+      return null;
+    }
+  }
+
+  writeSearched(buildInfo: string): void {
+    try {
+      fs.writeFileSync(`${buildInfo}.searched`, JSON.stringify({of: identityOf(buildInfo), declaring: this.declaring, shapes: this.shapes.toString('base64')}));
+    } catch {
+      // The next dev server looks through the files again.
+    }
+  }
+
+  /** `shapes` has one of each file. */
+  takeShapes(files: string[], shapes: Buffer): void {
+    for (const [i, file] of files.entries()) {
+      const place = this.places.get(this.nameOf(file));
+      if (place !== undefined) {
+        shapes.copy(this.shapes, place * SHAPE, i * SHAPE, (i + 1) * SHAPE);
+      }
+    }
+  }
+
+  /** Has the engine look through the files whose text `before` didn't have. */
+  async search(reader: FileReader, before: CheckedFiles | null, since: number): Promise<void> {
+    const changed = this.changedSince(before);
+    const {shapes, forOthers} = await reader.readFiles(changed, since);
+    const isNew = new Set(changed.map((file) => this.nameOf(file)));
+    for (const [name, place] of before?.places ?? []) {
+      const now = this.places.get(name);
+      if (now !== undefined && !isNew.has(name)) {
+        before!.shapes.copy(this.shapes, now * SHAPE, place * SHAPE, (place + 1) * SHAPE);
+      }
+    }
+    this.takeShapes(changed, shapes);
+    const isOld = (file: string) => this.has(file) && !isNew.has(this.nameOf(file));
+    this.declaring = [...(before?.declaring ?? []).filter(isOld), ...forOthers];
+    this.forOthers = [...new Set([...this.globals(), ...this.declaring].map(realCase))].sort();
   }
 
   has(file: string): boolean {
@@ -277,30 +316,9 @@ export class CheckedFiles {
     return [...this.places].filter(isChanged).map(([name]) => this.pathOf(name));
   }
 
-  /** The files, and the folders where a package can be installed for them, without what's in `own`. */
-  onDisk(own: string): string[] {
-    const installed = new Set<string>();
-    // From where the checker looks for `@types`.
-    for (let folder = own, last = ''; folder !== last; last = folder, folder = path.dirname(folder)) {
-      installed.add(path.join(folder, 'node_modules')).add(path.join(folder, 'node_modules/@types'));
-    }
-    const files: string[] = [];
-    const isOwn = `${vitePath(own)}/`;
-    for (const name of this.places.keys()) {
-      const file = isPath(name) ? this.pathOf(name) : isOwn;
-      if (!file.startsWith(isOwn)) {
-        files.push(file);
-        // Every one a file is in: a package can have packages of its own.
-        for (const {0: folder, index} of file.matchAll(/\/node_modules(?=\/(@[^/]+)?)/g)) {
-          const end = index + folder.length;
-          installed.add(file.slice(0, end));
-          if (file[end + 1] === '@') {
-            installed.add(file.slice(0, file.indexOf('/', end + 1)));
-          }
-        }
-      }
-    }
-    return [...files, ...installed];
+  /** The files, and each package.json that the checker read or looked for. */
+  onDisk(): string[] {
+    return [...this.places.keys()].filter(isPath).concat(this.packages).map((name) => this.pathOf(name));
   }
 
   /** Those that declare something global, without TypeScript's own. */
@@ -324,24 +342,43 @@ export class CheckedFiles {
 
   /**
    * Whether what was wrong in other files still is, and nothing else: `edited`, checked later, show
-   * those the same and import the same, and every other file there is as it was. `own` are files that
-   * no other imports.
+   * those the same, every file that was there still is, and the others are as they were. `edited` has
+   * the shape of each now. `own` are files that no other imports.
    */
-  agreesWith(later: CheckedFiles, edited: string[], own: string[]): boolean {
-    const sources = new Set(edited.map((file) => this.nameOf(file)));
+  agreesWith(later: CheckedFiles, edited: Map<string, string>, own: string[]): boolean {
+    const shapes = new Map([...edited].map(([file, shape]) => [this.nameOf(file), shape]));
     const blocks = new Set(own.map((file) => this.nameOf(file)));
+    const imports = new Map<number, number[]>();
     const isSame = ([name, now]: [string, number]) => {
       const then = this.places.get(name);
       if (then === undefined || blocks.has(name)) {
         return blocks.has(name);
       }
-      if (!sources.has(name)) {
+      const shape = shapes.get(name);
+      if (shape === undefined) {
         return this.versions[then] === later.versions[now];
       }
       const signature = this.signatureOf(then);
-      return signature !== null && signature === later.signatureOf(now) && this.importedNames(then) === later.importedNames(now);
+      const isShape = shape !== NO_HASH && shape === nthHash(this.shapes, then);
+      imports.set(then, later.importedNames(now).map((imported) => this.places.get(imported)!));
+      return isShape || (signature !== null && signature === later.signatureOf(now));
     };
-    return [...sources].every((name) => later.places.has(name)) && [...later.places].every(isSame);
+    return [...shapes.keys()].every((name) => later.places.has(name)) && [...later.places].every(isSame) && this.reachesAll(imports);
+  }
+
+  /** Whether the program still has each file that one of these imported, with what they import now. */
+  private reachesAll(imports: Map<number, number[]>): boolean {
+    const lost = new Set([...imports].flatMap(([place, now]) => [...this.importsOf(place)].filter((imported) => !now.includes(imported))));
+    if (lost.size === 0) {
+      return true;
+    }
+    const reached = new Set(this.roots);
+    for (const place of reached) {
+      for (const imported of imports.get(place) ?? this.importsOf(place)) {
+        reached.add(imported);
+      }
+    }
+    return [...lost].every((place) => reached.has(place));
   }
 
   private signatureOf(place: number): string | null {
@@ -354,9 +391,9 @@ export class CheckedFiles {
     return this.listed.subarray(this.starts[list], this.starts[list + 1]);
   }
 
-  private importedNames(place: number): string {
+  private importedNames(place: number): string[] {
     const imports = new Set(this.importsOf(place));
-    return [...this.places].filter(([, of]) => imports.has(of)).map(([name]) => name).sort().join();
+    return [...this.places].filter(([, of]) => imports.has(of)).map(([name]) => name);
   }
 
   private pathOf(name: string): string {

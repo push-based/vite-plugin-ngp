@@ -363,14 +363,40 @@ pub fn hash_files<'env>(env: &'env Env, files: Vec<String>, unless_since: Option
     })
 }
 
-/// Resolves to those of `files` that say something about a module that isn't theirs, or that give
-/// theirs a global name. A file that never imports them can depend on them, and a type checker's build
-/// info doesn't tell (type-check-edits.ts).
-#[napi(ts_return_type = "Promise<string[]>")]
-pub fn declares_for_others<'env>(env: &'env Env, files: Vec<String>) -> Result<Object<'env>> {
+#[napi(object)]
+pub struct Read {
+    /// As `hash_files` has them.
+    pub hashes: Buffer,
+    /// What each says to others (outline.rs): zeros for one that isn't TypeScript or can't be parsed,
+    /// and for one that had just changed.
+    pub shapes: Buffer,
+    /// Those that say something about a module that isn't theirs, or that give theirs a global name. A
+    /// file that never imports them can depend on them, and a type checker's build info doesn't tell.
+    pub for_others: Vec<String>,
+    /// Whether one had just changed: whoever read it before may not have seen that.
+    pub has_new: bool,
+}
+
+/// Reads files for the type check (type-check-edits.ts). A change after `since`, in milliseconds since
+/// 1970, counts as new, and none without it.
+#[napi(ts_return_type = "Promise<Read>")]
+pub fn read_files<'env>(env: &'env Env, files: Vec<String>, since: Option<f64>) -> Result<Object<'env>> {
     in_background(env, move || {
-        let found = closures::in_parallel(&files, |file| std::fs::read(file).is_ok_and(|text| declarations::is_for_others(&text)));
-        files.into_iter().zip(found).filter(|(_, is_found)| *is_found).map(|(file, _)| file).collect::<Vec<_>>()
+        let read = closures::in_parallel(&files, |file| {
+            let path = Path::new(file);
+            let text = std::fs::read(path).ok();
+            let is_new = since.is_some_and(|since| Stamp::of(path).is_some_and(|stamp| !stamp.is_older_than(since_1970(since))));
+            let Some(text) = text else { return (closures::UNKNOWN, closures::UNKNOWN, false, is_new) };
+            let source = std::str::from_utf8(&text).ok().filter(|_| !is_new && program::is_module(path));
+            let shape = source.and_then(|text| outline::shape(path, text)).unwrap_or(closures::UNKNOWN);
+            (closures::hash(&text), shape, declarations::is_for_others(&text), is_new)
+        });
+        Read {
+            hashes: to_buffer(read.iter().map(|(hash, ..)| *hash).collect()),
+            shapes: to_buffer(read.iter().map(|(_, shape, ..)| *shape).collect()),
+            has_new: read.iter().any(|(.., is_new)| *is_new),
+            for_others: files.into_iter().zip(read).filter(|(_, (_, _, is_one, _))| *is_one).map(|(file, _)| file).collect(),
+        }
     })
 }
 

@@ -84,7 +84,7 @@ async function run({root, id, checker, env = {}}) {
     for (const [kind, {file, at, bad, good}] of Object.entries(KINDS)) {
       const samples = [];
       if (original[file].split(at).length !== 2) throw new Error(`expected one ${at} in the start page`);
-      // The first pair warms the server up.
+      // The first pair is told apart: the server has never seen this file edited.
       for (let i = 0; i <= EDITS; i++) {
         for (const [what, make, pattern] of [['shown', bad, /type-check: [1-9]\d* error/], ['gone', good, /type-check: no errors/]]) {
           cpu.clear();
@@ -94,12 +94,12 @@ async function run({root, id, checker, env = {}}) {
           fs.writeFileSync(`${page}.${file}`, original[file].replace(at, () => make(i) + at));
           const ms = Math.round((await says(pattern, from)) - saved);
           await quiet(700);
-          if (i) samples.push({what, ms, cpu: spent(), peak: Math.round(peak)});
+          samples.push({what, isFirst: i === 0, ms, cpu: spent(), peak: Math.round(peak)});
         }
       }
       result[kind] = samples;
-      const of = (what) => median(samples.filter((entry) => entry.what === what).map((entry) => entry.ms));
-      console.log(`${id}, ${kind}: shown after ${of('shown')} ms, gone after ${of('gone')}; ${median(samples.map((entry) => entry.cpu)).toFixed(2)} s of processor time, ${median(samples.map((entry) => entry.peak))} MB`);
+      const of = (what) => median(samples.filter((entry) => !entry.isFirst && entry.what === what).map((entry) => entry.ms));
+      console.log(`${id}, ${kind}: first ${samples[0].ms} ms and ${samples[0].cpu.toFixed(2)} s, then shown after ${of('shown')} ms, gone after ${of('gone')}; ${median(samples.map((entry) => entry.cpu)).toFixed(2)} s of processor time, ${median(samples.map((entry) => entry.peak))} MB`);
       fs.writeFileSync(`${page}.${file}`, original[file]);
       await sleep(500);
       await quiet(1500);
@@ -113,25 +113,27 @@ async function run({root, id, checker, env = {}}) {
   }
 }
 
-export async function timeChecks({root, offset, out}) {
+export async function timeChecks({root, offset, out, more = {}}) {
   const checks = {};
   for (let n = 0; n < VARIANTS.length; n++) {
     const variant = VARIANTS[(n + offset) % VARIANTS.length];
     checks[variant.id] = await run({root, ...variant});
-    if (out) fs.writeFileSync(out, JSON.stringify({checks}, null, 2));
+    if (out) fs.writeFileSync(out, JSON.stringify({...more, checks}, null, 2));
   }
 }
 
 /** The medians over all runners. */
 export function reportChecks(results) {
-  const rows = ['| | Edit | Error shown | Error gone | Processor time | Checker memory |', '|---|---|---|---|---|---|'];
+  const rows = ['| | Edit | First error | Error shown | Error gone | Processor time | Checker memory |', '|---|---|---|---|---|---|---|'];
   for (const {id} of VARIANTS) {
     for (const kind of Object.keys(KINDS)) {
-      const samples = results.flatMap(({checks}) => checks[id]?.[kind] ?? []);
+      const all = results.flatMap(({checks}) => checks?.[id]?.[kind] ?? []);
+      const samples = all.filter((entry) => !entry.isFirst);
+      const first = all.filter((entry) => entry.isFirst && entry.what === 'shown');
       if (!samples.length) continue;
       const of = (what) => samples.filter((entry) => entry.what === what).map((entry) => entry.ms);
-      const perRunner = results.map(({checks}) => median((checks[id]?.[kind] ?? []).filter((entry) => entry.what === 'shown').map((entry) => entry.ms)));
-      rows.push(`| ${id} | ${kind} | ${median(of('shown'))} ms (${perRunner.join(', ')}) | ${median(of('gone'))} ms | ${median(samples.map((entry) => entry.cpu)).toFixed(2)} s | ${median(samples.map((entry) => entry.peak))} MB |`);
+      const perRunner = results.map(({checks}) => median((checks?.[id]?.[kind] ?? []).filter((entry) => !entry.isFirst && entry.what === 'shown').map((entry) => entry.ms)));
+      rows.push(`| ${id} | ${kind} | ${median(first.map((entry) => entry.ms))} ms, ${median(first.map((entry) => entry.cpu)).toFixed(2)} s | ${median(of('shown'))} ms (${perRunner.join(', ')}) | ${median(of('gone'))} ms | ${median(samples.map((entry) => entry.cpu)).toFixed(2)} s | ${median(samples.map((entry) => entry.peak))} MB |`);
     }
   }
   return rows.join('\n');

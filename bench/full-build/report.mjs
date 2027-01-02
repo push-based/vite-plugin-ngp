@@ -18,6 +18,10 @@ const LABELS = {
 };
 const results = process.argv.slice(2).map((file) => JSON.parse(fs.readFileSync(file, 'utf8')));
 console.log(`The plugin at ${[...new Set(results.map((r) => r.commit))].join(', ')}.`);
+if (results[0]?.rebuilds) {
+  const {reportRebuilds} = await import('./rebuilds.mjs');
+  console.log(`\n### A build after another one\n\n${reportRebuilds(results)}`);
+}
 if (results[0]?.checks) {
   const {reportChecks} = await import('./check.mjs');
   console.log(`\n### The type check after an edit\n\n${reportChecks(results)}`);

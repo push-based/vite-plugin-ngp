@@ -111,11 +111,13 @@ export class TypeChecker {
 
   /** Runs one check over blocks already written, each to `blockPath` of its component file. */
   checkWritten(blocks: string[]): Promise<TypeCheckResult> {
+    return timed(async () => diagnosticsOf([...(await this.checkAllWritten(blocks)).found.values()]));
+  }
+
+  /** `checkWritten`, for what's told of each file. */
+  checkAllWritten(blocks: string[]): Promise<Checked> {
     const paths = new Set(blocks);
-    return timed(async () => {
-      const read = async (block: string) => (paths.has(block) ? fs.readFile(block, 'utf8') : undefined);
-      return diagnosticsOf([...(await this.checkApp({paths: blocks, read})).found.values()]);
-    });
+    return this.checkApp({paths: blocks, read: async (block) => (paths.has(block) ? fs.readFile(block, 'utf8') : undefined)});
   }
 
   /** `check`, for what's told of each file. */
@@ -124,21 +126,31 @@ export class TypeChecker {
     return this.checkApp({paths: [...snapshot.keys()], read: async (block) => snapshot.get(block)});
   }
 
+  /** What a check over these blocks follows from, besides what's in the files. */
+  async identity(blocks: string[]): Promise<string> {
+    const {options, rootNames} = await this.config.read();
+    const {version} = JSON.parse(await fs.readFile(path.join(path.dirname(this.commandLine().at(-1)!), '../package.json'), 'utf8')) as {version: string};
+    return JSON.stringify([this.checker, version, options, rootNames, await this.configOf('tsconfig', await this.filesOf(blocks))]);
+  }
+
   private async checkApp(blocks: WrittenBlocks): Promise<Checked> {
+    return this.run(this.process, 'tsconfig', await this.filesOf(blocks.paths), blocks);
+  }
+
+  private async filesOf(blocks: string[]): Promise<Selection> {
     const {selection} = await this.config.read();
     // The app's own sources are checked too. Its lists are restated, not inherited: the blocks would
     // replace its `files`, an app with neither list would lose its default `include`, and a
     // `${configDir}` in one would mean this config's folder.
-    const files = {files: [...selection.files, ...blocks.paths.sort()], include: selection.include, exclude: selection.exclude};
-    return this.run(this.process, 'tsconfig', files, blocks);
+    return {...selection, files: [...selection.files, ...[...blocks].sort()]};
   }
 
   /**
-   * Checks `files` and what they import, and nothing else of the app. Their blocks are as
-   * `writeEdited` left them.
+   * Checks `files` and what they import, and nothing else of the app. `read` gives a block's text:
+   * by default as `writeEdited` left it.
    */
-  checkEdited(files: string[]): Promise<Checked> {
-    return this.run(this.quick, 'edited', {files, include: []}, {paths: [], read: async (block) => this.written.get(block)});
+  checkEdited(files: string[], read: WrittenBlocks['read'] = async (block) => this.written.get(block)): Promise<Checked> {
+    return this.run(this.quick, 'edited', {files, include: []}, {paths: [], read});
   }
 
   /** Where the checker keeps what it knows of the app, or of the files of the last `checkEdited`. */
@@ -148,15 +160,16 @@ export class TypeChecker {
 
   private async run(checker: CheckerProcess, name: 'tsconfig' | 'edited', files: Partial<Selection>, blocks: WrittenBlocks): Promise<Checked> {
     // A checker the app hasn't installed is one error, reported like any other, until it is.
+    let line: string[];
     try {
-      this.command ??= this.checker === 'tsrs' ? [process.execPath, tsrsBin(this.options.cwd)] : [tsgoBin()];
+      line = this.commandLine();
     } catch (error) {
       return failed(error instanceof Error ? error.message : String(error));
     }
     const config = path.join(this.options.outDir, `${name}.json`);
     await this.writeConfig(config, name, files);
     // Both CLIs take tsc's flags and print tsc's `file(line,col): error TSxxxx: message` lines.
-    const [command, ...args] = this.command;
+    const [command, ...args] = line;
     const output = await checker.run(command!, [...args, '-p', config, '--pretty', 'false'], this.options.cwd);
     const raw = parseTscOutput(output.text, this.options.cwd);
     // The checker failed without printing a single error: a crash, or a missing binary.
@@ -164,6 +177,10 @@ export class TypeChecker {
       return failed(`${this.checker} exited with code ${output.code}:\n${output.text.trim()}` + seeTroubleshooting('checker-exited'));
     }
     return {found: await this.map(raw, blocks), isComplete: raw.every(isAboutTypes)};
+  }
+
+  private commandLine(): string[] {
+    return (this.command ??= this.checker === 'tsrs' ? [process.execPath, tsrsBin(this.options.cwd)] : [tsgoBin()]);
   }
 
   /** Stops a running checker. The check it belongs to then resolves with whatever it printed. */
@@ -243,6 +260,12 @@ export class TypeChecker {
   }
 
   private async writeConfig(file: string, name: 'tsconfig' | 'edited', files: Partial<Selection>): Promise<void> {
+    const config = await this.configOf(name, files);
+    await fs.mkdir(this.options.outDir, {recursive: true});
+    await fs.writeFile(file, config);
+  }
+
+  private async configOf(name: 'tsconfig' | 'edited', files: Partial<Selection>): Promise<string> {
     const fsRoot = path.parse(this.options.tsconfig).root;
     // A mistake in the tsconfig is the checker's to report: its own config extends that one.
     const {options, selection} = await this.config.read();
@@ -271,8 +294,7 @@ export class TypeChecker {
       include: files.include,
       exclude: files.exclude,
     };
-    await fs.mkdir(this.options.outDir, {recursive: true});
-    await fs.writeFile(file, JSON.stringify(config, null, 2) + '\n');
+    return JSON.stringify(config, null, 2) + '\n';
   }
 
   private async map(raw: Diagnostic[], blocks: WrittenBlocks): Promise<Checked['found']> {
