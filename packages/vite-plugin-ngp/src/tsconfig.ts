@@ -99,7 +99,9 @@ export class Tsconfig {
     this.latest = next;
     contents.then(
       ({configFiles, options, asked}) => {
-        next.stamp = stampOf(configFiles);
+        // A save while it was read has to be read too.
+        const stamp = stampOf(configFiles);
+        next.stamp = isAnsweredTheSame(asked) ? stamp : 'outdated';
         this.cache?.putLater(this.key(), {options, asked} satisfies KeptOptions);
       },
       () => this.latest === next && (this.latest = null),
@@ -125,9 +127,14 @@ function textOf(file: string): string | null {
   }
 }
 
-/** When each file was last written. */
+/** When each file was last written, and how long it is: two writes can have the same time. */
 function stampOf(files: string[]): string {
-  return files.map((file) => fs.statSync(file, {throwIfNoEntry: false})?.mtimeMs ?? 0).join();
+  return files
+    .map((file) => {
+      const {mtimeMs, ctimeMs, size} = fs.statSync(file, {throwIfNoEntry: false}) ?? {mtimeMs: 0, ctimeMs: 0, size: 0};
+      return [mtimeMs, ctimeMs, size].join(' ');
+    })
+    .join();
 }
 
 async function readApart(file: string): Promise<TsconfigContents> {
