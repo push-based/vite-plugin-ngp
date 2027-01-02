@@ -18,6 +18,10 @@ export function diskNow(folder: string): number {
   } catch {
     return Date.now();
   } finally {
-    rmSync(file, {force: true});
+    try {
+      rmSync(file, {force: true});
+    } catch {
+      // There's no folder to write to, and so no file.
+    }
   }
 }
