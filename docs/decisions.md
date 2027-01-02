@@ -2701,3 +2701,30 @@ Waiting until a thread has loaded before it's stopped would leave the same crash
 **Checked.** bundled-dev.test.mjs saves NG8001 to NG8004 into a template, and NG8001 into an inline one: each is printed once, reaches the page, comes again for a page that loads and once for another file's edit, and is gone with the repair. A warning (NG8109) is logged and the template updates in place.
 
 **Revisit when** ngp returns its diagnostics with an update module.
+
+## 203. Ask Rolldown for one more build when an edit gets no `hotUpdate`, in Vite's bundled dev mode
+
+*2 January 2027. Adds to [171](#171-support-vites-bundled-dev-mode-through-rolldowns-hook-for-edits) and [201](#201-read-the-files-again-before-a-build-of-the-whole-bundle-in-vites-bundled-dev-mode).*
+
+**Decision.** In Vite's bundled dev mode, when an edit reaches a module the bundle has loaded and Rolldown has no `hotUpdate` for it, the plugin asks Rolldown's engine for one build of the whole bundle, and tells the page to reload once that's there (`rebuildBundle` in [index.ts](../packages/vite-plugin-ngp/src/index.ts)). There are two such edits:
+
+- **One that's saved during a build of the whole bundle,** the first build included. From the build's first compile until the engine says the build is over, the plugin notes each edit it takes into the analysis. Then it reads every file that was written since the build began, as decision 201 does before a build, for the saves nobody has reported (`followBuild`).
+- **One to a file Rolldown doesn't watch,** whenever it's saved: a file that's no module the bundle has loaded and no template of one. A component that failed when the server started never got to its imports, so the file its template comes from is one of these.
+
+One build answers every edit that's saved until it compiles its first module. An edit that comes during that build is followed by another.
+
+**Why.** Rolldown watches a file from the end of the build that first loads it, and calls no hook during a build. On Rolldown 1.2.14 a save in the `buildEnd` or `renderStart` of the first build got no `hotUpdate`, and one in its `generateBundle` got one. Vite's watcher reported these edits to the plugin, so the analyzer had them, but the bundle kept each module as it was compiled before: a template edit, a class edit, and an error (NG8001) that showed nowhere. Every page load got the older bundle until another file was saved. And a server that started on a broken template, with the template's text in a constant of another file, stayed broken after the repair.
+
+Two other ways were left. Restarting the dev server needs nothing private, but it closes the compilers and every page's connection and opens them all again, and we didn't try what it does to a server that's closing. Adding what a failed compile read to the watched files would repair the second case and not the first.
+
+**Cost.**
+
+- Vite keeps the engine private. The plugin reads `bundledDev.devEngine` and `bundledDev._closed` from the client environment. Rolldown 1.2.14 ends the process when it's asked for a build after it has closed, so the plugin asks only while `_closed` is `false`. In a Vite that has neither, it asks for nothing, and such an edit waits for the next save, as it did.
+- After each build of the whole bundle, one `stat` of every file the analyzer has the text of, and a read of those written since the build began. The build doesn't wait for it. We haven't timed it on a large app.
+- Sometimes a build more than needed, and a second reload. In a build after the first, Rolldown reports a save of a file it watched already once the build is over, and the plugin's build follows as well. After a build that failed, Rolldown builds again for a file it watches, and so does the plugin if the save came during that build. A save in the moment between the end of a build and the plugin's look at it counts as one during the build.
+- With HMR off and a plugin ahead of this one that changes modules, the analyzer never has a module as it is on disk, so each report of a save looks like news. The look after a build passes over a text it found the time before. Without that, one save during a build made nine builds in a row in one of six runs, and five in another.
+- Not covered: a chunk Rolldown compiles when a page first asks for it, such as a lazy route's. A save during that compile hasn't been tried.
+
+**Checked.** bundled-dev.test.mjs holds the first build while it saves a template, a class and a constant twice, and the build that follows while it saves another template: all four are in the bundle after three builds, and a fourth doesn't come. It saves an error during the first build and the repair when the build that follows has failed, closes a server while a build is due, and starts two servers on an error that a file they never loaded repairs. An edit of a file that nothing imports, or that only a type comes from, builds nothing.
+
+**Revisit when** Rolldown reports a save that comes during a build, or Vite has a public way to ask for a build.

@@ -44,7 +44,9 @@ export class App {
 export class Inline {}
 `,
   'src/_inline-partial.scss': '$color: rgb(2, 2, 2);\n',
-  'src/left.ts': "import {Component} from '@angular/core';\n\n@Component({selector: 'app-left', templateUrl: './side.html'})\nexport class Left {}\n",
+  'src/left.ts': "import {Component} from '@angular/core';\nimport type {Model} from './model';\n\n@Component({selector: 'app-left', templateUrl: './side.html'})\nexport class Left {\n  model?: Model;\n}\n",
+  // Only a type comes from it, so no module imports it.
+  'src/model.ts': 'export interface Model {\n  name: string;\n}\n',
   'src/sides.ts': "import {Component} from '@angular/core';\nimport {Left} from './left';\n\n@Component({selector: 'app-right', templateUrl: './side.html'})\nexport class Right extends Left {}\nexport {Left};\n",
   'src/side.html': '<i>side-one</i>\n',
   'src/words.ts': "import {Component} from '@angular/core';\nimport {Inline} from './inline';\nimport {TEXT} from './text';\n\n@Component({selector: 'app-words', imports: [Inline], template: TEXT})\nexport class Words {}\n",
@@ -69,8 +71,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
 /**
  * An app in the mode, with a page's connection to its server: `sent` is what the page has been sent,
  * and `logged` the errors and warnings of the terminal. With `late`, Vite's watcher reports each
- * edit to the plugin that many ms late, as it can on a busy machine. `files` are the app's own, and
- * `ngp` the plugin's options.
+ * edit to the plugin that many ms late, as it can on a busy machine. `files` are the app's own,
+ * `ngp` the plugin's options, and `first` the plugins ahead of it.
  */
 async function start(config = {}) {
   // Inside the repo, so Angular resolves from the root node_modules.
@@ -100,7 +102,7 @@ async function start(config = {}) {
     cacheDir: path.join(root, '.vite'),
     configFile: false,
     customLogger,
-    plugins: [plugins, ...(config.plugins ?? [])],
+    plugins: [...(config.first ?? []), plugins, ...(config.plugins ?? [])],
     server: {port: 0, host: '127.0.0.1'},
     experimental: {bundledDev: true},
     environments: config.environments,
@@ -489,6 +491,199 @@ test('a replacing template that was broken when the server started is compiled a
     await other.close();
   }
 });
+
+/**
+ * A plugin that counts the builds of the whole bundle in `builds`, and calls `during(n, save, error)`
+ * in the nth: once App is compiled, or when the build has failed. `save` edits a file of the app.
+ */
+function whileBuilding(during) {
+  let dir;
+  const save = async (file, from, to) => {
+    const content = await fs.readFile(path.join(dir, file), 'utf8');
+    assert.match(content, from, file);
+    await fs.writeFile(path.join(dir, file), content.replace(from, to));
+  };
+  const plugin = {
+    name: 'while-building',
+    enforce: 'post',
+    builds: 0,
+    async transform(_code, id) {
+      if (id.endsWith('/src/main.ts')) {
+        dir = path.dirname(id);
+        plugin.builds++;
+      }
+      // Left is imported by what App imports, so App is compiled by now.
+      if (id.endsWith('/src/left.ts')) {
+        await during(plugin.builds, save);
+      }
+    },
+    async buildEnd(error) {
+      if (error) {
+        await during(plugin.builds, save, error);
+      }
+    },
+  };
+  return plugin;
+}
+
+/** Resolves to `count()` once it has been the same for a second, which a build that follows another isn't. */
+async function settled(count) {
+  for (let before = count(), since = Date.now(); ; ) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (count() !== before) {
+      before = count();
+      since = Date.now();
+    } else if (Date.now() - since > 1000) {
+      return before;
+    }
+  }
+}
+
+// Rolldown watches a file from the end of the build that first loads it, and calls no hook during a
+// build. So nothing tells it of a save in between, which Vite's watcher reports to the plugin alone:
+// late, or on Linux right after the server is ready, not at all.
+test('edits saved while the whole bundle is built are in the next one, which is built once', async () => {
+  const gate = whileBuilding(async (build, save) => {
+    if (build === 1) {
+      // Each twice, as an editor that formats on save does.
+      for (const text of ['during', 'during-build']) {
+        await save('app.html', /\{\{ label \}\}[\w-]*/, `{{ label }}${text}-template`);
+        await save('app.ts', /'label-one[\w-]*'/, `'label-one${text}-class'`);
+        await save('text.ts', /words-one[\w-]*/, `words-one${text}-constant`);
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+    } else if (build === 2) {
+      // The build that follows is one like any other, whose files Rolldown watches by now.
+      await save('side.html', /side-one/, 'side-one-during-the-next');
+      await settle();
+    }
+  });
+  const other = await start({plugins: [gate]});
+  try {
+    const texts = ['during-build-template', 'during-build-class', 'during-build-constant', 'during-the-next'];
+    const missing = async () => {
+      const page = await other.page();
+      return texts.filter((text) => !page.includes(text));
+    };
+    assert.ok(await until(async () => (await missing()).length === 0), `without ${await missing()}`);
+    assert.equal(await settled(() => gate.builds), 3);
+    assert.deepEqual(other.logged, []);
+    // A page that's open loads the bundle of an edit saved now.
+    other.sent.length = 0;
+    await other.edit('app.ts', 'label-one', 'label-after');
+    assert.ok(await until(async () => (await other.page()).includes('label-after')));
+    assert.ok(await until(() => other.replaced().length > 0));
+    assert.equal(await settled(() => gate.builds), 3);
+  } finally {
+    await other.close();
+  }
+});
+
+test('an error saved while the whole bundle is built is reported, and so is its repair during the build that fails', async () => {
+  const gate = whileBuilding(async (build, save, error) => {
+    if (build === 1) {
+      await save('app.html', /<app-inline \/>/, '<app-none />');
+    } else if (error && build === 2) {
+      await save('app.html', /<app-none \/>/, '<app-inline />repaired');
+    }
+  });
+  const other = await start({plugins: [gate]});
+  try {
+    assert.ok(await until(() => errorsOf(other).length > 0), 'reported');
+    assert.match(errorsOf(other)[0], /NG8001/);
+    assert.ok(await until(async () => (await other.page()).includes('repaired')), 'repaired');
+    // Rolldown builds the bundle again for a file it watches too, after a build that failed.
+    const builds = await settled(() => gate.builds);
+    assert.ok(builds >= 3 && builds <= 5, `${builds} builds`);
+    assert.equal(errorsOf(other).length, 1);
+  } finally {
+    await other.close();
+  }
+});
+
+// The analyzer then has a module as that plugin left it, and never as it is on disk. A file that
+// differs from what the analyzer has is no reason for a build each time it's looked at.
+test('a build follows once when a plugin ahead changes the modules and HMR is off', async () => {
+  const gate = whileBuilding(async (build, save) => {
+    if (build === 1) {
+      await save('app.ts', /label-one/, 'label-during');
+      await settle();
+    }
+  });
+  const changing = {name: 'changing', enforce: 'pre', transform: (code, id) => (/\/src\/(app|left)\.ts$/.test(id) ? {code: `${code}\n// changed\n`, map: null} : null)};
+  const other = await start({ngp: {hmr: false}, first: [changing], plugins: [gate]});
+  try {
+    assert.ok(await until(async () => (await other.page()).includes('label-during')));
+    // One for the edit, and one for each late report of it, which looks like news to this analyzer.
+    const builds = await settled(() => gate.builds);
+    assert.ok(builds >= 2 && builds <= 4, `${builds} builds`);
+    await other.edit('app.ts', 'label-during', 'label-after');
+    assert.ok(await until(async () => (await other.page()).includes('label-after')));
+    assert.equal(await settled(() => gate.builds), builds);
+  } finally {
+    await other.close();
+  }
+});
+
+test('a server that closes while a build is to follow closes', async () => {
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const gate = whileBuilding(async (build, save) => {
+    if (build === 1) {
+      await save('app.ts', /label-one/, 'label-during');
+    } else if (build === 2) {
+      await held;
+    }
+  });
+  const other = await start({plugins: [gate]});
+  try {
+    assert.ok(await until(() => gate.builds === 2));
+    // One more build is due for this, after the one that waits.
+    await other.edit('app.html', 'text-one', 'text-during');
+    await settle();
+    const closed = other.server.close();
+    release();
+    await closed;
+    // Rolldown ends the process when it's asked for a build after that.
+    await settle();
+    assert.equal(await settled(() => gate.builds), 2);
+  } finally {
+    release();
+    await other.close();
+  }
+});
+
+// The module that failed never got to its imports, so Rolldown hasn't loaded these and watches none.
+for (const [what, file, good, bad] of [
+  ['a constant that a template comes from', 'text.ts', '<app-inline />words-one', '<app-none />words-one'],
+  ['a component that a template uses', 'inline.ts', "selector: 'app-inline'", "selector: 'app-other'"],
+]) {
+  test(`a server that starts on an error is repaired in a file it hasn't loaded: ${what}`, async () => {
+    const gate = whileBuilding(() => {});
+    const other = await start({plugins: [gate], files: {[`src/${file}`]: FILES[`src/${file}`].replace(good, bad)}});
+    try {
+      assert.match(errorsOf(other).join(), /NG8001/);
+      assert.equal(gate.builds, 1);
+      other.logged.length = 0;
+      other.sent.length = 0;
+      await other.edit(file, bad, good);
+      assert.ok(await until(async () => (await other.page()).includes('text-one')), 'repaired');
+      assert.equal(await settled(() => gate.builds), 2);
+      assert.deepEqual(other.logged, []);
+      assert.ok(!other.sent.some(isError));
+
+      // A file that nothing imports, and one that only a type comes from, are in no module.
+      other.sent.length = 0;
+      await other.edit('late.ts', 'export class Late {}', 'export class Late {\n  later = 1;\n}');
+      await other.edit('model.ts', 'name: string', 'name: string; other: number');
+      await settle();
+      assert.equal(await settled(() => gate.builds), 2);
+      assert.deepEqual(other.replaced(), []);
+    } finally {
+      await other.close();
+    }
+  });
+}
 
 test('ssr says that it does not work in the mode', async () => {
   await assert.rejects(

@@ -378,6 +378,29 @@ interface AnalyzedEdit {
   inPlace?: Promise<boolean>;
 }
 
+/**
+ * A build of the whole bundle, in Vite's bundled dev mode, from its first compile until it's over.
+ * Rolldown's engine watches a file only from the end of the build that first loads it, so a save in
+ * between gets no `hotUpdate`.
+ */
+interface BundleBuild {
+  /** When it began to read the files, by `Date.now()`. */
+  since: number;
+  /** Whether an edit came that one of its modules may have been compiled before. */
+  isBehind: boolean;
+  /** Set once the plugin has asked that: an edit that's taken in later asks for a build itself. */
+  isOver: boolean;
+  /** The text of each file that was found changed after the build, with no report of it. */
+  found: Map<string, string | null>;
+}
+
+/** What the plugin asks of Rolldown's dev engine, which Vite keeps to itself. */
+interface BundleEngine {
+  triggerFullBuild(): void;
+  ensureCurrentBuildFinish(): Promise<void>;
+  ensureLatestBuildOutput(): Promise<void>;
+}
+
 /** In front of a component's id, which a page names, and could be `error`. */
 const FETCHED = 'fetched:';
 
@@ -659,6 +682,12 @@ function compilerPlugin(
    * reported being taken into the analysis, once the build's first module is there.
    */
   let unreported: Promise<void> | null | undefined;
+  /** In that mode, the build of the whole bundle that's compiling, or that nobody has looked at since. */
+  let compiled: BundleBuild | null = null;
+  /** In that mode, a build of the whole bundle that the plugin asked for, until it compiles its first module. */
+  let rebuild: object | null = null;
+  /** In that mode, what was found changed after the last build of the whole bundle: see `BundleBuild.found`. */
+  let foundLate = new Map<string, string | null>();
   /** Requests and compiles in flight: the first type-check waits until there are none. */
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
   /** Started by the browser's compiler, and only if nothing is kept from an earlier server. */
@@ -1399,8 +1428,12 @@ function compilerPlugin(
     return false;
   }
 
-  /** Takes an edit Rolldown's engine or Vite's watcher reports into the analysis, in Vite's bundled dev mode. */
-  async function analyzeEdit(file: string): Promise<void> {
+  /**
+   * Takes an edit Rolldown's engine or Vite's watcher reports into the analysis, in Vite's bundled dev
+   * mode. Or one that `analyzeUnreported` found: `scanned` is null before a build compiles anything,
+   * and otherwise the build it looked at the files after.
+   */
+  async function analyzeEdit(file: string, scanned?: BundleBuild | null): Promise<void> {
     if (!(TS_MODULE.test(file) || file.endsWith('.html')) || isReplaced(file)) {
       return;
     }
@@ -1409,9 +1442,32 @@ function compilerPlugin(
     const content = (await readWritten(file)) ?? null;
     const replaced = replacements.byReplacement.get(file);
     const targets = replaced ?? [file];
+    const during = compiled;
+    const loaded = new Set(ngp.loadedFiles());
+    // Rolldown watches the modules it has loaded, and what their compile named.
+    const isWatched = bundledTemplates.has(file) || targets.some((target) => loaded.has(target));
     const {stale, previous} =
       content !== null ? await updateAll(ngp, targets, content) : {stale: replaced ? [] : await ngp.remove(file), previous: undefined};
     ngp.keep(stale.filter((f) => !targets.includes(f)));
+    const build = scanned ?? during ?? compiled;
+    // Rolldown answers an edit of a file it watches with its `hotUpdate`, but not during a build of
+    // the whole bundle, whose modules may be compiled already. Nobody else answers any other edit.
+    if (scanned !== null && (previous !== content || stale.length > 0) && (build || !isWatched)) {
+      const owners = await Promise.all(targets.filter((target) => target.endsWith('.html')).map((target) => ngp.componentsForTemplate(target)));
+      const reached = [...targets, ...owners.flat(), ...stale];
+      ngp.loadedFiles().forEach((f) => loaded.add(f));
+      const isNews = !scanned || foundLate.get(file) !== content;
+      scanned?.found.set(file, content);
+      if (isNews && reached.some((f) => loaded.has(f))) {
+        // The build that follows this one may compile by now, and one more follows that then.
+        const open = [build, compiled].find((b) => b && !b.isOver);
+        if (open) {
+          open.isBehind = true;
+        } else {
+          rebuildBundle();
+        }
+      }
+    }
     // Both may report an edit, and the engine's hook can have two to answer for.
     const before = analyzed.get(file);
     if (previous === content && stale.length === 0 && before?.content === content) {
@@ -1427,12 +1483,19 @@ function compilerPlugin(
    * then. Vite's watcher reports it up to 0.1 s later, when a module that depends on it may have been
    * compiled already: it then failed with the error that the edit had just repaired.
    */
-  async function analyzeUnreported(): Promise<void> {
-    const ngp = await getCompiler('client');
+  async function analyzeUnreported(built?: BundleBuild): Promise<void> {
+    const since = Date.now();
+    // After a build the server may have closed, and its compiler with it.
+    const ngp = await (built ? compilers.get('client') : getCompiler('client'));
+    if (!ngp) {
+      return;
+    }
     const changed = await Promise.all(
       [...ngp.loadedFiles(), ...ngp.unloadedFiles()].map(async (file) => {
-        // The analyzer has a replaced file as its replacement is.
-        const text = replacements.byFile.has(file) ? undefined : await readWritten(file);
+        // The analyzer has a replaced file as its replacement is. After a build, only a file that
+        // was written since it began can be news.
+        const isRead = !replacements.byFile.has(file) && (!built || (await writtenSince(file, built.since)));
+        const text = isRead ? await readWritten(file) : undefined;
         // It has a module as other plugins left it, and the plugin as it was on disk.
         return text !== undefined && text !== (lastSeen(file) ?? ngp.textOf(file)) ? [file] : [];
       }),
@@ -1440,12 +1503,97 @@ function compilerPlugin(
     // The analyzer read a template when it opened, and nobody has its text before the first report.
     const templates = [...bundledTemplates].filter((file) => ngp.mayBeOutdated(file));
     for (const file of [...changed.flat(), ...templates]) {
+      if (built && !(bundleEngine() && compilers.has('client'))) {
+        return;
+      }
       await recordChange(file);
-      await analyzeEdit(file);
+      await analyzeEdit(file, built ?? null);
+    }
+    if (built) {
+      return;
     }
     // This build compiles every module as the analysis is now, and no `hotUpdate` comes for an edit.
-    if (buildFailed) {
+    if (buildFailed || rebuild) {
       analyzed.clear();
+    }
+    rebuild = null;
+    const engine = bundleEngine();
+    const build = (compiled = engine ? {since, isBehind: false, isOver: false, found: new Map()} : null);
+    if (engine && build) {
+      engine
+        .ensureCurrentBuildFinish()
+        .then(() => followBuild(build))
+        .catch(() => {});
+    }
+  }
+
+  /**
+   * Looks at a build of the whole bundle once it's over, in Vite's bundled dev mode: an edit that was
+   * saved while it ran isn't in it if its module was compiled before, and Rolldown, which didn't
+   * watch the file yet, has no `hotUpdate` for it. Files that nobody has reported are read once more,
+   * since Vite's watcher can be later than the build, and misses a save right after it starts.
+   */
+  async function followBuild(build: BundleBuild): Promise<void> {
+    if (bundleEngine()) {
+      await analyzeUnreported(build);
+    }
+    foundLate = build.found;
+    build.isOver = true;
+    if (compiled === build) {
+      compiled = null;
+    }
+    if (build.isBehind) {
+      rebuildBundle();
+    }
+  }
+
+  /**
+   * Rolldown's dev engine, in Vite's bundled dev mode. Undefined until the server listens, once it
+   * closes, and in a Vite that keeps the engine elsewhere. Rolldown 1.2 ends the process when it's
+   * asked for a build after it has closed, so Vite's own note of that has to be there too.
+   */
+  function bundleEngine(): BundleEngine | undefined {
+    try {
+      const bundledDev = (devServer?.environments.client as {bundledDev?: {_closed?: boolean; devEngine?: Partial<BundleEngine>}} | undefined)?.bundledDev;
+      if (bundledDev?._closed !== false) {
+        return undefined;
+      }
+      const {devEngine} = bundledDev;
+      const has = (name: keyof BundleEngine) => typeof devEngine?.[name] === 'function';
+      return has('triggerFullBuild') && has('ensureCurrentBuildFinish') && has('ensureLatestBuildOutput') ? (devEngine as BundleEngine) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Has Rolldown build the whole bundle again, in Vite's bundled dev mode, and the page load it: for an
+   * edit that its `hotUpdate` doesn't come for. Once for all that's saved until that build compiles
+   * its first module, since it reads every file before.
+   */
+  function rebuildBundle(): void {
+    const engine = bundleEngine();
+    const hot = devServer?.environments.client.hot;
+    if (rebuild || !engine || !hot) {
+      return;
+    }
+    const asked = (rebuild = {});
+    const settle = () => {
+      if (rebuild === asked) {
+        rebuild = null;
+      }
+    };
+    try {
+      engine.triggerFullBuild();
+      engine.ensureLatestBuildOutput().then(() => {
+        settle();
+        // Vite has told the page of a build that failed.
+        if (!buildFailed && bundleEngine()) {
+          hot.send({type: 'full-reload', path: '*'});
+        }
+      }, settle);
+    } catch {
+      settle();
     }
   }
 
@@ -2546,6 +2694,12 @@ function optimizerPlugin(api: CompilerApi): Plugin[] {
 function scanningStylesheets(graph: EnvironmentModuleGraph, file: string): EnvironmentModuleNode[] {
   const importers = [...(graph.getModulesByFile(file) ?? [])].flatMap((mod) => [...mod.importers]);
   return [...new Set(importers.filter((mod) => isCSSRequest(mod.url)))];
+}
+
+/** Whether `file` was written at `time` or later, by `Date.now()`. A file system can keep the second alone. */
+async function writtenSince(file: string, time: number): Promise<boolean> {
+  const stat = await fs.promises.stat(file).catch(() => null);
+  return stat !== null && Math.max(stat.mtimeMs, stat.ctimeMs) >= Math.floor(time / 1000) * 1000;
 }
 
 /** An edit of `files`, which is several for the replacement of several. Both answers are for all of them. */
