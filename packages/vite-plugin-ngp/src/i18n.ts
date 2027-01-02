@@ -8,6 +8,7 @@ import type {Connect, Logger, Plugin, ResolvedConfig} from 'vite';
 import {contentHash} from './kept-program.js';
 import {LastUsedEntries, packageVersion, type OutputCache} from './output-cache.js';
 import type {TranslationWorkerData} from './translation-worker.js';
+import {readWritten} from './read-written.js';
 import {seeTroubleshooting} from './troubleshooting.js';
 import {vitePath} from './windows-paths.js';
 
@@ -127,12 +128,22 @@ export function i18nPlugin(
   /** And none that the last build had as well. By environment. */
   const keptScans = new Map<string, LastUsedEntries>();
   const reported = new Set<string>();
+  /** The environments that the build under way has started. They share what's above. */
+  const started = new Set<string>();
+  /** Angular's data for each locale, in a build. */
+  const localeData = new Map<string, string>();
 
   function loadLocale(locale: Locale): Promise<Translations> {
     let loaded = translations.get(locale.code);
     loaded ??= loadTranslationFiles(locale, config.logger, parsedAhead, getCache(), hashed);
     translations.set(locale.code, loaded);
     return loaded;
+  }
+
+  function dataOf(code: string): string {
+    const data = localeData.get(code) ?? readLocaleData(code, config.root, config.logger);
+    localeData.set(code, data);
+    return data;
   }
 
   function scan(code: string, environment: string): Promise<LocalizeSites> {
@@ -147,6 +158,16 @@ export function i18nPlugin(
       scans.set(code, scanned);
     }
     return scanned;
+  }
+
+  /** A script can build again with the same plugin, and the files can be others by then. */
+  function startOver(): void {
+    translations.clear();
+    localeData.clear();
+    parsedAhead.clear();
+    hashed = null;
+    reported.clear();
+    started.clear();
   }
 
   const api: I18nApi = {sourceLocale: source.code, folders: () => locales.map((l) => l.subPath), base: () => deployBase};
@@ -189,19 +210,20 @@ export function i18nPlugin(
 
     configResolved(resolved) {
       config = resolved;
+      startOver();
     },
 
     // A server build starts here a second time, with the files already on their way.
     buildStart() {
       const files = locales.flatMap((locale) => locale.files);
-      if (command === 'build' && !extracting() && this.meta.watchMode) {
-        // Again after every edit, which can be one of theirs: nothing imports them.
-        translations.clear();
-        parsedAhead.clear();
-        hashed = null;
-        reported.clear();
-        for (const file of files) {
-          this.addWatchFile(file);
+      if (command === 'build' && !extracting()) {
+        if (this.meta.watchMode || started.has(this.environment.name)) {
+          startOver();
+        }
+        started.add(this.environment.name);
+        if (this.meta.watchMode) {
+          // An edit of one builds again: nothing imports them.
+          files.forEach((file) => this.addWatchFile(file));
         }
       }
       if (command !== 'build' || extracting() || parsedAhead.size > 0 || sizeOf(files) < WORTH_A_THREAD) {
@@ -234,8 +256,10 @@ export function i18nPlugin(
         const data = localeDataModule(locale.code, config.root);
         return [
           `import '@angular/localize/init';`,
-          `import {loadTranslations} from '@angular/localize';`,
+          `import {clearTranslations, loadTranslations} from '@angular/localize';`,
           data ? `import ${JSON.stringify(data.id)};` : '',
+          // Node's process can have those of a file's earlier text, or of another locale.
+          `clearTranslations();`,
           locale.files.length ? `loadTranslations(${JSON.stringify(messages)});` : '',
           `$localize.locale = ${JSON.stringify(locale.code)};`,
         ].join('\n');
@@ -270,15 +294,19 @@ export function i18nPlugin(
       }
     },
 
-    // Editing a translation file reloads the page with the new text.
-    hotUpdate({file}) {
+    // Editing a translation file reloads the page with the new text. On the server every module runs
+    // again: one that has a text in a constant imports nothing that says so.
+    async hotUpdate({file}) {
       const locale = devLocaleOf(options, locales);
-      if (this.environment.name !== 'client' || !locale.files.includes(file)) {
+      if (!locale.files.includes(file)) {
         return;
       }
+      await readWritten(file);
       const prelude = this.environment.moduleGraph.getModuleById(RESOLVED_PRELUDE_ID);
       if (prelude) {
         this.environment.moduleGraph.invalidateModule(prelude);
+      } else if (this.environment.name !== 'client') {
+        return;
       }
       this.environment.hot.send({type: 'full-reload'});
       return [];
@@ -297,7 +325,11 @@ export function i18nPlugin(
           return [file, {contents, hash: contentHash(contents)}];
         }),
       );
-      return [...hashed.values()].map(({hash}) => hash).join();
+      // A locale's later file replaces what an earlier one has, so their order counts too. A chunk
+      // can also have the locale's code and its data in it.
+      return JSON.stringify(
+        locales.map(({code, files}) => [code, contentHash(dataOf(code)), ...files.map((file) => hashed!.get(file)!.hash)]),
+      );
     },
 
     async closeBundle() {
@@ -324,7 +356,7 @@ export function i18nPlugin(
         const publicFiles = this.environment.config.consumer === 'client' ? listFiles(config.publicDir) : [];
         for (const locale of locales) {
           const translations = await loadLocale(locale);
-          const localeData = readLocaleData(locale.code, config.root, config.logger);
+          const localeData = dataOf(locale.code);
           const emit = (fileName: string, source: string | Uint8Array) =>
             this.emitFile({type: 'asset', fileName: path.posix.join(locale.subPath, fileName), source});
           for (const file of files) {
@@ -369,7 +401,7 @@ export function i18nPlugin(
             if (map) {
               // One folder deeper than Rolldown wrote it, so relative sources need one more `..`.
               map.sources = map.sources.map((source) =>
-                source && !/^[a-z]+:|^\//i.test(source) ? path.posix.join(...locale.subPath.split('/').map(() => '..'), source) : source,
+                source && !/^[a-z]+:|^\//i.test(source) ? path.posix.join(...locale.subPath.split('/').filter(Boolean).map(() => '..'), source) : source,
               );
               const mapFileName = mapFileNameOf(file);
               if (outputOptions.sourcemap === 'inline') {
@@ -536,9 +568,15 @@ function parseOnThread(files: string[], cache: OutputCache | null): Map<string, 
     parsed.set(file, result);
   }
   const fail = (error: Error) => waiting.splice(0).forEach(({reject}) => reject(error));
-  const worker = new Worker(new URL('./translation-worker.js', import.meta.url), {
-    workerData: {files, cache: cache && {dir: cache.dir, scope: cache.scope}} satisfies TranslationWorkerData,
-  });
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./translation-worker.js', import.meta.url), {
+      workerData: {files, cache: cache && {dir: cache.dir, scope: cache.scope}} satisfies TranslationWorkerData,
+    });
+  } catch {
+    // Node may not start any, as under `--permission`. They're read once they're asked for.
+    return new Map();
+  }
   worker.on('message', (result: TranslationFile | {error: Error}) => {
     const next = waiting.shift()!;
     if ('error' in result) {
@@ -845,11 +883,13 @@ function joinBase(base: string, subPath: string): string {
 
 /**
  * Page requests under `/<subPath>/` that match no file get that locale's index.html. `/` redirects
- * to the first locale the browser accepts, else the source locale. With a `base` like `/app/`,
- * requests under it are served from the outDir as if the prefix weren't there.
+ * to the first locale the browser accepts, else the source locale, unless a locale has it as its own.
+ * With a `base` like `/app/`, requests under it are served from the outDir as if the prefix weren't
+ * there.
  */
 export function previewMiddleware(locales: Locale[], sourceLocale: string, outDir: string, base = '/'): Connect.NextHandleFunction {
   const prefix = base.startsWith('/') ? base.replace(/\/+$/, '') : '';
+  const deepestFirst = locales.toSorted((a, b) => b.subPath.length - a.subPath.length);
   return (req, res, next) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (prefix && (url.pathname === prefix || url.pathname.startsWith(prefix + '/'))) {
@@ -860,8 +900,7 @@ export function previewMiddleware(locales: Locale[], sourceLocale: string, outDi
     if ((req.method !== 'GET' && req.method !== 'HEAD') || !accept.includes('text/html')) {
       return next();
     }
-    const [first] = url.pathname.split('/').filter(Boolean);
-    const locale = locales.find((l) => l.subPath === first);
+    const locale = deepestFirst.find(({subPath}) => `${url.pathname}/`.startsWith(joinBase('/', subPath)));
     if (!locale) {
       if (url.pathname !== '/') {
         return next();
@@ -873,7 +912,7 @@ export function previewMiddleware(locales: Locale[], sourceLocale: string, outDi
     }
     const file = path.join(outDir, decodeURIComponent(url.pathname));
     if (!file.startsWith(outDir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-      req.url = `/${locale.subPath}/index.html`;
+      req.url = `${joinBase('/', locale.subPath)}index.html`;
     }
     next();
   };
