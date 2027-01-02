@@ -2611,3 +2611,35 @@ Edits that leave every file in its place don't do it: 400 random switches withou
 **Checked.** many-edits.test.mjs has orders of events that left a page stale before. Random switches: 1,170 on the compiler, 24 on a dev server and 24 in bundled dev mode, each there and back, every module compared with a new server's.
 
 **Revisit when** ngp's analyzer reports what it forgets while it answers a question.
+
+## 197. Compare every loaded module after an edit of an NgModule too
+
+*2 January 2027. Supersedes [196](#196-compare-every-loaded-module-once-many-files-have-changed-with-new-ones-among-them).*
+
+**Decision.** The comparison of decision 196 also runs after an edit of a TypeScript file that has or had `NgModule` in it. One such edit is enough, whenever it comes. A new or deleted file still counts only with the edit of another file beside it, and only `.ts` files count. A module that's being compiled then is compared once it's done, and no longer taken for one that differs. Modules that were last compiled with an error are compared too.
+
+**Why.** Decision 196 says that edits which leave every file in its place forget nothing. That was wrong. ngp's analyzer forgets whoever uses a component whenever that component belongs to another NgModule than before, and two saves of two existing files do that: one adds the component to an NgModule, the other takes it from the NgModule it was in. In random small apps that were edited one save at a time, 12 of 240 had a stale module in the end, and in the released versions as many. With the new rule none of 360 had.
+
+An edit of an `index.ts` that only passes names on never did it, in 300 tries. So there's no rule for that.
+
+**Cost.** On OpenProject, with 1,458 modules on the page, 89 to 97 ms on a laptop after an edit of an NgModule's file, 300 ms after that edit, in pieces of at most 18 ms on Node's own thread. The page reloads only if something differed. In bundled dev mode the dev server restarts then.
+
+**Checked.** many-edits.test.mjs. The random runs of decision 198 have these edits too, 202 of them one save at a time and 303 with renames behind an index file.
+
+**Revisit when** ngp's analyzer reports what it forgets while it answers a question.
+
+## 198. Leave the slow part of an edit to the last of many
+
+*2 January 2027. Extends [165](#165-ask-again-about-every-module-with-an-error-and-ask-one-thing-first-after-an-edit).*
+
+**Decision.** While edits of eight or more other files wait in the compiler's queue, an edit does only what it alone can: it tells the analyzer, and drops what the analyzer reports. Three things wait for the last edit in the queue. It asks again about the modules with an error, looks for the modules that a kept session served and that could come out another way, and hands the program record all files that changed. What it finds then isn't its own, so it reports that apart (`onFoundStale`) and the page reloads for it. A question to the program record before that has the record catch up first.
+
+**Why.** Each of the three costs about the same for one file as for three hundred. In Super Productivity, a switch of 350 files took 12 to 20 seconds until the page was right, on a laptop. Now it takes about 3, and the released versions take 4 to 5.
+
+A few files saved at once aren't worth it: a module that's found late costs the page a reload where its own edit may have gone in place. Eight is more than an editor saves for most renames. A file that's reported twice counts once, or a single save would look like two.
+
+**Cost.** A second way through `dropChanged` and the program record, which has to end in the same place as the first. A deadlock between an edit and a question's catch-up came with it, and random runs found it.
+
+**Checked.** edits-at-once.test.mjs runs the same edits with and without ten more files in the queue. 1,532 random runs came out as a new compiler's output, 564 of them with the limit at one file, so that two edits at once go the second way.
+
+**Revisit when** the analyzer takes many edits in one call and reports each one's stale files.

@@ -256,13 +256,70 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
   };
   // Closed, it has no entry points to give, and the analyzer keeps the tsconfig's.
   const ready = read.then(setEntryPoints).then(() => {}, () => program.close());
-  /** Both sides take an edit in the same tick, so no question is answered between the two. */
-  const follow = async (stale: Promise<string[]>, changed: boolean): Promise<string[]> => {
-    prepared.clear();
-    const more = changed ? setEntryPoints() : [];
-    return [...(await stale), ...(await more)];
-  };
   const threads = new Threads();
+  /**
+   * The edits that `program` hasn't heard of. For a file it doesn't know, it reads the tsconfig's file
+   * list and resolves the app's imports again, on this thread: 30 ms in an app of 1,400 modules. A
+   * `git switch` can have hundreds, and one look at what they come to is enough. Each file's last
+   * content is all that counts, behind whether it came or went.
+   */
+  const behind = {moved: new Map<string, FileUpdateType>(), contents: new Map<string, string>()};
+  let isMoreComing = false;
+  /** An edit since `program` caught up in one left that to the next. */
+  let hasEarlier = false;
+  /**
+   * What `program` caught up with for a question, until the next edit reports what that made stale. An
+   * edit waits for these, so one that waits for an edit itself isn't here until it's begun.
+   */
+  const caughtUp: Promise<string[]>[] = [];
+  const late: string[] = [];
+  /** The one that waits for an edit. Never rejects. */
+  let catchingUp: Promise<void> | null = null;
+  const catchUp = (): string[] | Promise<string[]> => {
+    const moved = [...behind.moved].map(([filePath, updateType]) => ({filePath, updateType}));
+    const contents = [...behind.contents].map(([filePath, content]) => ({filePath, content}));
+    behind.moved.clear();
+    behind.contents.clear();
+    const isOther = [moved.length > 0 && program.invalidateFiles(moved), contents.length > 0 && program.updateFileContent(contents)];
+    return isOther.includes(true) ? setEntryPoints() : [];
+  };
+  /** Both sides take an edit in the same tick, so no question is answered between the two. */
+  const follow = async (stale: Promise<string[]>): Promise<string[]> => {
+    prepared.clear();
+    if (isMoreComing) {
+      hasEarlier = true;
+      return stale;
+    }
+    const isLate = hasEarlier;
+    hasEarlier = false;
+    const made = Promise.all([...caughtUp.splice(0), catchUp()]);
+    const [own, more] = [await stale, (await made).flat()];
+    if (isLate) {
+      late.push(...more);
+    }
+    return [...own, ...more];
+  };
+  /** Before a question. */
+  const upToDate = async (): Promise<void> => {
+    if (catchingUp || (behind.moved.size === 0 && behind.contents.size === 0)) {
+      return catchingUp ?? undefined;
+    }
+    let isBegun = false;
+    const done = threads
+      .edit(async () => {
+        isBegun = true;
+        catchingUp = null;
+        const made = Promise.resolve(catchUp());
+        caughtUp.push(made);
+        return made;
+      })
+      .then(
+        () => {},
+        () => {},
+      );
+    catchingUp = isBegun ? null : done;
+    return done;
+  };
   /** The last closures of the whole program. */
   let closures = first ?? Promise.resolve(null);
   /**
@@ -277,8 +334,13 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
   const declarations = binding.Declarations && isOurs ? new Declarations(binding as Required<Engine>) : null;
   let closed = false;
   const asked: Partial<Analyzer> = {
+    expectMore(isMore) {
+      isMoreComing = isMore;
+    },
+    takeLate: () => late.splice(0),
     async analyzeFiles(files) {
       await ready;
+      void upToDate();
       if (!isOurs) {
         return;
       }
@@ -290,6 +352,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
     whileUnedited: (work) => threads.work(work),
     async scanImports(followsPaths) {
       await ready;
+      await upToDate();
       if (!binding.ProgramScan || !program.entryPoints()) {
         return null;
       }
@@ -301,6 +364,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       if (closed || !declarations) {
         return asked.analyzeFiles!([file]);
       }
+      void upToDate();
       // An answer from before an edit that waits isn't one to share.
       await threads.edited();
       if (prepared.has(file)) {
@@ -324,6 +388,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       ? {
           async closures(isThorough = false) {
             await ready;
+            await upToDate();
             const answer = question.then(async () => {
               const changed = isThorough ? null : await program.changedClosures?.();
               if (!changed) {
@@ -341,12 +406,14 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
           },
           async changedSince(time: number) {
             await ready;
+            await upToDate();
             return program.changedSince!(time);
           },
         }
       : {}),
     async getMetadataForFile(file) {
       await ready;
+      void upToDate();
       if (!declarations) {
         return analyzer.getMetadataForFile(file);
       }
@@ -361,10 +428,22 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
       }
       return answer;
     },
-    updateFileContent: (updates) => threads.edit(() => follow(analyzer.updateFileContent(updates), program.updateFileContent(updates))),
-    invalidateFiles: (updates) => threads.edit(() => follow(analyzer.invalidateFiles(updates), program.invalidateFiles(updates))),
+    updateFileContent: (updates) =>
+      threads.edit(() => {
+        updates.forEach(({filePath, content}) => behind.contents.set(filePath, content));
+        return follow(analyzer.updateFileContent(updates));
+      }),
+    invalidateFiles: (updates) =>
+      threads.edit(() => {
+        for (const {filePath, updateType} of updates) {
+          behind.contents.delete(filePath);
+          behind.moved.set(filePath, updateType);
+        }
+        return follow(analyzer.invalidateFiles(updates));
+      }),
     async getTsFileForTemplate(template) {
       await ready;
+      await upToDate();
       // The analyzer knows a template from analyzing its components, which nothing may have asked for.
       await asked.analyzeFiles!(program.ownersOfTemplate(template));
       return analyzer.getTsFileForTemplate(template);

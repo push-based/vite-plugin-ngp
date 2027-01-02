@@ -271,15 +271,23 @@ export class NgpCompiler {
    * - An edit that the page got in place: see `keep`.
    */
   private readonly untold = new Set<string>();
+  /** Those of `untold` that only an edit in place left. */
+  private readonly leftInPlace = new Set<string>();
   /** What Vite has asked for, and so what a page can have. */
   private readonly asked = new Set<string>();
+  /** The transforms that are compiling a module. */
+  private readonly compiling = new Set<Compiling>();
   /** The modules the analyzer has as another plugin left them for the last server, until this one has them too. */
   private readonly guessed = new Set<string>();
   private onFoundStale: CompilerOptions['onFoundStale'];
   /** What the analyzer reported stale for each deleted file, to re-send when the file comes back. */
   private readonly importersOfRemoved = new Map<string, string[]>();
-  /** The edits that came right after one another, as they do from a `git switch`. See `confirm`. */
-  private readonly burst = {edits: 0, hasNewFiles: false, endedAt: -Infinity, timer: undefined as NodeJS.Timeout | undefined};
+  /** The files whose edits were reported right after one another, as they are from a `git switch`. See `confirm`. */
+  private readonly burst = {files: new Set<string>(), hasNewFiles: false, hasNgModule: false, isConfirmed: false, endedAt: -Infinity, timer: undefined as NodeJS.Timeout | undefined};
+  /** The files with an edit from the watcher in the queue behind the one that's being handled, and how many each has. */
+  private readonly waiting = new Map<string, number>();
+  /** The files whose edits left a part of `dropChanged` to the last one in the queue. */
+  private readonly owing = new Set<string>();
   /**
    * The metadata, by `stableJson`, of each module that's being compiled, and of each one that was
    * last compiled with a diagnostic or without all it imports (`isResolved`). See nowDifferent.
@@ -620,6 +628,19 @@ export class NgpCompiler {
    * Resolves to null when ngp leaves it unchanged.
    */
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
+    const transform: Compiling = {file, hasToConfirm: false};
+    try {
+      return await this.transformOnce(transform, code, readAt);
+    } finally {
+      this.compiling.delete(transform);
+      if (transform.hasToConfirm) {
+        void this.confirmOne(file).catch(() => {});
+      }
+    }
+  }
+
+  private async transformOnce(transform: Compiling, code: string, readAt?: number): Promise<TransformResult | null> {
+    const {file} = transform;
     const started = Date.now();
     this.asked.add(file);
     const kept = await this.takeKept(file, code);
@@ -630,13 +651,14 @@ export class NgpCompiler {
     // for it on the engine's threads, where a dev server's modules are analyzed side by side.
     await this.analyzer.prepareMetadata?.(file).catch(() => {});
     await this.update(file, code, 'transform', readAt);
-    this.untold.delete(file);
+    this.forgetUntold(file);
     // An edit to any file undoes that, and at startup a plugin that writes code of its own makes some.
     await this.analyzer.prepareMetadata?.(file).catch(() => {});
     const startedAt = this.edits;
     const apart = this.compileOnThread(file, code);
     // Until it's compiled: an edit in the meantime has nothing to compare with.
     this.compiledFrom.delete(file);
+    this.compiling.add(transform);
     let edit: number;
     let written: FileMetadata;
     do {
@@ -839,7 +861,8 @@ export class NgpCompiler {
     if ((await this.cacheKey(file, this.known.get(file)!, await this.withCompiledStyles(file, written))) !== key) {
       return false;
     }
-    this.compiledFrom.set(file, {metadata: written, clean: true, scopes: '', edit: this.edits, block: this.tcbs.get(file)});
+    const scopes = await this.remoteScopes(written);
+    this.compiledFrom.set(file, {metadata: written, clean: true, scopes, edit: this.edits, block: this.tcbs.get(file)});
     return true;
   }
 
@@ -1242,13 +1265,19 @@ export class NgpCompiler {
    * promise: the update still takes its place in the queue now, and waits for the content there.
    */
   update(file: string, pending: string | Promise<string>, origin: 'transform' | 'watcher', readAt?: number): Promise<FileUpdate> {
+    const reportedAt = performance.now();
     if (origin === 'watcher') {
       this.endThreads();
       this.edited.set(file, performance.now());
       this.rewritten.set(file, null);
+      this.wait(file);
     }
     return this.enqueue(async () => {
+      if (origin === 'watcher') {
+        this.waited(file);
+      }
       const content = await pending;
+      const isLast = !this.leavesRest(file);
       // A replaced file's content comes from its replacement on disk: once at startup, then from
       // the watcher. A transform's code can be older than the last watcher edit, when Vite loaded
       // the module just before it, and sending it would undo that edit.
@@ -1266,13 +1295,16 @@ export class NgpCompiler {
       // opened: it may have read that for a file that imports it, before the change. From the
       // watcher, disk already holds the edit, so the only safe answer is that it changed.
       const unseen = !this.known.has(file);
+      if (origin === 'watcher') {
+        this.addToBurst(file, unseen, reportedAt, [this.known.get(file), content]);
+      }
       const previous =
         this.known.get(file) ??
         (origin === 'transform' && !changedSince(file, this.openedAt) ? await fs.readFile(file, 'utf8').catch(() => undefined) : undefined);
       this.known.set(file, content);
       const isGuess = this.guessed.delete(file);
-      if (previous === content) {
-        return {stale: origin === 'watcher' ? this.withUntold(file, []) : [], previous};
+      if (previous === content && (this.owing.size === 0 || !isLast)) {
+        return {stale: origin === 'watcher' ? this.untoldOfRepeat(file) : [], previous};
       }
       if (origin === 'transform' && !this.edited.has(file)) {
         this.rewritten.set(file, content);
@@ -1288,6 +1320,7 @@ export class NgpCompiler {
       // created, and updateFileContent can't tell it that — by the time the watcher reports a new
       // file it's already on disk, so the analyzer takes it for an ordinary change.
       const created = unseen && origin === 'watcher';
+      this.analyzer.expectMore?.(!isLast);
       const invalidated = created
         ? await this.analyzer.invalidateFiles([{filePath: file, updateType: FileUpdateType.Created}])
         : [];
@@ -1295,13 +1328,14 @@ export class NgpCompiler {
       if (created) {
         invalidated.push(...(await this.resendImporters(file)));
       }
-      const stale = await this.dropChanged(file, invalidated);
+      const stale = await this.dropChanged(file, invalidated, isLast);
       if (origin === 'watcher') {
-        this.addToBurst(created);
         return {stale: this.withUntold(file, stale), previous};
       }
       const others = stale.filter((f) => f !== file);
       others.forEach((f) => this.untold.add(f));
+      // The watcher's report of this edit is a repeat, and has to hand out all of them.
+      this.leftInPlace.clear();
       if (isGuess && others.length > 0) {
         this.onFoundStale?.(others, 'guess');
       }
@@ -1319,122 +1353,236 @@ export class NgpCompiler {
    */
   remove(file: string): Promise<string[]> {
     this.endThreads();
-    this.edited.set(file, performance.now());
+    const reportedAt = performance.now();
+    this.edited.set(file, reportedAt);
+    this.wait(file);
     return this.enqueue(async () => {
+      this.waited(file);
+      const isLast = !this.leavesRest(file);
+      this.addToBurst(file, true, reportedAt, [this.known.get(file)]);
       await this.session?.atStart;
       this.editing = true;
       this.known.delete(file);
+      this.asked.delete(file);
+      this.compiledFrom.delete(file);
+      this.unsettled.delete(file);
+      this.analyzer.expectMore?.(!isLast);
       const invalidated = await this.analyzer.invalidateFiles([{filePath: file, updateType: FileUpdateType.Deleted}]);
       const importers = invalidated.map(vitePath).filter((f) => f !== file);
       if (importers.length > 0) {
         this.importersOfRemoved.set(file, importers);
       }
-      const stale = await this.dropChanged(file, invalidated);
-      this.addToBurst(true);
-      return this.withUntold(file, stale);
+      return this.withUntold(file, await this.dropChanged(file, invalidated, isLast));
     });
   }
 
-  private addToBurst(isNewOrGone: boolean): void {
+  private wait(file: string): void {
+    this.waiting.set(file, (this.waiting.get(file) ?? 0) + 1);
+  }
+
+  private waited(file: string): void {
+    const left = this.waiting.get(file)! - 1;
+    if (left > 0) {
+      this.waiting.set(file, left);
+    } else {
+      this.waiting.delete(file);
+    }
+  }
+
+  /**
+   * Whether the edit of `file` leaves a part of `dropChanged` to the last one in the queue. A few files
+   * saved at once are each looked at in full: what's found late costs the page a reload. So is a
+   * file that's reported twice.
+   */
+  private leavesRest(file: string): boolean {
+    const others = this.waiting.size - (this.waiting.has(file) ? 1 : 0);
+    return others >= MANY_EDITS || (this.owing.size > 0 && this.waiting.size > 0);
+  }
+
+  /** `isUnseen` is whether the analyzer hasn't heard of it, or has to forget it. `contents` are what it had and has. */
+  private addToBurst(file: string, isUnseen: boolean, reportedAt: number, contents: (string | undefined)[]): void {
     const {burst} = this;
-    if (performance.now() - burst.endedAt > BURST_PAUSE_MS) {
+    if (reportedAt - burst.endedAt > BURST_PAUSE_MS) {
       this.endBurst();
     }
-    burst.edits++;
-    burst.hasNewFiles ||= isNewOrGone;
-    burst.endedAt = performance.now();
+    burst.files.add(file);
+    // A template declares nothing, and isn't seen before its first edit.
+    if (TS_FILE.test(file)) {
+      burst.hasNewFiles ||= isUnseen;
+      burst.hasNgModule ||= contents.some((content) => content?.includes('NgModule'));
+    }
+    burst.endedAt = reportedAt;
+    burst.isConfirmed = false;
     clearTimeout(burst.timer);
-    if (burst.edits > 1 && burst.hasNewFiles) {
+    if (this.hasToConfirm()) {
       burst.timer = setTimeout(() => void this.confirm().catch(() => {}), CONFIRM_AFTER_MS).unref();
     }
   }
 
   private endBurst(): void {
     clearTimeout(this.burst.timer);
-    this.burst.edits = 0;
+    this.burst.files.clear();
     this.burst.hasNewFiles = false;
+    this.burst.hasNgModule = false;
+  }
+
+  private hasToConfirm(): boolean {
+    const {files, hasNewFiles, hasNgModule, isConfirmed} = this.burst;
+    return !isConfirmed && (hasNgModule || (hasNewFiles && files.size > 1));
   }
 
   /**
-   * After many edits at once with new or deleted files among them, finds the modules that the analyzer
-   * didn't report.
+   * After an edit of an NgModule, and after several edits with new or deleted files among them, finds
+   * the modules that the analyzer didn't report.
    *
-   * It hears of the edits one by one, and by the first of them the disk has all. So it can find an
-   * NgModule without a component whose file has another name already, and it then forgets the analysis
-   * of everyone who uses that NgModule, without a word. What it hasn't analyzed it doesn't report
-   * either, when the NgModule's own edit comes. Edits that leave every file in its place don't do that.
+   * Whenever a component belongs to another NgModule than before, the analyzer forgets what it knows of
+   * everyone who uses that component, without a word. What it hasn't analyzed it doesn't report later
+   * either, when an edit is theirs. Two edits do it: one that adds a component to an NgModule, and one
+   * that takes it from the NgModule it was in. So does one new file, when the disk has more edits than
+   * the analyzer has heard of: it then finds an NgModule without a component whose file has another
+   * name already.
    *
    * So each module a page has is compared with what it was compiled from. A type-check block of any
-   * other file is made again. The wasm engine has nothing to compare (see `compiledFrom`).
+   * other file is made again. The wasm engine knows only what the modules in `unsettled` were made of.
    */
   confirm(): Promise<void> {
     return this.enqueue(async () => {
-      const {burst} = this;
-      if (burst.edits < 2 || !burst.hasNewFiles) {
+      if (!this.hasToConfirm()) {
         return;
       }
-      this.endBurst();
-      const current = [...this.compiledFrom].filter(([file, {edit}]) => !this.wasDropped(file, edit));
+      clearTimeout(this.burst.timer);
+      // What's being compiled can have its metadata from some time in the middle.
+      const compiling = new Set([...this.compiling].map((transform) => ((transform.hasToConfirm = true), transform.file)));
       // One it analyzed in the middle can stay without its NgModule for good. Sent again, it's analyzed again.
       const again = [...this.unsettled.keys()].flatMap((filePath) => {
         const content = this.known.get(filePath);
         return content === undefined ? [] : [{filePath, content}];
       });
+      const before = [...new Set([...this.compiledFrom.keys(), ...this.unsettled.keys()])]
+        .filter((file) => !compiling.has(file))
+        .flatMap((file) => this.madeFrom(file) ?? []);
       if (again.length > 0) {
         await this.analyzer.updateFileContent(again);
       }
-      // One that's being compiled has its metadata from some time in the middle.
-      const different = [...this.unsettled.keys()].filter((file) => !this.compiledFrom.has(file));
-      for (let i = 0; i < current.length; i += CONFIRM_AT_ONCE) {
-        const some = current.slice(i, i + CONFIRM_AT_ONCE);
-        await Promise.all(some.map(([file]) => this.analyzer.prepareMetadata?.(file).catch(() => {})));
-        for (const [file, {metadata, scopes}] of some) {
-          const now = await this.analyzer.getMetadataForFile(file).catch(() => null);
-          // What an NgModule gives its components names their files, and isn't in the metadata.
-          if (stableJson(metadata) !== stableJson(now) || (await this.remoteScopes(now)) !== scopes) {
-            different.push(file);
+      const different: string[] = [];
+      for (let i = 0; i < before.length; i += CONFIRM_AT_ONCE) {
+        const some = before.slice(i, i + CONFIRM_AT_ONCE);
+        await Promise.all(some.map(({file}) => this.analyzer.prepareMetadata?.(file).catch(() => {})));
+        for (const from of some) {
+          if (await this.isDifferent(from)) {
+            different.push(from.file);
           }
         }
         await new Promise((resolve) => setImmediate(resolve));
       }
       this.drop([...different, ...[...this.tcbs.keys()].filter((file) => !this.compiledFrom.has(file))]);
+      this.burst.isConfirmed = true;
       if (different.length > 0) {
         this.onFoundStale?.(different, 'burst');
       }
     });
   }
 
-  /** A template's edit goes to the page in place, and nothing else with it. */
+  /** `confirm`, for a module that was being compiled then. */
+  private confirmOne(file: string): Promise<void> {
+    return this.enqueue(async () => {
+      const from = this.madeFrom(file);
+      if (from && (await this.isDifferent(from))) {
+        this.drop([file]);
+        this.onFoundStale?.([file], 'burst');
+      }
+    });
+  }
+
+  /** What the page's module was compiled from. Null for one that an edit has reported, which is compiled again anyway. */
+  private madeFrom(file: string): MadeFrom | null {
+    const from = this.compiledFrom.get(file);
+    if (from) {
+      const hasOwnEdit = this.wasDropped(file, from.edit);
+      // Unless the page got that edit in place. So it may have got one of the module's own template too.
+      return !hasOwnEdit || this.untold.has(file) ? {file, metadata: describe(from.metadata, hasOwnEdit), scopes: from.scopes, hasOwnEdit} : null;
+    }
+    // Without an engine that compares, and after a compile that failed, this is all there is.
+    const metadata = this.unsettled.get(file);
+    return metadata === undefined ? null : {file, metadata, hasOwnEdit: false};
+  }
+
+  private async isDifferent({file, metadata, scopes, hasOwnEdit}: MadeFrom): Promise<boolean> {
+    const now = await this.analyzer.getMetadataForFile(file).catch(() => null);
+    // What an NgModule gives its components names their files, and isn't in the metadata.
+    return metadata !== describe(now, hasOwnEdit) || (scopes !== undefined && (await this.remoteScopes(now)) !== scopes);
+  }
+
   /**
    * The page has these as they were, though `update` reported them. Said at once, for an edit that's
    * next in the queue, and taken back with `told`.
    */
   keep(files: string[]): void {
-    files.forEach((file) => this.untold.add(file));
+    for (const file of files.filter((f) => !this.untold.has(f))) {
+      this.untold.add(file);
+      this.leftInPlace.add(file);
+    }
   }
 
   /** Vite compiles these again once they're asked for. */
   told(files: string[]): void {
-    files.forEach((file) => this.untold.delete(file));
+    files.forEach((file) => this.forgetUntold(file));
+  }
+
+  private forgetUntold(file: string): void {
+    this.untold.delete(file);
+    this.leftInPlace.delete(file);
   }
 
   private withUntold(file: string, stale: string[]): string[] {
     return TS_FILE.test(file) ? [...new Set([...stale, ...this.untold])] : stale;
   }
 
-  /** `dropStale`, for what the analyzer doesn't report too: modules it never saw, and `nowDifferent`. */
-  private async dropChanged(file: string, invalidated: string[]): Promise<string[]> {
+  /** For a write that the compiler has already. That's news only when a transform brought it. */
+  private untoldOfRepeat(file: string): string[] {
+    return this.untold.size > this.leftInPlace.size ? this.withUntold(file, []) : [];
+  }
+
+  /**
+   * `dropStale`, for what the analyzer doesn't report too: modules it never saw, and `nowDifferent`.
+   *
+   * Of many edits in the queue, only the last asks for the latter, and what came of the modules a kept
+   * session served (see `leavesRest`). After each of a few hundred, as in a `git switch`, that took most
+   * of the time until the page was right. What it finds then isn't that edit's own, and a page that
+   * gets the edit in place would leave it for the next one (see `keep`).
+   */
+  private async dropChanged(file: string, invalidated: string[], isLast: boolean): Promise<string[]> {
     const {session} = this;
     session?.edited(file);
     // `dropStale` does both, but a compile under way has to know before anything is analyzed.
     this.edits++;
     this.slots.clear();
-    const different = await this.nowDifferent();
-    if (!session) {
-      return this.dropStale(file, [...invalidated, ...different]);
+    const {owing} = this;
+    const different = isLast ? await this.nowDifferent() : [];
+    const isReported = (f: string) => !session?.isServed(vitePath(f));
+    const reported = invalidated.filter(isReported);
+    const ofEarlier = (this.analyzer.takeLate?.() ?? []).filter((f) => TS_FILE.test(f) && isReported(f)).map(vitePath);
+    const kept: string[] = [];
+    if (session) {
+      // A template is asked about by its name. For any other file, closures tell what all edits so far changed.
+      const isTemplate = file.endsWith('.html');
+      for (const edited of [isTemplate && file, isLast && (isTemplate ? owing.size > 0 && '' : file)]) {
+        if (edited !== false) {
+          kept.push(...(await this.recheck(edited)), ...(await this.blocks!.changedBy(edited)));
+        }
+      }
     }
-    const reported = invalidated.filter((f) => !session.isServed(vitePath(f)));
-    return this.dropStale(file, [...reported, ...different, ...(await this.recheck(file)), ...(await this.blocks!.changedBy(file))]);
+    const stale = this.dropStale(file, [...reported, ...different, ...kept]);
+    if (!isLast) {
+      owing.add(file);
+    } else if (owing.size > 0) {
+      const late = [...new Set([...ofEarlier, ...different, ...kept])].filter((f) => f !== file && !owing.has(f));
+      owing.clear();
+      if (late.length > 0) {
+        this.onFoundStale?.(late, 'burst');
+      }
+    }
+    return stale;
   }
 
   /**
@@ -1556,7 +1704,9 @@ export class NgpCompiler {
     return this.enqueue(async () => {
       const others = stale.filter((f) => f !== file && this.compiledFrom.has(f));
       const isLoaded = this.asked.has(file);
-      if (!others.length || (isLoaded && !this.compiledFrom.has(file))) {
+      // With many edits in the queue, this one's comparison is out of date before it's done.
+      const isOutdated = this.edits !== edit || this.leavesRest(file);
+      if (!others.length || isOutdated || (isLoaded && !this.compiledFrom.has(file))) {
         return stale;
       }
       const own = isLoaded ? [file] : [];
@@ -1596,7 +1746,7 @@ export class NgpCompiler {
         if (block !== undefined && !this.tcbs.has(f)) {
           this.tcbs.set(f, block);
         }
-        this.untold.delete(f);
+        this.forgetUntold(f);
       }
       return stale.filter((f) => !unchanged.has(f));
     });
@@ -1923,8 +2073,35 @@ function writeBlock(block: string | null | undefined, blockPath: string): boolea
   return true;
 }
 
+/** A transform that's compiling `file`, and whether `confirm` came by meanwhile. */
+interface Compiling {
+  file: string;
+  hasToConfirm: boolean;
+}
+
+/** The metadata by `describe`, and what `remoteScopes` made of it, if that's known. */
+interface MadeFrom {
+  file: string;
+  metadata: string;
+  scopes?: string;
+  /** Whether the page may have a newer template of the file's components than the metadata. */
+  hasOwnEdit: boolean;
+}
+
+/** `stableJson`, with or without the templates and the inline styles of the file's own components. */
+function describe(metadata: FileMetadata, leavesOutTemplates: boolean): string {
+  if (!metadata || !leavesOutTemplates) {
+    return stableJson(metadata);
+  }
+  const classes = metadata.classes.map((cls) => (cls.component ? {...cls, component: {...cls.component, template: undefined, styles: undefined}} : cls));
+  return stableJson({...metadata, classes});
+}
+
 /** How many files `affected` looks at before it goes on to the rest. */
 const FIRST = 4;
+
+/** With edits of this many other files in the queue, one leaves a part of the work to the last. */
+const MANY_EDITS = 8;
 
 /** Edits further apart than this aren't one burst. */
 const BURST_PAUSE_MS = 2_000;

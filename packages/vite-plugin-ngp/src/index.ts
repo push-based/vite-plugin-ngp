@@ -990,7 +990,7 @@ function compilerPlugin(
       fileReplacements: replacements.byFile,
       cache,
       setup: setupOf(config),
-      onFoundStale: (files, reason) => (bundled && reason === 'burst' ? restart('Many files changed') : refresh(consumer, files)),
+      onFoundStale: (files, reason) => (bundled && reason === 'burst' ? restart('Modules on the page have to be compiled again') : refresh(consumer, files)),
       activity: config.command === 'serve' && !testing ? activity : undefined,
       // The browser's only. An app that renders on the server hasn't been measured.
       startThreads: config.command === 'serve' && !testing && consumer === 'client' ? startThreads : undefined,
