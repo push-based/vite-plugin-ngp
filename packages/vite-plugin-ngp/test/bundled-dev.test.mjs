@@ -27,13 +27,14 @@ const FILES = {
   'src/app.ts': `import {Component} from '@angular/core';
 import {Inline} from './inline';
 import {Left, Right} from './sides';
+import {Words} from './words';
 
-@Component({selector: 'app-root', imports: [Inline, Left, Right], templateUrl: './app.html', styleUrl: './app.scss'})
+@Component({selector: 'app-root', imports: [Inline, Left, Right, Words], templateUrl: './app.html', styleUrl: './app.scss'})
 export class App {
   protected readonly label = 'label-one';
 }
 `,
-  'src/app.html': '<p>text-one {{ label }}</p><app-inline /><app-left /><app-right />\n',
+  'src/app.html': '<p>text-one {{ label }}</p><app-inline /><app-left /><app-right /><app-words />\n',
   'src/app.scss': "@use './partial' as p;\np { color: p.$color; background: url('./dot.png'); }\n",
   'src/_partial.scss': '$color: rgb(1, 1, 1);\n',
   'src/inline.ts': `import {Component} from '@angular/core';
@@ -45,6 +46,8 @@ export class Inline {}
   'src/left.ts': "import {Component} from '@angular/core';\n\n@Component({selector: 'app-left', templateUrl: './side.html'})\nexport class Left {}\n",
   'src/sides.ts': "import {Component} from '@angular/core';\nimport {Left} from './left';\n\n@Component({selector: 'app-right', templateUrl: './side.html'})\nexport class Right extends Left {}\nexport {Left};\n",
   'src/side.html': '<i>side-one</i>\n',
+  'src/words.ts': "import {Component} from '@angular/core';\nimport {Inline} from './inline';\nimport {TEXT} from './text';\n\n@Component({selector: 'app-words', imports: [Inline], template: TEXT})\nexport class Words {}\n",
+  'src/text.ts': "export const TEXT = '<app-inline />words-one';\n",
   // Nothing imports it yet, as nothing has loaded the component of a route nobody opened.
   'src/late.ts': "import {Component} from '@angular/core';\n\n@Component({selector: 'app-late', templateUrl: './late.html'})\nexport class Late {}\n",
   'src/late.html': '<i>late-one</i>\n',
@@ -178,6 +181,17 @@ test('an inline template edit, and one to a partial of an inline style, update i
     assert.deepEqual([...new Set(app.updates())], ['src/inline.ts@Inline'], file);
     assert.deepEqual(app.replaced(), [], file);
   }
+});
+
+test('a component has its template as it is after an in-place edit of one it uses', async () => {
+  app.sent.length = 0;
+  await app.edit('inline.ts', 'inline-two', 'inline-three');
+  assert.ok(await until(() => app.updates().length > 0));
+  await settle();
+  await app.edit('text.ts', 'words-one', 'words-two');
+  assert.ok(await until(async () => /ɵɵtext\(\d+, ["`']words-two/.test(await app.page())));
+  await app.edit('inline.ts', 'inline-three', 'inline-two');
+  await settle();
 });
 
 test('a partial of an inline style that is reported in the middle of its write updates in place', async () => {
