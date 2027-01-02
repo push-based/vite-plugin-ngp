@@ -2409,7 +2409,7 @@ Ending the check instead would hide type errors from someone who saves every few
 
 **Why.** The program is compiled from the files on disk. A component whose template is a constant in a file that a plugin rewrites got the constant as it is on disk, where a build on one thread has the rewritten one. Compiling every later module again would be right too, and would undo what the threads gain. The closures of [kept-program.ts](../packages/vite-plugin-ngp/src/kept-program.ts) already say what follows from a file's text.
 
-**Types.** The program's own check has the files as they are on disk. When a change gives a file another type-check block, or takes its block away, the build checks the whole program again with the blocks of what was really compiled. That's in a folder of its own, `type-check-changed`: the next build goes on from the program's blocks, and must find those of the files on disk.
+**Types.** The program's own check has the files as they are on disk. When a change gives a file another type-check block, or takes its block away, the build checks the whole program again with the blocks of what the program is then. That counts a component that Vite had before the change came: it's in the bundle as it was, and its types are checked as they are, as on one thread. That's in a folder of its own, `type-check-changed`: the next build goes on from the program's blocks, and must find those of the files on disk.
 
 **Cost.** The first such module has the build read the program once more, mostly from the record the last run left. A plugin that changes what every component follows from has all of them compiled twice. A module that Vite asked for before the changed one keeps what the disk says, as on one thread.
 
