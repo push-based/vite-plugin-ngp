@@ -1,4 +1,4 @@
-import {NO_HASH, nthHash, type ReadingProgram} from './program-files.js';
+import {closuresByFile, NO_HASH, type ReadingProgram} from './program-files.js';
 
 /**
  * Which modules compile to something else because another plugin changed a file they import: a
@@ -12,6 +12,8 @@ export class PluginEdits {
   private program: ReadingProgram | null = null;
   /** What each module's output followed from before the first edit. */
   private first: Map<string, string> | null = null;
+  /** Those that were outdated when every closure was last asked for, and those that can't be told. */
+  private outdatedThen = new Set<string>();
   /** Null when it can't be told. */
   private outdated: Set<string> | null = new Set();
 
@@ -45,20 +47,26 @@ export class PluginEdits {
       this.program = await this.open();
       await this.program?.read;
       this.first = await this.closures(await this.replaced());
+      this.outdatedThen = this.outdatedOf(this.first);
     }
     while (this.edits.length > 0) {
       const {files} = this.program!;
       files.updateFileContent(this.edits.splice(0));
-      // It answers for all edits since the closures were first asked for, or not at all.
+      // It answers for all edits since every closure was last asked for, or not at all.
       const changed = await files.changedClosures!();
       if (changed) {
-        this.outdated = new Set(changed.files);
-        continue;
+        const closures = closuresByFile(changed);
+        const outdated = new Set([...this.outdatedThen].filter((file) => !closures.has(file)));
+        this.outdated = new Set([...outdated, ...this.outdatedOf(closures)]);
+      } else {
+        this.outdated = this.outdatedThen = this.outdatedOf(await this.closures([]));
       }
-      const {first} = this;
-      const now = await this.closures([]);
-      this.outdated = new Set([...now].filter(([file, closure]) => closure === NO_HASH || first.get(file) !== closure).map(([file]) => file));
     }
+  }
+
+  private outdatedOf(closures: Map<string, string>): Set<string> {
+    const {first} = this;
+    return new Set([...closures].filter(([file, closure]) => closure === NO_HASH || first!.get(file) !== closure).map(([file]) => file));
   }
 
   private async closures(replaced: {filePath: string; content: string}[]): Promise<Map<string, string>> {
@@ -66,7 +74,7 @@ export class PluginEdits {
     if (!found) {
       throw new Error('the program can\u2019t be read');
     }
-    return new Map(found.files.map((file, i) => [file, nthHash(found.hashes, i)]));
+    return closuresByFile(found);
   }
 
   async close(): Promise<void> {
