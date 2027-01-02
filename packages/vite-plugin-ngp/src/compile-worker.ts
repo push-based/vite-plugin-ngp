@@ -1,6 +1,8 @@
 // One thread of a CompilePool or of a dev server's StartThreads: an NgpCompiler over the analyzer
 // that those opened.
 
+// Before anything that imports Vite.
+import './no-fsevents.js';
 import {parentPort, workerData} from 'node:worker_threads';
 import type {Linked} from './linker.js';
 import {NgpCompiler, type ApartModule, type CheckedFile, type CompiledModule, type CompilerOptions, type InlineStyle} from './compiler.js';

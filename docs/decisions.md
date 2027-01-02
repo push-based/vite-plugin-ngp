@@ -2643,3 +2643,19 @@ A few files saved at once aren't worth it: a module that's found late costs the 
 **Checked.** edits-at-once.test.mjs runs the same edits with and without ten more files in the queue. 1,532 random runs came out as a new compiler's output, 564 of them with the limit at one file, so that two edits at once go the second way.
 
 **Revisit when** the analyzer takes many edits in one call and reports each one's stale files.
+
+## 199. Keep the macOS file watcher out of the compile threads
+
+*2 January 2027. Extends [162](#162-compile-a-cold-starts-first-page-on-a-thread).*
+
+**Decision.** The first thing a compile thread imports is a module that makes `require('fsevents')` fail there ([no-fsevents.ts](../packages/vite-plugin-ngp/src/no-fsevents.ts)).
+
+**Why.** A thread uses Vite's parser, and Vite's package loads `fsevents` as it's imported. When Node stops a thread while that loads, Node-API refuses `fsevents` its calls, and `fsevents` answers with `abort()`. That ends the process, so a save in the first moments of a dev server could take the server down. It happened twice in runs of the test suite, and a loop that stops such threads at random gets there in a few hundred tries. ngp's addon and Rolldown's each took 2,000 or more of those without one.
+
+Waiting until a thread has loaded before it's stopped would leave the same crash for a process that exits meanwhile. Taking the parser from Rolldown directly would depend on where a package manager, or Vite+, puts it.
+
+**Cost.** `Module._load`, which Node doesn't document but many tools replace, is replaced in these threads. Vite takes the missing package as it does on Linux, and the threads watch nothing.
+
+**Checked.** compile-worker.test.mjs asserts that a thread which has parsed a file hasn't loaded `fsevents`.
+
+**Revisit when** Vite loads its watcher only to watch. The test fails then.
