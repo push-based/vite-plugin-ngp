@@ -633,13 +633,14 @@ export class NgpCompiler {
   }
 
   /**
-   * Compiles one module. `readAt` is when Vite read the file, by `performance.now()`, if known.
+   * Compiles one module. `readAt` is when Vite read the file, by `performance.now()`, and `original`
+   * the text it read, which another plugin may have made `code` of, if known.
    * Resolves to null when ngp leaves it unchanged.
    */
-  async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
+  async transform(file: string, code: string, readAt?: number, original?: string): Promise<TransformResult | null> {
     const transform: Compiling = {file, hasToConfirm: false};
     try {
-      return await this.transformOnce(transform, code, readAt);
+      return await this.transformOnce(transform, code, readAt, original);
     } finally {
       this.compiling.delete(transform);
       if (transform.hasToConfirm) {
@@ -648,7 +649,7 @@ export class NgpCompiler {
     }
   }
 
-  private async transformOnce(transform: Compiling, code: string, readAt?: number): Promise<TransformResult | null> {
+  private async transformOnce(transform: Compiling, code: string, readAt?: number, original?: string): Promise<TransformResult | null> {
     const {file} = transform;
     const started = Date.now();
     this.asked.add(file);
@@ -659,8 +660,9 @@ export class NgpCompiler {
     // Metadata that isn't prepared when it's asked for blocks Node until the file is analyzed. So wait
     // for it on the engine's threads, where a dev server's modules are analyzed side by side.
     await this.analyzer.prepareMetadata?.(file).catch(() => {});
-    await this.update(file, code, 'transform', readAt);
-    if (readAt !== undefined && readAt <= (this.edited.get(file) ?? 0) && !this.altered.has(file)) {
+    await this.update(file, code, 'transform', readAt, original);
+    const isAltered = original === undefined ? this.altered.has(file) : original !== code;
+    if (readAt !== undefined && readAt <= (this.edited.get(file) ?? 0) && !isAltered) {
       // Vite read it just before an edit. What the analyzer says of the new text doesn't fit the old.
       code = this.known.get(file) ?? code;
     }
@@ -697,7 +699,7 @@ export class NgpCompiler {
     // before an edit that has come in since, it would be there for every later compile.
     const isOutdated = () => this.wasDropped(file, edit) && this.known.get(file) === code;
     if (isOutdated()) {
-      return this.transform(file, code, readAt);
+      return this.transform(file, code, readAt, original);
     }
     const result = hit ? hit.result : made ? made.result : await this.compile(file, code, metadata);
     // The compile made the file's type-check block to report the template's errors. The check would
@@ -1283,10 +1285,10 @@ export class NgpCompiler {
    * re-streams every file in the program after each edit. Vite re-requests what the page still
    * uses, so dropping the stale files from the cache is enough.
    *
-   * From a transform, `readAt` is when Vite read the file, as for `transform`. The content can be a
+   * From a transform, `readAt` and `original` are as for `transform`. The content can be a
    * promise: the update still takes its place in the queue now, and waits for the content there.
    */
-  update(file: string, pending: string | Promise<string>, origin: 'transform' | 'watcher', readAt?: number): Promise<FileUpdate> {
+  update(file: string, pending: string | Promise<string>, origin: 'transform' | 'watcher', readAt?: number, original?: string): Promise<FileUpdate> {
     const reportedAt = performance.now();
     if (origin === 'watcher') {
       this.endThreads();
@@ -1308,8 +1310,8 @@ export class NgpCompiler {
       }
       // The same race for any file: Vite read it, the watcher then sent an edit, and now this
       // transform brings the code from before the edit. Vite transforms the module again once
-      // it's invalidated, so the analyzer keeps the edit, unless the code is what's on disk now.
-      if (origin === 'transform' && content !== this.known.get(file) && (await this.predatesEdit(file, content, readAt))) {
+      // it's invalidated, so the analyzer keeps the edit, unless Vite read what's on disk now.
+      if (origin === 'transform' && content !== this.known.get(file) && (await this.predatesEdit(file, original ?? content, readAt))) {
         return {stale: [], previous: this.known.get(file)};
       }
       // A file we haven't seen yet: from a transform, the analyzer has read (or will read) the
@@ -1690,7 +1692,7 @@ export class NgpCompiler {
   }
 
   /**
-   * Whether a transform's code may be older than the watcher's last edit to the file: Vite read
+   * Whether the text that Vite read may be older than the watcher's last edit to the file: it read
    * it before the edit, or nobody said when, and it isn't what's on disk now.
    */
   private async predatesEdit(file: string, code: string, readAt: number | undefined): Promise<boolean> {

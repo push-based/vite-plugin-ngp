@@ -207,6 +207,34 @@ test('an edit during the first compile of a module reloads the page', async (t) 
   assert.deepEqual(versions(await page.get('app.ts')), ['v1']);
 });
 
+test('a request has what another plugin made of a save that is reported while that plugin works', async (t) => {
+  const app = (version) => component('App', 'app-root', `template: '<i>${version}</i>'`);
+  const entered = Promise.withResolvers();
+  const go = Promise.withResolvers();
+  const stamp = {
+    name: 'stamp',
+    enforce: 'pre',
+    async transform(code, id) {
+      if (id.endsWith('/src/app.ts')) {
+        entered.resolve();
+        await go.promise;
+        return `export const STAMP = 1;\n${code}`;
+      }
+    },
+  };
+  const page = await serve(t, {'app.ts': app('v0')}, {plugins: [stamp]});
+  await page.get('main.ts');
+  await page.write('app.ts', app('v1'));
+  const first = page.get('app.ts');
+  await entered.promise;
+  page.report('app.ts');
+  await sleep(300);
+  go.resolve();
+  const code = await first;
+  assert.deepEqual(versions(code), ['v1']);
+  assert.match(code, /STAMP = 1/);
+});
+
 test('a template saved while its component waits for its styles is compiled', async (t) => {
   let hold;
   let entered;

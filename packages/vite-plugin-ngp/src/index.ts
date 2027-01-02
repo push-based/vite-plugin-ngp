@@ -2166,7 +2166,7 @@ function compilerPlugin(
         const compiling = activity.begin();
         let result: TransformResult | null;
         try {
-          result = await ngp.transform(file, code, at);
+          result = await ngp.transform(file, code, at, originalOf(this));
         } finally {
           compiling();
           if (this.environment.mode === 'dev' && this.environment.name === 'client') {
@@ -2694,6 +2694,12 @@ function optimizerPlugin(api: CompilerApi): Plugin[] {
 function scanningStylesheets(graph: EnvironmentModuleGraph, file: string): EnvironmentModuleNode[] {
   const importers = [...(graph.getModulesByFile(file) ?? [])].flatMap((mod) => [...mod.importers]);
   return [...new Set(importers.filter((mod) => isCSSRequest(mod.url)))];
+}
+
+/** The text Vite read, before another plugin changed it. Vite's dev server has it in the context, which isn't public. */
+function originalOf(context: object): string | undefined {
+  const {originalCode} = context as {originalCode?: unknown};
+  return typeof originalCode === 'string' ? originalCode : undefined;
 }
 
 /** Whether `file` was written at `time` or later, by `Date.now()`. A file system can keep the second alone. */

@@ -287,6 +287,19 @@ test('a module that another plugin alters keeps its text when it was asked for m
   assert.match((await page.compiler.transform(file, alter(newer), again)).code, /altered/);
 });
 
+test('a module that another plugin made of the last save keeps its text, though the watcher told of the save in the meantime', async (t) => {
+  const page = await start(t, MOVING);
+  const file = page.at('page0.ts');
+  const newer = `${MOVING['page0.ts']}export const saved = true;\n`;
+  page.write('page0.ts', newer);
+  const readAt = performance.now();
+  await page.compiler.update(file, newer, 'watcher');
+  const altered = `export const altered = true;\n${newer}`;
+  const {code} = await page.compiler.transform(file, altered, readAt, newer);
+  assert.match(code, /altered/);
+  assert.equal(code, (await page.compiler.transform(file, altered, performance.now(), newer)).code);
+});
+
 /** Other saves of `page0.ts`, longer than the first: what the analyzer says of one doesn't fit another. */
 const SAVES = ['<p>longer</p>', '<p>the longest of all</p>'].map((more) => `export const more = 1;\n${MOVING['page0.ts'].replace("template: '", `template: '${more}`)}`);
 
