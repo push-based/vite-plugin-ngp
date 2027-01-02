@@ -96,8 +96,8 @@ export function serviceWorkerPlugin(configFile: string, ssr: boolean, i18n: () =
         for (const {folder, dir, baseHref} of targets) {
           // The page this build wrote: in a folder the build doesn't empty, one on disk can be an
           // earlier build's. The server build has no page of its own, so there the disk is asked.
-          const page = browser ? path.posix.join(folder, 'index.html') in bundle : fs.existsSync(path.join(dir, 'index.html'));
-          if (!page) {
+          const page = bundle[path.posix.join(folder, 'index.html')];
+          if (browser ? !page : !fs.existsSync(path.join(dir, 'index.html'))) {
             // After the server build there's nothing to add to a folder the browser build didn't
             // write this time. After the browser build the page has to be there: the worker
             // answers navigations with it.
@@ -110,8 +110,10 @@ export function serviceWorkerPlugin(configFile: string, ssr: boolean, i18n: () =
                 seeTroubleshooting('service-worker-index'),
             );
           }
-          if (ssr && browser) {
-            await fs.promises.copyFile(path.join(dir, 'index.html'), path.join(dir, CSR_INDEX));
+          // Not the one on disk: in watch mode the server's bundle can be there first, and `/` is prerendered
+          // over the page by now.
+          if (ssr && browser && page?.type === 'asset') {
+            await fs.promises.writeFile(path.join(dir, CSR_INDEX), page.source);
           }
           // A locale at the root of the outDir (`subPath: ''`) has the other locales' folders
           // inside its own. They aren't its files: the CLI lists each locale's own output.

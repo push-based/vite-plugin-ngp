@@ -10,6 +10,7 @@ import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import * as path from 'node:path';
 import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import {createBuilder, preview} from 'vite';
 import {ngp} from '../dist/index.js';
 import {build, copyFixture, recordingLogger, toolchain} from './fixture.mjs';
@@ -266,6 +267,26 @@ test('vite build --watch writes the manifest again on each rebuild, and after an
     assert.deepEqual(appData, {edited: true}, 'the manifest has the edited config');
   } finally {
     await watcher.close();
+  }
+});
+
+test('vite build --watch with ssr keeps the page from before prerendering, whichever bundle is written last', async (t) => {
+  for (const last of ['client', 'ssr']) {
+    const root = await fixture('angular-ssr-app', `watch-${last}`);
+    const slow = {name: 'slow', enforce: 'pre', buildEnd() { return this.environment.name === last ? delay(500) : undefined; }};
+    const plugins = [slow, ngp({toolchain, ssr: true, typeCheck: false, serviceWorker: 'ngsw-config.json'})];
+    const builder = await createBuilder({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', build: {watch: {}}, plugins}, null);
+    const ended = ['client', 'ssr'].map(async (name) => {
+      const watcher = await builder.build(builder.environments[name]);
+      t.after(() => watcher.close());
+      await new Promise((resolve, reject) => watcher.on('event', ({code, error}) => (error ? reject(error) : code === 'END' && resolve())));
+    });
+    await Promise.all(ended);
+    const client = path.join(root, 'dist/client');
+    const manifest = await readManifest(client, '/');
+    assert.ok('/about/index.html' in manifest.hashTable, last);
+    assert.match(await fs.readFile(path.join(client, 'index.html'), 'utf8'), /ng-server-context="ssg"/, last);
+    assert.match(await fs.readFile(path.join(client, 'index.csr.html'), 'utf8'), /<app-root><\/app-root>/, last);
   }
 });
 
