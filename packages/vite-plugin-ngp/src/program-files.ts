@@ -51,6 +51,8 @@ interface Engine extends DeclarationsEngine {
   /** What changed since `since` counts as new, in `readFiles`, and in `seeFiles` as changed from then on. In milliseconds since 1970. */
   readFiles?(files: string[], since: number | null): Promise<ReadFiles>;
   seeFiles?(files: string[], since: number): Promise<SeenFiles>;
+  /** `files` as an earlier process saw them. */
+  SeenFiles?: new (files: string[], stamps: Buffer) => SeenFiles;
   /** Analyzes files on the engine's threads. Resolves once `getMetadataForFile` has them ready. */
   analyzeFiles(analyzer: object, files: string[]): Promise<void>;
   SharedAnalyzer?: new () => object;
@@ -86,7 +88,7 @@ function lookUp(first: Map<string, string>, then: Map<string, string>): Hashes {
 
 /** What files have to say to the type check: see type-check-edits.ts. */
 export interface ReadFiles {
-  /** As `hashFiles` has them. */
+  /** As `hashFiles` has them. One that had just changed has a hash that no content has. */
   hashes: Buffer;
   /**
    * 16 bytes for each: with the same ones, every type that others can get from a file is the same.
@@ -95,22 +97,23 @@ export interface ReadFiles {
   shapes: Buffer;
   /** Those that declare something for files that don't import them, in a way that a build info doesn't tell. */
   forOthers: string[];
-  hasNew: boolean;
 }
 
 /** Files as they were at one time. */
 export interface SeenFiles {
+  /** 8 bytes for each, in their order. */
+  readonly stamps: Buffer;
   /** Those that aren't as they were. */
   changed(): Promise<string[]>;
 }
 
 /** What the engine tells the type check of the files on the disk. */
-export type FileReader = Required<Pick<Engine, 'hashFiles' | 'readFiles' | 'seeFiles'>>;
+export type FileReader = Required<Pick<Engine, 'hashFiles' | 'readFiles' | 'seeFiles' | 'SeenFiles'>>;
 
 /** Null for an engine that an older toolchain built. */
 export function fileReader(nativeBinding: string): FileReader | null {
-  const {hashFiles, readFiles, seeFiles} = createRequire(import.meta.url)(nativeBinding) as Engine;
-  return hashFiles && readFiles && seeFiles ? {hashFiles, readFiles, seeFiles} : null;
+  const {hashFiles, readFiles, seeFiles, SeenFiles} = createRequire(import.meta.url)(nativeBinding) as Engine;
+  return hashFiles && readFiles && seeFiles && SeenFiles ? {hashFiles, readFiles, seeFiles, SeenFiles} : null;
 }
 
 /** The program that `readProgram` started to read. */

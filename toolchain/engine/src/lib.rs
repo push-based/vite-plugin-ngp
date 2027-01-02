@@ -363,9 +363,13 @@ pub fn hash_files<'env>(env: &'env Env, files: Vec<String>, unless_since: Option
     })
 }
 
+/// The hash of no content.
+const NEW: u128 = u128::MAX;
+
 #[napi(object)]
 pub struct Read {
-    /// As `hash_files` has them.
+    /// As `hash_files` has them. One that had just changed has a hash that no content has: whoever
+    /// read it before may not have seen that.
     pub hashes: Buffer,
     /// What each says to others (outline.rs): zeros for one that isn't TypeScript or can't be parsed,
     /// and for one that had just changed.
@@ -373,12 +377,10 @@ pub struct Read {
     /// Those that say something about a module that isn't theirs, or that give theirs a global name. A
     /// file that never imports them can depend on them, and a type checker's build info doesn't tell.
     pub for_others: Vec<String>,
-    /// Whether one had just changed: whoever read it before may not have seen that.
-    pub has_new: bool,
 }
 
 /// Reads files for the type check (type-check-edits.ts). A change after `since`, in milliseconds since
-/// 1970, counts as new, and none without it.
+/// 1970, is one that had just happened, and none is without it.
 #[napi(ts_return_type = "Promise<Read>")]
 pub fn read_files<'env>(env: &'env Env, files: Vec<String>, since: Option<f64>) -> Result<Object<'env>> {
     in_background(env, move || {
@@ -386,16 +388,15 @@ pub fn read_files<'env>(env: &'env Env, files: Vec<String>, since: Option<f64>) 
             let path = Path::new(file);
             let text = std::fs::read(path).ok();
             let is_new = since.is_some_and(|since| Stamp::of(path).is_some_and(|stamp| !stamp.is_older_than(since_1970(since))));
-            let Some(text) = text else { return (closures::UNKNOWN, closures::UNKNOWN, false, is_new) };
+            let Some(text) = text else { return (if is_new { NEW } else { closures::UNKNOWN }, closures::UNKNOWN, false) };
             let source = std::str::from_utf8(&text).ok().filter(|_| !is_new && program::is_module(path));
             let shape = source.and_then(|text| outline::shape(path, text)).unwrap_or(closures::UNKNOWN);
-            (closures::hash(&text), shape, declarations::is_for_others(&text), is_new)
+            (if is_new { NEW } else { closures::hash(&text) }, shape, declarations::is_for_others(&text))
         });
         Read {
             hashes: to_buffer(read.iter().map(|(hash, ..)| *hash).collect()),
             shapes: to_buffer(read.iter().map(|(_, shape, ..)| *shape).collect()),
-            has_new: read.iter().any(|(.., is_new)| *is_new),
-            for_others: files.into_iter().zip(read).filter(|(_, (_, _, is_one, _))| *is_one).map(|(file, _)| file).collect(),
+            for_others: files.into_iter().zip(read).filter(|(_, (_, _, is_one))| *is_one).map(|(file, _)| file).collect(),
         }
     })
 }
@@ -403,8 +404,15 @@ pub fn read_files<'env>(env: &'env Env, files: Vec<String>, since: Option<f64>) 
 /// Files and folders as they were at one time.
 #[napi]
 pub struct SeenFiles {
-    /// Without a stamp for one that had just changed: whoever read it may not have seen that.
-    seen: Arc<Vec<(String, Option<Option<Stamp>>)>>,
+    seen: Arc<Vec<(String, u64)>>,
+}
+
+/// In place of a stamp for a file that had just changed: whoever read it may not have seen that.
+const UNSEEN: u64 = 0;
+
+/// A file as it is now, in a number that isn't `UNSEEN`.
+fn seen_as(stamp: Option<Stamp>) -> u64 {
+    stamp.map_or(1, |stamp| (closures::hash(&stamp.to_bytes()) as u64).max(2))
 }
 
 /// Resolves to `files` as they are on the disk. Anything that changed after `since`, in milliseconds
@@ -414,7 +422,7 @@ pub fn see_files<'env>(env: &'env Env, files: Vec<String>, since: f64) -> Result
     in_background(env, move || {
         let stamps = closures::in_parallel(&files, |file| {
             let stamp = Stamp::of(Path::new(file));
-            stamp.is_none_or(|stamp| stamp.is_older_than(since_1970(since))).then_some(stamp)
+            if stamp.is_none_or(|stamp| stamp.is_older_than(since_1970(since))) { seen_as(stamp) } else { UNSEEN }
         });
         SeenFiles { seen: Arc::new(files.into_iter().zip(stamps).collect()) }
     })
@@ -422,12 +430,28 @@ pub fn see_files<'env>(env: &'env Env, files: Vec<String>, since: f64) -> Result
 
 #[napi]
 impl SeenFiles {
+    /// `files` as an earlier process saw them, by its `stamps`.
+    #[napi(constructor)]
+    pub fn new(files: Vec<String>, stamps: Buffer) -> Result<Self> {
+        if stamps.len() != files.len() * 8 {
+            return Err(Error::from_reason("one stamp for each file"));
+        }
+        let stamps = stamps.chunks_exact(8).map(|stamp| u64::from_le_bytes(stamp.try_into().unwrap()));
+        Ok(Self { seen: Arc::new(files.into_iter().zip(stamps).collect()) })
+    }
+
+    /// 8 bytes for each.
+    #[napi(getter)]
+    pub fn stamps(&self) -> Buffer {
+        self.seen.iter().flat_map(|(_, stamp)| stamp.to_le_bytes()).collect::<Vec<_>>().into()
+    }
+
     /// Resolves to those that are no longer as they were, or that are there now, or gone.
     #[napi(ts_return_type = "Promise<string[]>")]
     pub fn changed<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
         let seen = self.seen.clone();
         in_background(env, move || {
-            let is_same = closures::in_parallel(&seen, |(file, stamp)| *stamp == Some(Stamp::of(Path::new(file))));
+            let is_same = closures::in_parallel(&seen, |(file, stamp)| *stamp == seen_as(Stamp::of(Path::new(file))));
             seen.iter().zip(is_same).filter(|(_, is_same)| !is_same).map(|((file, _), _)| file.clone()).collect::<Vec<_>>()
         })
     }

@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {diskNow} from './disk-clock.js';
@@ -10,7 +11,7 @@ import {diagnosticsOf, fileKey, type Checked, type CheckedDiagnostic, type TypeC
 export const MOST_EDITED = 32;
 
 /** A module, its types or a file that the checker found nowhere. */
-const NOT_FOUND = new Set(['TS2307', 'TS2732', 'TS2792', 'TS6053', 'TS7016']);
+const NOT_FOUND = new Set(['TS2307', 'TS2688', 'TS2732', 'TS2792', 'TS2882', 'TS6053', 'TS7016']);
 
 /** Whether an error can go without a change to any file that was there. */
 export function isSomethingMissing(found: CheckedDiagnostic[][]): boolean {
@@ -31,8 +32,6 @@ interface Whole {
   found: Checked['found'];
   info: CheckedFiles;
   tsconfig: TsconfigContents;
-  /** What the checker read, as it was then. */
-  seen: SeenFiles;
   /** Whether something wasn't there that can have come since. */
   isMissing: boolean;
 }
@@ -57,6 +56,8 @@ export class EditChecks {
   private latest: {files: Set<string>; found: Checked['found']} = {files: new Set(), found: new Map()};
   /** The last one that the engine has looked through. */
   private searched: CheckedFiles | null = null;
+  /** What an earlier dev server or a build left is looked at once. */
+  private isRestored = false;
   /** Counts edits and checks, to tell which was first. */
   private clock = 0;
   /** Before the last file was added or deleted. */
@@ -82,18 +83,19 @@ export class EditChecks {
     const at = ++this.clock;
     const {checker, reader} = this.options;
     const buildInfo = checker.buildInfo('tsconfig');
-    this.searched ??= CheckedFiles.readSearched(buildInfo);
-    const since = diskNow(path.dirname(buildInfo));
-    const own = `${vitePath(path.dirname(buildInfo))}/`;
+    this.searched ??= reader && (readKept(buildInfo, reader)?.info ?? null);
     const tsconfig = await this.options.tsconfig();
-    const checked = await checker.checkAll(await this.options.blocks());
+    const blocks = await this.options.blocks();
+    await checker.write(blocks);
+    const since = diskNow(path.dirname(buildInfo));
+    const checked = await checker.checkAll(blocks);
     const info = checked.isComplete ? CheckedFiles.read(buildInfo) : null;
     let whole: Whole | null = null;
     if (reader && info) {
-      const [seen] = await Promise.all([reader.seeFiles(info.onDisk().filter((file) => !file.startsWith(own)), since), info.search(reader, this.searched, since)]);
+      const [identity] = await Promise.all([checker.identity(checker.blockPaths(blocks)), info.search(reader, this.searched, since)]);
       this.searched = info;
-      info.writeSearched(buildInfo);
-      whole = {found: checked.found, info, tsconfig, seen, isMissing: isSomethingMissing([...checked.found.values()])};
+      await writeKept(buildInfo, {identity, found: checked.found, info});
+      whole = {found: checked.found, info, tsconfig, isMissing: isSomethingMissing([...checked.found.values()])};
     }
     this.whole = at > this.outdated ? whole : null;
     for (const [key, edit] of this.edited) {
@@ -113,9 +115,13 @@ export class EditChecks {
    */
   async checkEdits(): Promise<{result: TypeCheckResult; isWhole: boolean} | null> {
     const started = performance.now();
+    const {checker, reader} = this.options;
+    if (!this.isRestored) {
+      this.isRestored = true;
+      await this.restore();
+    }
     const {whole} = this;
-    const {checker} = this.options;
-    if (!whole || whole.tsconfig !== (await this.options.tsconfig())) {
+    if (!reader || !whole || whole.tsconfig !== (await this.options.tsconfig())) {
       return null;
     }
     const blocks = await this.options.blocks();
@@ -133,12 +139,15 @@ export class EditChecks {
     if (sources.length > MOST_EDITED) {
       return null;
     }
+    if (sources.length === 0 && (await whole.info.changedSinceSeen()).length === 0) {
+      return {result: {diagnostics: this.merge(whole.found), durationMs: performance.now() - started}, isWhole: true};
+    }
     const own = sources.filter((file) => blocks.has(file)).map((file) => checker.blockPath(file));
     const files = [...sources, ...own];
     if (!whole.info.areFew(files)) {
       return null;
     }
-    const [checked, changedSince, {shapes}] = await Promise.all([checker.checkEdited([...files, ...whole.info.forOthers]), whole.seen.changed(), this.options.reader!.readFiles(sources, null)]);
+    const [checked, changedSince, {shapes}] = await Promise.all([checker.checkEdited([...files, ...whole.info.forOthers]), whole.info.changedSinceSeen(), reader.readFiles(sources, null)]);
     // Another check of the whole app can have ended meanwhile.
     const now = this.whole;
     if (!checked.isComplete || !now) {
@@ -155,6 +164,36 @@ export class EditChecks {
     };
   }
 
+  /**
+   * Starts with what the last dev server or build found, if that still holds but for some files. They
+   * count as edited. Otherwise a restarted server checks an app that it has checked before.
+   */
+  private async restore(): Promise<void> {
+    const {checker, reader} = this.options;
+    const buildInfo = checker.buildInfo('tsconfig');
+    const at = this.clock;
+    const kept = reader && readKept(buildInfo, reader);
+    this.searched = kept?.info ?? null;
+    if (!kept || isSomethingMissing([...kept.found.values()])) {
+      return;
+    }
+    const tsconfig = await this.options.tsconfig();
+    const blocks = await this.options.blocks();
+    if (kept.identity === null || kept.identity !== (await checker.identity(checker.blockPaths(blocks)))) {
+      return;
+    }
+    await checker.write(blocks);
+    const {info, found} = kept;
+    const changed = await info.changedOnDisk(reader);
+    const ofBlock = new Map([...blocks.keys()].map((file) => [fileKey(checker.blockPath(file)), file]));
+    const edited = changed.map((file) => ofBlock.get(fileKey(file)) ?? file);
+    if (edited.length > 2 * MOST_EDITED || !edited.every((file) => info.isSource(file)) || at < this.outdated || this.whole) {
+      return;
+    }
+    edited.forEach((file) => this.edit(file));
+    this.whole = {found, info, tsconfig, isMissing: false};
+  }
+
   /** What `checkEdits` found in the files that are edited since the whole app was checked, and `found` in every other one. */
   private merge(found: Checked['found']): CheckedDiagnostic[] {
     const {checker} = this.options;
@@ -164,9 +203,32 @@ export class EditChecks {
   }
 }
 
-function identityOf(buildInfo: string): string {
-  const {ino, size, mtimeMs} = fs.statSync(buildInfo);
-  return [buildInfo, ino, size, mtimeMs].join();
+/** What a check of the whole app leaves for the next dev server or build, next to its build info. */
+export interface KeptCheck {
+  /** `TypeChecker.identity`: what the check follows from, besides what's in the files. */
+  identity: string | null;
+  found: Checked['found'];
+  info: CheckedFiles;
+}
+
+/** Null when there's none, or when the build info is no longer the one it was written for. */
+export function readKept(buildInfo: string, reader: FileReader): KeptCheck | null {
+  try {
+    const {of, found, identity, ...read} = JSON.parse(fs.readFileSync(`${buildInfo}.kept`, 'utf8')) as ReturnType<typeof keptOf>;
+    const info = CheckedFiles.read(buildInfo);
+    return info?.id === of ? {identity, found: new Map(found), info: info.restore(read, reader)} : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Without it, the next one checks the whole app, and looks through its files again. */
+export async function writeKept(buildInfo: string, kept: KeptCheck): Promise<void> {
+  await fs.promises.writeFile(`${buildInfo}.kept`, JSON.stringify(keptOf(kept))).catch(() => {});
+}
+
+function keptOf({identity, found, info}: KeptCheck) {
+  return {of: info.id, identity, found: [...found], ...info.read()};
 }
 
 /** How the disk spells a file's name, where it ignores case and a build info doesn't keep it: the checker reports two spellings of one. */
@@ -194,8 +256,8 @@ interface BuildInfo {
   root?: (number | [first: number, last: number])[];
 }
 
-/** Of a shape in `CheckedFiles.shapes`, in bytes. */
-const SHAPE = 16;
+/** Of a hash in `CheckedFiles.hashes` and `shapes`, in bytes. */
+const HASH = 16;
 
 /** What the checker knows of the files it checked. In typed arrays: an app has tens of thousands of files. */
 export class CheckedFiles {
@@ -206,14 +268,21 @@ export class CheckedFiles {
   /** The hash of its declarations, where that isn't the one of its text. Null when the checker can't tell. */
   private readonly signatures = new Map<number, string | null>();
   private readonly global: string[];
-  private readonly packages: string[];
+  /**
+   * What else the answer follows from, by its path: each package.json that the checker read or looked
+   * for, and files that aren't there and that an import can lead to once they are.
+   */
+  private readonly others: string[];
   /** Which list has each one's imports, where each list starts, and the places in all of them. */
   private readonly listOf: Uint32Array;
   private readonly starts: Uint32Array;
   private readonly listed: Uint32Array;
   private readonly roots: number[];
-  /** What the engine found of each source, by its place: see `ReadFiles`. */
+  /** What the engine found of each file, by its place, and after them of each of `others`: see `ReadFiles`. */
+  private hashes: Buffer;
   private shapes: Buffer;
+  /** The files of `onDisk` but for the blocks, as they were then. */
+  private seen: SeenFiles | null = null;
   private declaring: string[] = [];
   /** Files that others can depend on without importing them. Known after `search`. */
   forOthers: string[] = [];
@@ -221,10 +290,13 @@ export class CheckedFiles {
   private constructor(
     {fileNames, fileInfos, fileIdsList = [], referencedMap = [], packageJsons = [], missingPackageJsons = [], root = []}: BuildInfo,
     private readonly folder: string,
+    /** A hash of the build info. */
+    readonly id: string,
   ) {
     const names = fileNames.slice(0, fileInfos.length);
     this.places = new Map(names.map((name, i) => [name, i]));
-    this.packages = [...packageJsons, ...missingPackageJsons];
+    const missing = [...missingPackageJsons, ...fileNames.slice(names.length), ...names.filter((name) => isPath(name) && !isInstalled(name)).flatMap(comeBefore)];
+    this.others = [...packageJsons, ...new Set(missing.filter((name) => !this.places.has(name)))].map((name) => this.pathOf(name));
     this.versions = fileInfos.map((info) => (typeof info === 'string' ? info : info.version));
     this.global = names.filter((name, i) => isPath(name) && typeof fileInfos[i] === 'object' && fileInfos[i].affectsGlobalScope);
     for (const [i, info] of fileInfos.entries()) {
@@ -241,66 +313,97 @@ export class CheckedFiles {
     this.listOf = new Uint32Array(fileNames.length);
     referencedMap.forEach(([id, list]) => (this.listOf[id - 1] = list));
     this.roots = root.flatMap((id) => (typeof id === 'number' ? [id - 1] : Array.from({length: id[1] - id[0] + 1}, (_, i) => id[0] - 1 + i)));
-    this.shapes = Buffer.alloc(names.length * SHAPE);
+    this.hashes = Buffer.alloc((names.length + this.others.length) * HASH);
+    this.shapes = Buffer.alloc(this.hashes.length);
   }
 
   /** Null when it isn't there, or isn't what TypeScript writes today. */
   static read(file: string): CheckedFiles | null {
     try {
-      const info = JSON.parse(fs.readFileSync(file, 'utf8')) as BuildInfo;
-      return new CheckedFiles(info, path.dirname(file));
+      const text = fs.readFileSync(file);
+      return new CheckedFiles(JSON.parse(text.toString()) as BuildInfo, path.dirname(file), createHash('sha256').update(text).digest('hex'));
     } catch {
       return null;
     }
   }
 
-  /**
-   * What the last dev server left, if the build info is still the one it was of. To look through
-   * 25,000 files takes the processor seconds.
-   */
-  static readSearched(buildInfo: string): CheckedFiles | null {
-    try {
-      const kept = JSON.parse(fs.readFileSync(`${buildInfo}.searched`, 'utf8')) as {of: string; declaring: string[]; shapes: string};
-      const info = kept.of === identityOf(buildInfo) ? CheckedFiles.read(buildInfo) : null;
-      return info && Object.assign(info, {declaring: kept.declaring, shapes: Buffer.from(kept.shapes, 'base64')});
-    } catch {
-      return null;
-    }
+  /** What `search` found, as JSON. */
+  read(): {declaring: string[]; hashes: string; shapes: string; stamps: string} {
+    return {declaring: this.declaring, hashes: this.hashes.toString('base64'), shapes: this.shapes.toString('base64'), stamps: this.seen!.stamps.toString('base64')};
   }
 
-  writeSearched(buildInfo: string): void {
-    try {
-      fs.writeFileSync(`${buildInfo}.searched`, JSON.stringify({of: identityOf(buildInfo), declaring: this.declaring, shapes: this.shapes.toString('base64')}));
-    } catch {
-      // The next dev server looks through the files again.
-    }
-  }
-
-  /** `shapes` has one of each file. */
-  takeShapes(files: string[], shapes: Buffer): void {
-    for (const [i, file] of files.entries()) {
-      const place = this.places.get(this.nameOf(file));
-      if (place !== undefined) {
-        shapes.copy(this.shapes, place * SHAPE, i * SHAPE, (i + 1) * SHAPE);
-      }
-    }
+  restore({declaring, hashes, shapes, stamps}: ReturnType<CheckedFiles['read']>, reader: FileReader): this {
+    this.seen = new reader.SeenFiles(this.notOwn(), Buffer.from(stamps, 'base64'));
+    this.hashes = Buffer.from(hashes, 'base64');
+    this.shapes = Buffer.from(shapes, 'base64');
+    return this.declare(declaring);
   }
 
   /** Has the engine look through the files whose text `before` didn't have. */
   async search(reader: FileReader, before: CheckedFiles | null, since: number): Promise<void> {
     const changed = this.changedSince(before);
-    const {shapes, forOthers} = await reader.readFiles(changed, since);
-    const isNew = new Set(changed.map((file) => this.nameOf(file)));
+    const isNew = new Set(changed);
+    const sources = this.places.size;
+    const [{hashes, shapes, forOthers}, seen] = await Promise.all([reader.readFiles([...changed, ...this.others], since), reader.seeFiles(this.notOwn(), since)]);
+    this.seen = seen;
     for (const [name, place] of before?.places ?? []) {
       const now = this.places.get(name);
-      if (now !== undefined && !isNew.has(name)) {
-        before!.shapes.copy(this.shapes, now * SHAPE, place * SHAPE, (place + 1) * SHAPE);
+      if (now !== undefined) {
+        before!.hashes.copy(this.hashes, now * HASH, place * HASH, (place + 1) * HASH);
+        before!.shapes.copy(this.shapes, now * HASH, place * HASH, (place + 1) * HASH);
       }
     }
-    this.takeShapes(changed, shapes);
-    const isOld = (file: string) => this.has(file) && !isNew.has(this.nameOf(file));
-    this.declaring = [...(before?.declaring ?? []).filter(isOld), ...forOthers];
-    this.forOthers = [...new Set([...this.globals(), ...this.declaring].map(realCase))].sort();
+    const places = [...changed.map((file) => this.places.get(this.nameOf(file))!), ...this.others.map((_, i) => sources + i)];
+    for (const [i, place] of places.entries()) {
+      hashes.copy(this.hashes, place * HASH, i * HASH, (i + 1) * HASH);
+      shapes.copy(this.shapes, place * HASH, i * HASH, (i + 1) * HASH);
+    }
+    const isOld = (file: string) => this.has(file) && !isNew.has(file);
+    this.declare([...(before?.declaring ?? []).filter(isOld), ...forOthers.filter((file) => isNew.has(file))]);
+  }
+
+  private declare(declaring: string[]): this {
+    this.declaring = declaring;
+    this.forOthers = [...new Set([...this.globals(), ...declaring].map(realCase))].sort();
+    return this;
+  }
+
+  /**
+   * The files that don't have the text on the disk that they had for `search`, and those of `others`
+   * that aren't the same. One with another stamp can have the same text, in another checkout.
+   */
+  async changedOnDisk(reader: FileReader): Promise<string[]> {
+    const since = diskNow(this.folder);
+    const touched = await this.seen!.changed();
+    if (touched.length > 0) {
+      this.seen = await reader.seeFiles(this.notOwn(), since);
+    }
+    const files = [...touched, ...this.onDisk().filter((file) => this.isOwn(file))];
+    const now = (await reader.hashFiles(files, null))!;
+    const others = new Map(this.others.map((file, i) => [file, this.places.size + i]));
+    return files.filter((file, i) => {
+      const hash = nthHash(now, i);
+      const place = others.get(file) ?? this.places.get(this.nameOf(file))!;
+      return hash !== nthHash(this.hashes, place) || (hash === NO_HASH && place < this.places.size);
+    });
+  }
+
+  /** Those that aren't as they were for `search`, or for the last `changedOnDisk`. Not the blocks, which the dev server writes. */
+  async changedSinceSeen(): Promise<string[]> {
+    return this.seen!.changed();
+  }
+
+  private notOwn(): string[] {
+    return this.onDisk().filter((file) => !this.isOwn(file));
+  }
+
+  private isOwn(file: string): boolean {
+    return file.startsWith(`${vitePath(this.folder)}/`);
+  }
+
+  /** Whether the checker can check it alone: it was there, and isn't JSON. */
+  isSource(file: string): boolean {
+    return /\.[cm]?ts$/.test(file) && this.has(file);
   }
 
   has(file: string): boolean {
@@ -316,9 +419,9 @@ export class CheckedFiles {
     return [...this.places].filter(isChanged).map(([name]) => this.pathOf(name));
   }
 
-  /** The files, and each package.json that the checker read or looked for. */
+  /** The files, and `others`. */
   onDisk(): string[] {
-    return [...this.places.keys()].filter(isPath).concat(this.packages).map((name) => this.pathOf(name));
+    return [...[...this.places.keys()].filter(isPath).map((name) => this.pathOf(name)), ...this.others];
   }
 
   /** Those that declare something global, without TypeScript's own. */
@@ -411,4 +514,17 @@ export class CheckedFiles {
 /** The files of TypeScript's own library have no folder in a build info. */
 function isPath(name: string): boolean {
   return name.includes('/');
+}
+
+function isInstalled(name: string): boolean {
+  return name.includes('/node_modules/');
+}
+
+/** What an import that leads to this file would lead to instead, were it there: `a.ts` comes before `a.d.ts` and `a/index.ts`. */
+function comeBefore(name: string): string[] {
+  const [, folder] = /^(.*[^./][^/]*)\/index\.(?:d\.)?[cm]?tsx?$/.exec(name) ?? [];
+  const [, before, extension] = /^(.*?)(\.d\.ts|\.tsx|\.jsx?)$/.exec(name) ?? [];
+  const first = ['.ts', '.tsx', '.d.ts'];
+  const of = (path: string | undefined, extensions: string[]) => (path === undefined ? [] : extensions.map((each) => path + each));
+  return [...of(folder, first), ...of(before, extension === '.tsx' ? ['.ts'] : extension === '.d.ts' ? ['.ts', '.tsx'] : first)];
 }

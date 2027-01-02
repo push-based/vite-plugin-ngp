@@ -1,4 +1,5 @@
 import type {ChildProcess} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {existsSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
@@ -126,11 +127,24 @@ export class TypeChecker {
     return this.checkApp({paths: [...snapshot.keys()], read: async (block) => snapshot.get(block)});
   }
 
-  /** What a check over these blocks follows from, besides what's in the files. */
-  async identity(blocks: string[]): Promise<string> {
-    const {options, rootNames} = await this.config.read();
-    const {version} = JSON.parse(await fs.readFile(path.join(path.dirname(this.commandLine().at(-1)!), '../package.json'), 'utf8')) as {version: string};
-    return JSON.stringify([this.checker, version, options, rootNames, await this.configOf('tsconfig', await this.filesOf(blocks))]);
+  /**
+   * A hash of what a check over these blocks follows from, besides what's in the files. Null when that
+   * can't be told: the checker isn't installed, or the tsconfig has it look in several places, where a
+   * new file can come first.
+   */
+  async identity(blocks: string[]): Promise<string | null> {
+    try {
+      const {options, rootNames} = await this.config.read();
+      const {paths = {}, rootDirs = [], moduleSuffixes = [], types = []} = options as {paths?: Record<string, string[]>; rootDirs?: string[]; moduleSuffixes?: string[]; types?: string[]};
+      if (rootDirs.length + moduleSuffixes.length > 0 || types.includes('*') || Object.entries(paths).some(([from, to]) => from.includes('*') && to.length > 1)) {
+        return null;
+      }
+      const {version} = JSON.parse(await fs.readFile(path.join(path.dirname(this.commandLine().at(-1)!), '../package.json'), 'utf8')) as {version: string};
+      const all = [this.checker, version, options, rootNames, await this.configOf('tsconfig', await this.filesOf(blocks))];
+      return createHash('sha256').update(JSON.stringify(all)).digest('hex');
+    } catch {
+      return null;
+    }
   }
 
   private async checkApp(blocks: WrittenBlocks): Promise<Checked> {
@@ -200,6 +214,10 @@ export class TypeChecker {
     this.quick.resume();
   }
 
+  blockPaths(blocks: Map<string, string>): string[] {
+    return [...blocks.keys()].map((file) => this.blockPath(file));
+  }
+
   /** Where a component file's block goes. */
   blockPath(file: string): string {
     const relative = path.relative(path.parse(file).root, file);
@@ -212,6 +230,11 @@ export class TypeChecker {
    */
   writeEdited(blocks: Map<string, string>): Promise<string[] | null> {
     return this.inTurn(() => this.writeEditedNow(blocks));
+  }
+
+  /** Writes every block, for `writeEdited` to go on from. */
+  async write(blocks: Map<string, string>): Promise<void> {
+    await this.inTurn(() => this.writeBlocks(blocks));
   }
 
   private async writeEditedNow(blocks: Map<string, string>): Promise<string[] | null> {

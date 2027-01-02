@@ -62,7 +62,7 @@ import {fileReader, readProgram, type ReadingProgram} from './program-files.js';
 import {cacheScope, OutputCache, stableJson, toolchainId} from './output-cache.js';
 import {polyfillImports, polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
 import {EditChecks} from './type-check-edits.js';
-import {KeptCheck} from './type-check-kept.js';
+import {BuildCheck} from './type-check-kept.js';
 import {vitestSetupPlugin} from './vitest-setup.js';
 import {Tsconfig} from './tsconfig.js';
 import {
@@ -854,7 +854,7 @@ function compilerPlugin(
   function startProgram(users: number, consumer: Consumer): AheadProgram {
     const isChecked = !config.build.watch || !config.builder || users > 1 || consumer === 'client';
     const reader = cache && fileReader(nativeBindingPath(resolveToolchain(options.toolchain)));
-    const keptCheck = reader && typeCheck && !process.env['NGP_RACE_WHOLE'] ? new KeptCheck(getChecker(), reader) : null;
+    const appCheck = reader && typeCheck && !process.env['NGP_RACE_WHOLE'] ? new BuildCheck(getChecker(), reader) : null;
     return new AheadProgram({
       open: openProgram,
       // The program's hashes don't follow a replaced template or stylesheet.
@@ -872,9 +872,9 @@ function compilerPlugin(
             files: () => getChecker().programFiles(),
             blockPath: (file) => getChecker().blockPath(file),
             // `buildEnd` reports it for the browser's bundle only.
-            ...(users > 1 || consumer === 'client' ? {run: (blocks: string[]) => (keptCheck ? keptCheck.check(blocks) : getChecker().checkWritten(blocks))} : {}),
-            abort: () => (keptCheck ?? checker)?.abort(),
-            saved: () => keptCheck?.saved,
+            ...(users > 1 || consumer === 'client' ? {run: (blocks: string[]) => (appCheck ? appCheck.check(blocks) : getChecker().checkWritten(blocks))} : {}),
+            abort: () => (appCheck ?? checker)?.abort(),
+            saved: () => appCheck?.saved,
           }
         : null,
       ...(debug ? {log: (step: string) => void process.stderr.write(`vite-plugin-ngp ahead: ${step} at ${(performance.now() / 1000).toFixed(2)} s\n`)} : {}),

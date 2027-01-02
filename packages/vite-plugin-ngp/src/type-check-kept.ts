@@ -1,24 +1,10 @@
-import {createHash} from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {diskNow} from './disk-clock.js';
 import {nthHash, type FileReader} from './program-files.js';
-import {CheckedFiles, isSomethingMissing, MOST_EDITED, realCase} from './type-check-edits.js';
-import {diagnosticsOf, fileKey, type Checked, type CheckedDiagnostic, type TypeChecker, type TypeCheckResult} from './type-check.js';
+import {CheckedFiles, isSomethingMissing, MOST_EDITED, readKept, realCase, writeKept, type KeptCheck} from './type-check-edits.js';
+import {diagnosticsOf, fileKey, type CheckedDiagnostic, type TypeChecker, type TypeCheckResult} from './type-check.js';
 import {vitePath} from './windows-paths.js';
-
-/** What a check of the whole app leaves. */
-interface Kept {
-  /** Everything but the files that its answer follows from. */
-  identity: string;
-  /** A hash of its build info. */
-  buildInfo: string;
-  /** Of each file that `CheckedFiles.onDisk` has, one after the other: see `ReadFiles`. */
-  hashes: string;
-  shapes: string;
-  forOthers: string[];
-  found: [file: string, errors: CheckedDiagnostic[]][];
-}
 
 /**
  * The type check of `vite build`. It goes on from what the last one found, by the rule of
@@ -27,7 +13,7 @@ interface Kept {
  *
  * It goes by what's in the files, not by when they changed: a CI job can have the cache of another.
  */
-export class KeptCheck {
+export class BuildCheck {
   private isAborted = false;
   /** Resolves when the next build has what it needs. Never rejects. */
   saved: Promise<void> = Promise.resolve();
@@ -50,76 +36,54 @@ export class KeptCheck {
   }
 
   private async find(blocks: string[]): Promise<CheckedDiagnostic[]> {
-    // A checker that isn't installed has no version. To run it says so.
-    const identity = await this.checker.identity(blocks).then((text) => createHash('sha256').update(text).digest('hex'), () => null);
-    const found = identity && (await this.goOn(identity).catch(() => null));
+    const buildInfo = this.checker.buildInfo('tsconfig');
+    const [identity, kept] = [await this.checker.identity(blocks), readKept(buildInfo, this.reader)];
+    const found = kept && identity !== null && kept.identity === identity ? await this.goOn(kept).catch(() => null) : null;
     if (found || this.isAborted) {
-      return found || [];
+      return found ?? [];
     }
-    const since = diskNow(path.dirname(this.buildInfo));
+    const since = diskNow(path.dirname(buildInfo));
     const checked = await this.checker.checkAllWritten(blocks);
-    if (identity && checked.isComplete && !this.isAborted) {
-      this.saved = this.save(identity, checked.found, since).catch(() => {});
+    if (checked.isComplete && !this.isAborted) {
+      this.saved = this.save({identity, found: checked.found}, kept?.info ?? null, since).catch(() => {});
     }
     return diagnosticsOf([...checked.found.values()]);
   }
 
   /** What's wrong in the app, or null when it takes a check of all of it to tell. */
-  private async goOn(identity: string): Promise<CheckedDiagnostic[] | null> {
-    const kept = JSON.parse(await fs.readFile(this.kept, 'utf8')) as Kept;
-    const info = kept.identity === identity && !isSomethingMissing(kept.found.map(([, errors]) => errors)) ? CheckedFiles.read(this.buildInfo) : null;
-    if (!info) {
+  private async goOn({info, found}: KeptCheck): Promise<CheckedDiagnostic[] | null> {
+    if (isSomethingMissing([...found.values()])) {
       return null;
     }
-    const files = info.onDisk();
-    const hashes = (await this.reader.hashFiles([this.buildInfo, ...files], null))!;
-    if (nthHash(hashes, 0) !== kept.buildInfo) {
-      return null;
-    }
-    const before = Buffer.from(kept.hashes, 'base64');
-    const changed = files.filter((_, i) => nthHash(hashes, i + 1) !== nthHash(before, i));
+    const changed = await info.changedOnDisk(this.reader);
     if (changed.length === 0) {
-      return diagnosticsOf(kept.found.map(([, errors]) => errors));
+      return diagnosticsOf([...found.values()]);
     }
-    if (!changed.every((file) => /\.[cm]?ts$/.test(file)) || changed.length > 2 * MOST_EDITED || !info.areFew(changed)) {
+    if (!changed.every((file) => info.isSource(file)) || changed.length > 2 * MOST_EDITED || !info.areFew(changed)) {
       return null;
     }
-    info.takeShapes(files, Buffer.from(kept.shapes, 'base64'));
-    const folder = `${vitePath(path.dirname(this.buildInfo))}/`;
+    const folder = `${vitePath(path.dirname(this.checker.buildInfo('tsconfig')))}/`;
     const sources = changed.filter((file) => !file.startsWith(folder));
     const own = changed.filter((file) => file.startsWith(folder));
     const [{shapes}, checked] = await Promise.all([
       this.reader.readFiles(sources, null),
-      this.checker.checkEdited([...changed.map(realCase), ...kept.forOthers], (file) => fs.readFile(file, 'utf8').catch(() => undefined)),
+      this.checker.checkEdited([...changed.map(realCase), ...info.forOthers], (file) => fs.readFile(file, 'utf8').catch(() => undefined)),
     ]);
     const later = checked.isComplete ? CheckedFiles.read(this.checker.buildInfo('edited')) : null;
     if (!later || !info.agreesWith(later, new Map(sources.map((file, i) => [file, nthHash(shapes, i)])), own)) {
       return null;
     }
     const isChanged = new Set(changed.map(fileKey));
-    return diagnosticsOf([...kept.found.filter(([file]) => !isChanged.has(file)), ...[...checked.found].filter(([file]) => isChanged.has(file))].map(([, errors]) => errors));
+    return diagnosticsOf([...[...found].filter(([file]) => !isChanged.has(file)), ...[...checked.found].filter(([file]) => isChanged.has(file))].map(([, errors]) => errors));
   }
 
-  /** `since` is from before the check. A file that changed after it may not be what was checked. */
-  private async save(identity: string, found: Checked['found'], since: number): Promise<void> {
-    const info = CheckedFiles.read(this.buildInfo);
-    if (!info) {
-      return;
+  /** `before` had been searched, and `since` is from before the check. */
+  private async save(kept: Omit<KeptCheck, 'info'>, before: CheckedFiles | null, since: number): Promise<void> {
+    const buildInfo = this.checker.buildInfo('tsconfig');
+    const info = CheckedFiles.read(buildInfo);
+    if (info) {
+      await info.search(this.reader, before, since);
+      await writeKept(buildInfo, {...kept, info});
     }
-    const files = info.onDisk();
-    const [read, buildInfo] = await Promise.all([this.reader.readFiles(files, since), this.reader.hashFiles([this.buildInfo], null)]);
-    if (!read.hasNew) {
-      const forOthers = [...new Set([...info.globals(), ...read.forOthers].map(realCase))].sort();
-      const [hashes, shapes] = [read.hashes.toString('base64'), read.shapes.toString('base64')];
-      await fs.writeFile(this.kept, JSON.stringify({identity, buildInfo: nthHash(buildInfo!, 0), hashes, shapes, forOthers, found: [...found]} satisfies Kept));
-    }
-  }
-
-  private get buildInfo(): string {
-    return this.checker.buildInfo('tsconfig');
-  }
-
-  private get kept(): string {
-    return `${this.buildInfo}.kept`;
   }
 }

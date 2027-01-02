@@ -18,6 +18,10 @@ const LABELS = {
 };
 const results = process.argv.slice(2).map((file) => JSON.parse(fs.readFileSync(file, 'utf8')));
 console.log(`The plugin at ${[...new Set(results.map((r) => r.commit))].join(', ')}.`);
+if (results[0]?.restarts) {
+  const {reportRestarts} = await import('./restarts.mjs');
+  console.log(`\n### A dev server that starts again\n\n${reportRestarts(results)}`);
+}
 if (results[0]?.rebuilds) {
   const {reportRebuilds} = await import('./rebuilds.mjs');
   console.log(`\n### A build after another one\n\n${reportRebuilds(results)}`);
@@ -25,8 +29,8 @@ if (results[0]?.rebuilds) {
 if (results[0]?.checks) {
   const {reportChecks} = await import('./check.mjs');
   console.log(`\n### The type check after an edit\n\n${reportChecks(results)}`);
-  process.exit();
 }
+if (!results[0]?.builds) process.exit();
 for (const [kind, title] of [['builds', 'Full build'], ['incremental', 'Incremental build, one page changed']]) {
   console.log(`\n### ${title}\n\n| Variant | Time | Range | Browser | Server | Type check | Peak memory | Builds |\n|---|---|---|---|---|---|---|---|`);
   for (const [id, label] of Object.entries(LABELS)) {
