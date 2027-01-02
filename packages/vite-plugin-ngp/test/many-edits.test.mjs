@@ -241,6 +241,52 @@ test('a module the analyzer forgot has the errors of its new scope when it is co
   assert.deepEqual((await page()).diagnostics.map(({code}) => code), [8001]);
 });
 
+test('a module that Vite read just before an edit is compiled as the edit left it', async (t) => {
+  const page = await start(t, MOVING);
+  const file = page.at('page0.ts');
+  const long = MOVING['page0.ts'].replace("template: '", "template: '<p>longer</p>");
+  for (const [older, newer] of [[MOVING['page0.ts'], long], [long, MOVING['page0.ts']], [MOVING['page0.ts'], `export const more = 1;\n${long}`]]) {
+    const readAt = performance.now();
+    page.write('page0.ts', newer);
+    await page.compiler.update(file, newer, 'watcher');
+    const {code} = await page.compiler.transform(file, older, readAt);
+    assert.equal(code, (await page.compiler.transform(file, newer, performance.now())).code);
+  }
+});
+
+test('a module that another plugin alters keeps its text, though Vite read it just before an edit', async (t) => {
+  const page = await start(t, MOVING);
+  const file = page.at('page0.ts');
+  const alter = (code) => `${code}export const altered = true;\n`;
+  await page.compiler.transform(file, alter(MOVING['page0.ts']), performance.now());
+  const readAt = performance.now();
+  const newer = MOVING['page0.ts'].replace('<x-c0 />', '<x-c1 />');
+  page.write('page0.ts', newer);
+  await page.compiler.update(file, newer, 'watcher');
+  assert.match((await page.compiler.transform(file, alter(MOVING['page0.ts']), readAt)).code, /altered/);
+});
+
+test('a compiler that was closed in the middle reports nothing', async (t) => {
+  const page = await start(t, BEFORE);
+  const {compiler} = page;
+  const {isDifferent} = compiler;
+  // As a restart of the dev server does: the page is another compiler's by then.
+  compiler.isDifferent = async function (from) {
+    const answer = await isDifferent.call(this, from);
+    this.close();
+    return answer;
+  };
+  SWITCH.forEach(([file, text]) => page.write(file, text));
+  for (const file of ORDERS['the new file, then another component']) {
+    await page.tell(file);
+  }
+  page.found.length = 0;
+  await compiler.confirm().catch(() => {});
+  assert.ok(compiler.isClosed);
+  await sleep(500);
+  assert.deepEqual(page.found, []);
+});
+
 test('an edit that leaves the rest of the page as it is finds nothing stale', async (t) => {
   const files = {
     ...MOVING,

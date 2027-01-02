@@ -1318,6 +1318,9 @@ function compilerPlugin(
         return 'sent';
       }
     } catch (error) {
+      if (ngp.isClosed) {
+        return 'failed';
+      }
       config.logger.error(`[vite-plugin-ngp] HMR update for ${file} failed, reloading: ${String(error)}` + seeTroubleshooting('hmr-update-failed'));
     }
     return 'failed';
@@ -1350,6 +1353,9 @@ function compilerPlugin(
       }
       return true;
     } catch (error) {
+      if (ngp.isClosed) {
+        return false;
+      }
       // Vite drops errors thrown from hotUpdate silently. Say so, and reload instead.
       config.logger.error(`[vite-plugin-ngp] HMR update for ${file} failed, reloading: ${String(error)}` + seeTroubleshooting('hmr-update-failed'));
       return false;
@@ -1636,16 +1642,16 @@ function compilerPlugin(
           config.logger.warn(`[vite-plugin-ngp] fileReplacements: Angular's compiler reads ${replace} itself on Windows, so its component keeps that template. Replace a script that the component has its template from.`);
         }
       }
+      for (const [from, to] of replacements.byFile) {
+        const others = replacements.byReplacement.get(to) ?? (replacements.byFile.has(to) ? [] : [to]);
+        replacements.byReplacement.set(to, [from, ...others]);
+      }
       if (compilesAhead()) {
         // Rolldown applies a filter before it calls JavaScript. No edit can come in during the
         // build, and the analyzer reads the files itself, so it needs no other module. Unless a plugin
         // may have changed it: a component can have its template from any module.
         if (!isChangedBefore(config.plugins)) {
           transformed.code = ANGULAR_CODE;
-      for (const [from, to] of replacements.byFile) {
-        const others = replacements.byReplacement.get(to) ?? (replacements.byFile.has(to) ? [] : [to]);
-        replacements.byReplacement.set(to, [from, ...others]);
-      }
         }
         loaded.id.include = [TYPE_CHECK_CLIENT];
       }
