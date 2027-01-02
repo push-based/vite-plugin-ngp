@@ -1219,6 +1219,11 @@ function compilerPlugin(
     const saved = Math.min(written, Date.now()) + EDIT_BATCH_MS;
     // Timed apart from the wait: on a starved machine the stat alone has taken 26 ms.
     spans?.lap('stat');
+    // ngp waits for a template that's read in the middle of its write. What an inline style reads is
+    // read by its preprocessor, which takes an empty Sass partial for one without the variable.
+    if (!file.endsWith('.html')) {
+      await readWritten(file);
+    }
     try {
       let updates: HmrUpdate[] | undefined;
       let made = 0;
