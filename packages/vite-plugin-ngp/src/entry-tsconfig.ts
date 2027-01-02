@@ -1,5 +1,5 @@
 import {createHash, randomUUID} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {readFileSync, statSync} from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type {Engine} from './ngp-api.js';
@@ -57,7 +57,7 @@ function mayUseConfigDir(file: string, seen = new Set<string>()): boolean {
     return false;
   }
   const code = text.replace(/"(?:[^"\\]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\//g, (part) => (part.startsWith('"') ? part : ''));
-  const found = [...code.matchAll(/"extends"\s*:\s*("(?:[^"\\]|\\.)*"|\[[^\]]*\])/g)];
+  const found = [...code.matchAll(/"extends"\s*:\s*("(?:[^"\\]|\\.)*"|\[(?:[^"\]]|"(?:[^"\\]|\\.)*")*\])/g)];
   if (found.length !== 1) {
     return true;
   }
@@ -70,8 +70,12 @@ function mayUseConfigDir(file: string, seen = new Set<string>()): boolean {
       return false;
     }
     const target = path.resolve(path.dirname(file), name);
-    return !mayUseConfigDir(name.endsWith('.json') ? target : `${target}.json`, seen);
+    return !mayUseConfigDir(name.endsWith('.json') || isFile(target) ? target : `${target}.json`, seen);
   });
+}
+
+function isFile(file: string): boolean {
+  return statSync(file, {throwIfNoEntry: false})?.isFile() ?? false;
 }
 
 /**

@@ -173,7 +173,10 @@ test('the paths of an extended tsconfig are found whatever its comments say', as
   // That takes a load of TypeScript, which an app without one doesn't pay for.
   assert.equal(await isAsked('// "extends": "./base.json"\n{"extends": "./plain.json"}'), false);
   // JSON may escape what it likes.
-  for (const extended of [String.raw`".\/base.json"`, String.raw`".\u002fbase.json"`, String.raw`[".\/plain.json", ".\/base"]`]) {
+  await write('od]d.json', '{}');
+  await write('base.jsonc', await fs.readFile(path.join(dir, 'base.json')));
+  await write('bare', await fs.readFile(path.join(dir, 'base.json')));
+  for (const extended of ['["./plain.json", "./od]d.json", "./base.json"]', String.raw`".\/base.json"`, String.raw`".\u002fbase.json"`, String.raw`[".\/plain.json", ".\/base"]`, '"./base.jsonc"', '"./bare"']) {
     assert.ok(await isAsked(`{"extends": ${extended}}`), extended);
   }
   assert.equal(await isAsked(String.raw`{"extends": ".\/plain.json"}`), false);
