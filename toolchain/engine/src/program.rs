@@ -833,7 +833,7 @@ fn is_source(path: &Path) -> bool {
 }
 
 /// Whether it's TypeScript that runs as it is: no declarations, CommonJS or JSX.
-fn is_module(path: &Path) -> bool {
+pub fn is_module(path: &Path) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     (name.ends_with(".ts") && !name.ends_with(".d.ts")) || (name.ends_with(".mts") && !name.ends_with(".d.mts"))
 }

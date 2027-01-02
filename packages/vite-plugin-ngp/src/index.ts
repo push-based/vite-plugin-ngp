@@ -58,9 +58,10 @@ import {setupOf} from './setup.js';
 import {StartThreads} from './start-threads.js';
 import {KeptProgram} from './kept-program.js';
 import {PluginEdits} from './plugin-edits.js';
-import {readProgram, type ReadingProgram} from './program-files.js';
+import {fileReader, readProgram, type ReadingProgram} from './program-files.js';
 import {cacheScope, OutputCache, stableJson, toolchainId} from './output-cache.js';
 import {polyfillImports, polyfillsPlugin, usesZone, zoneAsyncPlugin} from './polyfills.js';
+import {EditChecks} from './type-check-edits.js';
 import {vitestSetupPlugin} from './vitest-setup.js';
 import {Tsconfig} from './tsconfig.js';
 import {
@@ -608,6 +609,7 @@ function compilerPlugin(
     throw new Error(`[vite-plugin-ngp] workspaceRoot must be a path, not ${JSON.stringify(options.workspaceRoot)}` + seeTroubleshooting('invalid-option'));
   }
   let checker: TypeChecker | null = null;
+  let editChecks: EditChecks | null = null;
   let tsconfigReader: Tsconfig | null = null;
   let devCheck: ReturnType<typeof startDevTypeCheck> | null = null;
   /**
@@ -799,14 +801,33 @@ function compilerPlugin(
     }));
   }
 
+  function getEditChecks(): EditChecks {
+    return (editChecks ??= new EditChecks({
+      checker: getChecker(),
+      blocks: () => typeCheckBlocks(),
+      reader: engine === 'native' ? fileReader(nativeBindingPath(resolveToolchain(options.toolchain))) : null,
+    }));
+  }
+
   /**
    * One check over every file the tsconfig includes, plus any other the compiler has compiled. By
    * default the browser's compiler: type-check blocks don't depend on HMR, and it always exists.
    */
   async function runTypeCheck(compiler: NgpCompiler | Promise<NgpCompiler> = getCompiler('client')): Promise<TypeCheckResult> {
+    return getChecker().check(await typeCheckBlocks(compiler));
+  }
+
+  async function typeCheckBlocks(compiler: NgpCompiler | Promise<NgpCompiler> = getCompiler('client')): Promise<Map<string, string>> {
     const ngp = await compiler;
-    const files = new Set([...(await getChecker().programFiles()), ...ngp.knownFiles().filter((f) => TS_MODULE.test(f))]);
-    return getChecker().check(await ngp.typeCheckBlocks(files));
+    return ngp.typeCheckBlocks(new Set([...(await getChecker().programFiles()), ...ngp.knownFiles().filter((f) => TS_MODULE.test(f))]));
+  }
+
+  /** Schedules the check of an edited file, or of the component an edited template is for. */
+  function checkTypesOf(file: string): void {
+    if (devCheck) {
+      getEditChecks().edit(file);
+      devCheck.schedule();
+    }
   }
 
   /** A `vite build` compiles each module once and closes its compilers. In watch mode, each build does. */
@@ -1251,7 +1272,7 @@ function compilerPlugin(
     if (!(TS_MODULE.test(file) || file.endsWith('.html')) || replacements.byFile.has(file)) {
       return;
     }
-    devCheck?.schedule();
+    checkTypesOf(file);
     const ngp = await getCompiler('client');
     const content = (await readWritten(file)) ?? null;
     const target = replacements.byReplacement.get(file) ?? file;
@@ -1582,7 +1603,8 @@ function compilerPlugin(
         devCheck = startDevTypeCheck({
           server,
           activity,
-          run: runTypeCheck,
+          checkAll: () => getEditChecks().checkAll(),
+          checkEdits: () => getEditChecks().checkEdits(),
           filesChanged: () => checker?.filesChanged(),
           checker: () => checker,
           overlay: typeCheckOverlay,
@@ -1915,7 +1937,7 @@ function compilerPlugin(
       const ngp = await compiler;
       const graph = this.environment.moduleGraph;
       if (this.environment.config.consumer === 'client') {
-        devCheck?.schedule();
+        checkTypesOf(file);
       }
       // The event type isn't reliable: macOS's watcher reports some new files as updates, and a
       // file can be gone by the time an update is handled. Whether it can be read decides.

@@ -181,7 +181,7 @@ test('a check makes room for an edit until the page has loaded again', async () 
     middlewares: {use() {}},
   };
   const checker = {pause: note('pause'), resume: note('resume'), abort: note('abort')};
-  const check = startDevTypeCheck({server, activity, run: async () => ({diagnostics: [], durationMs: 0}), filesChanged() {}, checker: () => checker, overlay: false});
+  const check = startDevTypeCheck({server, activity, checkEdits: async () => null, checkAll: async () => ({diagnostics: [], durationMs: 0}), filesChanged() {}, checker: () => checker, overlay: false});
   check.schedule();
   assert.deepEqual(calls, ['pause']);
   await sleep(50);
@@ -197,6 +197,46 @@ test('a check makes room for an edit until the page has loaded again', async () 
   assert.deepEqual(calls, ['pause', 'pause', 'resume']);
   await check.close();
   assert.equal(calls.at(-1), 'abort');
+});
+
+test('an edit is checked while the whole app still is, and judged by it afterwards', async () => {
+  const calls = [];
+  const reported = [];
+  const server = {
+    config: {root: '/', logger: {error: (text) => reported.push(text), info: (text) => reported.push(text)}},
+    environments: {client: {hot: {on() {}, send() {}}}},
+    watcher: new EventEmitter(),
+    middlewares: {use() {}},
+  };
+  const result = (...messages) => ({diagnostics: messages.map((message) => ({code: 'TS1', message})), durationMs: 0});
+  const edits = [null, result('in the edited file'), null];
+  const ends = [];
+  const check = startDevTypeCheck({
+    server,
+    activity: new ServerActivity(0),
+    checkAll: () => (calls.push('all'), new Promise((resolve) => ends.push(resolve))),
+    checkEdits: async () => (calls.push('edits'), edits.shift()),
+    filesChanged() {},
+    checker: () => null,
+    overlay: false,
+  });
+  const until = async (count) => {
+    for (let i = 0; i < 100 && calls.length < count; i++) await sleep(20);
+  };
+  await until(2);
+  assert.deepEqual(calls, ['edits', 'all'], 'nothing is known yet');
+  check.schedule();
+  await until(3);
+  assert.deepEqual(calls, ['edits', 'all', 'edits'], 'the edit does not wait, and no second check of the app starts');
+  assert.match(reported.at(-1), /in the edited file/);
+  ends[0](result('as it was before the edit'));
+  await until(5);
+  assert.deepEqual(calls, ['edits', 'all', 'edits', 'edits', 'all'], 'the whole app is checked again, for the edit');
+  ends[1](result('in another file'));
+  await sleep(300);
+  assert.match(reported.at(-1), /in another file/);
+  assert.equal(calls.length, 5, 'and then no more');
+  await check.close();
 });
 
 test('a paused checker goes on where it was, and can be stopped', {skip: process.platform === 'win32' && 'Windows can only hold it back'}, async (t) => {

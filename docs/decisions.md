@@ -2138,6 +2138,7 @@ It's faster too. Checking eight real apps from nothing took 24 to 50% less time 
 **Cost.** A minor of TypeScript reports things the last one didn't, and the app can't pick the version. On the eight apps there was one new error: TS7022 in Bitwarden, for a field whose type leads back to itself, which the bench's patch now declares. tsrs has reported it since its 0.16 preview. The binary is 3 MB larger.
 
 **Revisit when** a new TypeScript 7 comes out: compare the errors on the real apps before the pins move.
+
 ## 165. Ask again about every module with an error, and ask one thing first after an edit
 
 *1 January 2027. Extends [164](#164-ask-again-about-components-that-had-no-ngmodule).*
@@ -2442,3 +2443,48 @@ A file's stamp in the program's record has its number on the disk and the time a
 **Checked.** A test makes 120 random edits to 24 files with cycles and NgModules, and compares each answer with one made from scratch. It fails when the graph isn't made again for a new import, and when a module's change isn't passed down.
 
 **Revisit when** a changed import is common enough in a class edit to matter.
+
+## 188. Show the errors of the edited files before the whole app is checked
+
+*2 January 2027. Adds to decisions [139](#139-hold-a-template-update-only-when-it-needs-the-class-to-change-and-check-types-once-the-page-is-back) and [182](#182-pause-the-type-check-while-an-edit-reaches-the-page).*
+
+**Decision.** After an edit the dev server gives the checker a tsconfig with the edited files, their type-check blocks, and the files of the app that declare something global or add to another module. What it finds replaces what the last check of the whole app said of those files, and is shown. Then the whole app is checked, every time, and its answer replaces the whole list.
+
+**Why.** `incremental` saves the checking, not the reading: TypeScript reads and binds every file of the program to check one. On GitHub runners with 4 cores, in large-angular-vite-demo with 26,000 files, from a save until the terminal names the error (medians of 20 edits on five runners, [run](https://github.com/push-based/vite-plugin-ngp/actions/runs/53227744455)):
+
+| | Shown | Processor time | Memory |
+|---|---:|---:|---:|
+| `tsgo`, whole app | 5.59 s | 13.7 s | 1,573 MB |
+| `tsgo`, edited first, then the whole app | 0.56 s | 14.6 s | 1,602 MB |
+| `tsrs`, whole app | 1.83 s | 4.1 s | 627 MB |
+
+`tsrs` showed the error after 0.44 s.
+
+**What the first check can get wrong** lasts until the second one ends. It doesn't see what an edit does to other files, and an app whose files depend on each other without an import, in a way neither the build info nor the engine tells, can show an error in the edited file that isn't there.
+
+**Cost.** A second checker process for a tenth of a second per edit. After each check of the whole app, its build info is read again, 24 ms for the demo, and 5 MB of it stay in memory.
+
+**Left out.** Going without the second check: see [decision 189](#189-have-typescript-check-the-whole-app-every-time).
+
+**Checked.** A test makes 90 edits per checker and compares what's known each time with a check from nothing.
+
+**Revisit when** TypeScript 7 gets an API that keeps a program in memory: a check of the whole app could then be as quick.
+
+## 189. Have TypeScript check the whole app every time
+
+*2 January 2027.*
+
+**Decision.** What a check of the whole app finds comes from TypeScript alone, which reads every file each time and decides by its own build info what to check again. The plugin doesn't keep errors, skip the check when it sees no change, or check a part of the app in its place. That holds for `vite build`, for a dev server that starts again, and for the check after an edit.
+
+**Why.** A version that did the opposite was written and measured the same day, and never released. It compared a hash of every file with the last check's, and had only the files that differ checked while each of them offered others the same types. With the cache of the last build, large-angular-vite-demo with a changed method then built in 27.6 s instead of 35.2 on GitHub runners with 4 cores, with 82 s of processor time instead of 106 ([run](https://github.com/push-based/vite-plugin-ngp/actions/runs/53227744455)). Random edits of six real apps, some 500 of them, found no difference.
+
+A review did, in about a dozen ways, and each could let a build pass that `ng build` fails. What a file offers others isn't only its exports: a script that becomes a module takes its globals away, and an unused local in a function without a declared type is an error of its own. What an import leads to follows from places that no list had: an earlier target in `paths`, a `.cts` file next to a `.d.cts`, a package's folder that's a link to another one now. A mistake in a tsconfig that another one extends changed nothing that was compared. Each can be added to the rule, and the rule is then a second TypeScript that has to stay in step with the first.
+
+A type check that misses an error is worth less than a slow one, and nobody can tell which one they have.
+
+**Cost.** A repeated build of that demo takes the 35.2 s, with 6.0 GB of memory instead of 4.4. Each edit in the dev server costs the whole check's processor time, as it always has.
+
+**Checked.** Six of the review's cases are a test: a repeated check has to find what a check from nothing finds, with both checkers ([test](../packages/vite-plugin-ngp/test/type-check-edits.test.mjs)).
+
+**Revisit when** TypeScript 7 gets an API that keeps a program in memory, or its build info lets it go without reading every file.
+

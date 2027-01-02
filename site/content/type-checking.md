@@ -20,6 +20,8 @@ src/app/pages/overview/overview.html:18:30 - error TS2551: Property 'modee' does
      |                              ^
 ```
 
+The files you edited are checked first, and the whole app right after: see [After an edit](type-checking#after-an-edit).
+
 The check never holds anything up. Your edit is compiled and sent to the page first, and template edits still update in place. If you save again while a check is running, the plugin pauses it until your edit is on the page, then lets it go on. Windows can't pause a process, so there the check gets the lowest priority, and what your edit leaves of the processor. Errors are reported when they change, so an unrelated edit doesn't print the same list again. When you fix the last one, the terminal says `type-check: no errors` and the overlay closes. A page you open later shows the current errors straight away.
 
 The overlay needs a script the plugin adds to the page, at `base` + `@ngp/type-check-client.js`, with [`server.origin`](https://vite.dev/config/server-options#server-origin) in front when you set it. A page that doesn't go through Vite's HTML transform, like one your own backend renders, doesn't get the tag, and its errors show in the terminal only. See [Pages on another origin](how-it-works#pages-on-another-origin).
@@ -36,6 +38,28 @@ The same things `ng build` checks:
 It checks every `.ts` file your tsconfig selects, through `files` or `include` and in the configs it extends, and what those import. That's not just the pages you've opened. An error in a lazy route you haven't visited still shows up.
 
 Turn it off with [`typeCheck: false`](configuration). It's also off by default when Vitest runs the plugin.
+
+## After an edit
+
+An edit can break a file you didn't touch: rename a field, and the component that used it no longer compiles. Only a check of the whole app finds that, and the checker has to read every file of the app for it, even with its cache. So the dev server checks twice after an edit:
+
+1. **The files you edited, with what they import.** What that finds is shown at once.
+2. **The whole app, in the background.** It runs after every edit, and its answer replaces the first one.
+
+From the save until the terminal names the error, in a demo of 26,000 files on GitHub's runners with 4 cores (medians of 20 edits on five runners, [run 53227744455](https://github.com/push-based/vite-plugin-ngp/actions/runs/53227744455)):
+
+| | Error shown |
+|---|---:|
+| `tsgo`, whole app only | 5.59 s |
+| `tsgo`, edited files first | 0.56 s |
+| `tsrs`, whole app only | 1.83 s |
+| `tsrs`, edited files first | 0.44 s |
+
+- **300 ms of each is the wait before a check starts,** which lets your page load first.
+- **An error in another file takes as long as before,** and so does the processor time of an edit. On that demo `tsgo` uses 14 s of it and 1.6 GB of memory for both checks, which is why a check that's running is [paused](type-checking#what-you-see) while your next edit is on its way to the page.
+- **In a small app there's one check.** When the files you edited lead to half of your app, or there are more than 32 of them, checking them first would save nothing. The same goes for a file you just created, until the whole app was checked with it, and for the [wasm engine](configuration#engine).
+
+`vite build` checks the whole app, every time. So does a dev server that starts again.
 
 ## Angular's extended diagnostics
 
@@ -97,7 +121,7 @@ At 5,000 components tsrs takes about a second off every check, half the time fro
 
 - **It's a port.** tsrs 7.1.2 follows TypeScript 7.1.2, which `tsgo` is pinned at, but you can install another, and issues are disabled on its repository. So a diagnostic can differ between the two. The plugin's tests only pin a few planted errors. On the eight real apps we compared on 2 January 2027, both 7.1.2 found the same errors. If tsrs reports an error `tsgo` doesn't, go back to `tsgo`.
 - **Another binary.** The package is a Node launcher plus a native binary, 25 MB on macOS arm64, next to the 29 MB `tsgo` the plugin already installs.
-- **The check is still whole-program.** tsrs changes the process that runs it, not the shape: every check still loads the whole program, and the 300 ms wait before it starts is the same.
+- **The wait before a check is the same.** tsrs changes the process that runs the check, not when it starts: 300 ms after your last edit.
 
 ### A preview of tsrs can report false errors
 
@@ -113,7 +137,7 @@ Then it runs `tsgo` on that tsconfig, in a child process. For an error inside a 
 
 ## Where it's weak
 
-- **Every check is a whole-program check.** `tsgo` keeps an incremental cache between runs, but each run still loads the whole program. On the repo's playground, 19 components at the time, a check takes 100–250 ms in the dev server. On a 5,000-component app, a planted template error reached the terminal 1.36 s after the edit, 300 ms of it the wait before the check starts, and 1.02 s with tsrs. `ng serve` took 1.66 s for the same error ([Performance](performance#type-errors-in-the-dev-server)). So on a large app expect errors a second or two after the edit, not milliseconds.
+- **An error in another file takes a check of the whole app.** Rename a field, and the component that used it shows its error only once TypeScript has read the whole program. On the repo's playground, 19 components at the time, that takes 100–250 ms. On a 5,000-component app, such an error reached the terminal 1.36 s after the edit, 300 ms of it the wait before the check starts, and 1.02 s with tsrs. `ng serve` took 1.66 s ([Performance](performance#type-errors-in-the-dev-server)). Those were measured when every check was of the whole app.
 - **The first errors come after the first page.** The first check generates every component's block on Vite's thread, one file at a time, and that used to run while your first page was compiling, so everything the page needed waited behind the blocks. So the first check now waits until the server has been idle for half a second. The first page comes sooner and the first error report later, since the check starts after the page instead of alongside it. How much sooner hasn't been measured on a runner. An app that never leaves the server idle, say one polling a file it serves every few hundred milliseconds, gets its first check 60 s after the start instead. Checks after edits are unchanged.
 - **Your Vite cache directory has to be inside the project.** The check's tsconfig lives there, and TypeScript resolves `types` entries like `vite/client` from it. The default, `node_modules/.vite`, works. If you set `cacheDir` outside the project and your tsconfig lists `types`, every check fails with TS2688.
 - **One position differs from `ng build`.** A template given as an expression, like `template: TEMPLATE`, gets its errors at that expression, not inside the string.
