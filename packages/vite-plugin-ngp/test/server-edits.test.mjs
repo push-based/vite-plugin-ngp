@@ -1,0 +1,96 @@
+// Which of the server's modules run again after an edit, where Vite's graph doesn't say it: see
+// src/server-edits.ts. Apps with Angular's own server are in angular-ssr.test.mjs. Run `pnpm build`
+// first; needs an ngp toolchain build.
+
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
+import {createServer, normalizePath} from 'vite';
+import {ngp} from '../dist/index.js';
+import {toolchain} from './fixture.mjs';
+
+/** Serves `files`, whose `src/main.server.ts` gives the page its text, and runs `check`. */
+async function served(name, files, options, check) {
+  const root = path.join(import.meta.dirname, '.tmp', `server-edits-${name}`);
+  await fs.rm(root, {recursive: true, force: true});
+  const write = async (file, content) => {
+    await fs.mkdir(path.dirname(path.join(root, file)), {recursive: true});
+    await fs.writeFile(path.join(root, file), content);
+  };
+  const all = {
+    'package.json': '{"type": "module"}',
+    'tsconfig.json': JSON.stringify({compilerOptions: {target: 'es2022', module: 'preserve', types: []}, include: ['src']}),
+    'index.html': '<html><head></head><body>__text__<script type="module" src="/src/main.ts"></script></body></html>',
+    ...files,
+  };
+  for (const [file, content] of Object.entries(all)) {
+    await write(file, content);
+  }
+  const server = await createServer({
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    cacheDir: path.join(root, '.vite'),
+    server: {port: 0, host: '127.0.0.1'},
+    plugins: [ngp({toolchain, ssr: true, typeCheck: false, ...options})],
+  });
+  try {
+    await server.listen();
+    const page = async () => {
+      const response = await fetch(server.resolvedUrls.local[0], {headers: {accept: 'text/html'}});
+      const body = await response.text();
+      return /text=([^<]*)</.exec(body)?.[1] ?? body;
+    };
+    /** Resolves to what the page says once it's `text`, or after five seconds. */
+    const pageOnceIts = async (text) => {
+      let last = await page();
+      for (const end = Date.now() + 5_000; last !== text && Date.now() < end; last = await page()) {
+        await delay(50);
+      }
+      return last;
+    };
+    await check({root: normalizePath(root), server, write, page, pageOnceIts});
+  } finally {
+    await server.close();
+  }
+}
+
+const render = (text) => `\nexport default async (_url: string, html: string) => html.replace('__text__', 'text=' + ${text});\n`;
+
+test('a module that is imported from a path made while the server runs takes its importers along', async () => {
+  const files = {
+    'src/main.ts': `import {label} from './label';\nconsole.log(label);\n`,
+    'src/main.server.ts': `import {page} from './page';${render('page')}`,
+    'src/page.ts': `const url = '/src/label.ts';\nconst {label} = await import(/* @vite-ignore */ url);\nexport const page = label;\n`,
+    'src/label.ts': `export const label = 'one';\n`,
+    'src/other.ts': `export const other = 1;\n`,
+  };
+  await served('runtime-import', files, {}, async ({write, page, pageOnceIts}) => {
+    assert.equal(await page(), 'one');
+    await write('src/label.ts', `export const label = 'two';\n`);
+    assert.equal(await pageOnceIts('two'), 'two');
+    await write('src/label.ts', `export const label = 'three';\n`);
+    assert.equal(await pageOnceIts('three'), 'three', 'and once it has run again');
+  });
+});
+
+test('the server has the dev locale\u2019s translations as they are now, in constants too', async () => {
+  const messages = (translations) => JSON.stringify({locale: 'de', translations});
+  const files = {
+    'src/main.ts': 'console.log($localize`:@@hello:Hello`);\n',
+    'src/main.server.ts': `import {bye} from './bye';${render('`${$localize`:@@hello:Hello`} ${bye}`')}`,
+    'src/bye.ts': 'export const bye = $localize`:@@bye:Bye`;\n',
+    'de.json': messages({hello: 'Hallo', bye: 'Ade'}),
+  };
+  await served('translations', files, {i18n: {devLocale: 'de', locales: {de: 'de.json'}}}, async ({write, page, pageOnceIts}) => {
+    assert.equal(await page(), 'Hallo Ade');
+    await write('de.json', messages({hello: 'Moin', bye: 'Ade'}));
+    assert.equal(await pageOnceIts('Moin Ade'), 'Moin Ade');
+    await write('de.json', messages({hello: 'Moin', bye: 'Servus'}));
+    assert.equal(await pageOnceIts('Moin Servus'), 'Moin Servus');
+    await write('de.json', messages({bye: 'Servus'}));
+    assert.equal(await pageOnceIts('Hello Servus'), 'Hello Servus', 'a translation that is gone is gone');
+  });
+});
