@@ -9,7 +9,7 @@ import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {Worker} from 'node:worker_threads';
-import {isRunnableDevEnvironment, type Connect, type Plugin, type ResolvedConfig, type ViteDevServer} from 'vite';
+import {isRunnableDevEnvironment, type Connect, type InlineConfig, type Plugin, type ResolvedConfig, type ViteDevServer} from 'vite';
 import {appPackageJson} from './angular-libraries.js';
 import {addEventDispatchContract} from './event-dispatch.js';
 import type {OutputCache} from './output-cache.js';
@@ -261,7 +261,7 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
 
     async buildStart() {
       if (this.environment.config.build.watch) {
-        const bundles = watchedBundles(path.resolve(config.root, this.environment.getTopLevelConfig().environments['client']?.build.outDir ?? config.build.outDir));
+        const bundles = watchedBundles(config);
         bundles.isBuilding.set(this.environment.name, true);
         // It reads one bundle and writes into both.
         await bundles.writing;
@@ -279,7 +279,7 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
       const clientConfig = this.environment.getTopLevelConfig().environments['client'];
       const clientDir = path.resolve(config.root, clientConfig?.build.outDir ?? config.build.outDir);
       const indexFile = path.join(clientDir, 'index.html');
-      const bundles = this.environment.config.build.watch ? watchedBundles(clientDir) : null;
+      const bundles = this.environment.config.build.watch ? watchedBundles(config) : null;
       if (bundles) {
         if (name === 'ssr') {
           bundles.serverDir = output.dir;
@@ -309,6 +309,15 @@ export function angularSsrPlugin(getFiles: () => AngularSsrFiles | null, allowed
         bundles.shell = shell;
       }
       await write.call(this, output.dir, clientDir, shell, bundles?.pages);
+    },
+
+    // A script can start another build with the same configuration after this one.
+    closeWatcher() {
+      const bundles = watchedBundles(config);
+      bundles.isBuilding.delete(this.environment.name);
+      if (bundles.isBuilding.size === 0) {
+        watched.delete(config.inlineConfig);
+      }
     },
   };
 
@@ -382,14 +391,17 @@ interface WatchedBundles {
   writing: Promise<void>;
 }
 
-/** By the browser build's folder: each environment has a plugin of its own. */
-const watched = new Map<string, WatchedBundles>();
+/**
+ * By the configuration that Vite's builder was made with. That's what its environments have in common:
+ * each has a resolved one of its own, and plugins too if they come from a config file.
+ */
+const watched = new WeakMap<InlineConfig, WatchedBundles>();
 
-function watchedBundles(clientDir: string): WatchedBundles {
-  let bundles = watched.get(clientDir);
+function watchedBundles({inlineConfig}: ResolvedConfig): WatchedBundles {
+  let bundles = watched.get(inlineConfig);
   if (!bundles) {
     bundles = {isBuilding: new Map(), serverDir: null, shell: null, pages: new Map(), writing: Promise.resolve()};
-    watched.set(clientDir, bundles);
+    watched.set(inlineConfig, bundles);
   }
   return bundles;
 }

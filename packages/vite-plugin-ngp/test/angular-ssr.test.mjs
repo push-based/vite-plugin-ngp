@@ -691,6 +691,46 @@ test('a server bundle that is watched by itself takes the index.html that is the
   }
 });
 
+test('a watched build takes nothing from one that was closed', async (t) => {
+  const root = await copyFixture('angular-ssr-app', 'angular-ssr-watch-again');
+  const config = () => ({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', build: {watch: {}}, plugins: [ngp({toolchain, ssr: true, typeCheck: false})]});
+  const shared = config();
+  /** Watches `names` until `isDone`, or for one build, and closes the watchers. */
+  const watch = async (names, config, isDone) => {
+    const builder = await createBuilder(config, null);
+    const errors = [];
+    let ended = 0;
+    const watchers = [];
+    for (const name of names) {
+      const watcher = await builder.build(builder.environments[name]);
+      watchers.push(watcher);
+      watcher.on('event', ({code, error}) => (error && errors.push(error), (ended += code === 'END' ? 1 : 0)));
+    }
+    for (let i = 0; !(isDone ? await isDone() : ended >= names.length); i++) {
+      assert.deepEqual(errors, []);
+      assert.ok(i < 200, 'the build ends');
+      await delay(50);
+    }
+    await Promise.all(watchers.map((watcher) => watcher.close()));
+    assert.deepEqual(errors, []);
+  };
+  const read = (file) => fs.readFile(path.join(root, 'dist', file), 'utf8').catch(() => '');
+  const isPrerendered = async () => (await read('server/angular-app-manifest.mjs')).includes('routes: [') && /ng-server-context="ssg"/.test(await read('client/index.html'));
+  for (const [what, again] of [['another configuration', config()], ['the same', shared]]) {
+    await fs.rm(path.join(root, 'dist'), {recursive: true, force: true});
+    await watch(['client', 'ssr'], shared, isPrerendered);
+    // The browser's bundle alone, when there's no folder for the server's.
+    await fs.rm(path.join(root, 'dist'), {recursive: true});
+    await watch(['client'], again);
+    const shell = (await read('client/index.html')).replace('<head>', '<head><meta name="next">');
+    assert.doesNotMatch(shell, /ng-server-context/, what);
+    // The server's alone, when the browser's index.html is another one than that build's.
+    await fs.writeFile(path.join(root, 'dist/client/index.html'), shell);
+    await watch(['ssr'], again, isPrerendered);
+    assert.match(await read('client/index.html'), /<meta name="next">/, what);
+  }
+});
+
 test('with zone.js, both server entries load zone.js/node before anything else', async () => {
   const root = await copyFixture('angular-ssr-app', 'angular-ssr-zone');
   await fs.mkdir(path.join(root, 'public'), {recursive: true});
