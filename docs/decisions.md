@@ -2409,6 +2409,8 @@ Ending the check instead would hide type errors from someone who saves every few
 
 **Why.** The program is compiled from the files on disk. A component whose template is a constant in a file that a plugin rewrites got the constant as it is on disk, where a build on one thread has the rewritten one. Compiling every later module again would be right too, and would undo what the threads gain. The closures of [kept-program.ts](../packages/vite-plugin-ngp/src/kept-program.ts) already say what follows from a file's text.
 
+**Types.** The program's own check has the files as they are on disk. When a change gives a file another type-check block, or takes its block away, the build checks the whole program again with the blocks of what was really compiled. That's in a folder of its own, `type-check-changed`: the next build goes on from the program's blocks, and must find those of the files on disk.
+
 **Cost.** The first such module has the build read the program once more, mostly from the record the last run left. A plugin that changes what every component follows from has all of them compiled twice. A module that Vite asked for before the changed one keeps what the disk says, as on one thread.
 
 **Revisit when** ngp compiles a program from content it's given.
@@ -2508,7 +2510,9 @@ A type check that misses an error is worth less than a slow one, and nobody can 
 
 **Why.** Two runs of an app share a cache directory: two configurations built at once, or a build beside a dev server. Both wrote a component's block to the same path. With a `fileReplacements` entry for a template in one of the two, a production build checked the other's template: in five tries with both at once, two production builds passed with a type error, and two development builds failed for one they didn't have. A dev server that ran beside a build also believed that its own blocks were still there, until an edit wrote them again.
 
-**A lock that's left behind.** A process that was killed can't remove its lock. Its number then belongs to no process, and the next run takes the folder over. Two runs that find the same old lock can't both have it: the one that creates a second file first looks again and moves that file into the lock's place. A lock from another machine counts for nothing, as in a cache that a CI job restored. So two containers that share a cache directory are as they were before.
+**A lock that's left behind.** A process that was killed can't remove its lock. Its number then belongs to no process, and the next run takes the folder over. The lock goes by the folder's real path, as a cache directory can be a link. Two runs that find the same old lock can't both have it: the one that creates a second file first looks again and moves that file into the lock's place. A lock from another machine counts for nothing, as in a cache that a CI job restored. So two containers that share a cache directory are as they were before.
+
+A worker thread that was terminated can't remove its lock either, and its process still runs. Node doesn't say from another thread whether that one is still there, so the lock counts until the process ends, and the next worker starts with an empty folder.
 
 **Cost.** The second of two runs at once has no build info of the first, and checks from nothing once. In watch mode and in the dev server the folder is claimed until the end.
 
