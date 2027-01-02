@@ -1588,6 +1588,10 @@ function compilerPlugin(
         }
         replacements.byFile.set(from, to);
         replacements.byReplacement.set(to, from);
+        // ngp's analyzer keeps the content it's given by a path that it doesn't look a template up by.
+        if (process.platform === 'win32' && from.endsWith('.html')) {
+          config.logger.warn(`[vite-plugin-ngp] fileReplacements: Angular's compiler reads ${replace} itself on Windows, so its component keeps that template. Replace a script that the component has its template from.`);
+        }
       }
       if (compilesAhead()) {
         // Rolldown applies a filter before it calls JavaScript. No edit can come in during the

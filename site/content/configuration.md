@@ -253,6 +253,8 @@ export default defineConfig(({mode}) => ({
 
 The replacement's relative imports resolve from the replaced file's directory, unlike under the CLI. [Migrating from ng build](migrating-from-ng-build#file-replacements) explains why.
 
+On Windows, a template's `.html` file can't be replaced: ngp's analyzer reads it from the disk, and the plugin warns about such an entry. `ng build` takes scripts and JSON files only, so an `angular.json` has none. Keep the template in a script, and replace that.
+
 ### `budgets`
 
 - Type: `Budget[]`
