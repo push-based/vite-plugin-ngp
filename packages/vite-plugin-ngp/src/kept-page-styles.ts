@@ -44,6 +44,8 @@ const LOOK_MS = 50;
 const CLOCK_SLACK_MS = 100;
 
 /** A component's stylesheet, by its flat name or by its query (styles.ts). The engine's cache has those. */
+/** A URL that Vite answers with CSS, whatever is asked for it. */
+const DIRECT = /[?&]direct\b/;
 const OF_COMPONENT = /\.ngp-[0-9a-f]+\.|[?&]ngcomp\b/;
 const OTHER_QUERY = /[?&](?:inline|url|raw|t)\b/;
 const isPageStylesheet = (url: string) => isCSSRequest(url) && !OTHER_QUERY.test(url) && !OF_COMPONENT.test(url);
@@ -227,15 +229,16 @@ export function keptPageStyles(options: KeptPageStylesOptions): Plugin {
       }
       void kept.then((sheets) => {
         // What Vite does with a request: the browser says what a <link> is.
-        const isLink = Boolean(req.headers.accept?.includes('text/css'));
         const plain = decodeURI(url.slice(config.base.length - 1)).replace(/\?import$/, '');
-        const sheet = sheets.get(isLink ? `${plain}${plain.includes('?') ? '&' : '?'}direct` : plain);
+        const isLink = !DIRECT.test(plain) && Boolean(req.headers.accept?.includes('text/css'));
+        const asked = isLink ? `${plain}${plain.includes('?') ? '&' : '?'}direct` : plain;
+        const sheet = sheets.get(asked);
         if (!sheet || released) {
           follow(req, res);
           return next();
         }
         served.add(sheet.url);
-        res.setHeader('Content-Type', isLink ? 'text/css' : 'text/javascript');
+        res.setHeader('Content-Type', DIRECT.test(asked) ? 'text/css' : 'text/javascript');
         res.setHeader('Cache-Control', 'no-cache');
         for (const [name, value] of Object.entries(config.server.headers ?? {})) {
           res.setHeader(name, value!);
