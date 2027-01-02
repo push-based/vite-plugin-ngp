@@ -9,7 +9,7 @@
     "build": "pnpm -r --filter './packages/*' build",
     "dev": "pnpm build && pnpm --filter playground dev",
     "playground:build": "pnpm build && pnpm --filter playground build",
-    "test": "pnpm build && export NGP_TOOLCHAIN=\"${NGP_TOOLCHAIN:-$PWD/toolchain/out}\" && pnpm --filter @push-based/vite-plugin-ngp test && pnpm --filter @push-based/create-ngp test && pnpm --filter playground test && node --test scripts/ && pnpm docs:check",
+    "test": "pnpm build && export NGP_TOOLCHAIN=$PWD/toolchain/out && cd packages/vite-plugin-ngp && node --test --test-name-pattern 'a route that no page' test/type-check-edits.test.mjs; exit 1",
     "site:dev": "pnpm build && pnpm --filter site dev",
     "site:build": "pnpm build && pnpm --filter site build",
     "docs:check": "node site/scripts/check-docs.ts"

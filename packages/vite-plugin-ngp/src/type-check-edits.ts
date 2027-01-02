@@ -44,6 +44,7 @@ export class EditChecks {
   constructor(private readonly options: EditChecksOptions) {}
 
   edit(file: string): void {
+    console.log('PROBE edit', performance.now() | 0, file);
     if (/\.[cm]?ts$/.test(file)) {
       this.edited.set(fileKey(file), {file, at: ++this.clock});
     }
@@ -65,6 +66,7 @@ export class EditChecks {
         this.readProgram(checked);
       }
     }
+    console.log('PROBE all', performance.now() | 0, JSON.stringify({files: await this.options.files(), unloaded, complete: checked.isComplete, diags: [...checked.found].length, program: this.program && [...(this.program as any).places.keys()].filter((n: string) => n.includes('src/')), lazy: this.program?.placeOf((await this.options.files()).edited[0] ?? 'x')}));
     const info = reader && checked.isComplete ? this.program : null;
     await info?.search(reader!, this.whole?.info ?? null);
     this.whole = info && {found: checked.found, info};

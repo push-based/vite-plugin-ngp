@@ -261,11 +261,12 @@ async function serve(t, isListed, options) {
   await write('src/main.ts', "import './parent';\nexport const load = () => import('./lazy');\n");
   await write('src/lazy.ts', component('Lazy', "template: '{{ size }}'", 'size = 1;'));
   const checks = [];
-  const say = (message) => message.includes('type-check: ') && checks.push(message);
+  const say = (message) => (console.log('PROBE say', performance.now() | 0, message.slice(0, 300)), message).includes('type-check: ') && checks.push(message);
   const logger = {...createLogger('silent'), info: say, warn: say, error: say};
   const plugins = [ngp({toolchain: toolchainDir, entries: ['src/main.ts'], ...options})];
   const server = await createServer({root: dir, configFile: false, customLogger: logger, server: {port: 0, host: '127.0.0.1', preTransformRequests: false}, optimizeDeps: {noDiscovery: true}, plugins});
   t.after(() => server.close());
+  server.watcher.on('all', (event, file) => console.log('PROBE', event, performance.now() | 0, file));
   // It doesn't report what happens before.
   const isWatching = new Promise((resolve) => server.watcher.once('ready', resolve));
   await server.listen();
@@ -299,6 +300,7 @@ for (const engine of ['native', 'wasm']) {
   test(`the dev server checks the edited component of a route that no page has been to, with the ${engine} engine`, async (t) => {
     const {server, write, until} = await serve(t, true, {engine});
     // Before the first check, which then is the first to tell what the app imports.
+    console.log('PROBE write', performance.now() | 0);
     await write('src/lazy.ts', component('Lazy', "template: '{{ sise }}'", 'size = 1;'));
     await sleep(300);
     await server.transformRequest('/src/main.ts');
