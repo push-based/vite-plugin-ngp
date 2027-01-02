@@ -53,6 +53,11 @@ export interface Checked {
   found: Map<string, CheckedDiagnostic[]>;
   /** Whether it got to the types. It doesn't when a file can't be parsed, or for a mistake in the tsconfig. */
   isComplete: boolean;
+  /**
+   * Whether it ran to its end. Then its build info is of this run, whatever it found. One that was
+   * stopped, or that couldn't start, leaves the build info of an older run.
+   */
+  hasEnded: boolean;
 }
 
 /** The type-check blocks on disk for one check. */
@@ -172,7 +177,7 @@ export class TypeChecker {
     if (raw.length === 0 && output.code !== 0) {
       return failed(`${this.checker} exited with code ${output.code}:\n${output.text.trim()}` + seeTroubleshooting('checker-exited'));
     }
-    return {found: await this.map(raw, blocks), isComplete: raw.every(isAboutTypes)};
+    return {found: await this.map(raw, blocks), isComplete: raw.every(isAboutTypes), hasEnded: output.code !== null};
   }
 
   /** Lets another checker have the folder. One more check claims a folder again, and writes every block. */
@@ -361,7 +366,7 @@ function isAboutTypes({file, code}: Diagnostic): boolean {
 }
 
 function failed(message: string): Checked {
-  return {found: new Map([['', [{code: 'TS0', message}]]]), isComplete: false};
+  return {found: new Map([['', [{code: 'TS0', message}]]]), isComplete: false, hasEnded: false};
 }
 
 async function timed(check: () => Promise<CheckedDiagnostic[]>): Promise<TypeCheckResult> {

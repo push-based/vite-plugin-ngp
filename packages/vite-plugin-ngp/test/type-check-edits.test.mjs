@@ -316,6 +316,125 @@ for (const engine of ['native', 'wasm']) {
   });
 }
 
+const LAZY = (of) => component('Lazy', `template: '{{ ${of} }}'`, 'size = 1;');
+const ROUTE = "import './parent';\nexport const load = () => import('./lazy');\n";
+
+/**
+ * `app` as a dev server has it before a page is loaded: the tsconfig lists `src/main.ts`, which imports
+ * a route that nothing has been to. That route and a spec are edited, so the watcher has reported both.
+ */
+async function route(t, checker, options = {}) {
+  const {dir, tsconfig, compiler, write} = await app(t);
+  const {include, ...config} = JSON.parse(await fs.readFile(tsconfig, 'utf8'));
+  await write('tsconfig.json', JSON.stringify({...config, compilerOptions: {...config.compilerOptions, ...options}, files: ['src/main.ts']}));
+  await write('src/main.ts', ROUTE);
+  await write('src/lazy.ts', LAZY('size'));
+  await write('specs/host.spec.ts', component('Host', "template: '{{ sise }}'", "size = describe('a host', () => {});"));
+  const typeChecker = new TypeChecker({tsconfig, outDir: path.join(dir, 'node_modules/.vite/type-check'), cwd: dir, checker});
+  const inApp = [path.join(dir, 'src/main.ts')];
+  const edited = [path.join(dir, 'src/lazy.ts'), path.join(dir, 'specs/host.spec.ts')];
+  const start = () =>
+    new EditChecks({
+      checker: typeChecker,
+      blocks: async (unloaded) => compiler.typeCheckBlocks([...inApp, ...unloaded]),
+      files: async () => ({inApp, edited}),
+      reader: fileReader(nativeBindingPath(toolchainDir)),
+    });
+  const checks = start();
+  const edit = async (file, text) => {
+    await write(file, text);
+    await compiler.update(path.join(dir, file), text, 'watcher');
+    checks.edit(path.join(dir, file));
+  };
+  /** What one check of the whole app finds, and how often it ran the checker for it. */
+  const all = typeChecker.checkAll.bind(typeChecker);
+  const whole = async (from = checks) => {
+    let runs = 0;
+    typeChecker.checkAll = (blocks) => {
+      runs++;
+      return all(blocks);
+    };
+    const {diagnostics} = await from.checkAll();
+    typeChecker.checkAll = all;
+    return {found: diagnostics.map((d) => `${path.basename(d.file ?? '')} ${d.code}`), runs};
+  };
+  return {typeChecker, start, edit, whole};
+}
+
+/** What TypeScript reports along with the errors in the types, and a check isn't complete with. */
+const BESIDE_TYPES = {
+  'a type that is imported as a value': {options: {verbatimModuleSyntax: true}, main: "import {Point} from './point';\n", error: 'main.ts TS1484'},
+  'an option that the tsconfig misspells': {options: {strictt: true}, main: '', error: 'tsconfig.json TS5025'},
+};
+
+for (const checker of ['tsgo', 'tsrs']) {
+  const isInstalled = () => {
+    try {
+      return Boolean(createRequire(import.meta.url).resolve('tsrs/package.json'));
+    } catch {
+      return false;
+    }
+  };
+  const skip = checker === 'tsrs' && !isInstalled() && "tsrs isn't installed";
+
+  for (const [name, {options, main, error}] of Object.entries(BESIDE_TYPES)) {
+    test(`${name} doesn't hide the error of an edited route that no page has been to, with ${checker}`, {skip}, async (t) => {
+      const {edit, whole} = await route(t, checker, options);
+      await edit('src/main.ts', main + ROUTE);
+      await edit('src/lazy.ts', LAZY('sise'));
+      // The first check is the first to tell what the app imports. The spec isn't in it.
+      assert.deepEqual(await whole(), {found: ['lazy.ts TS2339', error], runs: 2});
+      await edit('src/lazy.ts', LAZY('size'));
+      assert.deepEqual(await whole(), {found: [error], runs: 1});
+      await edit('src/lazy.ts', LAZY('size.sise'));
+      assert.deepEqual(await whole(), {found: ['lazy.ts TS2339', error], runs: 1});
+    });
+  }
+
+  test(`a file that can't be parsed doesn't hide the error of an edited route for longer than it's there, with ${checker}`, {skip}, async (t) => {
+    const {edit, whole} = await route(t, checker);
+    // The rest of it is text, the import of the route too.
+    const unparsed = 'export const text = `;\n' + ROUTE;
+    await edit('src/lazy.ts', LAZY('sise'));
+    await edit('src/main.ts', unparsed);
+    assert.deepEqual((await whole()).found, ['main.ts TS1160']);
+    await edit('src/main.ts', ROUTE);
+    assert.deepEqual((await whole()).found, ['lazy.ts TS2339']);
+    await edit('src/main.ts', unparsed);
+    assert.deepEqual((await whole()).found, ['main.ts TS1160']);
+    await edit('src/main.ts', ROUTE);
+    assert.deepEqual((await whole()).found, ['lazy.ts TS2339']);
+  });
+
+  test(`a check that was stopped doesn't go by what an older one read, with ${checker}`, {skip}, async (t) => {
+    const {typeChecker, start, edit, whole} = await route(t, checker);
+    await edit('src/lazy.ts', LAZY('sise'));
+    assert.deepEqual(await whole(), {found: ['lazy.ts TS2339'], runs: 2});
+    // The next dev server finds that build info in its folder, of an app that imported the route.
+    await edit('src/main.ts', "import './parent';\n");
+    const all = typeChecker.checkAll.bind(typeChecker);
+    // Paused, it can't end before it's stopped.
+    const stopped = async (blocks) => {
+      typeChecker.pause();
+      const checked = all(blocks);
+      let isOver = false;
+      checked.finally(() => (isOver = true)).catch(() => {});
+      while (!typeChecker.child && !isOver) {
+        await sleep(1);
+      }
+      typeChecker.abort();
+      return checked;
+    };
+    const next = start();
+    let runs = 0;
+    typeChecker.checkAll = (blocks) => (runs++ === 0 ? stopped(blocks) : all(blocks));
+    const {diagnostics} = await next.checkAll();
+    typeChecker.checkAll = all;
+    assert.deepEqual([diagnostics.map((d) => d.code), runs], [['TS0'], 1]);
+    assert.deepEqual(await whole(next), {found: [], runs: 1});
+  });
+}
+
 /** What changes between two builds, in a way that none of the files that were read before shows, or only in part. */
 const BETWEEN = {
   'an unused local': {

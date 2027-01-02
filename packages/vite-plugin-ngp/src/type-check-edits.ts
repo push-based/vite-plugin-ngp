@@ -106,9 +106,13 @@ export class EditChecks {
     return {diagnostics: this.merge(this.whole.found), durationMs: performance.now() - started};
   }
 
-  /** Whether there's one. Without it, the last one stays. */
-  private readProgram({isComplete}: Checked): boolean {
-    const program = isComplete ? CheckedFiles.read(this.options.checker.buildInfo('tsconfig')) : null;
+  /**
+   * Whether there's one. What the app imports is in the build info of every check that ran to its end,
+   * also of one that didn't get to the types, or that has more to say than what's wrong with them: an
+   * edited file that Vite hasn't loaded is checked by it. Without it, the last one stays.
+   */
+  private readProgram({hasEnded}: Checked): boolean {
+    const program = hasEnded ? CheckedFiles.read(this.options.checker.buildInfo('tsconfig')) : null;
     this.program = program ?? this.program;
     return program !== null;
   }
