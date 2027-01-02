@@ -17,6 +17,7 @@ import {
 } from './type-check-diagnostics.js';
 import type {Selection} from './entry-tsconfig.js';
 import {seeTroubleshooting} from './troubleshooting.js';
+import {claimFolder, type ClaimedFolder} from './claimed-folder.js';
 import {Tsconfig} from './tsconfig.js';
 import {vitePath} from './windows-paths.js';
 
@@ -72,7 +73,7 @@ interface WrittenBlocks {
  */
 export class TypeChecker {
   private readonly checker: TypeCheckerKind;
-  private readonly tcbDir: string;
+  private claimed: ClaimedFolder | null = null;
   /** The checker's command line before its flags: tsgo's native binary, or Node and tsrs's launcher. */
   private command: string[] | null = null;
   /** Block contents on disk, by block path. */
@@ -86,7 +87,15 @@ export class TypeChecker {
   constructor(private readonly options: TypeCheckerOptions) {
     this.checker = options.checker ?? 'tsgo';
     this.config = options.config ?? new Tsconfig(options.tsconfig);
-    this.tcbDir = path.join(options.outDir, 'blocks');
+  }
+
+  /** This checker's own from the first use until `close`: see claimed-folder.ts. */
+  private get outDir(): string {
+    return (this.claimed ??= claimFolder(this.options.outDir)).path;
+  }
+
+  private get tcbDir(): string {
+    return path.join(this.outDir, 'blocks');
   }
 
   /** The app's .ts files, as its tsconfig includes them: these are what get checked. */
@@ -143,7 +152,7 @@ export class TypeChecker {
 
   /** Where the checker keeps what it knows of the app, or of the files of the last `checkEdited`. */
   buildInfo(name: 'tsconfig' | 'edited'): string {
-    return path.join(this.options.outDir, `${name}.${this.checker}.tsbuildinfo`);
+    return path.join(this.outDir, `${name}.${this.checker}.tsbuildinfo`);
   }
 
   private async run(checker: CheckerProcess, name: 'tsconfig' | 'edited', files: Partial<Selection>, blocks: WrittenBlocks): Promise<Checked> {
@@ -153,7 +162,7 @@ export class TypeChecker {
     } catch (error) {
       return failed(error instanceof Error ? error.message : String(error));
     }
-    const config = path.join(this.options.outDir, `${name}.json`);
+    const config = path.join(this.outDir, `${name}.json`);
     await this.writeConfig(config, name, files);
     // Both CLIs take tsc's flags and print tsc's `file(line,col): error TSxxxx: message` lines.
     const [command, ...args] = this.command;
@@ -164,6 +173,14 @@ export class TypeChecker {
       return failed(`${this.checker} exited with code ${output.code}:\n${output.text.trim()}` + seeTroubleshooting('checker-exited'));
     }
     return {found: await this.map(raw, blocks), isComplete: raw.every(isAboutTypes)};
+  }
+
+  /** Lets another checker have the folder. One more check claims a folder again, and writes every block. */
+  close(): void {
+    this.abort();
+    this.claimed?.release();
+    this.claimed = null;
+    this.written.clear();
   }
 
   /** Stops a running checker. The check it belongs to then resolves with whatever it printed. */
@@ -271,7 +288,7 @@ export class TypeChecker {
       include: files.include,
       exclude: files.exclude,
     };
-    await fs.mkdir(this.options.outDir, {recursive: true});
+    await fs.mkdir(this.outDir, {recursive: true});
     await fs.writeFile(file, JSON.stringify(config, null, 2) + '\n');
   }
 
