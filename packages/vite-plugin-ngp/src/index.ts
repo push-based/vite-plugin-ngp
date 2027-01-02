@@ -1040,7 +1040,7 @@ function compilerPlugin(
    * compiled again. Vitest reruns the specs that import an edited module. A template isn't a
    * module, so for a template edit the plugin tells Vitest its component changed.
    */
-  async function onTestEdit(server: ViteDevServer, file: string) {
+  async function onTestEdit(server: ViteDevServer, file: string, isNewOrGone: boolean) {
     if (!(TS_MODULE.test(file) || file.endsWith('.html')) || compilers.size === 0 || replacements.byFile.has(file)) {
       return;
     }
@@ -1048,17 +1048,24 @@ function compilerPlugin(
     // empty read may be a save caught halfway: saving empties the file, then writes it, and the
     // watcher can report the first step and drop the second, as it does within 50 ms on Linux. So
     // the update waits for the write, the way Vite's `read()` does, from its place in the queue.
-    const read = fs.readFileSync(file, 'utf8');
+    const read = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
     const content = read === '' ? readWritten(file).then((text) => text ?? '') : read;
     let owners: string[] | null = null;
     for (const [consumer, compiler] of compilers) {
       const ngp = await compiler;
       const replacedFile = replacements.byReplacement.get(file);
-      const {stale} = await ngp.update(replacedFile ?? file, content, 'watcher');
+      if (replacedFile && content === null) {
+        return;
+      }
+      const stale = content === null ? await ngp.remove(file) : (await ngp.update(replacedFile ?? file, content, 'watcher')).stale;
       if (replacedFile) {
         stale.push(replacedFile);
       }
       owners ??= file.endsWith('.html') ? await ngp.componentsForTemplate(file) : [];
+      // Vitest takes a new file for a new spec or for nothing, though a module may have waited for it.
+      if (isNewOrGone) {
+        owners.push(...(await ngp.affected(file, stale)).filter((f) => f !== file));
+      }
       for (const environment of Object.values(server.environments)) {
         if (environment.config.consumer !== consumer) {
           continue;
@@ -1660,11 +1667,14 @@ function compilerPlugin(
     configureServer(server) {
       watcher = server.watcher;
       if (testing) {
-        server.watcher.on('change', (file) => {
-          onTestEdit(server, vitePath(file)).catch((error) => {
-            config.logger.error(`[vite-plugin-ngp] ${file}: ${String(error)}`);
+        testServer = server;
+        for (const event of ['change', 'add', 'unlink'] as const) {
+          server.watcher.on(event, (file) => {
+            onTestEdit(server, vitePath(file), event !== 'change').catch((error) => {
+              config.logger.error(`[vite-plugin-ngp] ${file}: ${String(error)}`);
+            });
           });
-        });
+        }
         return;
       }
       devServer = server;
