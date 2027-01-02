@@ -12,6 +12,12 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Migrating
 
 - The plugin takes angular.json's `serviceWorker`: with `serviceWorker: 'ngsw-config.json'`, `vite build` writes `ngsw.json` with `@angular/service-worker`'s own generator, and copies `ngsw-worker.js` and `safety-worker.js` next to it. Prerendered pages and the files `assets` copies are in the manifest, each locale gets its own with `i18n`, and with `ssr` navigations get `index.csr.html`, as under the CLI. Vite puts its chunks in `assets/`, so change `/*.js` and `/*.css` in `ngsw-config.json` to `/assets/*.js` and `/assets/*.css`. It needs `@angular/service-worker` installed. The `convert` generator now carries `serviceWorker` over instead of leaving the target alone. [`serviceWorker`](configuration#serviceworker), [Migrating from ng build](migrating-from-ng-build), [Converting a workspace](converting-a-workspace)
+
+### Type-checking
+
+- After an edit to a global type, the type check finds the errors it causes. With `tsgo`, an edit to a file such as `globals.d.ts`, or to one with `declare global`, checked only that file again. The dev server went on saying "no errors", and a `vite build` that found the last one's cache passed when it should have failed. It was a bug in TypeScript 7.0.2, and the plugin now installs 7.1.2, where it's fixed. **You may see type errors that were there all along, and TypeScript 7.1 reports a few that 7.0 didn't**: of eight real apps we compared, one got one new error. [TypeScript 7 is stricter](migrating-from-ng-build#typescript-7-is-stricter) says what to do. [Type-checking](type-checking)
+- Checks are also faster. On those eight apps, TypeScript 7.1.2 took 24 to 50% less time than 7.0.2 to check the whole app from nothing, and a third to two thirds less memory, on a MacBook. [Type-checking](type-checking)
+
 ## 1 January 2027
 
 ### Fixes
