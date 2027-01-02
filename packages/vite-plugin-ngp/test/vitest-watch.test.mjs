@@ -105,3 +105,13 @@ test('a template read halfway through a save reruns the spec with what the save 
     await new Promise((resolve) => setTimeout(resolve, 20));
     await fs.writeFile(template, '<span>after</span>\n');
   }));
+
+test('vitest watch reruns a spec that waited for a file which is there now', () =>
+  rerunAfter(async (template) => {
+    const lib = path.dirname(template);
+    const badge = await fs.readFile(path.join(lib, 'badge.ts'), 'utf8');
+    // The component has no words until the file it imports is there, in the root, which is watched.
+    await fs.writeFile(path.join(lib, 'badge.ts'), badge.replace('\n\n', "\nimport {WORDS} from '../../app/src/words';\n\n").replace("templateUrl: './badge.html'", 'template: WORDS'));
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await fs.writeFile(path.join(lib, '../../app/src/words.ts'), "export const WORDS = '<span>after</span>';\n");
+  }));
