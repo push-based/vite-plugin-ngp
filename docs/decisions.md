@@ -2579,3 +2579,17 @@ It's filled before the plugin knows whether the edit goes in place, because the 
 **Checked.** A test has a component start and stop importing an NgModule, and compares the NgModule's output with one from an empty cache.
 
 **Revisit when** ngp's metadata gets another field that depends on other files.
+
+## 195. Restart the dev server when a file's name changes only in case
+
+*2 January 2027.*
+
+**Decision.** When the watcher reports a new file, and the dev server has had the same file under a name that differs only in case, the plugin restarts the dev server and says so.
+
+**Why.** macOS and Windows take `child.ts` and `Child.ts` for one file. So does ngp's analyzer, which keeps the name it had first, whatever it's told later. The HMR id in the page's code then said `child.ts` and the update from the server `Child.ts`, so template edits never arrived, and a file that the analyzer reported stale was one Vite no longer used. Translating the name wherever the analyzer's results come in would take a change in a dozen places, for a rename that few make. A new analyzer has the right name from the start.
+
+**Cost.** A restart, for each rename or each folder of them. The dev server keeps the first spelling of each path that Vite loads.
+
+**Checked.** A test renames a file under a running dev server and edits its template after that. It's skipped on a disk that tells the two names apart.
+
+**Revisit when** ngp's analyzer forgets a deleted file's name.
