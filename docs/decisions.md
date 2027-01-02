@@ -2537,3 +2537,19 @@ Bitwarden's config puts a random tag into `define`, and many apps put the time o
 **Checked.** Three tests have a middleware that changes the URL at once, one that does so later, and one that calls `transformRequest`. Without the fix each of them waits for a minute.
 
 **Revisit when** decision 181 is.
+
+## 193. Report what an in-place edit left alone with the next edit
+
+*2 January 2027. Extends [165](#165-ask-again-about-every-module-with-an-error-and-ask-one-thing-first-after-an-edit).*
+
+**Decision.** The files that the analyzer reports stale with an edit go on the compiler's `untold` list at once. They leave it when Vite is told to compile them again, when the analyzer has been asked about them again and they came out the same (`affected`), or when they're compiled. An edit that the page gets in place leaves them on it, and every later report has them too.
+
+**Why.** An edit to an inline template changes that component only, so the plugin sends the page that one and leaves the rest as it is. But the analyzer has dropped the components that use it, and reports a file once: nothing that happens to one of them later is reported until somebody asks about it. So a parent kept its output through an edit of its child's selector, or of a constant in its own template. With type-checking on, the check asks about every file half a second later, which hid it. A test that edits random apps in a running dev server and compares every module with a new server's found it, and the released versions have it too. The list existed already, for what a transform's own code makes stale.
+
+It's filled before the plugin knows whether the edit goes in place, because the next edit may be in the compiler's queue already.
+
+**Cost.** The first edit after an in-place one asks the analyzer about those files again, which the type check would have done.
+
+**Checked.** edits-in-a-row.test.mjs and bundled-dev.test.mjs have the cases. 960 comparisons of a random app after random edits and restarts found no module that differs.
+
+**Revisit when** ngp's analyzer reports a file that it has dropped and not analyzed since.

@@ -18,6 +18,7 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 ### Dev server
 
 - **An edit to a template that components share updates all of them.** A theme's subclass can have its base class's template, as [DSpace](benchmarks-dspace)'s themes do. Each edit updated only one of the two, and when that wasn't the one on your page, you saw nothing. Now every component the page has loaded gets the edit. [Component HMR](how-it-works#component-hmr)
+- An edit after one that updated the page in place reaches every component it changes. Once you had edited an inline template, the components that use that one didn't follow your next edit to what they're made of: a selector or an input of it, or a constant in their own template. You saw the old page until you restarted the server or saved them too. With `typeCheck: false` it happened however long you waited, otherwise within half a second of the first edit. [Component HMR](how-it-works#component-hmr)
 - Saving a Sass partial that an inline style uses no longer reloads the page now and then. A save empties the file before it writes it. When the dev server read the partial in between, Sass reported an undefined variable and the page reloaded. The dev server now waits for the write, as it does for a template. [Styles](styles)
 
 ### Fixes

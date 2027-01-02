@@ -259,10 +259,13 @@ export class NgpCompiler {
   /** When the analyzer may have begun to read files, by `Date.now()`. */
   private openedAt = Date.now();
   /**
-   * What a transform's code made stale, until it's compiled again. A transform brings an edit when the
-   * browser is faster than the watcher, and code that another plugin changed. It has nobody to tell,
-   * so these go with the next reports, whatever files those are for: until the analyzer is asked about
-   * one of them again, it doesn't say when a later edit changes it.
+   * What was made stale and isn't compiled again for it, until it is. These go with the next reports,
+   * whatever files those are for: until the analyzer is asked about one of them again, it doesn't say
+   * when a later edit changes it. They come from two places:
+   *
+   * - A transform that brings an edit, when the browser is faster than the watcher, or code that
+   *   another plugin changed. It has nobody to tell.
+   * - An edit that the page got in place: see `keep`.
    */
   private readonly untold = new Set<string>();
   /** The modules the analyzer has as another plugin left them for the last server, until this one has them too. */
@@ -1321,6 +1324,19 @@ export class NgpCompiler {
   }
 
   /** A template's edit goes to the page in place, and nothing else with it. */
+  /**
+   * The page has these as they were, though `update` reported them. Said at once, for an edit that's
+   * next in the queue, and taken back with `told`.
+   */
+  keep(files: string[]): void {
+    files.forEach((file) => this.untold.add(file));
+  }
+
+  /** Vite compiles these again once they're asked for. */
+  told(files: string[]): void {
+    files.forEach((file) => this.untold.delete(file));
+  }
+
   private withUntold(file: string, stale: string[]): string[] {
     return file.endsWith('.ts') ? [...new Set([...stale, ...this.untold])] : stale;
   }
