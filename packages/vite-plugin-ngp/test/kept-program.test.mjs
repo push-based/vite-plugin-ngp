@@ -181,6 +181,17 @@ test('a slot that is commented out is no slot', {skip}, async (t) => {
   await assert.rejects(run(), /NG8011/);
 });
 
+test('a slot in quotes that have a > before it is no slot', {skip}, async (t) => {
+  const {run, write, root} = await app(t, 'quoted');
+  const config = JSON.parse(await fs.readFile(path.join(root, 'tsconfig.json'), 'utf8'));
+  config.angularCompilerOptions = {...config.angularCompilerOptions, extendedDiagnostics: {checks: {controlFlowPreventingContentProjection: 'error'}}};
+  await write('tsconfig.json', JSON.stringify(config));
+  await write('src/card.html', `<p title='> <ng-content select="h2" />'></p><ng-content />`);
+  await run();
+  await write('src/card.html', '<ng-content select="h2" /><ng-content />');
+  await assert.rejects(run(), /NG8011/);
+});
+
 test('a slot that is written with an escape is a slot', {skip}, async (t) => {
   const {run, write, root} = await app(t, 'escape');
   const config = JSON.parse(await fs.readFile(path.join(root, 'tsconfig.json'), 'utf8'));

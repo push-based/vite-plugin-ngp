@@ -22,6 +22,7 @@ use siphasher::sip128::{Hasher128, SipHasher13};
 use std::hash::Hasher;
 
 use crate::record::Stamp;
+use crate::slots::slots;
 
 /// There's something the closure can't tell, such as a `templateUrl` that isn't a plain string.
 pub const UNKNOWN: u128 = 0;
@@ -318,40 +319,6 @@ pub fn read_slots(template: &Path) -> Option<u128> {
 
 fn hash_of_slots(template: &str) -> u128 {
     hash(slots(template).join("\0").as_bytes())
-}
-
-/// What changes whenever the slots of a template do, as in the plugin's content-slots.ts: each tag from
-/// `<ng-content` to the `>` that ends it, which one in quotes doesn't. The whole template where one of
-/// them may be no slot, such as in a comment.
-pub fn slots(template: &str) -> Vec<&str> {
-    let starts = template.match_indices("<ng-content").map(|(at, _)| at);
-    let mut is_hidden = false;
-    let tag = |at: usize| {
-        let before = &template[..at];
-        // In the tag of another element, or in an interpolation.
-        is_hidden |= before.rfind('<') > before.rfind('>') || before.rfind("{{") > before.rfind("}}");
-        let mut quote = None;
-        let end = template[at..].bytes().position(|byte| {
-            match (quote, byte) {
-                (None, b'>') => return true,
-                (None, b'"' | b'\'') => quote = Some(byte),
-                (Some(open), _) if open == byte => quote = None,
-                _ => {}
-            }
-            false
-        });
-        &template[at..end.map_or(template.len(), |end| at + end + 1)]
-    };
-    let tags: Vec<_> = starts.map(tag).collect();
-    if is_hidden || (!tags.is_empty() && hides_tags(template)) { vec![template] } else { tags }
-}
-
-/// Whether a tag in `template` may be no element: with comments, text that isn't parsed, or an ICU message.
-fn hides_tags(template: &str) -> bool {
-    let text = template.to_ascii_lowercase();
-    let has_message = |kind: &str| text.match_indices(kind).any(|(at, _)| text[at + kind.len()..].trim_start().starts_with(','));
-    ["<!", "<?", "<script", "<style", "<textarea", "<title", "ngnonbindable"].iter().any(|part| text.contains(part))
-        || ["plural", "select", "selectordinal"].into_iter().any(has_message)
 }
 
 /// `answer` to each of `questions`, from several threads.

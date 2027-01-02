@@ -206,7 +206,7 @@ impl SharedAnalyzer {
                 let text = std::fs::read(component.template_url?.resolved_path).ok()?;
                 Some(String::from_utf8_lossy(&text).into_owned())
             });
-            template.filter(|template| template.contains("<ng-content"))
+            template.filter(|template| template.to_ascii_lowercase().contains("ng-content"))
         });
         Ok(templates.map(Option::unwrap_or_default).collect())
     }

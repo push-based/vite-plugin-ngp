@@ -15,7 +15,8 @@ use oxc_ast_visit::{walk, Visit};
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::scope::ScopeFlags;
 
-use crate::closures::{hash, slots};
+use crate::closures::hash;
+use crate::slots::slots;
 
 /// What to do with a part of the text.
 enum Part {
