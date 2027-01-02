@@ -1,6 +1,6 @@
 // The type-check runs TypeScript 7's native binary from `@typescript/typescript-<platform>-<arch>`,
 // which the plugin lists as optional dependencies instead of depending on the `typescript@7`
-// launcher. These tests keep the 20 pins on one version and check the binary they resolve to.
+// launcher. These tests keep the 21 pins on one version and check the binary they resolve to.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import * as fs from 'node:fs';
@@ -12,10 +12,11 @@ const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
 const pins = pkg.optionalDependencies ?? {};
 
-// The platforms `typescript@7.0.2` lists in its own optionalDependencies. When the pins move to a
+// The platforms `typescript@7.1.2` lists in its own optionalDependencies. When the pins move to a
 // new TypeScript 7, compare this with `npm view typescript@<version> optionalDependencies`.
 const PLATFORMS = [
   'aix-ppc64',
+  'android-arm64',
   'darwin-arm64',
   'darwin-x64',
   'freebsd-arm64',

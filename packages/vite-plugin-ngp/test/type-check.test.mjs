@@ -238,6 +238,26 @@ test(`reports planted errors at template locations, and nothing for a clean app,
 });
 }
 
+for (const checker of ['tsgo', 'tsrs']) {
+  test(`checks every file again after an edit to a global type, with ${checker}`, {skip: checker === 'tsrs' && tsrsUnavailable ? tsrsUnavailable : false}, async (t) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ngp-globals-'));
+    t.after(() => fs.rm(dir, {recursive: true, force: true}));
+    await fs.writeFile(path.join(dir, 'tsconfig.json'), JSON.stringify({compilerOptions: {strict: true, types: []}, include: ['*.ts']}));
+    await fs.writeFile(path.join(dir, 'brand.d.ts'), 'declare const brand: string;\n');
+    await fs.writeFile(path.join(dir, 'shout.ts'), 'export {};\ndeclare global { interface String { shout(): string } }\n');
+    await fs.writeFile(path.join(dir, 'uses.ts'), 'export const name: string = brand;\nexport const loud: string = name.shout();\n');
+    const open = () => new TypeChecker({tsconfig: path.join(dir, 'tsconfig.json'), outDir: path.join(dir, 'out'), cwd: repo, checker});
+    const check = async (typeChecker) => (await typeChecker.check(new Map())).diagnostics.map((d) => `${path.basename(d.file ?? '')}:${d.line} ${d.code}`);
+    const typeChecker = open();
+    assert.deepEqual(await check(typeChecker), []);
+    await fs.writeFile(path.join(dir, 'brand.d.ts'), 'declare const brand: number;\n');
+    assert.deepEqual(await check(typeChecker), ['uses.ts:1 TS2322']);
+    // The next build or dev server goes on from what this one kept.
+    await fs.writeFile(path.join(dir, 'shout.ts'), 'export {};\ndeclare global { interface String { shout(): number } }\n');
+    assert.deepEqual(await check(open()), ['uses.ts:1 TS2322', 'uses.ts:2 TS2322']);
+  });
+}
+
 /** An app with a type error in every file but the component's, and what the check says about it. */
 async function checkSelection(t, configs, checker = 'tsgo') {
   const dir = await fs.mkdtemp(path.join(repo, 'node_modules/.cache-type-check-'));

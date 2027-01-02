@@ -41,7 +41,7 @@ changes what the app does, and only on http://127.0.0.1.
      node isolated-modules-fix.mjs <app> apps/web/tsconfig.build.json
 
 3. Workarounds for vite-plugin-ngp 0.4.7's type-check, which reports 49 errors in templates that
-   ngc compiles without one (19 files):
+   ngc compiles without one (20 files):
    - Plugin bug: for an input with a transform, the type-check block reads
      `ngAcceptInputType_<input>`, which only a library's .d.ts declares (TS2339). Eight
      `@Input({transform})` inputs become setters that run the transform themselves:
@@ -60,6 +60,8 @@ changes what the app does, and only on http://127.0.0.1.
      expression is always truthy"). The invite-members dialog declares it with `@let` first.
    - TypeScript 7, which the plugin's type-check runs, infers `contentChildren(ToggleComponent)`
      as `ToggleComponent<unknown>` (TS2345). ToggleGroupComponent names the type argument.
+   - TypeScript 7.1 finds that ToggleComponent's `groupComponent` depends on its own type (TS7022),
+     where 6.0 and 7.0 don't. The field declares it.
 
 4. ApiService.fetch refuses a URL that isn't https:// outside development. The harness serves the
    production builds over plain HTTP on 127.0.0.1, so the check also lets http://127.0.0.1
@@ -6025,6 +6027,19 @@ index 41876e25b9..cf69a60468 100644
  
    readonly activeIndex = computed(() => {
      const index = this.toggles().findIndex((t) => t.value() === this.selected());
+diff --git a/libs/components/src/toggle-group/toggle.component.ts b/libs/components/src/toggle-group/toggle.component.ts
+index d53d0a0..6bf2ae9 100644
+--- a/libs/components/src/toggle-group/toggle.component.ts
++++ b/libs/components/src/toggle-group/toggle.component.ts
+@@ -31,7 +31,7 @@ let nextId = 0;
+ export class ToggleComponent<TValue> {
+   protected readonly id = "bit-toggle-" + nextId++;
+ 
+-  private readonly groupComponent = inject(ToggleGroupComponent<TValue>);
++  private readonly groupComponent: ToggleGroupComponent<TValue> = inject(ToggleGroupComponent<TValue>);
+ 
+   readonly value = input.required<TValue>();
+   readonly labelContent = viewChild<ElementRef<HTMLSpanElement>>("labelContent");
 diff --git a/libs/components/src/tooltip/tooltip.spec.ts b/libs/components/src/tooltip/tooltip.spec.ts
 index 6fe0f28fc0..fcf3be3d3f 100644
 --- a/libs/components/src/tooltip/tooltip.spec.ts
