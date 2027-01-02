@@ -260,6 +260,19 @@ test('the page loads again for the error of a stylesheet that no longer compiles
   }
 });
 
+test('an app that defines the time of its start keeps its stylesheets', async () => {
+  const app = newApp('define');
+  const config = () => ({define: {STARTED: JSON.stringify(performance.now())}});
+  await app.keep(config());
+  const {server, get} = await app.serve(config());
+  try {
+    await get('/src/page.css', LINK);
+    assert.deepEqual(app.compiled, []);
+  } finally {
+    await server.close();
+  }
+});
+
 test('a stylesheet is not held back while Vite waits for every module to bundle new dependencies', async () => {
   const app = newApp('new-dependencies');
   const [, imported] = await app.keep();
@@ -309,3 +322,33 @@ test('a server that stops while it holds a stylesheet back stops at once', async
   assert.ok(Date.now() - began < 800, `${Date.now() - began} ms`);
   assert.deepEqual(app.compiled, []);
 });
+
+// DSpace's themes do the first: the page asks for /dspace-theme.css, and a middleware says which file that is.
+for (const [what, answer] of [
+  ['gives a request the URL of', (server, req, res, next) => next((req.url = '/src/page.css') && undefined)],
+  ['looks up the URL of', (server, req, res, next) => setTimeout(() => next((req.url = '/src/page.css') && undefined), 200)],
+  ['asks Vite for', async (server, req, res) => res.end((await server.environments.client.transformRequest('/src/page.css?direct')).code)],
+]) {
+  test(`a page does not wait for a stylesheet that is held back when a middleware ${what} it`, async () => {
+    const app = newApp(`middleware-${what.replaceAll(' ', '-')}`);
+    const theme = {
+      name: 'theme',
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => (req.url === '/theme.css' ? void answer(server, req, res, next) : next()));
+      },
+    };
+    // The type check has the plugin count the requests that are open.
+    const config = () => ({plugins: [theme, ...ngp({toolchain})]});
+    const [link] = await app.keep(config());
+    const {server, get} = await app.serve(config());
+    try {
+      await get('/src/main.ts');
+      const began = Date.now();
+      const {text} = await get('/theme.css', LINK);
+      assert.ok(Date.now() - began < 5000, `${Date.now() - began} ms`);
+      assert.equal(text, link.text);
+    } finally {
+      await server.close();
+    }
+  });
+}
