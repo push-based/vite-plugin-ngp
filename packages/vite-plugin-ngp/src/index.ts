@@ -650,6 +650,15 @@ function compilerPlugin(
   const linked: LinkedStylesheets = new Map();
   /** In that mode, what each edit did to the analysis, until Rolldown's `hotUpdate` for it. */
   const analyzed = new Map<string, AnalyzedEdit>();
+  /** In that mode, the external templates of the bundle's components. */
+  const bundledTemplates = new Set<string>();
+  /** In that mode, whether the last build of the whole bundle failed: Rolldown then calls no `hotUpdate`. */
+  let buildFailed = false;
+  /**
+   * In that mode, from the start of a build of the whole bundle to its end: the edits nobody has
+   * reported being taken into the analysis, once the build's first module is there.
+   */
+  let unreported: Promise<void> | null | undefined;
   /** Requests and compiles in flight: the first type-check waits until there are none. */
   const activity = new ServerActivity(FIRST_CHECK_QUIET_MS);
   /** Started by the browser's compiler, and only if nothing is kept from an earlier server. */
@@ -1384,6 +1393,35 @@ function compilerPlugin(
   }
 
   /**
+   * Takes the edits that nobody has reported yet into the analysis, in Vite's bundled dev mode, before
+   * a build of the whole bundle compiles its first module. Rolldown starts one for a page that loads
+   * after an error, and for the next edit after a build that failed, and calls no hook for the file
+   * then. Vite's watcher reports it up to 0.1 s later, when a module that depends on it may have been
+   * compiled already: it then failed with the error that the edit had just repaired.
+   */
+  async function analyzeUnreported(): Promise<void> {
+    const ngp = await getCompiler('client');
+    const changed = await Promise.all(
+      [...ngp.loadedFiles(), ...ngp.unloadedFiles()].map(async (file) => {
+        // The analyzer has a replaced file as its replacement is.
+        const text = replacements.byFile.has(file) ? undefined : await readWritten(file);
+        // It has a module as other plugins left it, and the plugin as it was on disk.
+        return text !== undefined && text !== (lastSeen(file) ?? ngp.textOf(file)) ? [file] : [];
+      }),
+    );
+    // The analyzer read a template when it opened, and nobody has its text before the first report.
+    const templates = [...bundledTemplates].filter((file) => ngp.mayBeOutdated(file));
+    for (const file of [...changed.flat(), ...templates]) {
+      await recordChange(file);
+      await analyzeEdit(file);
+    }
+    // This build compiles every module as the analysis is now, and no `hotUpdate` comes for an edit.
+    if (buildFailed) {
+      analyzed.clear();
+    }
+  }
+
+  /**
    * An edit to a file of the bundle, in Vite's bundled dev mode. Returns the modules the engine has
    * to make again. The page reloads for them, unless one accepts the update, as stylesheets do, so a
    * component that gets its edit in place isn't among them.
@@ -1817,6 +1855,9 @@ function compilerPlugin(
 
     async buildStart() {
       const {consumer} = this.environment.config;
+      if (bundled && this.environment.name === 'client') {
+        unreported = null;
+      }
       if (config.build.watch) {
         // Vite doesn't wait for the last build to close, and doesn't close one that failed.
         await closing.get(consumer)?.catch(() => {});
@@ -1839,6 +1880,10 @@ function compilerPlugin(
     // minifies the chunks. That of a program compiled ahead is done, so its errors come before that.
     async buildEnd(error) {
       const {consumer} = this.environment.config;
+      if (bundled && this.environment.name === 'client') {
+        unreported = undefined;
+        buildFailed = Boolean(error);
+      }
       const build = builds.get(consumer);
       if (build?.startedProgram && !error) {
         await build.program.done;
@@ -1924,6 +1969,9 @@ function compilerPlugin(
       filter: transformed,
       async handler(code, id) {
         const file = cleanId(id);
+        if (unreported !== undefined && this.environment.name === 'client') {
+          await (unreported ??= analyzeUnreported());
+        }
         if (hmr && this.environment.config.consumer === 'client') {
           // From disk, not `code`: the watcher's reports are compared with it, and another plugin
           // may have changed `code` already.
@@ -1991,6 +2039,7 @@ function compilerPlugin(
           for (const resource of [...(result.templates ?? []), ...dependencies]) {
             this.addWatchFile(resource);
           }
+          result.templates?.forEach((template) => bundledTemplates.add(template));
           analyzed.delete(file);
         }
         for (const resource of [...(result.templates ?? []), ...(hmr ? dependencies : [])]) {

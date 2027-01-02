@@ -1891,6 +1891,16 @@ export class NgpCompiler {
     return [...this.known.keys()].filter((file) => !this.asked.has(file));
   }
 
+  /** The text the analyzer has of a file: as Vite last loaded it, or as the watcher last reported it. */
+  textOf(file: string): string | undefined {
+    return this.known.get(file);
+  }
+
+  /** Whether the analyzer may have `file` as it was: nobody has reported it, and it changed since the analyzer opened. */
+  mayBeOutdated(file: string): boolean {
+    return !this.known.has(file) && changedSince(file, this.openedAt);
+  }
+
   /**
    * The files of every component that uses an external template. ngp moves a file to the end of its
    * list when it analyzes it again, so they're sorted.

@@ -2673,3 +2673,17 @@ Waiting until a thread has loaded before it's stopped would leave the same crash
 **Checked.** many-edits.test.mjs moves a component between two such arrays, in both orders.
 
 **Revisit when** ngp's analyzer reports what it forgets while it answers a question.
+
+## 201. Read the files again before a build of the whole bundle, in Vite's bundled dev mode
+
+*2 January 2027. Adds to [171](#171-support-vites-bundled-dev-mode-through-rolldowns-hook-for-edits).*
+
+**Decision.** In Vite's bundled dev mode, before a build of the whole bundle compiles its first module, the plugin reads every file the analyzer has the text of, and takes each one that differs into the analysis, as it does for an edit that's reported (`analyzeUnreported` in [index.ts](../packages/vite-plugin-ngp/src/index.ts)). A template that nobody has reported yet counts as changed when it was written after the analyzer opened. When the build before it failed, the plugin also drops what it kept of each edit for Rolldown's `hotUpdate`.
+
+**Why.** Rolldown builds the whole bundle again for a page that loads after an edit failed to compile, and for the next edit after such a build failed. For that edit it calls neither `watchChange` nor `hotUpdate`, so the plugin didn't know a file had changed. Vite's watcher said so 15 to 130 ms later on a laptop. By then a module that depends on the file could be compiled already: a component whose pipe had just been renamed back, or whose template had just been repaired, failed once more with the error that was gone, and the bundle stayed failed until the next save. A server that started on a broken template did the same for its repair. And an edit that's kept for a `hotUpdate` that never comes made the plugin ignore a later save that put the same text back.
+
+**Cost.** One read of each loaded file before such a build, which then compiles every module anyway. We haven't timed it on a large app. The first build has nothing loaded, and an edit that compiles doesn't start such a build. A file that's saved while the build runs is still found by the watcher alone.
+
+**Checked.** bundled-dev.test.mjs holds Vite's watcher back by 300 ms, breaks and repairs a template and a file that a component takes its template from, with a page load in between, and saves the error again after an undo. It also starts a server on a broken template and repairs it.
+
+**Revisit when** Rolldown tells plugins which files changed before it builds the bundle again.

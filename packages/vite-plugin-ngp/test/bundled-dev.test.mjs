@@ -8,7 +8,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import {after, before, test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {createServer} from 'vite';
+import {createLogger, createServer} from 'vite';
 
 import {ngp} from '../dist/index.js';
 
@@ -65,22 +65,40 @@ async function until(condition, timeout = 10_000) {
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
 
-/** An app in the mode, with a page's connection to its server: `sent` is what the page has been sent. */
+/**
+ * An app in the mode, with a page's connection to its server: `sent` is what the page has been sent,
+ * and `logged` the errors and warnings of the terminal. With `late`, Vite's watcher reports each
+ * edit to the plugin that many ms late, as it can on a busy machine. `files` are the app's own.
+ */
 async function start(config = {}) {
   // Inside the repo, so Angular resolves from the root node_modules.
   const root = await fs.mkdtemp(path.join(here, '.hmr-bundled-'));
   await fs.mkdir(path.join(root, 'src'));
-  for (const [file, content] of Object.entries(FILES)) {
+  for (const [file, content] of Object.entries({...FILES, ...config.files})) {
     await fs.writeFile(path.join(root, file), content);
   }
   // Too large for Vite to inline.
   await fs.writeFile(path.join(root, 'src/dot.png'), Buffer.alloc(9000, 1));
+  const logged = [];
+  const customLogger = createLogger('silent');
+  for (const level of ['error', 'warn']) {
+    customLogger[level] = (message) => logged.push({level, message: String(message)});
+  }
+  const plugins = ngp({toolchain, typeCheck: false, inlineStyleLanguage: 'scss'});
+  if (config.late) {
+    const compiler = plugins.find(({name}) => name === 'vite-plugin-ngp');
+    const {watchChange} = compiler;
+    compiler.watchChange = async function (...args) {
+      await new Promise((resolve) => setTimeout(resolve, config.late));
+      return watchChange.apply(this, args);
+    };
+  }
   const server = await createServer({
     root,
     cacheDir: path.join(root, '.vite'),
     configFile: false,
-    logLevel: 'silent',
-    plugins: [ngp({toolchain, typeCheck: false, inlineStyleLanguage: 'scss'}), ...(config.plugins ?? [])],
+    customLogger,
+    plugins: [plugins, ...(config.plugins ?? [])],
     server: {port: 0, host: '127.0.0.1'},
     experimental: {bundledDev: true},
     environments: config.environments,
@@ -97,7 +115,7 @@ async function start(config = {}) {
     const scripts = [...document.matchAll(/src="([^"]+\/assets\/[^"]+|\/assets\/[^"]+)"/g)].map((match) => match[1]);
     return (await Promise.all(scripts.map(async (script) => (await get(script)).text))).join('\n');
   };
-  assert.ok(await until(async () => (await page()).includes('text-one')), 'the first bundle is there');
+  assert.ok(await until(async () => (await page()).includes('text-one') || (config.files && logged.length > 0)), 'the first bundle is there');
   const sent = [];
   const socket = new WebSocket(`${origin.replace('http', 'ws')}/?token=${server.config.webSocketToken}`, 'vite-hmr');
   socket.addEventListener('message', ({data}) => sent.push(JSON.parse(data)));
@@ -109,6 +127,7 @@ async function start(config = {}) {
     root,
     server,
     sent,
+    logged,
     get,
     page,
     updates: () => sent.filter(({event}) => event === 'angular:component-update').map(({data}) => decodeURIComponent(data.id)),
@@ -280,6 +299,75 @@ test('without the hook of Rolldown, a template edit is in the next bundle', asyn
     await other.edit('app.html', 'text-one', 'text-two');
     assert.ok(await until(async () => (await other.page()).includes('text-two')));
     assert.deepEqual(other.updates(), []);
+  } finally {
+    await other.close();
+  }
+});
+
+const errorsOf = (app) => app.logged.filter(({level}) => level === 'error').map(({message}) => message);
+const isError = ({type}) => type === 'error';
+
+// After a build of the whole bundle that failed, Rolldown builds it again on the next edit and tells
+// no plugin which file that was. Vite's watcher does, a moment later: here always too late.
+test('a repaired error is not reported again by the build that follows a failed one', async () => {
+  const other = await start({late: 300});
+  try {
+    const cases = [
+      // Words is compiled before the module its template comes from.
+      ['text.ts', '<app-inline />words-one', '<app-none />words-one', '<app-inline />words-repaired', /NG8001/],
+      // The analyzer has a template as the watcher last reported it.
+      ['app.html', '<p>', '@if (x {<p>', '<p>template-repaired', /NG5002/],
+    ];
+    for (const [file, good, bad, repaired, code] of cases) {
+      other.logged.length = 0;
+      await other.edit(file, good, bad);
+      assert.ok(await until(() => errorsOf(other).length > 0), `${code} in ${file}`);
+      // A page that loads has Vite build the whole bundle, which fails.
+      await other.page();
+      assert.ok(await until(() => errorsOf(other).length > 1), `${code} after a reload`);
+      assert.match(errorsOf(other).at(-1), code);
+      await settle();
+
+      other.logged.length = 0;
+      other.sent.length = 0;
+      await other.edit(file, bad, repaired);
+      assert.ok(await until(async () => (await other.page()).includes(repaired.replace(/<[^>]+>/g, ''))), `${file} repaired`);
+      await settle();
+      assert.deepEqual(other.logged, []);
+      assert.ok(!other.sent.some(isError));
+
+      // The same error once more, undone, and saved again as it was: it's an edit like any other.
+      await other.edit(file, repaired, bad);
+      assert.ok(await until(() => errorsOf(other).length > 0));
+      await other.page();
+      assert.ok(await until(() => errorsOf(other).length > 1));
+      await settle();
+      await other.edit(file, bad, repaired);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      other.logged.length = 0;
+      await other.edit(file, repaired, bad);
+      assert.ok(await until(() => errorsOf(other).length > 0), `${code} in ${file}, saved again`);
+      assert.match(errorsOf(other)[0], code);
+      await other.edit(file, bad, repaired);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  } finally {
+    await other.close();
+  }
+});
+
+// Nobody has reported a template before its first edit, and the analyzer read it when it opened.
+test('a template that was broken when the server started is compiled as it was repaired', async () => {
+  const other = await start({late: 300, files: {'src/app.html': FILES['src/app.html'].replace('<app-inline />', '<app-none />')}});
+  try {
+    assert.match(errorsOf(other).join(), /NG8001/);
+    other.logged.length = 0;
+    other.sent.length = 0;
+    await other.edit('app.html', '<app-none />', '<app-inline />');
+    assert.ok(await until(async () => (await other.page()).includes('text-one')), 'repaired');
+    await settle();
+    assert.deepEqual(other.logged, []);
+    assert.ok(!other.sent.some(isError));
   } finally {
     await other.close();
   }
