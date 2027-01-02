@@ -46,7 +46,7 @@ if (!Number(args.builds)) {
   const [root, offset] = [path.resolve(args.next), Number(args.offset)];
   // This commit has two of the runners say where a repeated build's time goes.
   fs.writeFileSync(args.out, '{}');
-  if (offset < 2) (await import('./perf.mjs')).profileRebuild({root});
+  if (offset < 2) (await import('./perf.mjs')).profileRebuild({root, full: offset === 0});
   process.exit();
   const {timeRestarts} = await import('./restarts.mjs');
   const plugin = path.join(fs.realpathSync(path.join(root, 'node_modules/@push-based/vite-plugin-ngp')));
