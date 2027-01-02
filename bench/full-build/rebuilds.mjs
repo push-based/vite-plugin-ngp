@@ -26,7 +26,7 @@ function treeMemory(root) {
   return Math.round(rows.reduce((sum, [pid, , rss]) => sum + (tree.has(pid) ? rss : 0), 0) / 1024);
 }
 
-async function build({root, app, id, name, env}) {
+export async function build({root, app, id, name, env}) {
   fs.rmSync(path.join(root, `dist/rebuild-${name}`), {recursive: true, force: true});
   const started = performance.now();
   // Bash's `time` counts the processor time of everything that the build started.

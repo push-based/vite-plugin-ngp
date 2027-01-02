@@ -18,6 +18,7 @@ const LABELS = {
 };
 const results = process.argv.slice(2).map((file) => JSON.parse(fs.readFileSync(file, 'utf8')));
 console.log(`The plugin at ${[...new Set(results.map((r) => r.commit))].join(', ')}.`);
+if (results[0]?.collector) console.log((await import('./collector.mjs')).reportCollector(results));
 if (results[0]?.restarts) {
   const {reportRestarts} = await import('./restarts.mjs');
   console.log(`\n### A dev server that starts again\n\n${reportRestarts(results)}`);
