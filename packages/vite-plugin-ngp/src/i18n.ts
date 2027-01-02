@@ -234,8 +234,10 @@ export function i18nPlugin(
         const data = localeDataModule(locale.code, config.root);
         return [
           `import '@angular/localize/init';`,
-          `import {loadTranslations} from '@angular/localize';`,
+          `import {clearTranslations, loadTranslations} from '@angular/localize';`,
           data ? `import ${JSON.stringify(data.id)};` : '',
+          // Node's process can have those of a file's earlier text, or of another locale.
+          `clearTranslations();`,
           locale.files.length ? `loadTranslations(${JSON.stringify(messages)});` : '',
           `$localize.locale = ${JSON.stringify(locale.code)};`,
         ].join('\n');
@@ -270,15 +272,18 @@ export function i18nPlugin(
       }
     },
 
-    // Editing a translation file reloads the page with the new text.
+    // Editing a translation file reloads the page with the new text. On the server every module runs
+    // again: one that has a text in a constant imports nothing that says so.
     hotUpdate({file}) {
       const locale = devLocaleOf(options, locales);
-      if (this.environment.name !== 'client' || !locale.files.includes(file)) {
+      if (!locale.files.includes(file)) {
         return;
       }
       const prelude = this.environment.moduleGraph.getModuleById(RESOLVED_PRELUDE_ID);
       if (prelude) {
         this.environment.moduleGraph.invalidateModule(prelude);
+      } else if (this.environment.name !== 'client') {
+        return;
       }
       this.environment.hot.send({type: 'full-reload'});
       return [];
@@ -297,7 +302,8 @@ export function i18nPlugin(
           return [file, {contents, hash: contentHash(contents)}];
         }),
       );
-      return [...hashed.values()].map(({hash}) => hash).join();
+      // A locale's later file replaces what an earlier one has, so their order counts too.
+      return JSON.stringify(locales.map(({files}) => files.map((file) => hashed!.get(file)!.hash)));
     },
 
     async closeBundle() {
@@ -369,7 +375,7 @@ export function i18nPlugin(
             if (map) {
               // One folder deeper than Rolldown wrote it, so relative sources need one more `..`.
               map.sources = map.sources.map((source) =>
-                source && !/^[a-z]+:|^\//i.test(source) ? path.posix.join(...locale.subPath.split('/').map(() => '..'), source) : source,
+                source && !/^[a-z]+:|^\//i.test(source) ? path.posix.join(...locale.subPath.split('/').filter(Boolean).map(() => '..'), source) : source,
               );
               const mapFileName = mapFileNameOf(file);
               if (outputOptions.sourcemap === 'inline') {
@@ -845,11 +851,13 @@ function joinBase(base: string, subPath: string): string {
 
 /**
  * Page requests under `/<subPath>/` that match no file get that locale's index.html. `/` redirects
- * to the first locale the browser accepts, else the source locale. With a `base` like `/app/`,
- * requests under it are served from the outDir as if the prefix weren't there.
+ * to the first locale the browser accepts, else the source locale, unless a locale has it as its own.
+ * With a `base` like `/app/`, requests under it are served from the outDir as if the prefix weren't
+ * there.
  */
 export function previewMiddleware(locales: Locale[], sourceLocale: string, outDir: string, base = '/'): Connect.NextHandleFunction {
   const prefix = base.startsWith('/') ? base.replace(/\/+$/, '') : '';
+  const deepestFirst = locales.toSorted((a, b) => b.subPath.length - a.subPath.length);
   return (req, res, next) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (prefix && (url.pathname === prefix || url.pathname.startsWith(prefix + '/'))) {
@@ -860,8 +868,7 @@ export function previewMiddleware(locales: Locale[], sourceLocale: string, outDi
     if ((req.method !== 'GET' && req.method !== 'HEAD') || !accept.includes('text/html')) {
       return next();
     }
-    const [first] = url.pathname.split('/').filter(Boolean);
-    const locale = locales.find((l) => l.subPath === first);
+    const locale = deepestFirst.find(({subPath}) => `${url.pathname}/`.startsWith(joinBase('/', subPath)));
     if (!locale) {
       if (url.pathname !== '/') {
         return next();
@@ -873,7 +880,7 @@ export function previewMiddleware(locales: Locale[], sourceLocale: string, outDi
     }
     const file = path.join(outDir, decodeURIComponent(url.pathname));
     if (!file.startsWith(outDir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-      req.url = `/${locale.subPath}/index.html`;
+      req.url = `${joinBase('/', locale.subPath)}index.html`;
     }
     next();
   };

@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {ɵmakeParsedTranslation as makeParsedTranslation} from '@angular/localize';
 import {build, createBuilder} from 'vite';
 import {extractMessages} from '../dist/extract.js';
-import {i18nPlugin, localizeHtml, negotiateLocale, parseTranslationFile, readTranslationFile, scanChunk, translateChunk} from '../dist/i18n.js';
+import {i18nPlugin, localizeHtml, negotiateLocale, parseTranslationFile, previewMiddleware, readTranslationFile, scanChunk, translateChunk} from '../dist/i18n.js';
 import {OutputCache} from '../dist/output-cache.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -277,6 +277,53 @@ test('a translation that is saved while the build runs is in the chunk its name 
   assert.match([...during.values()].join(), /Neu/);
   assert.deepEqual(during, after);
   await fs.rm(root, {recursive: true});
+});
+
+test('a chunk has another name when a locale takes its files in another order, or another locale has them', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-i18n-'));
+  await fs.writeFile(path.join(root, 'index.html'), '<html><head></head><body><script type="module" src="/main.ts"></script></body></html>');
+  await fs.writeFile(path.join(root, 'main.ts'), 'console.log($localize`:@@hi:Hello`);');
+  await fs.writeFile(path.join(root, 'de.json'), JSON.stringify({locale: 'de', translations: {hi: 'Hallo'}}));
+  await fs.writeFile(path.join(root, 'at.json'), JSON.stringify({locale: 'de-AT', translations: {hi: 'Servus'}}));
+  const name = async (locales) => {
+    const {output} = await build({root, configFile: false, logLevel: 'silent', build: {write: false}, plugins: [i18nPlugin({locales}, () => [path.join(root, 'main.ts')])]});
+    return output.find(({fileName}) => /^de-AT\/.*\.js$/.test(fileName)).fileName;
+  };
+  const names = [
+    await name({de: 'de.json', 'de-AT': ['de.json', 'at.json']}),
+    await name({de: 'de.json', 'de-AT': ['at.json', 'de.json']}),
+    await name({de: 'at.json', 'de-AT': 'de.json'}),
+    await name({de: 'de.json', 'de-AT': 'at.json'}),
+  ];
+  assert.equal(new Set(names).size, names.length, names.join());
+  await fs.rm(root, {recursive: true});
+});
+
+test('vite preview finds the locale of a page, also one at the root or several folders down', async () => {
+  const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vite-plugin-ngp-i18n-'));
+  await fs.mkdir(path.join(outDir, 'de/assets'), {recursive: true});
+  await fs.writeFile(path.join(outDir, 'de/plain.html'), '');
+  const ask = (subPaths, url, {base = '/', language = ''} = {}) => {
+    const locales = Object.entries(subPaths).map(([code, subPath]) => ({code, subPath, files: []}));
+    const req = {url, method: 'GET', headers: {accept: 'text/html', 'accept-language': language}};
+    let location;
+    previewMiddleware(locales, 'en', outDir, base)(req, {setHeader: (_, value) => (location = value), end() {}}, () => {});
+    return location ? `to ${location}` : req.url;
+  };
+  const folders = {en: 'en', de: 'de'};
+  assert.equal(ask(folders, '/', {language: 'de'}), 'to /de/');
+  assert.equal(ask(folders, '/de/users/1?a=b'), '/de/index.html');
+  assert.equal(ask(folders, '/de'), '/de/index.html');
+  assert.equal(ask(folders, '/de/plain.html'), '/de/plain.html');
+  assert.equal(ask(folders, '/denmark'), '/denmark');
+  assert.equal(ask(folders, '/app/', {base: '/app/', language: 'de'}), 'to /app/de/');
+  const root = {en: '', de: 'de', 'de-AT': 'de/at'};
+  assert.equal(ask(root, '/', {language: 'de'}), '/index.html', 'it has a page of its own');
+  assert.equal(ask(root, '/users/1'), '/index.html');
+  assert.equal(ask(root, '/app/users/1', {base: '/app/'}), '/index.html');
+  assert.equal(ask(root, '/de/users/1'), '/de/index.html');
+  assert.equal(ask(root, '/de/at/users/1'), '/de/at/index.html');
+  await fs.rm(outDir, {recursive: true});
 });
 
 test('a translation file is parsed again only once it has changed', async () => {
