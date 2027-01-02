@@ -178,6 +178,18 @@ test('dev server: compiles inline styles before ngp scopes them, and updates the
     // And a page that loads now compiles with the partial as it is, on the server too.
     assert.equal(cardStyle(await card()), '#dc2626 12px');
     assert.equal(cardStyle(await card('ssr')), '#dc2626 12px');
+
+    // A save empties the file before it writes it, and the watcher may report it in between.
+    sent.length = 0;
+    const partial = await fs.open(path.join(root, 'src/_theme.scss'), 'w');
+    await new Promise((resolve) => setTimeout(resolve, 70));
+    await partial.write('$accent: #16a34a;\n');
+    await partial.close();
+    await until(() => updates().length > 0);
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    assert.deepEqual([...new Set(updates())], ['src/card.ts@Card']);
+    assert.equal(reloads().length, 0);
+    assert.equal(cardStyle(await update('src/card.ts@Card')), '#16a34a 12px');
   } finally {
     await server.close();
   }
