@@ -137,6 +137,13 @@ export function i18nPlugin(
     let loaded = translations.get(locale.code);
     loaded ??= loadTranslationFiles(locale, config.logger, parsedAhead, getCache(), hashed);
     translations.set(locale.code, loaded);
+    // One that was caught in the middle of a save may be right by now, and the watcher leaves out a
+    // change that comes soon after another.
+    loaded.catch(() => {
+      if (translations.get(locale.code) === loaded) {
+        translations.delete(locale.code);
+      }
+    });
     return loaded;
   }
 

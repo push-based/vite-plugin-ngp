@@ -10,11 +10,17 @@ export async function readWritten(file: string): Promise<string | undefined> {
   if (content !== '') {
     return content;
   }
-  const mtime = (await fs.promises.stat(file).catch(() => null))?.mtimeMs;
+  let mtime = (await fs.promises.stat(file).catch(() => null))?.mtimeMs;
   for (let n = 0; n < 10; n++) {
     await new Promise((resolve) => setTimeout(resolve, 10));
-    if ((await fs.promises.stat(file).catch(() => null))?.mtimeMs !== mtime) {
-      break;
+    const now = (await fs.promises.stat(file).catch(() => null))?.mtimeMs;
+    if (now !== mtime) {
+      mtime = now;
+      const written = await fs.promises.readFile(file, 'utf8').catch(() => undefined);
+      // Another save may have emptied it again.
+      if (written !== '') {
+        return written;
+      }
     }
   }
   return fs.promises.readFile(file, 'utf8').catch(() => undefined);

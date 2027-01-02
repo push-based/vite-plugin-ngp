@@ -113,3 +113,26 @@ test('translations that were read in the middle of a save are there once it is o
     assert.equal(await pageOnceIts('Moin'), 'Moin');
   });
 });
+
+test('translations that were empty when the page asked are there once they are written, unreported', async () => {
+  const messages = (hello) => JSON.stringify({locale: 'de', translations: {hello}});
+  const files = {
+    'src/main.ts': 'console.log($localize`:@@hello:Hello`);\n',
+    'src/main.server.ts': render('$localize`:@@hello:Hello`'),
+    'de.json': messages('Hallo'),
+  };
+  await served('empty-translations', files, {i18n: {devLocale: 'de', locales: {de: 'de.json'}}}, async ({root, server, write, page, pageOnceIts}) => {
+    assert.equal(await page(), 'Hallo');
+    const emit = server.watcher.emit;
+    await write('de.json', '');
+    emit.call(server.watcher, 'change', `${root}/de.json`);
+    // The watcher says nothing of the rest, as it does for a change within 50 ms of another.
+    server.watcher.emit = () => false;
+    for (const end = Date.now() + 5_000; !/is not a translation file/.test(await page()); await delay(50)) {
+      assert.ok(Date.now() < end, 'the page asked too soon');
+    }
+    await write('de.json', messages('Moin'));
+    assert.equal(await pageOnceIts('Moin'), 'Moin');
+    server.watcher.emit = emit;
+  });
+});
