@@ -36,6 +36,22 @@ test('scopes a stylesheet to the id the runtime asks for', () => {
   assert.throws(() => scopeStylesheet(css, new URLSearchParams('ngcomp=../evil')), /invalid component stylesheet id/);
 });
 
+test('drops a rule that scoping leaves without a selector, which a minifier rejects', async () => {
+  // What Sass writes for a `::ng-deep { ... }` block that holds a comment, as on ThingsBoard.
+  const css = '::ng-deep {\n  /* note */\n}\n::ng-deep .a { color: red; }\n@media (min-width: 1px) { ::ng-deep { color: blue; } .b { color: green; } }\n.c { content: "{"; }\n';
+  const scoped = scopeStylesheet(css, new URLSearchParams('ngp-scoped'));
+  assert.doesNotMatch(scoped, /note|blue/);
+  assert.match(scoped, /\.a \{ color: red; \}/);
+  assert.match(scoped, /@media \(min-width: 1px\) \{\s*\.b\[_ngcontent-__ngpcomp__\] \{ color: green; \} \}/);
+  assert.match(scoped, /\.c\[_ngcontent-__ngpcomp__\] \{ content: "\{"; \}/);
+  // A brace in a string, a comment or an escape ends no block, in one that's dropped either.
+  const after = scopeStylesheet('::ng-deep { content: "{"; } .d { color: red; }\n::ng-deep { /* { */ } .e { color: red; } .f\\{ { color: red; }', new URLSearchParams('ngp-scoped'));
+  assert.deepEqual(after.match(/\.[a-z]/g), ['.d', '.e', '.f'], after);
+  // Lightning CSS, which minifies CSS in `vite build`, failed with "Invalid empty selector".
+  const {transform} = await import('lightningcss');
+  assert.doesNotThrow(() => transform({filename: 'x.css', code: Buffer.from(scoped.replaceAll("__ngpcomp__", "c1")), minify: true}));
+});
+
 test('dev: points every external stylesheet at a flat name', () => {
   const flatNames = devStylesheetUrl({base: '/', server: {}}, 'client');
   const {code} = rewriteToUrls(COMPILED, flatNames);
