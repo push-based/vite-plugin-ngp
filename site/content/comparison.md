@@ -59,7 +59,7 @@ Where this is weak: nobody has diffed a whole app's output from ngp against ngc'
 - **`@oxc-angular/vite`** doesn't either. VoidZero's launch post says so, and the plugin has no type-checker for app builds.
 - **vite-plugin-ngp** asks ngp for a type-check block per component and runs TypeScript 7 over your app and those blocks in a child process. Errors land where `ng build` puts them, show in Vite's overlay, and fail `vite build` ([Type-checking](type-checking)).
 
-Where vite-plugin-ngp is weak here: every check is whole-program, so on a large app an error takes over a second to appear ([Type-checking](type-checking#where-its-weak)). It never holds up an edit, but it isn't per-file the way compiling is.
+Where vite-plugin-ngp is weak here: an error in another file than the one you edited takes a check of the whole program, so on a large app it takes over a second to appear ([Type-checking](type-checking#where-its-weak)). It never holds up an edit, but it isn't per-file the way compiling is.
 
 ## HMR
 
