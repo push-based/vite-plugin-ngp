@@ -43,6 +43,7 @@ vite-plugin-ngp is a first version on top of a prototype compiler. This page say
 | Piece | Status |
 |---|---|
 | Preprocessors in a template's `<style>` element | Missing. ngp finds these when it parses the template and has no preprocessing hook, so they're plain CSS whatever [`inlineStyleLanguage`](configuration#inlinestylelanguage) says. `ng build` compiles them. Move the Sass into `styles` or a `styleUrl` file |
+| Some template errors in a component that no module loads | Not reported in an app. A component that your code only imports for its type has its [types checked](type-checking), its template included, but an unknown element or a syntax error in that template goes unreported, because nothing compiles it. `ng build` compiles every file of the program. A [library build](libraries#type-checking) reports them |
 | HTTP status codes with `render` | Missing. `render` returns HTML only, so a not-found page answers 200 when a Node server renders it. `@angular/ssr` has them |
 | `@angular/ssr` with i18n, the app shell | Not supported. With `@angular/ssr`, the `i18n` option stops the build |
 | `ssr` in Vite's bundled dev mode | Not supported. The plugin stops with a message. See [Vite's bundled dev mode](how-it-works#bundled-dev-mode) |
