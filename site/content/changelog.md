@@ -7,6 +7,12 @@ description: What changed in vite-plugin-ngp, newest first, for people using it.
 
 What changed in vite-plugin-ngp, newest first, written for people using it. Every entry links to the page that documents it. Versions on npm, with the commits in each, are in the repo's [CHANGELOG.md](https://github.com/push-based/vite-plugin-ngp/blob/main/CHANGELOG.md) and its [GitHub releases](https://github.com/push-based/vite-plugin-ngp/releases). To follow it in a feed reader, subscribe to [changelog.xml](https://push-based.github.io/vite-plugin-ngp/changelog.xml).
 
+## 2 January 2027
+
+### Docs
+
+- Troubleshooting now covers `Denied ID ...?inline`, which a spec on jsdom gets for the stylesheet of a library outside its project, on Vite 8.3 in a workspace Vite doesn't detect. Vite 8.4.0 fixed it, and on 8.3 `server.fs.allow` with the workspace root does. [Troubleshooting](troubleshooting#denied-id-stylesheet)
+
 ## 31 December 2026
 
 ### Fixes

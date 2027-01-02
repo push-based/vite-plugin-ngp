@@ -289,6 +289,16 @@ The second `configureTestingModule` in a file found the first test's TestBed. No
 
 `setupTestBed()` gets Vitest's `beforeEach` and `afterEach` from a setup file the plugin puts ahead of yours, and didn't find them. Either the config Vitest read has no `ngp()` in its `plugins`, which happens when a project has a `vitest.config.ts` and only `vite.config.ts` calls the plugin, or something other than a Vitest setup file called it. Add `ngp()` to that config and list your file in `test.setupFiles`. [Testing with Vitest](testing#setup-node-on-the-server-platform), [One config or two](configuration#one-config-or-two)
 
+### `Denied ID ...?inline`, for a library's stylesheet {#denied-id-stylesheet}
+
+A spec on jsdom imports a component from outside the project's folder, and Vite refuses to load the component's stylesheet. Vite before 8.4.0 loads an `?inline` stylesheet, which is how the plugin imports them under Vitest, only from the workspace it detects. It knows a workspace by `pnpm-workspace.yaml`, `lerna.json` or a `workspaces` field in `package.json`, not by `nx.json`. Without one of those it stops at the nearest `package.json`, so a project with its own `package.json` and its own Vitest config can't reach the library beside it.
+
+Update Vite to 8.4.0 or later, which loads a stylesheet your code imports wherever it is. To stay on 8.3, put the workspace root in the project's Vitest config, relative to Vite's root:
+
+```ts title="libs/a/vitest.config.ts"
+server: {fs: {allow: ['../..']}},
+```
+
 ### `Expected to be running in 'ProxyZone', but it was not found` {#not-in-proxy-zone}
 
 `fakeAsync` or `waitForAsync` ran in a test that isn't in zone.js's ProxyZone. The plugin puts every test there when `zone.js` is in `polyfills`, so check three things. The config Vitest reads has to carry the option, not only `vite.config.ts`. `test.polyfills` has to be on, its default: with `false` your own setup file is in charge of the zone. And a setup file of yours that imports `zone.js/plugins/vitest-patch` replaces Vitest's globals with functions that cover fewer calls: the body of `it(name, options, body)` runs outside the zone. Remove that import, since the plugin does the work. [Zone.js and fakeAsync](testing#zone-js-and-fakeasync)
