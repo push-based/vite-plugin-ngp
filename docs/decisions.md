@@ -2659,3 +2659,17 @@ Waiting until a thread has loaded before it's stopped would leave the same crash
 **Checked.** compile-worker.test.mjs asserts that a thread which has parsed a file hasn't loaded `fsevents`.
 
 **Revisit when** Vite loads its watcher only to watch. The test fails then.
+
+## 200. Compare every loaded module after any edit that reaches an NgModule
+
+*2 January 2027. Supersedes [197](#197-compare-every-loaded-module-after-an-edit-of-an-ngmodule-too).*
+
+**Decision.** The comparison of decision 197 runs after an edit of a TypeScript file when that file has or had `NgModule` in it, as before, and now also when the analyzer names such a file as stale for the edit. A file that no page has loaded counts as an NgModule's, once a loaded one is.
+
+**Why.** An NgModule can take its `declarations` from an array in another file. Then a component moves to another NgModule by two saves of files that don't mention `NgModule`, and the analyzer forgets whoever uses it all the same. It does name the NgModule's file for such an edit, so that's what the plugin goes by.
+
+**Cost.** In an app of NgModules the analyzer names the NgModule for most class edits too, so the comparison now follows nearly each of them. On OpenProject, with 1,458 modules on the page, that's 104 to 108 ms on a laptop for four of five edited components, and 265 ms for one that 205 files depend on. It starts 300 ms after the edit, and goes in pieces of about 20 ms on Node's own thread, 40 ms at most. An app of standalone components doesn't pay for it.
+
+**Checked.** many-edits.test.mjs moves a component between two such arrays, in both orders.
+
+**Revisit when** ngp's analyzer reports what it forgets while it answers a question.

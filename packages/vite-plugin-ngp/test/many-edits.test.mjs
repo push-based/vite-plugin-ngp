@@ -183,24 +183,43 @@ const MOVING = {
   'main.ts': `import './page0';\nimport './page1';\n`,
 };
 
-test('a component that moves to another NgModule, one save at a time, leaves nothing as it was', async (t) => {
-  const edits = [['m1.ts', ngModule('M1', [1, 2], 'M0')], ['m0.ts', ngModule('M0', [0])]];
-  for (const order of [edits, edits.toReversed()]) {
-    await t.test(`${order[0][0]} first`, async (t) => {
-      const page = await start(t, MOVING);
-      for (const [file, text] of order) {
-        page.write(file, text);
-        await page.tell(file);
-        await page.load();
-        // What the timer does a moment later. The next edit comes long after.
-        await page.compiler.confirm();
-        await page.load();
-        page.compiler.burst.endedAt = -Infinity;
-      }
-      await page.isFresh();
-    });
-  }
-});
+/** What `m0.ts` and `m1.ts` declare, in files of their own. Nothing in those says so. */
+const listed = (list) => {
+  const own = (i, declared) => ({
+    [`list${i}.ts`]: `${declared.map((c) => `import {C${c}} from './c${c}';\n`).join('')}${list(declared.map((c) => `C${c}`))}\n`,
+  });
+  const inModule = (i) => MOVING[`m${i}.ts`].replace('@NgModule', `import {LIST} from './list${i}';\n@NgModule`).replace(/declarations: \[.*?\]/, 'declarations: LIST').replace(/exports: \[(C\d,?)*/, 'exports: [LIST, ').replace(/import \{C.*\n/g, '');
+  return {
+    files: {...MOVING, 'm0.ts': inModule(0), 'm1.ts': inModule(1), ...own(0, [0, 1]), ...own(1, [2])},
+    edits: [Object.entries(own(1, [1, 2]))[0], Object.entries(own(0, [0]))[0]],
+  };
+};
+const MOVES = {
+  'in the NgModules': {files: MOVING, edits: [['m1.ts', ngModule('M1', [1, 2], 'M0')], ['m0.ts', ngModule('M0', [0])]]},
+  'in lists they import': listed((names) => `export const LIST = [${names}];`),
+  // Pages that don't name what moves.
+  'in lists, with lazy pages': (({files, edits}) => ({files: {...files, 'page0.ts': standalone('Page0', ['M0'], '<x-c0 />')}, edits}))(listed((names) => `export const LIST = [${names}];`)),
+};
+
+for (const [where, {files, edits}] of Object.entries(MOVES)) {
+  test(`a component that moves to another NgModule ${where}, one save at a time, leaves nothing as it was`, async (t) => {
+    for (const order of [edits, edits.toReversed()]) {
+      await t.test(`${order[0][0]} first`, async (t) => {
+        const page = await start(t, files);
+        for (const [file, text] of order) {
+          page.write(file, text);
+          await page.tell(file);
+          await page.load();
+          // What the timer does a moment later. The next edit comes long after.
+          await page.compiler.confirm();
+          await page.load();
+          page.compiler.burst.endedAt = -Infinity;
+        }
+        await page.isFresh();
+      });
+    }
+  });
+}
 
 test('an edit that leaves the rest of the page as it is finds nothing stale', async (t) => {
   const files = {

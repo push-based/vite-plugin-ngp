@@ -1418,9 +1418,29 @@ export class NgpCompiler {
     }
     burst.endedAt = reportedAt;
     burst.isConfirmed = false;
-    clearTimeout(burst.timer);
+    this.confirmLater();
+  }
+
+  private confirmLater(): void {
+    clearTimeout(this.burst.timer);
     if (this.hasToConfirm()) {
-      burst.timer = setTimeout(() => void this.confirm().catch(() => {}), CONFIRM_AFTER_MS).unref();
+      this.burst.timer = setTimeout(() => void this.confirm().catch(() => {}), CONFIRM_AFTER_MS).unref();
+    }
+  }
+
+  /**
+   * An NgModule can have its list of components from another file, which then doesn't say so. But the
+   * analyzer reports the NgModule's file for it. One that no page has loaded counts as an NgModule's
+   * once a page has any.
+   */
+  private addStaleToBurst(files: string[]): void {
+    const {burst} = this;
+    let hasAny: boolean | undefined;
+    const isNgModule = (file: string) =>
+      this.known.get(file)?.includes('NgModule') ?? (hasAny ??= [...this.known.values()].some((content) => content.includes('NgModule')));
+    if (!burst.hasNgModule && files.some((file) => TS_FILE.test(file) && isNgModule(file))) {
+      burst.hasNgModule = true;
+      this.confirmLater();
     }
   }
 
@@ -1437,8 +1457,8 @@ export class NgpCompiler {
   }
 
   /**
-   * After an edit of an NgModule, and after several edits with new or deleted files among them, finds
-   * the modules that the analyzer didn't report.
+   * After an edit of an NgModule or of what one is made of, and after several edits with new or deleted
+   * files among them, finds the modules that the analyzer didn't report.
    *
    * Whenever a component belongs to another NgModule than before, the analyzer forgets what it knows of
    * everyone who uses that component, without a word. What it hasn't analyzed it doesn't report later
@@ -1576,6 +1596,10 @@ export class NgpCompiler {
           kept.push(...(await this.recheck(edited)), ...(await this.blocks!.changedBy(edited)));
         }
       }
+    }
+    // Not for what another plugin makes of a file.
+    if (TS_FILE.test(file) && this.burst.files.has(file)) {
+      this.addStaleToBurst([...invalidated.map(vitePath), ...kept]);
     }
     const stale = this.dropStale(file, [...reported, ...different, ...kept]);
     if (!isLast) {
