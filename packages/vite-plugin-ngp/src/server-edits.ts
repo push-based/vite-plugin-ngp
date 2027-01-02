@@ -7,8 +7,8 @@
 // Vite hears that there's nothing left to do.
 
 import * as path from 'node:path';
-import {isRunnableDevEnvironment, type DevEnvironment, type EnvironmentModuleNode, type Plugin} from 'vite';
-import type {FetchFunctionOptions} from 'vite/module-runner';
+import {isRunnableDevEnvironment, type DevEnvironment, type EnvironmentModuleNode, type Plugin, type RunnableDevEnvironment} from 'vite';
+import {normalizeModuleId, type FetchFunctionOptions} from 'vite/module-runner';
 
 const MAX_TRIES = 5;
 
@@ -87,6 +87,12 @@ export function serverEditsPlugin(): Plugin {
         for (const mod of modules) {
           environment.moduleGraph.invalidateModule(mod, seen, timestamp, true);
         }
+        // `seen` grows as the loop goes.
+        for (const mod of seen) {
+          for (const importer of importersThatRan(environment, mod)) {
+            environment.moduleGraph.invalidateModule(importer, seen, timestamp, true);
+          }
+        }
         // Vite reports the page's reload for a file the browser has too.
         if (!server.environments.client.moduleGraph.getModulesByFile(file)?.size) {
           environment.logger.info(`server update ${path.posix.relative(environment.config.root, file)}`, {timestamp: true});
@@ -95,6 +101,12 @@ export function serverEditsPlugin(): Plugin {
       },
     },
   };
+}
+
+/** With those that import it from a path they make while they run, which Vite's graph doesn't have. */
+function importersThatRan({moduleGraph, runner}: RunnableDevEnvironment, {id}: EnvironmentModuleNode): EnvironmentModuleNode[] {
+  const importers = id ? runner.evaluatedModules.getModuleById(normalizeModuleId(id))?.importers : undefined;
+  return [...(importers ?? [])].flatMap((importer) => moduleGraph.getModuleById(importer) ?? []);
 }
 
 /** Whether the app's own code takes part in this edit, through `import.meta.hot`. Then it's Vite's to handle. */
