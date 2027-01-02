@@ -19,6 +19,10 @@ What changed in vite-plugin-ngp, newest first, written for people using it. Ever
 - After an edit to a global type, the type check finds the errors it causes. With `tsgo`, an edit to a file such as `globals.d.ts`, or to one with `declare global`, checked only that file again. The dev server went on saying "no errors", and a `vite build` that found the last one's cache passed when it should have failed. It was a bug in TypeScript 7.0.2, and the plugin now installs 7.1.2, where it's fixed. **You may see type errors that were there all along, and TypeScript 7.1 reports a few that 7.0 didn't**: of eight real apps we compared, one got one new error. [TypeScript 7 is stricter](migrating-from-ng-build#typescript-7-is-stricter) says what to do. [Type-checking](type-checking)
 - Checks are also faster. On those eight apps, TypeScript 7.1.2 took 24 to 50% less time than 7.0.2 to check the whole app from nothing, and a third to two thirds less memory, on a MacBook. [Type-checking](type-checking)
 
+### Dev server
+
+- **An edit to a template that components share updates all of them.** A theme's subclass can have its base class's template, as [DSpace](benchmarks-dspace)'s themes do. Each edit updated only one of the two, and when that wasn't the one on your page, you saw nothing. Now every component the page has loaded gets the edit. [Component HMR](how-it-works#component-hmr)
+
 ## 1 January 2027
 
 ### Builds

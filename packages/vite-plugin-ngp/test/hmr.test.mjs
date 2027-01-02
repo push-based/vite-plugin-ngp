@@ -46,6 +46,12 @@ const HEIR_TEMPLATE = (label) => `<ng-template #row let-size="size">{{ size }}</
 `;
 const CARD = "import {Component} from '@angular/core';\n\n@Component({selector: 'app-card', templateUrl: './card.html'})\nexport class Card {}\n";
 const INLINE = (cls) => `import {Component} from '@angular/core';\n\n@Component({selector: 'app-inline', template: '<p class="${cls}">inline</p>'})\nexport class Inline {}\n`;
+const THEMED = (name) => `import {Component} from '@angular/core';
+import {Shared} from '../shared';
+
+@Component({selector: 'app-${name.toLowerCase()}', templateUrl: '../shared.html'})
+export class ${name} extends Shared {}
+`;
 const STYLED = "import {Component} from '@angular/core';\n\n@Component({selector: 'app-styled', templateUrl: './styled.html', styleUrl: './styled.css'})\nexport class Styled {}\n";
 /**
  * The files each stylesheet lists as its dependencies: a global one, and a component's own, as
@@ -83,7 +89,7 @@ before(async () => {
   );
   await fs.writeFile(
     path.join(root, 'src/main.ts'),
-    "import {bootstrapApplication} from '@angular/platform-browser';\nimport {App} from './app';\n\nbootstrapApplication(App);\n",
+    "import {bootstrapApplication} from '@angular/platform-browser';\nimport {App} from './app';\n\nexport const shared = () => import('./shared');\nbootstrapApplication(App);\n",
   );
   await fs.writeFile(path.join(root, 'src/app.ts'), COMPONENT('count'));
   await fs.writeFile(path.join(root, 'src/app.html'), TEMPLATE('count'));
@@ -100,6 +106,12 @@ before(async () => {
   await fs.writeFile(path.join(root, 'src/heir.html'), HEIR_TEMPLATE('one'));
   await fs.writeFile(path.join(root, 'src/inline.ts'), INLINE('a'));
   await fs.writeFile(path.join(root, 'src/scanned.css'), 'p {}\n');
+  await fs.mkdir(path.join(root, 'src/theme'));
+  await fs.writeFile(path.join(root, 'src/shared.ts'), "import {Component} from '@angular/core';\n\n@Component({selector: 'app-shared', templateUrl: './shared.html'})\nexport class Shared {}\n\nexport const other = () => import('./theme/other');\n");
+  await fs.writeFile(path.join(root, 'src/shared.html'), '<p>Shared 0</p>\n');
+  await fs.writeFile(path.join(root, 'src/theme/themed.ts'), THEMED('Themed'));
+  // The page knows of it, and hasn't loaded it.
+  await fs.writeFile(path.join(root, 'src/theme/other.ts'), THEMED('Other'));
   await fs.writeFile(path.join(root, 'src/styled.ts'), STYLED);
   await fs.writeFile(path.join(root, 'src/styled.html'), '<p>styled</p>\n');
   await fs.writeFile(path.join(root, 'src/styled.css'), 'p { color: red; }\n');
@@ -118,7 +130,7 @@ before(async () => {
     server: {middlewareMode: true, ws: false},
   });
   // Edits made before the watcher has seen the files would go unreported.
-  await until(() => ['app.html', 'badge.html', 'card.html', 'heir.html', 'styled.html'].every((f) => server.watcher.getWatched()[path.join(root, 'src')]?.includes(f)));
+  await until(() => ['app.html', 'badge.html', 'card.html', 'heir.html', 'shared.html', 'styled.html'].every((f) => server.watcher.getWatched()[path.join(root, 'src')]?.includes(f)));
   const hot = server.environments.client.hot;
   const send = hot.send.bind(hot);
   hot.send = (payload, ...rest) => {
@@ -569,4 +581,33 @@ test('a class change reported between the save truncating it and writing it relo
   }
   assert.equal(updates().length, 0);
   assert.equal(reloads().length, 1);
+});
+
+// DSpace's themes do this: a subclass in another folder has its base class's template. Each class
+// compiles the template on its own, and ngp lists them in an order that changes between edits.
+test('a template that components share updates each of them that the page has, edit after edit', async () => {
+  await server.environments.client.transformRequest('/src/shared.ts');
+  await server.environments.client.transformRequest('/src/theme/themed.ts');
+  for (let edit = 1; edit <= 3; edit++) {
+    sent = [];
+    await write('shared.html', `<p>Shared ${edit}</p>\n`);
+    await settle(() => updates().length >= 2);
+    assert.deepEqual(updates().map((p) => decodeURIComponent(p.data.id)).sort(), ['src/shared.ts@Shared', 'src/theme/themed.ts@Themed'], `edit ${edit}`);
+    assert.equal(reloads().length, 0, `edit ${edit}`);
+    for (const p of updates()) {
+      assert.match(await served(p.data.id), new RegExp(`Shared ${edit}`), `edit ${edit}, ${decodeURIComponent(p.data.id)}`);
+    }
+  }
+});
+
+test('a shared template reloads the page once when the class of one of its components changed too', async () => {
+  sent = [];
+  await write('theme/themed.ts', (await fs.readFile(path.join(root, 'src/theme/themed.ts'), 'utf8')).replace('Shared {}', 'Shared {\n  more = 1;\n}'));
+  await write('shared.html', '<p>Shared 4</p>\n');
+  await settle(() => reloads().length > 0);
+  assert.equal(reloads().length, 1);
+  // The page loads the template as it is now, for both.
+  for (const url of ['/src/shared.ts', '/src/theme/themed.ts']) {
+    assert.match((await server.environments.client.transformRequest(url)).code, /Shared 4/, url);
+  }
 });

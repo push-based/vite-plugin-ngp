@@ -1577,10 +1577,13 @@ export class NgpCompiler {
     return [...this.known.keys()];
   }
 
-  /** The component file for an external template, or null if no component uses it. */
-  async componentForTemplate(templateFile: string): Promise<string | null> {
+  /**
+   * The files of every component that uses an external template. ngp moves a file to the end of its
+   * list when it analyzes it again, so they're sorted.
+   */
+  async componentsForTemplate(templateFile: string): Promise<string[]> {
     const result = await this.analyzer.getTsFileForTemplate(templateFile);
-    return result?.[0] ? vitePath(result[0].tsFilePath) : null;
+    return [...new Set((result ?? []).map(({tsFilePath}) => vitePath(tsFilePath)))].sort();
   }
 
   /**

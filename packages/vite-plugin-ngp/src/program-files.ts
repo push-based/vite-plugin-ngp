@@ -365,11 +365,7 @@ export function analyzeWhatsAsked(analyzer: Analyzer, {binding, files: program, 
     invalidateFiles: (updates) => threads.edit(() => follow(analyzer.invalidateFiles(updates), program.invalidateFiles(updates))),
     async getTsFileForTemplate(template) {
       await ready;
-      const known = await analyzer.getTsFileForTemplate(template);
-      if (known?.length) {
-        return known;
-      }
-      // The analyzer knows a template from analyzing its component, which nothing may have asked for.
+      // The analyzer knows a template from analyzing its components, which nothing may have asked for.
       await asked.analyzeFiles!(program.ownersOfTemplate(template));
       return analyzer.getTsFileForTemplate(template);
     },
