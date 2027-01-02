@@ -15,6 +15,7 @@
 // plugin changed before it got here, or one the program doesn't have, is compiled by a compiler of
 // the environment's own, from the code Vite hands over, exactly as without any of this.
 
+import {readFile} from 'node:fs/promises';
 import {contentHash, type KeptProgram} from './kept-program.js';
 import type {CheckedFile, CompiledModule, ComponentStyle, NgpCompiler, TransformResult} from './compiler.js';
 import type {ProgramFile} from './ngp-api.js';
@@ -30,7 +31,7 @@ export interface ProgramCheck {
   /** None for a build that doesn't report types. It keeps the blocks for the next one all the same. */
   run?(blocks: string[]): Promise<TypeCheckResult>;
   abort(): void;
-  /** Called once nothing asks for a path any more. */
+  /** Called when no environment is being built. One that starts later may still ask for a path. */
   close(): void;
 }
 
@@ -114,6 +115,12 @@ export class AheadProgram {
   private closed = false;
   private closing: Promise<void> | undefined;
   private isDone = false;
+  /** How many environments are being built. One that failed can keep the others from ever starting. */
+  private building = 0;
+  /** See `files`. */
+  private readonly covered = new Set<string>();
+  /** The type-check blocks the program wrote. */
+  private readonly blocks: Promise<Set<string>>;
   /** Resolves when every module is compiled and the compiler is closed. Never rejects. */
   readonly done: Promise<void>;
   /** The program's type-check, or null when it has none. */
@@ -130,6 +137,8 @@ export class AheadProgram {
     this.environments = users;
     this.open = new Promise((resolve) => (this.handOut = resolve));
     const blocks = this.run();
+    this.blocks = blocks.then((paths) => new Set(paths));
+    this.blocks.catch(() => {});
     this.done = blocks.then(
       () => this.closing,
       () => this.closing,
@@ -225,12 +234,14 @@ export class AheadProgram {
       // Expanding the tsconfig's globs takes this thread, which has little to do until the analyzer
       // is through.
       checked = check ? [...(await check.files())] : [];
+      checked.forEach((file) => this.covered.add(file));
       for await (const files of compiler.analyzeProgram()) {
         for (const {filePath, unchanged} of files) {
           program.add(filePath);
           if (unchanged) {
             this.unchanged.add(filePath);
           } else if (MODULE.test(filePath) && !filePath.includes('/node_modules/')) {
+            this.covered.add(filePath);
             void this.compile(filePath);
           }
         }
@@ -269,6 +280,7 @@ export class AheadProgram {
     const {check, log} = this.options;
     const {missing, unchecked} = kept;
     const blocks = kept.blocks();
+    [...kept.files(), ...missing, ...unchecked].forEach((file) => this.covered.add(file));
     const compiler = missing.length + unchecked.length > 0 ? this.options.openFew!(kept) : null;
     this.compiler = compiler;
     this.kept = kept;
@@ -320,20 +332,44 @@ export class AheadProgram {
     return this.made.get(key) as T;
   }
 
+  /** Every file that can have a type-check block, once `checked` has settled. */
+  files(): string[] {
+    return [...this.covered];
+  }
+
+  /** The type-check block of a file as it's on disk, if it has one. */
+  async block(file: string): Promise<string | undefined> {
+    const path = this.options.check!.blockPath(file);
+    const written = await this.blocks.catch(() => null);
+    return written?.has(path) ? readFile(path, 'utf8').catch(() => undefined) : undefined;
+  }
+
+  /** An environment's build has started. */
+  begin(): void {
+    this.building++;
+  }
+
   /** Whether every environment has finished. */
   get released(): boolean {
     return this.users === 0;
   }
 
   /**
-   * The last environment to finish stops whatever is still running, after a failed build. Resolves
-   * once the program is kept, and doesn't wait for a failed one.
+   * An environment has finished. The last one stops whatever is still running, after a failed build.
+   * Resolves once the program is kept, and doesn't wait for a failed one.
    */
   async release(): Promise<void> {
+    this.building--;
     if (--this.users === 0) {
       this.closed = true;
       this.options.check?.abort();
-      const over = Promise.allSettled([this.checked, this.done.then(() => this.keeping)]).then(() => this.options.check?.close());
+    }
+    if (this.building === 0) {
+      const over = Promise.allSettled([this.checked, this.done.then(() => this.keeping)]).then(() => {
+        if (this.building === 0) {
+          this.options.check?.close();
+        }
+      });
       if (this.isDone) {
         await over;
       }
@@ -364,7 +400,9 @@ export class BuildCompiler {
     readonly startedProgram: boolean,
     /** What the modules that another plugin changed mean for the others. */
     private readonly edits: PluginEdits,
-  ) {}
+  ) {
+    program.begin();
+  }
 
   async transform(file: string, code: string, readAt?: number): Promise<TransformResult | null> {
     const module = await this.program.module(file);
@@ -395,17 +433,19 @@ export class BuildCompiler {
 
   /**
    * The type-check, or null with `typeCheck` off. The program's own check read the files on disk,
-   * so when another plugin changed a component's code, `again` checks what was really compiled.
+   * so when another plugin's change gives a file another block, or takes its block away, `again`
+   * checks what was really compiled, with the rest of the program.
    */
-  async checked(again: (compiler: NgpCompiler) => Promise<TypeCheckResult>): Promise<TypeCheckResult | null> {
+  async checked(again: (compiler: NgpCompiler, files: string[]) => Promise<TypeCheckResult>): Promise<TypeCheckResult | null> {
     const checked = this.program.checked;
     if (checked && this.own) {
       const compiler = await this.own;
+      const blocks = await compiler.typeCheckBlocks(this.changed);
       for (const file of this.changed) {
-        if ((await compiler.encapsulations(file)).size > 0) {
-          // Both write their blocks to the same folder.
+        if (blocks.get(file) !== (await this.program.block(file))) {
+          // Two at once would take the memory of both.
           await checked.catch(() => {});
-          return again(compiler);
+          return again(compiler, this.program.files());
         }
       }
     }

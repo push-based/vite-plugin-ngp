@@ -165,6 +165,11 @@ export class KeptProgram {
     return this.modules.size;
   }
 
+  /** These, with the ones that are only type-checked. */
+  files(): string[] {
+    return [...this.modules.keys()];
+  }
+
   /** The type-check blocks of these. */
   blocks(): string[] {
     return [...this.modules.values()].flatMap(({file, block}) => (block ? [this.options.blockPath(file)] : []));

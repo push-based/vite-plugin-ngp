@@ -9,10 +9,12 @@ import * as fs from 'node:fs/promises';
 import {availableParallelism} from 'node:os';
 import * as path from 'node:path';
 import {test} from 'node:test';
+import {createBuilder, normalizePath} from 'vite';
 import {AheadProgram, BuildCompiler} from '../dist/build-ahead.js';
 import {CompilePool} from '../dist/compile-pool.js';
 import {NgpCompiler} from '../dist/compiler.js';
-import {build, copyFixture, readOutput, recordingLogger} from './fixture.mjs';
+import {ngp} from '../dist/index.js';
+import {build, copyFixture, readOutput, recordingLogger, toolchain} from './fixture.mjs';
 
 const skip = availableParallelism() < 4 && 'needs four cores';
 
@@ -77,6 +79,71 @@ test('a module another plugin changed is compiled as changed, and so is its type
   await build(root, {}, {extra: [rewrite((code, name) => (name === 'app.ts' ? source : null))]});
 });
 
+test('a module another plugin changed leaves the errors of every other component', {skip}, async () => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-others');
+  // Only the entry is listed, so the tsconfig doesn't name the components.
+  const tsconfig = path.join(root, 'tsconfig.json');
+  const {include: _, ...config} = JSON.parse(await fs.readFile(tsconfig, 'utf8'));
+  await fs.writeFile(tsconfig, JSON.stringify({...config, files: ['src/main.ts']}));
+  const app = path.join(root, 'src/app.ts');
+  await fs.writeFile(app, (await fs.readFile(app, 'utf8')).replace('{{ status }}', '{{ missing }}'));
+  const extra = [rewrite((code, name) => (name === 'banner.ts' ? code.replace('template: `', 'template: `changed ') : null))];
+  for (const cache of [false, true, true]) {
+    await assert.rejects(build(root, {cache}, {extra, logger: recordingLogger().logger}), /Property 'missing' does not exist on type 'App'/);
+  }
+});
+
+test('vite build --watch checks what another plugin made of a template in every build', {skip, timeout: 60_000}, async () => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-changed-watch');
+  const app = path.join(root, 'src/app.ts');
+  const source = await fs.readFile(app, 'utf8');
+  const plugins = [rewrite((code, name) => (name === 'app.ts' ? code.replace('{{ status }}', '{{ missing }}') : null)), ngp({toolchain})];
+  const builder = await createBuilder({root, cacheDir: path.join(root, '.vite'), configFile: false, logLevel: 'silent', customLogger: recordingLogger().logger, plugins, build: {watch: {}}}, null);
+  const watcher = await builder.build(builder.environments.client);
+  const errors = [];
+  let resume;
+  watcher.on('event', ({code, error}) => {
+    if (code === 'ERROR' || code === 'END') {
+      errors.push(error?.message);
+      resume?.();
+    }
+  });
+  try {
+    for (let i = 1; i <= 3; i++) {
+      while (errors.length === 0) {
+        await new Promise((resolve) => (resume = resolve));
+      }
+      assert.match(errors[0] ?? 'no error', /Property 'missing' does not exist on type 'App'/, `build ${i}`);
+      // Rolldown says END after an ERROR as well, and watches from then on.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      errors.length = 0;
+      await fs.writeFile(app, `${source}\n// ${i}\n`);
+    }
+  } finally {
+    await watcher.close();
+  }
+});
+
+test('a component that another plugin takes out is not checked', {skip}, async () => {
+  const root = await copyFixture('ng-build-app', 'build-ahead-taken-out');
+  await fs.writeFile(path.join(root, 'src/debug.ts'), `import {Component} from '@angular/core';\n@Component({selector: 'debug-widget', template: '{{ missing }}'})\nexport class Debug {}\n`);
+  await fs.appendFile(path.join(root, 'src/main.ts'), `\nimport {Debug} from './debug';\nconsole.log(Debug);\n`);
+  const logger = () => recordingLogger().logger;
+  await assert.rejects(build(root, {}, {logger: logger()}), /Property 'missing' does not exist on type 'Debug'/);
+  await build(root, {}, {logger: logger(), extra: [rewrite((_code, name) => (name === 'debug.ts' ? 'export class Debug {}' : null))]});
+  await assert.rejects(build(root, {}, {logger: logger()}), /Property 'missing' does not exist on type 'Debug'/, 'and is again without that plugin');
+});
+
+test('a build that fails for one bundle leaves no folder behind', {skip}, async () => {
+  const root = await copyFixture('angular-ssr-app', 'build-ahead-failed');
+  await fs.appendFile(path.join(root, 'src/main.ts'), `\nexport const wrong: number = 'text';\n`);
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(build(root, {ssr: true}, {logger: recordingLogger().logger}), /not assignable to type 'number'/);
+    const left = await fs.readdir(path.join(root, '.vite/vite-plugin-ngp'), {recursive: true});
+    assert.deepEqual(left.filter((file) => /\.lock$|type-check-\d$/.test(file)), []);
+  }
+});
+
 test('a component has its template from a module as another plugin changed it', {skip}, async () => {
   const root = await copyFixture('ng-build-app', 'build-ahead-constant');
   // The module comes first, and the component after it.
@@ -86,6 +153,59 @@ test('a component has its template from a module as another plugin changed it', 
   const code = await bundle(root);
   assert.match(code, /rewritten banner/);
   assert.doesNotMatch(code, /development banner/);
+});
+
+/** An app whose components come after the file that a plugin changes. */
+async function lazyBanner(name) {
+  const root = await copyFixture('ng-build-app', `build-ahead-${name}`);
+  await fs.appendFile(path.join(root, 'src/environments/environment.ts'), `\nexport const load = () => import('../bridge');\n`);
+  await fs.writeFile(path.join(root, 'src/main.ts'), `import {environment, load} from './environments/environment';\nvoid load().then(({show}) => console.log(environment, show()));\n`);
+  await fs.writeFile(path.join(root, 'src/bridge.ts'), `export const show = () => import('./banner').then(({Banner}) => Banner);\n`);
+  await fs.writeFile(path.join(root, 'src/injected.ts'), `console.log('injected');\n`);
+  return root;
+}
+const isRewritten = async (root) => {
+  const code = await bundle(root);
+  assert.match(code, /rewritten banner/);
+  assert.doesNotMatch(code, /development banner/);
+};
+
+for (const [how, hooks] of Object.entries({
+  'a load hook': (file, change) => ({async load(id) {
+    return id === file ? change(await fs.readFile(id, 'utf8')) : null;
+  }}),
+  'a transform that goes first': (file, change) => ({transform: {order: 'pre', handler: (code, id) => (id === file ? change(code) : null)}}),
+})) {
+  test(`a module that a plugin after the compiler changes with ${how} is compiled as changed`, {skip}, async () => {
+    const root = await lazyBanner(how.replaceAll(' ', '-'));
+    const file = normalizePath(path.join(root, 'src/environments/environment.ts'));
+    await build(root, {}, {extra: [{name: 'app:later', ...hooks(file, (code) => code.replace('development banner', 'rewritten banner'))}]});
+    await isRewritten(root);
+  });
+}
+
+test('a component stays compiled as changed after another change that leaves it alone', {skip}, async () => {
+  const root = await lazyBanner('rebased');
+  // The first one imports something new, so every file is looked at again. The second doesn't.
+  await build(root, {}, {extra: [rewrite(async (code, name) => {
+    if (name === 'environment.ts') {
+      return `import '../injected';\n${code.replace('development banner', 'rewritten banner')}`;
+    }
+    if (name === 'bridge.ts') {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return `${code}\n// changed`;
+    }
+    return null;
+  })]});
+  await isRewritten(root);
+});
+
+test('a component whose template can\u2019t be told beforehand is compiled again after a change', {skip}, async () => {
+  const root = await lazyBanner('unknown');
+  await fs.writeFile(path.join(root, 'src/extra.html'), '<p>extra</p>');
+  await fs.appendFile(path.join(root, 'src/banner.ts'), `\nconst url = './extra.html';\n@Component({selector: 'app-extra', templateUrl: url})\nexport class Extra {}\n`);
+  await build(root, {}, {extra: [rewrite((code, name) => (name === 'environment.ts' ? code.replace('development banner', 'rewritten banner') : null))]});
+  await isRewritten(root);
 });
 
 test('a change that no component has anything from leaves the others as the program has them', {skip}, async (t) => {
